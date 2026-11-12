@@ -124,6 +124,13 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+- [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
+  P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
+  in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
+  (necessary and sufficient; constant and two-type counterexamples: `softmax_derivative_noncancellation`)
+- [x] head scores (P43, `HeadScores`, `head_softmax_extremes`): causal weights P_k = P_j e^(s_k - s_j), so a row of score
+  range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
+- [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
@@ -148,6 +155,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
   radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
+- [x] norm backward (centred; differential-tested for LayerNorm): `Ops.layernormVjp` = centre ∘ rmsnormVjp(·, centre x)
+  is the VJP (`layer_norm_backward_adjoint`); exact mean(dx²), ≤ mean(u²)/R², a constant u gives dx = 0, and
+  ≥ (1 − c) mean(u²)/R² when u's share in span{1, centre x} is ≤ c (`layer_norm_backward`); at init
+  E ms(dx) = (1 − (1 + r(2 − r))/n) s²/R² (`layer_norm_backward_lower_init`)
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
@@ -753,11 +764,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   - `rule_model_attn_plain_adam_trained` (+ natural): the same with heads growing, where the per-head share condition
     `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
     (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
-    times the average share). By a hand argument, at Gaussian init these hold with N-independent constants only with
-    probability → 0 (maxima over H·T heads and keys grow like √(2 ln HT)), so this variant is close to vacuous as stated;
-    numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only logarithmically and no
-    exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule survives an adversarial
-    one-head concentration is open;
+    times the average share). At Gaussian init these hold with N-independent constants only with probability → 0 (score
+    maxima over H·T heads and keys grow like ln(HT), sums of products of Gaussians: P43), so this variant is close to
+    vacuous as stated. Numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only
+    logarithmically and no exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule
+    survives an adversarial one-head concentration is open;
   - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
   - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
     with Θ(1) vocabulary and T → ∞, ms(Z) is Θ(ms v), not ms v / T (`test_repeated_tokens_break_value_independence`),
@@ -2474,8 +2485,9 @@ growth", not as a long-training result.
   (`grown-map near identity`) from the residual transform; a two-amplitude recurrence (init maps' part feeding the grown
   maps' part) so `streamClaims_of_blocks` / `ngpt_sphere_bounds_blocks` cover a nonzero head / input prop part (they
   assume it zero; the engine's nGPT prop is depth^-1/2); derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from the strict
-  run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which sum
-  grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond one step;
+  run's `GROWN_RESPONSE` require (it is re-decided there); hyper_residual now checks it (its nonexpansive-transport
+  Gronwall bound is not formalised); depth_push has no check (`grown response unchecked`: a uniform mixture compounds
+  as L^(a - 1)); the propagated-channel policy for gradient histories beyond one step;
   attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The residual's near-identity
   row bounds the action by the incoming stream change, which the LP holds only as an upper bound: the row binds exactly
   in the evaluation pass, not in the LP. Validation only: the cross-layer coherence of grown-map propagation on a small
@@ -2627,8 +2639,6 @@ The map is done 2026-10-04 (`docs/formalization_map.md`, `tools/formalization_ma
 - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf` (fixed H,
   head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates` lemmas for
   `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
-- LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
-  `positivity.rms_norm_backward_lower_init`; positivity area);
 - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain network's own
   channels are unproved (needs a gain-norm op in `Rules/`);
 - `DEPTH_COHERENCE` is proved only for the gain-free sign-symmetric stacks (`prenorm_stream_init_part_one`);

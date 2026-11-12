@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
-                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -19,9 +19,17 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, St
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions, rescaled,
+                   same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
+
+
+def _grows_apart(grows, fixed) -> bool:
+    """Some axis grows the size ``grows`` while ``fixed`` stays fixed along it. Sizes only: a factor between the
+    contraction and the softmax (a scale, a per-head gain, a softcap) has entries on one scale exponent; their spread
+    across heads is what `HEAD_AVERAGED_SCORES` assumes."""
+    return any(power > 0 and fixed.get(axis) == 0 for axis, power in grows.powers)
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
@@ -44,34 +52,35 @@ class Attend(Primitive):
 
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
-        # a retained (head) axis grows at a fixed contracted size
-        heads = sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers)
+        # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
+        # the scores needs it
+        heads = sizes is not None and any(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
+        return self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
     @staticmethod
     def _score_sizes(op):
-        """(scores, contracted size, retained size) when the scores are a contraction behind a softmax, else None."""
-        from . import of as primitive_of
+        """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
         softmax = softmax_of(op.inputs[0])
         if softmax is None:
             return None
         scores = softmax.inputs[0]
-        contract = scores.producer
-        if contract is None or not primitive_of(contract).contracts_pairs:
+        contractions = pairwise_contractions(scores)
+        if not contractions:
             return None
-        return scores, total_size(contract.attrs["over"]), total_size(scores.dims)
+        return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
 
     def declared_regime_reads(self, op):
-        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        # covers only scores that are contractions behind a softmax; other score producers are not read
         sizes = self._score_sizes(op)
         if sizes is None:
             return ()
         scores, contracted, retained = sizes
-        if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
+        # the statement is needed if any contraction behind the scores needs it
+        if not any(_grows_apart(c, retained) for c in contracted):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
@@ -165,9 +174,12 @@ class Attend(Primitive):
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
-        # share), averaged over the keys
+        # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
+        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (findings 2026-11-08); weights
+        # of no derived logits are read at their own scale
         keys = op.attrs["keys"]
-        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys))
+        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
+                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True)
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

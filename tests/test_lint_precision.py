@@ -21,6 +21,7 @@ from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined, parameter_schedules
+from tests.cached import copied
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -484,7 +485,7 @@ def test_batch_statistics_need_declared_uses():
     g = batch_norm_graph(uses=Mono())
     d = derive_for(g, ADAM)
     (op,) = [op for op in g.ops if op.output.name == "nrm"]
-    with pytest.raises(ValueError, match="nrm: the gain's weight gradient sums B terms, fewer than the B seq"):
+    with pytest.raises(ValueError, match="nrm: the weight gradient sums B hard terms, fewer than the B seq batch / position slots"):
         op_errors(d, op, BF16, "nearest")
 
 
@@ -525,6 +526,11 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert [f.params for f in of_kind(found, "stagnation")] == [("W_h1",)]     # width is still checked
 
 
+@copied
+def _moe_derivation():
+    return derive_for(moe_block(), ADAM)
+
+
 def test_piecewise_moe_scales_read_each_axis():
     """An MoE block (Adam): W_gate's backward is experts^(-1/2) min(granularity^(-1/2) n^(-1/2), n^-1); along one axis
     alone a min takes its smallest power: experts -1/2, granularity min(-1/2, 0) = -1/2, width min(-1/2, -1) = -1, so
@@ -532,7 +538,8 @@ def test_piecewise_moe_scales_read_each_axis():
     min(-1, -1) = -1, not -3/2 (2^30). W_down's step / weight ratio min(1, granularity^(1/2) n^(-1/2)) shrinks along
     width (-1/2) but not granularity (min(0, 1/2) = 0) nor both together (min(0, 0)): it stalls along width only, and
     no piecewise row is left unchecked."""
-    found = lint(moe_block(), ADAM, precision=Precision(BF16, FP16))
+    derivation = _moe_derivation()
+    found = lint(derivation.graph, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
     (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
     assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
                             "underflow along experts, granularity, width; along granularity and width together (power "
@@ -551,7 +558,9 @@ def test_piecewise_rounding_reads_each_axis():
     min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), read per axis: width min(1/2, 1) > 0
     grows, granularity min(max(0, -1/2), max(0, -1)) = 0, tokens min(0, 1) = 0 and batch min(0, -1) < 0 do not. It
     is a rounding finding with no crossing size, not an unchecked piecewise row."""
-    found = lint(moe_block(), ADAM, training=WEAK, precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
+    derivation = _moe_derivation()
+    found = lint(derivation.graph, ADAM, derivation=derivation, training=WEAK,
+                 precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
     (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
     assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), "
                             "growing along width")

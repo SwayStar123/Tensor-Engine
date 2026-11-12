@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
+from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
@@ -79,8 +80,9 @@ def free(axes: Iterable[str]):
     slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
     from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
     as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here: a
-    free pass runs only the rule language's primitive rules (`rules._certified`), and the modules it runs make no such
-    read but the reviewed ones (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
+    free pass runs only the rule language's primitive rules (every kind's forward and delta are its rule set's,
+    checked as `primitives.PRIMITIVES` is built), and the modules it runs make no such read but the reviewed ones
+    (`tests/test_stream_sweeps.py`, `UNGUARDED_FORM_READS`)."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
     with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
@@ -283,8 +285,7 @@ class Mono:
         if isinstance(other, Envelope):
             below = _violation(_groups(self), other.groups) is None
         else:
-            mine, theirs = dict(self._powers), dict(other._powers)
-            below = all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+            below = _powers_le(self._powers, other._powers)
         return _read(below, self, other) if _SWEPT.get() else below
 
     def strictly_below(self, other: "Mono") -> bool:
@@ -321,6 +322,16 @@ class Mono:
 
 ONE = Mono()
 _POWERS = attrgetter("_powers")
+
+
+def _powers_le(mine: tuple[tuple[str, Fraction], ...], theirs: tuple[tuple[str, Fraction], ...]) -> bool:
+    """Every axis's power in ``mine`` at most its power in ``theirs`` (absent: 0), compared as integer cross products."""
+    rest = dict(theirs)
+    for a, p in mine:
+        q = rest.pop(a, ZERO)
+        if p.numerator * q.denominator > q.numerator * p.denominator:
+            return False
+    return all(q.numerator >= 0 for q in rest.values())
 
 
 @lru_cache(maxsize=1 << 16)            # pure in the power lists (raw: unguarded keys) and the sign
@@ -517,6 +528,16 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
+def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
+    """A ray on which ``x`` vanishes while ``count`` grows (None: none): the max of mins vanishes where a monomial of
+    every group does."""
+    rays = (_positive_ray((count, *(-m for m in picks))) for picks in product(*_groups(x)))
+    ray = next((ray for ray in rays if ray is not None), None)
+    if _SWEPT.get():
+        _read(ray is None, x, count, by_difference=False)
+    return None if ray is None else dict(ray)
+
+
 def without_axes(x: Scale, prefix: str) -> Scale:
     """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
     swept axes not so named."""
@@ -554,14 +575,21 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m._powers for m in g]))
 
 
-# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
+# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
+# block's scale is a map over every state above a floor at once, with more pieces than any one state: a tractability
+# budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free pass, 4 and 7 in each state; not
+# derived).
 MAX_MONOMIALS = 32
 
 
 def normal(groups) -> Scale:
-    """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
+    """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
+    Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
-    result = _reduced(groups)
+    result, size = _reduced(groups)
+    limit = MAX_MONOMIALS * (4 if _FREE.get() else 1)
+    if size > limit:
+        raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
         _unswept(groups)
     return result
@@ -578,16 +606,14 @@ def _unswept(groups) -> None:
 
 @_exact
 @lru_cache(maxsize=1 << 16)
-def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
+def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
+    """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
     groups = _sorted(groups)
     singles = [g[0] for g in groups if len(g) == 1]
     groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
     result = _normal_form(groups)
-    reduced_size = sum(map(len, _groups(result)))
-    if reduced_size > MAX_MONOMIALS:
-        raise ScaleTooComplex(f"a reduced scale of {reduced_size} monomials (more than {MAX_MONOMIALS})")
-    return result
+    return result, sum(map(len, _groups(result)))
 
 
 @lru_cache(maxsize=1 << 16)

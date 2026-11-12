@@ -1,13 +1,15 @@
 """Typed assumptions: strings are coerced to enums / fractions, unknown values raise, and every coerced field
 equals and serialises as the string it replaces."""
+from dataclasses import replace
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -119,18 +121,34 @@ def test_propagation_shares_default_to_the_whole_change_built():
         Assumptions(propagation="independent")
 
 
-def _inventory_stateds():
-    """Every `Stated` held by a module constant, and those the small grid derivations and their rules state."""
+def _held(value):
+    """The `Stated`s ``value`` holds: itself, or the members of a tuple of them."""
+    return [value] if isinstance(value, Stated) else \
+        [v for v in value if isinstance(v, Stated)] if isinstance(value, tuple) else []
+
+
+def _held_stateds():
+    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple)."""
     import importlib
+    import inspect
     import pkgutil
 
     import tensor_engine
+    modules = [importlib.import_module(info.name) for info in pkgutil.walk_packages(tensor_engine.__path__,
+                                                                                     "tensor_engine.")]
+    found = [s for module in modules for value in vars(module).values() for s in _held(value)]
+    found += [s for module in modules for cls in vars(module).values() if inspect.isclass(cls)
+              for value in vars(cls).values() for s in _held(value)]
+    return list(dict.fromkeys(found))
+
+
+def _inventory_stateds():
+    """The held `Stated`s and the instances the small grid derivations and their rules state; a dynamic family (built
+    by a function) only where those reach it."""
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
-    found = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
-             if not info.name.startswith("tensor_engine.claims")
-             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    found = _held_stateds()
     for graph in ("mlp2_relu", "attn_plain"):
         for optimizer in OPTIMIZERS.values():
             d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
@@ -139,21 +157,103 @@ def _inventory_stateds():
     return list(dict.fromkeys(found))
 
 
-def test_stated_evidence_names_registered_claims_and_validate_checks():
-    import inspect
-
-    from tensor_engine import validate
-    from tensor_engine.claims import CLAIMS
+def test_stated_evidence_of_every_held_and_exercised_assumption_validates():
+    from tensor_engine.primitives.norm import Norm
 
     stateds = _inventory_stateds()
-    assert stateds
+    assert set(Norm.assumes) <= set(stateds)        # held by a class only ("bounded radial share")
     for s in stateds:
-        assert set(s.proved) <= CLAIMS.keys(), s.name
-        assert not s.check or inspect.getmodule(getattr(validate, s.check, None)) is validate, s.name
-        assert not (s.irreducible and (s.proved or s.check)), s.name
+        assert s.rung in Rung, s.name
 
 
-@pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
-def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
-    with pytest.raises(ValueError, match="irreducible"):
-        Stated("s", "statement", irreducible="a fact about the data", **evidence)
+def test_no_held_assumption_carries_an_irreducible_mark():
+    held = _held_stateds()
+    assert held
+    assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
+
+
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
+def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
+    marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
+    with pytest.raises(ValueError, match="one kind of evidence"):
+        replace(marked, **evidence)
+
+
+def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models():
+    from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw, Rung
+
+    laws, independence = DataLaw.from_counts(tokens=(3, 1), targets=(3, 1)).statements()
+    assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
+    assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
+    default, _ = DataLaw().statements()
+    assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared
+
+
+def test_a_target_law_filled_in_from_the_token_counts_is_not_declared():
+    from tensor_engine.assumptions import DataLaw, Rung
+    law = DataLaw.from_counts(tokens=(3, 1))
+    assert law.targets == law.tokens                    # filled in, not given
+    assert law.statements()[0].rung is not Rung.IRREDUCIBLE
+
+
+def test_negative_control_an_undeclared_target_law_is_stated():
+    from tensor_engine.assumptions import DataLaw, Rung
+    assert DataLaw(tokens=(0.75, 0.25)).statements()[0].rung is Rung.STATED
+    assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE
+
+
+FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
+# P42 open §1 (pro_answers_open/P42.md): the hypotheses and quantifiers of the sharp first-step threshold
+SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
+                          "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
+                          "beta <= 0 is not covered", "e_2 = 146")
+# P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
+SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
+                      "equicorrelated tokens", "rho = 1/2", "eta = 1/100",
+                      "K_eff / keys -> 0", "rank <= width", "|l'(0)| <= 1 and a common Lipschitz constant L on l'",
+                      "squared targets equal to 1", "0 < delta <= 1", "deterministic limit", "in probability")
+# the hypotheses SPREAD_ATTENTION's readings and its trained persistence rest on (P42 open, P49)
+SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded independently of the scaling axes",
+                     "noncancelling", "realizable normalised Grams (PSD, unit diagonal, rank <= width)",
+                     "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread",
+                     "eps > 0 fixed independently of the scaling axes", "sharpness learned through q.k is not covered",
+                     "ordinary attention", "frozen tokens", "simultaneous plain SGD", "fixed rate exponent", "fixed T",
+                     "are sufficient", "not necessary: identical tokens")
+# P42 open §3: the per-entry derivative reading's premise, and the aggregate one K_eff gives (test_spread_attention.py
+# executes the counterexample)
+DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",
+                      "p_1 = keys^-1/2, the rest uniform")
+# P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
+SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
+                           "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
+                           "frozen tokens", "canonical-rate SGD")
+
+
+def _findings_entry(title_start):
+    entries = [entry for entry in FINDINGS_LOG.read_text(encoding="utf-8").split("\n## ") if entry.startswith(title_start)]
+    assert len(entries) == 1, title_start
+    return " ".join(entries[0].split())
+
+
+@pytest.mark.parametrize("stated, entry, scope", [
+    (None, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
+    (None, "2026-11-10 — Trained attention at the critical keys rate", SPREAD_ALL_T_SCOPE),
+    (None, "2026-11-10 — Spread attention's derivative", DERIVATIVE_PREMISE),
+    (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
+def test_pro_results_keep_their_source_scope(stated, entry, scope):
+    """The findings entry (and the assumption, where it quotes the result) name each hypothesis and regime of the
+    source result. It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the
+    review cover."""
+    found = _findings_entry(entry)
+    assert [s for s in scope if s not in found] == []
+    if stated is not None:
+        assert [s for s in scope if s not in " ".join(stated.statement.split())] == []
+
+
+def test_spread_attention_states_its_operative_hypotheses():
+    """The premise names the hypotheses a use rests on and cites, by title, the findings that hold the results."""
+    text = " ".join(SPREAD_ATTENTION.statement.split())
+    assert [s for s in SPREAD_HYPOTHESES if s not in text] == []
+    for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
+        assert f'"{title}' in text
+        _findings_entry(f"2026-11-10 — {title}")

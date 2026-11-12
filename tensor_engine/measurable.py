@@ -67,7 +67,7 @@ class Facts:
 
 def analyse(graph: Graph, init: dict | None = None) -> Facts:
     """The facts of every tensor at init (``init``: `derive`'s, default the enclosing `provenance.memoized`'s)."""
-    return provenance.cached("measurable", graph, init, lambda given: _analyse(graph, given))
+    return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
 def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:

@@ -78,6 +78,7 @@ class Pool(Primitive):
         return links
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
+    normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
 
@@ -95,7 +96,8 @@ class Pool(Primitive):
         return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
+        return super().stated(op, assumptions) + (
+            () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -189,9 +191,13 @@ class Pool(Primitive):
 
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
-        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent)
+        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent). Values and
+        # logits of one input meet across the block through its Gram: softmax(z) v ~ mean(v) + Cov_j(z_j, v_j), whose
+        # covariance is Theta(1) for Theta(1) logits (exact for jointly Gaussian ones), read coherent; logits
+        # shrinking as the block grows leave it an upper bound (an issue)
         size = op.attrs["block"].size
-        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size))
+        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
+                          logits=op.inputs[1], across_moment=True)
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):

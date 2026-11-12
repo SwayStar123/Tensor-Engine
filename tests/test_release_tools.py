@@ -1179,6 +1179,22 @@ def _stage2_fixture(root):
     _passing_parity(root)
 
 
+@pytest.fixture(scope="module")
+def planted(tmp_path_factory):
+    """``planted(root, build)``: copies the run tree ``build`` writes, built once per module and protocol (a test may
+    patch `sweep.PROTOCOL`, which the build reads), into ``root``."""
+    built = {}
+
+    def copy_into(root, build):
+        key = build, json.dumps(sweep.PROTOCOL, sort_keys=True, default=repr)
+        if key not in built:
+            built[key] = tmp_path_factory.mktemp(build.__name__)
+            build(built[key])
+        shutil.copytree(built[key], root, dirs_exist_ok=True)
+
+    return copy_into
+
+
 def _passing_parity(root):
     (parity,) = sweep.generate("small", "T", "parity", root / "runs")
     _write_run(
@@ -1201,33 +1217,38 @@ def _counts(root):
     return sweep.seed_counts("small", root / "runs")
 
 
-def _rewrite_target(root, label, seed, **fields):
-    """Overwrite one target run per architecture (where it exists); tuned SP's are the seeds at its best seed-1 grid
-    point."""
+def _rewrite_targets(root, label, fields):
+    """Overwrite the target runs of the seeds in ``fields`` ({seed ≥ 2: fields}) per architecture (where they exist);
+    tuned SP's are the seeds at its best seed-1 grid point, which no rewrite moves, so the runs are read once."""
+    assert 1 not in fields    # seed 1 sets the target
+    runs = [row for row in analyze.load_runs(root) if row["stage"] == "T"]
     for arch in ("llama", "deepseek"):
-        rows = [row for row in analyze.load_runs(root) if row["stage"] == "T" and row["arch"] == arch]
-        arm = [row for row in rows if analyze.target_arm(row) == label]
+        arm = [row for row in runs if row["arch"] == arch and analyze.target_arm(row) == label]
         if label == "tuned sp":
             arm = analyze.best_point(arm)
-        for row in [row for row in arm if row["seed"] == seed]:
+        for row in [row for row in arm if row["seed"] in fields]:
             path = row["path"] / "final.json"
-            path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+            path.write_text(json.dumps({**json.loads(path.read_text()), **fields[row["seed"]]}))
+
+
+def _rewrite_target(root, label, seed, **fields):
+    _rewrite_targets(root, label, {seed: fields})
 
 
 def _rewrite_arm(root, label, loss):
     """Every compared seed (2..n + 1) of one target arm: test loss ``loss(seed)``."""
-    for seed in range(2, max(_counts(root).values()) + 2):
-        _rewrite_target(root, label, seed, test_loss=loss(seed))
+    seeds = range(2, max(_counts(root).values()) + 2)
+    _rewrite_targets(root, label, {seed: {"test_loss": loss(seed)} for seed in seeds})
 
 
 DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}    # as train.py writes it
 
 
-def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
+def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, planted):
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
         "MISSING"
     ] * 5
-    _stage2_fixture(tmp_path)
+    planted(tmp_path, _stage2_fixture)
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
         "PASS", "PASS", "PASS", "PASS", "MISSING"
     ]
@@ -1266,8 +1287,8 @@ def _delta(root):
     return min(analyze.arch_tolerance(rows, arch) for arch in ("llama", "deepseek"))
 
 
-def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived_count(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived_count(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     for arch, count in _counts(tmp_path).items():
         rows = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == arch]
         assert sorted(analyze.target_arm(row) for row in rows) == sorted(
@@ -1290,16 +1311,15 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
         assert f"{arch} Engine vs tuned SP, seeds 2..{count + 1}: gap -1" in summary
 
 
-def test_gate_2_3_fails_when_tuned_sp_diverged_at_all_but_one_target_seed(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_3_fails_when_tuned_sp_diverged_at_all_but_one_target_seed(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
-    for seed in range(2, max(_counts(tmp_path).values()) + 1):
-        _rewrite_target(tmp_path, "tuned sp", seed, **DIVERGED)
+    _rewrite_targets(tmp_path, "tuned sp", dict.fromkeys(range(2, max(_counts(tmp_path).values()) + 1), DIVERGED))
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"
 
 
-def test_a_duplicate_target_seed_fails_gates_2_3_and_2_4_with_the_message_instead_of_crashing_collect(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_a_duplicate_target_seed_fails_gates_2_3_and_2_4_with_the_message_instead_of_crashing_collect(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     shape = {"stage": "T", "arch": "llama", "arm": "engine", "seed": 2, "engine_hold_betas": False}
     original = json.loads((_run_dir(tmp_path, **shape) / "final.json").read_text())
     copy = tmp_path / "runs" / "duplicate"
@@ -1309,8 +1329,8 @@ def test_a_duplicate_target_seed_fails_gates_2_3_and_2_4_with_the_message_instea
     assert "seed 2 has two runs" in (collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
-def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     delta = _delta(tmp_path)
     _rewrite_arm(tmp_path, "engine", _sp)
     _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - delta / 2)    # better by less than Δ
@@ -1328,23 +1348,23 @@ def test_gate_2_4_flags_a_control_better_than_the_engine_by_delta(tmp_path):
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
 
 
-def test_gate_2_4_drops_the_seeds_where_only_the_control_diverged(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_4_drops_the_seeds_where_only_the_control_diverged(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     delta = _delta(tmp_path)
     _rewrite_arm(tmp_path, "engine", _sp)
     _rewrite_arm(tmp_path, "beta control", lambda seed: _sp(seed) - 2 * delta)
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
     _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # that seed is dropped: the others still flag the control
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
-    for seed in range(2, max(_counts(tmp_path).values()) + 1):
-        _rewrite_target(tmp_path, "beta control", seed, **DIVERGED)    # diverged at all but one seed: no test is possible
+    # diverged at all but one seed: no test is possible
+    _rewrite_targets(tmp_path, "beta control", dict.fromkeys(range(2, max(_counts(tmp_path).values()) + 1), DIVERGED))
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert "reference diverged at seeds" in summary and "fewer than 2 finite pairs" in summary
 
 
-def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     count = _counts(tmp_path)["llama"]
     shape = {"stage": "T", "arch": "llama", "seed": count + 1, "engine_hold_betas": True}
     control = _run_dir(tmp_path, **shape, arm="engine") / "final.json"
@@ -1358,8 +1378,8 @@ def test_gates_2_3_and_2_4_wait_for_every_seed_of_each_compared_arm(tmp_path):
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]
 
 
-def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_is_undetermined(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_is_undetermined(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["PASS", "PASS"]
     _set_val_loss(    # no seed spread at P's llama curves: no count
         tmp_path,
@@ -1382,8 +1402,8 @@ def test_gates_2_3_and_2_4_fail_naming_the_reason_when_delta_or_the_seed_count_i
         sweep.generate("small", "T", "target", tmp_path / "runs")    # and no target phase
 
 
-def test_gates_2_3_and_2_4_wait_for_the_p_runs_of_delta_and_the_seed_count(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gates_2_3_and_2_4_wait_for_the_p_runs_of_delta_and_the_seed_count(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["PASS", "PASS"]
     anchor = analyze.best_lr([row for row in analyze.load_runs(tmp_path)
                               if row["stage"] == "P" and row["arch"] == "llama" and row["arm"] == "sp"])
@@ -1400,8 +1420,8 @@ def test_gates_2_3_and_2_4_wait_for_the_p_runs_of_delta_and_the_seed_count(tmp_p
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in (3, 4)] == ["MISSING", "MISSING"]
 
 
-def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     for row in analyze.load_runs(tmp_path):
         if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1:
             path = row["path"] / "final.json"
@@ -1409,8 +1429,8 @@ def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_pa
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # no baseline: not a traceback, not a vacuous pass
 
 
-def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     grid = sorted(
         (row for row in analyze.load_runs(tmp_path)
          if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1),
@@ -1435,8 +1455,8 @@ def _set_val_loss(root, selects, loss):
             path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": loss(row)}))
 
 
-def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path):
-    _synthetic_small_run(tmp_path)
+def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path, planted):
+    planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _gate_status("2", tmp_path, "2.5") == "PASS"
     _set_val_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
@@ -1447,8 +1467,8 @@ def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path):
     assert _gate_status("2", tmp_path, "2.5") == "FAIL"
 
 
-def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_path):
-    _synthetic_small_run(tmp_path)
+def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_path, planted):
+    planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _gate_status("2", tmp_path, "2.5") == "PASS"
     def loss(row):    # seed 1: best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 are good only at that edge
@@ -1464,8 +1484,8 @@ def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_pat
     assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # the seed-1 anchor is interior, the averaged minimum is the edge
 
 
-def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     count = _counts(tmp_path)["llama"]
     _rewrite_arm(tmp_path, "engine", lambda seed: 0.5)
     _rewrite_arm(tmp_path, "tuned sp", lambda seed: 3.0 + seed / 10)
@@ -1506,8 +1526,8 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
         save(stage, phase)
 
 
-def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path):
-    _synthetic_small_run(tmp_path)
+def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path, planted):
+    planted(tmp_path, _synthetic_small_run)
     runs = tmp_path / "runs"
     xglobal = sweep.generate("small", "X", "xglobal", runs)
     assert {c["gauge"] for c in xglobal} == {"unit"}
@@ -1564,9 +1584,9 @@ def _anchored_statuses(root):
     return statuses[1:]
 
 
-def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch):
+def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch, planted):
     monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # few enough seeds for the fixture's noise to move a mean
-    _synthetic_small_run(tmp_path)
+    planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
     assert _anchored_statuses(tmp_path) == ["PASS"] * 4
@@ -1675,24 +1695,23 @@ def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(t
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] == 1 and row["log2_lr"] == -7.5, lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
+    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
-def test_gate_21_refuses_a_compared_seeds_divergence_inside_seed_1s_block(tmp_path):
-    """A compared seed diverging anywhere in seed 1's block, even at the top lr far from the optimum -8, leaves the arm
-    undetermined: the gate fails naming the run, even while other runs of the arm are missing."""
+def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missing(tmp_path):
+    """A compared seed diverging in seed 1's block, at the top lr far from the optimum -8, is a missing loss: that width
+    is read by certified signs where a test reads it, which still pass this fixture's clean curves (the summary says
+    so); a missing run elsewhere leaves the arm pending."""
     _stage2_fixture(tmp_path)
     _set_val_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None)
-    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: undetermined: compared runs (lr, seed) [(-6.5, 2)] diverged inside seed 1's block" in (
-        collect.collect("2", tmp_path) / "summary.md").read_text()
-    for missing in ({"width": 256, "seed": 3, "log2_lr": -8.0}, {"width": 512, "seed": 3, "log2_lr": -8.0},
-                    {"width": 1024, "seed": 1, "log2_lr": -8.0}):    # a known divergence fails whatever else is missing
-        (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", **missing) / "final.json").unlink()
-        assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    assert "llama engine: slope" in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
+    assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
+    (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
 
 
 def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):
@@ -1701,7 +1720,7 @@ def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_inter
     _set_val_loss(tmp_path, lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                   and row["width"] == 512 and row["seed"] > 1, lambda row: 1 - row["log2_lr"] / 100)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
+    assert "llama engine W d512: the seed-mean curve's interpolant has no interior minimum" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
@@ -1854,8 +1873,8 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
 
 
-def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(tmp_path):
-    _synthetic_small_run(tmp_path)
+def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(tmp_path, planted):
+    planted(tmp_path, _synthetic_small_run)
     target = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=2, transfer_source="", engine_hold_betas=False)
     shutil.copytree(target, tmp_path / "runs" / "duplicate-target")
     own = _run_dir(tmp_path, stage="X", arch="deepseek", gauge="mup", transfer_source="own", seed=2)
@@ -1867,8 +1886,8 @@ def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(
     assert "mup own: seed 2 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
 
 
-def test_missing_p_runs_print_pending_not_undetermined(tmp_path):
-    _stage2_fixture(tmp_path)
+def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):
+    planted(tmp_path, _stage2_fixture)
     shutil.rmtree(_run_dir(tmp_path, stage="P", arch="llama", arm="engine", seed=1, log2_lr=sweep.PROTOCOL["centres"]["llama"]["engine"] - 1.0))
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     assert "- llama: pending: llama has no tolerance yet" in (tmp_path / "analysis" / "small" / "gates.md").read_text()

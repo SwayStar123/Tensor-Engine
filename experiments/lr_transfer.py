@@ -188,7 +188,7 @@ def main():
     lrs = [2.0 ** float(e) for e in args.log2_lrs.split(",")]
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
     derivation = derive_for(traced.graph, ADAM)
-    assert not derivation.issues, derivation.issues
+    assert not derivation.unresolved, derivation.unresolved
     rules = parameterize(derivation, ADAM)
     scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)
     if args.scale_op is None:

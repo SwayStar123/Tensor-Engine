@@ -40,7 +40,7 @@ from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORT
                                          spectrum_status)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
@@ -149,8 +149,10 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups:      # no flat-spectrum assumption at rank one
+        # an auto reading of rank one derives it from the declared counts; an explicit rank one declares it
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
-        assert own == list(b.param_stated[name]), name
+        declared = [x for x in b.param_stated[name] if x != RANK_ONE_GRADIENT]
+        assert own == declared and RANK_ONE_GRADIENT not in own, name
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
         for op in graph().ops:
@@ -508,7 +510,7 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
         assert counted.transform.memory_class == "slow"
         with pytest.raises(ValueError, match="counts a rank R under slow memory"):
-            parameterize(derive_for(graph, counted), counted, training=TrainingScale())
+            parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
     full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())
     # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read

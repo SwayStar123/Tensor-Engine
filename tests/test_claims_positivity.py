@@ -257,11 +257,12 @@ def rule_keys(ops) -> dict:
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         if id(graph) not in resolved:
-            with memoized({}):      # one provenance sweep per graph
-                resolved[id(graph)] = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
-        assumptions = list(resolved[id(graph)])
+            with memoized({}):      # one provenance sweep per graph (kept alive for its id)
+                resolved[id(graph)] = graph, [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        assumptions = list(resolved[id(graph)][1])
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        calls = set()                                   # variants that collapse to one call run once
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
@@ -271,6 +272,10 @@ def rule_keys(ops) -> dict:
                         p = rules.ParamScales(p.sigma, None, p.grown)
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
+                    call = (direction, channel, sign, present, a_call, p)
+                    if call in calls:
+                        continue
+                    calls.add(call)
                     for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
@@ -306,10 +311,10 @@ def _tied_attnres() -> Graph:
     return g
 
 
-def _l2_gained() -> Graph:
+def _norm_readout(kind: str, gain: bool = True) -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
-    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), "l2", kind="l2")
+    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), kind, gain=gain, kind=kind)
     g.loss(g.linear(h, g.dim("out"), "Wout"))
     return g
 
@@ -320,7 +325,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural,
+          lambda: _norm_readout("l2"), lambda: _norm_readout("layer"), lambda: _norm_readout("layer", gain=False),
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
@@ -780,7 +786,10 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
         assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
-    elif how == "lower":
+    elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
+        detail, _, given = detail.partition(" given ")
+        assert (how == "conditional") == bool(given), detail
+        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
@@ -796,7 +805,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
 def test_attains_counts_add_up():
     counts = positivity.attains_counts()
     assert sum(counts.values()) == len(ATTAINS)
-    assert counts["exact"] > 0 and counts["lower"] > 0 and counts["upper_only"] > 0
+    assert all(counts[kind] > 0 for kind in ATTAIN_KINDS)
 
 
 def test_known_cancellation_cases_are_upper_only():
@@ -815,8 +824,10 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
-    # norm backward: attained at init only; the at-init claim states it (training: radial cancellation)
-    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == ("lower", "rms_norm_backward_lower_init")
+    # norm backward: the at-init claim needs an uncorrelated cotangent, which no graph check establishes (a radial one
+    # cancels): attained only under the stated share
+    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
+        "conditional", "rms_norm_backward_lower_init given bounded radial share")
 
 
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------

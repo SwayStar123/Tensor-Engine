@@ -23,12 +23,12 @@ variable {A : Finset String} {r : String → ℝ}
 /-! ### node hypotheses from the claims, given the model's side conditions -/
 
 theorem nodeHyp_norm {op : OpInfo} {i : Nat} {σ μ gr : Exp} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
+    {qy : ChangeQ} (hk : op.kind = "norm") (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
     (hx : Lower A r (q i).1 xe) (hc : NormClaims A r (q i) qy σ μ) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.normRms hk hl hg h0.1 K hF) rfl,
-    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
+    DeltaHyp.normRms hk hzg hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {o k ag : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
@@ -84,7 +84,8 @@ theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run 
     `Rules/Examples.lean`, solve's network by the differential test), at every tensor: the second moment at init
     and the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of the
     axes (width, seq) for the exponents e the engine derives (the attention weights seq^-1, the attention output
-    and the residual branch seq^-1/2 at init, the logits width^-1/2; every change O(1), the weights' seq^-1).
+    and the residual branch O(1) at init: q, k and v of one input, read coherent; the logits width^-1/2; every
+    change O(1), the weights' seq^-1).
     Given only the claims on the real quantities at each op, the input's scale, and (for the norms' inputs: the
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
@@ -101,7 +102,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
     (hscores : ContractClaims A r (q 3) (q 4) (q 6) one one one)
     (hprobs : SoftmaxClaims A r (q 6) (q 7) (Attn.seq 1))
-    (hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1))
+    (hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1))
     (hmerge : ReshapeClaims A r (q 8) (q 9))
     (hW_o : LinearInitClaims A r (q 9) (q 10) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
@@ -180,7 +181,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (Attn.ops[1]'(by decide)).op) (ctx := (Attn.ops[1]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
+        (gr := one) rfl rfl (by decide) rfl (hL 1 (by decide) rfl) hln
     | 2, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[2]'(by decide)).op) (ctx := (Attn.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -221,7 +222,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (p := none) rfl hres
     | 11, _ =>
       exact nodeHyp_norm (op := (Attn.ops[11]'(by decide)).op) (ctx := (Attn.ops[11]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
+        (gr := one) rfl rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
     | 12, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[12]'(by decide)).op) (ctx := (Attn.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

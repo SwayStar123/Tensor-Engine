@@ -32,7 +32,7 @@ from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
@@ -47,6 +47,7 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS
+from tests.cached import copied
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -835,6 +836,11 @@ def test_declared_sums_by_hand(case):
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
 
 
+@copied
+def _hyper_findings():
+    return lint(hyper_graph(), ADAM, precision=Precision(BF16, BF16, BF16))
+
+
 def test_sinkhorn_backward_sums_are_undeclared():
     """Sinkhorn's backward normalisation sums cancel beyond independent terms (the cotangent tends to one the diagonal
     scalings annihilate): measured here, the ratio |sum| / rms(term) of the earlier steps falls far below the
@@ -852,7 +858,7 @@ def test_sinkhorn_backward_sums_are_undeclared():
         ratios.append(float(terms.sum(dim).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
         g, = torch.autograd.grad(y, x, g)
     assert ratios[0] == pytest.approx(n ** 0.5, rel=0.1) and ratios[-1] < 0.05 * n ** 0.5
-    found = lint(hyper_graph(), ADAM, precision=Precision(BF16, BF16, BF16))
+    found = _hyper_findings()
     # named by the nearest scaling parameter (`findings.nearest_params`: past the bias S_res)
     assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("W_res",)]
 
@@ -868,13 +874,18 @@ def _rms_vjp(g, h):
     return (g - h * (g * h).mean(-1, keepdim=True) / ms) / ms.sqrt()
 
 
+@copied
+def _derived_stream(alpha):
+    graph = normalised(alpha)
+    return graph, derive(graph)
+
+
 def _stream_recursions(alpha, ratio, seed, dtype=None):
     """The normalised stream's recursions over its blocks, from the recorded writes b_l: forward x_(l+1) = N(x_l +
     c (b_l - x_l)) and backward g_l = (1 - c) N_l^T g_(l+1) + beta_l (beta_l: the branch path's part of x_l's
     gradient), each accumulator (not the stored stream) rounded to ``dtype`` (None: exact). Returns (forward,
     backward, shipped forward, shipped backward, c, the stream over a write)."""
-    graph = normalised(alpha)
-    d = derive(graph)
+    graph, d = _derived_stream(alpha)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, ADAM),
                        Shape({"in": 16, "d_model": 32, "d_ff": 32, "out": 8}, {"width": 1.0, "depth": ratio},
@@ -962,7 +973,7 @@ def test_normalised_stream_depth_sums(alpha):
 def test_fixed_length_sums_give_no_finding():
     """A sum over a fixed number of terms (streams, taps) has no growing K: lint reports no accumulation for it, and
     round to nearest's swamping says why it has no base value."""
-    found = lint(hyper_graph(), ADAM, precision=Precision(BF16, BF16, BF16))
+    found = _hyper_findings()
     assert not [f for f in found if f.kind == "accumulation"
                 and f.reason.startswith(("streams ", "stream gradient ", "branch gradient "))]
     (window,) = [e for e in accumulation_errors(derive(shortconv_graph()), BF16, "nearest") if e.sum.what == "window"]
@@ -1000,6 +1011,20 @@ def test_inconsistent_positions_raise():
     g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"))
     with pytest.raises(ValueError, match="exceeds the hard use count"):
         accumulation_errors(derive(g), BF16, "nearest")
+
+
+def test_a_linear_use_reads_its_own_output_gradient():
+    """A detached parameter gets no gradient, yet its use's input-gradient gain reads the use's own output gradient."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
+    y.producer.attrs["parameter_detached"] = True
+    g.loss(g.linear(y, d, "W_out"))
+    d = derive_for(g, ADAM)
+    assert d.params["W"].mu is None and d.grad["W"] is not None
+    op = next(op for op in d.graph.ops if op.output.name == "W")
+    (gain,) = [s.gain for s in of(op).accumulations(op, d) if s.what == "input gradient"]
+    assert gain == d.grad[op.inputs[0].name] - d.grad["W"] - derived_factor(op, d) - d.scales["W"].trained
 
 
 def _per_sequence_lookups():

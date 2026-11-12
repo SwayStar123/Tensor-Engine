@@ -15,10 +15,11 @@ import torch.nn.functional as F
 from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine import init_law
-from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
                                        bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
@@ -539,7 +540,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
     after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
     assert before == after
-    assert any("Finite-size joint-gradient P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+    assert any("Finite-size joint-gradient covariance P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
 
     assert before.lr == Mono.of(width=-1)
 
@@ -1008,7 +1009,7 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["norm_kind"] == "layer"
     assert norm.attrs["eps"] == 2e-5
-    assert not derive(traced.graph).issues
+    assert not derive(traced.graph).unresolved
 
 
 # the packed q, k, v projection's three uses of 2 x 3 at the base: above a base width 8 reads "full", below one of
@@ -1035,7 +1036,9 @@ def test_multihead_attention_need_weights_false(batch_first, widths, packed):
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
                    axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
-    assert not derive(traced.graph).issues
+    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
+    assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
+        "attn_attended: attend reads attn_probs and attn_v_heads"]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
@@ -1626,7 +1629,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
         def __init__(self, width):
             super().__init__()
             self.proj = nn.Linear(width, width, bias=False)
-            self.alpha = nn.Parameter(torch.zeros(stored_shape))
+            self.alpha = nn.Parameter(torch.full(stored_shape, 0.1))     # a zero start is refused (test_norm_zero_gain)
 
         def forward(self, x):
             return x + self.alpha * self.proj(x)
@@ -1683,8 +1686,10 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         assert actual_gradient.shape == expected_gradient.shape
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
-    rules = parameterize(derive(traced.graph), ADAM)
-    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8, numeric_scales={}, base_betas=(0.9, 0.99)).load()
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
+                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99)).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1923,7 +1928,7 @@ def test_a_parameter_read_only_detached_by_the_loss_is_not_stepped():
 
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    assert derivation.unstepped == {"gain": (GRADIENT_CUT_PARAMETER,)}
+    assert derivation.unstepped == {"gain": ()}         # cut by structure alone: zero in any arithmetic
     assert derivation.params["gain"].mu is None and derivation.params["gain"].grad is None
     assert derivation.params["gain"].sigma is not None
 
@@ -3132,7 +3137,7 @@ def test_functional_rms_norm_accepts_a_constant_gain():
 
 def test_mlp_is_mup():
     _, d, r = rules_for(MLP, lambda m: (torch.randn(4, 32),), {"x": "BF"})
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     assert (r["fc1.weight"].init_std, r["fc1.weight"].lr) == (Mono(), Mono())
     assert (r["fc2.weight"].init_std, r["fc2.weight"].lr) == (n("-1/2"), n(-1))
     assert (r["head.weight"].init_std, r["head.weight"].lr) == (n(-1), n(-1))
@@ -3146,7 +3151,7 @@ def gpt_rules():
 
 def test_gpt_heads_scaling_is_mup():
     _, d, r = gpt_rules()
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     for name in ("h.0.c_attn.weight", "h.0.c_proj.weight", "h.1.c_fc.weight", "h.1.c_out.weight"):
         assert (r[name].init_std, r[name].lr, r[name].eps) == (n("-1/2"), n(-1), n(-1)), name
     for name in ("wte.weight", "wpe.weight"):
@@ -3205,7 +3210,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
     traced, derivation, rules = rules_for(build, images, {"x": "BCHW"})
     param = traced.graph.params["conv.weight"]
-    assert derivation.issues == [] and derivation.lazy() == {}
+    assert derivation.unresolved == [] and derivation.lazy() == {}
     assert (param.fan_in, param.fan_out) == (fan, fan)
     # Give every dimension its own axis to retain fixed factors in the fan properties.
     concrete = replace(param,
@@ -3378,7 +3383,7 @@ def vit_rules(build):
     """The traced ViT variant and its rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     d = derive(t.graph)
-    assert d.issues == []
+    assert d.unresolved == []
     return t, parameterize(d, ADAM)
 
 
@@ -3496,14 +3501,14 @@ def test_token_mixing_is_refused_with_a_clear_error():
 
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
-    assert d.issues == [] and d.factors["lm_head"] == n(-1)
+    assert d.unresolved == [] and d.factors["lm_head"] == n(-1)
     assert r["wte.weight"].lr == Mono() and r["wte.weight"].eps == n(-1)
 
 
 def test_tied_head_without_multiplier_uses_final_norm_instead():
     """No head multiplier in the code: the final LayerNorm's gain takes the 1/width role."""
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     assert r["ln_f.weight"].init_std == n(-1)
 
 
@@ -3538,7 +3543,7 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
     over s), every other parameter's the same."""
     def traced(scale):
         t, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2, attention_scale=scale(w)), TOKENS, {"idx": "BT"})
-        assert d.issues == [] and d.lazy() == {}
+        assert d.unresolved == [] and d.lazy() == {}
         (factor,) = {op.attrs["factor"] for op in t.graph.ops if op.kind == "contract"}
         return factor, t.graph, d, r
     sdpa, graph, d, r = traced(lambda w: None)
@@ -3579,7 +3584,8 @@ def test_init_is_reproducible_across_independent_traces():
         torch.manual_seed(0)
         t.init_(model, r, {"width": 256})
         inits.append(model.state_dict())
-        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
+                              premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                               base_betas=(0.9, 0.99)).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
@@ -3707,7 +3713,7 @@ def test_llama_with_fixed_gqa_ratio_is_mup():
     for K/V is a constant, below the engine's exponent resolution.)"""
     from tensor_engine.model_zoo.torch_models import Llama
     _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
+    assert d.unresolved == [] and d.lazy() == {}
     for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
         rule = r[f"blocks.0.{name}.weight"]
         assert (rule.init_std, rule.lr) == (n("-1/2"), n(-1)), name
@@ -3719,7 +3725,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from tensor_engine.model_zoo.torch_models import Llama
     _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
-    assert d.issues == []
+    assert d.unresolved == []
     assert all(read.what != "head-specific score part" for read in d.regimes())
     assert "aligned head change" not in {assumption.name for assumption in d.stated}
     for name in ("wk", "wv"):
@@ -3739,7 +3745,7 @@ def test_gpt_depth_from_plain_residual_code():
     """Plain x + f(x) residuals, stacks declared: the engine puts CompleteP's depth scaling on the
     branch output projections (init and lr x 1/L) instead of a branch multiplier the code lacks."""
     t, d, r = gpt_stacks()
-    assert d.issues == []
+    assert d.unresolved == []
     L = lambda p: Mono.of(depth=p)  # noqa: E731
     for name in ("h.0.c_proj.weight", "h.0.c_out.weight"):
         assert (r[name].init_std, r[name].lr) == (n("-1/2") + L(-1), n(-1) + L(-1)), name
@@ -4003,10 +4009,12 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
     rules = parameterize(d, ADAM, UnitInit())
-    assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+    assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
+                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99)).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
-        generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+        generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
+                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                  base_betas=(0.9, 0.99))
 
 
@@ -4019,7 +4027,8 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
-    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
+                         premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                          init_law="orthogonal", base_betas=(0.9, 0.99)).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
@@ -4184,7 +4193,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         coefficients = derive(traced.graph)
         assert coefficients.forward[ops["softmax"].output.name] == -expected_keys
         assert coefficients.grad[ops["contract"].output.name].get("window") == -expected_keys.get("window")
-        assert coefficients.forward[ops["attend"].output.name].get("window") == -expected_keys.get("window") / 2
+        values = ops["attend"].inputs[1].name      # keys and values of one memory meet across the window
+        assert coefficients.forward[ops["attend"].output.name] == coefficients.forward[values]
 
     configs = [{"width": 8, "query": 6, "key": 16},
                {"width": 16, "query": 12, "key": 32}]
@@ -4626,19 +4636,28 @@ class ProjectedCausal(nn.Module):
         self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
         self.head = nn.Linear(width, 5)
 
-    def forward(self, query, memory):
-        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
+    def forward(self, query, memory, values):
+        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(values), is_causal=True)
         return self.head(attended)
 
 
-def _projected_causal_model(query, key):
-    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys."""
+class SharedProjectedCausal(ProjectedCausal):
+    def forward(self, query, memory):
+        return super().forward(query, memory, memory)
+
+
+def _projected_causal_model(query, key, own_values=True):
+    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
+    input of their own; keys and values of one input meet across the keys, which the init moment carries through the
+    values' position correlation and the first-step constant does not read)."""
     from tensor_engine.torch_model import GraphModel, Shape
 
-    example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
-                         torch.randn(2, key * m.length, m.width))
-    traced = trace(ProjectedCausal, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={"query": "BTF", "memory": "BTF"})
+    def example(m):
+        inputs = (torch.randn(2, query * m.length, m.width), torch.randn(2, key * m.length, m.width))
+        return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
+    layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
+    traced = trace(ProjectedCausal if own_values else SharedProjectedCausal, example, widths=None,
+                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
@@ -4664,6 +4683,25 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
         if extent == keys:
             assert (delta.uses.within[unseen] == 0).all() and (delta.uses.within[:, unseen] == 0).all(), name
             assert not (np.diag(delta.uses.within)[~unseen] == 0).any(), name
+
+
+def test_projected_causal_constants_refuse_values_of_the_keys_input():
+    """The switch above: values of the keys' memory meet them across the keys. attend's init moment carries that through
+    the values' position correlation (`Dependence.across_moment`), so it predicts as for values of their own; the
+    first-step constant does not read it, so it refuses; values of an input of their own proceed."""
+    from tensor_engine.step_constants import step_constants
+
+    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.bias as "
+               "uncorrelated across positions at init, but both read 'memory': the products of their covariances "
+               "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
+               "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
+               "constant has no rule for correlated operands")
+    shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
+    attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
+    assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
+    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting)}$"):
+        step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+    assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -4893,7 +4931,7 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
         ops = [op for op in t.graph.ops if op.kind in ("act", "offset")]
         assert [op.kind for op in ops] == kinds and ops[-1].attrs["fn"] == "sin"
         d = derive(t.graph)
-        assert d.issues == [] and d.lazy() == {}
+        assert d.unresolved == [] and d.lazy() == {}
         r = parameterize(d, ADAM)
         assert all((r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) for k in reference), fn
     with pytest.raises(FrontendError, match="log"):
@@ -4935,7 +4973,7 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         assert [op.kind for op in ops] == kinds, fn
         assert all(op.inputs[1] is ops[0].inputs[0] for op in ops if op.kind == "mul"), fn
         d = derive(t.graph)
-        assert d.issues == [], fn
+        assert d.unresolved == [], fn
         exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
         assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
 
@@ -4962,7 +5000,7 @@ def test_exp_states_a_bounded_range_only_where_the_graph_bounds_its_input(fn, bo
     law."""
     t = trace(lambda w: Bounded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     d = derive(t.graph)
-    assert d.issues == []
+    assert d.unresolved == []
     exps = [op.output.name for op in t.graph.ops if op.kind == "act" and op.attrs["fn"] == "exp"]
     assert exps and _ranges(d) == {(bounded_input_range if bounded else subgaussian_input)(name, "exp", EXP_CLAIMS)
                                    for name in exps}
@@ -5026,7 +5064,7 @@ def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn,
     input); through a tanh the range is bounded whatever the data and no data premise is stated."""
     t = trace(lambda w: OnInput(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     d = derive(t.graph)
-    assert d.issues == []
+    assert d.unresolved == []
     (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
     premise = bounded_input_range(name, "exp", EXP_CLAIMS)
     assert _ranges(d) == ({premise, bounded_data("x")} if data else {premise})
@@ -5188,7 +5226,7 @@ def test_exp_of_a_linear_map_of_a_tanh_is_sub_gaussian_under_adam_and_sgd():
     (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
     for optimizer in (ADAM, SGD):
         d = derive_for(traced.graph, optimizer)
-        assert d.issues == [], optimizer
+        assert d.unresolved == [], optimizer
         assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS)}, optimizer
 
 
@@ -5591,7 +5629,7 @@ def test_constants_added_are_offsets_whatever_their_magnitude():
     assert offsets[0].attrs == {"value": 1e-6}
     assert offsets[1].attrs["table"] == "table"
     assert torch.isfinite(torch.tensor(offsets[1].attrs["table_value"])).all()
-    assert derive(t.graph).issues == []
+    assert derive(t.graph).unresolved == []
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(lambda w: AddsConstants(w, constant=lambda width: 1 / width), lambda m: (torch.randn(4, 32),),
               (32, 64), {"x": "BF"})
@@ -5845,7 +5883,7 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
 
     traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
     rule = rules["fc.weight"]
-    assert derivation.issues == []
+    assert derivation.unresolved == []
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
 
 
@@ -5861,7 +5899,7 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
     traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
     assert not any(op.kind == "scale" for op in traced.graph.ops)
     rule = rules["fc.weight"]
-    assert derivation.issues == []
+    assert derivation.unresolved == []
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1), n(-1))
 
 
@@ -5879,7 +5917,7 @@ def test_scalar_fusion_uses_the_complete_alias_closure(form):
             return (h * (32 / self.fc.out_features)) * (32 / self.fc.out_features)
 
     _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
-    assert derivation.issues == []
+    assert derivation.unresolved == []
     expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
     rule = rules["fc.weight"]
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == expected
@@ -6007,7 +6045,7 @@ def test_combined_position_and_feature_selection_checks(selector):
             return self.proj(x)[:, selector, :self.h]
 
     traced = trace(Selected, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
-    assert not derive(traced.graph).issues
+    assert not derive(traced.graph).unresolved
 
 
 @pytest.mark.parametrize("layout", ["BTTF", "BTFT"])
@@ -6076,7 +6114,7 @@ def test_functional_embedding_execution_options_check(padding_idx, scale_grad_by
 
     tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
     traced = trace(Lookup, lambda _m: (tokens,), (4, 8), {"tokens": "BT"})
-    assert not derive(traced.graph).issues
+    assert not derive(traced.graph).unresolved
 
 
 @pytest.mark.parametrize("kind", ["linear_weight", "linear_bias", "embedding_weight", "layer_norm_bias"])
@@ -6585,7 +6623,7 @@ def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
     assert exported.stack_members == symbolic.stack_members
     assert exported.aliases
     assert exported.stacks == {"blocks": "depth"}
-    assert not derive(exported.graph).issues
+    assert not derive(exported.graph).unresolved
     for use_export, traced in ((False, symbolic), (True, exported)):
         for depth in (2, 3):
             model = TinyGPT(8, depth)
@@ -6612,7 +6650,7 @@ def test_torchvision_vision_transformer_width_depth_corpus():
                    axes={"width": (8, 16), "depth": (1, 2)})
     assert traced.stacks
     assert traced.parameter_layouts["conv_proj.weight"] == "conv"
-    assert not derive(traced.graph).issues
+    assert not derive(traced.graph).unresolved
     for width, depth in ((8, 1), (16, 1), (8, 3), (16, 3)):
         model = build(width, depth)
         with torch.no_grad():
@@ -9690,6 +9728,22 @@ def test_coordinate_dropout_first_step_uses_unequal_source_extent():
     gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
     np.testing.assert_allclose(gradient.uses.within, expected_within)
     np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
+
+
+def test_tracing_leaves_fx_patch_table_unchanged():
+    """A trace keeps a leaf function (here an activation) as one node, yet neither it nor a recompile of its graph adds
+    to fx's process-wide patch table, which every later trace walks (`frontend._unregistered`)."""
+    from torch.fx._symbolic_trace import _wrapped_fns_to_patch
+
+    class Score(nn.Module):
+        def forward(self, x):
+            return sqrt_softplus(x)
+
+    before = dict(_wrapped_fns_to_patch)
+    gm = _symbolic_trace(Score(), (torch.randn(2, 3),))
+    gm.recompile()
+    assert [n.target for n in gm.graph.nodes if n.op == "call_function"] == [sqrt_softplus]
+    assert _wrapped_fns_to_patch == before
 
 
 class _Hidden(nn.Module):

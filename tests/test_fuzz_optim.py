@@ -103,6 +103,12 @@ def test_a_vertex_outside_its_fit_window_is_degenerate_not_clipped():
     assert zigzag == (3.0, "parabola vertex outside its fit window")
 
 
+@pytest.mark.parametrize("boundary", [0.0, 4.0])
+def test_parabola_vertex_preserves_the_grid_edge_and_its_reason(boundary):
+    grid = np.arange(5.0)
+    assert optimum.parabola_vertex(grid, np.exp((grid - boundary) ** 2)) == (boundary, optimum.EDGE)
+
+
 def test_holm_steps_down():
     assert optimum.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
     assert optimum.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]
@@ -344,3 +350,21 @@ def test_the_pro_answer_records_are_the_named_cases_claims_and_their_engine_verd
     for update, exponent in PRO_ANSWER_CLAIMS["P11_ONE_STEP_LR"].items():
         (case,) = [c for name, c in cases.items() if name.startswith(f"p11 one step, {update} ")]
         assert case.claimed == exponent.get("batch") and engine(case) is None
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_exact_loss_holds_at_the_stability_boundary_over_long_memory(warm):
+    """At lr = 2 (1 + beta), beta = 1 - 8 / K, the step matrix's two eigenvalues nearly coincide near -1, where repeated
+    squaring amplifies rounding: `exact_loss` is the mean recursion evaluated at 80 digits (the noise at batch 1e20 is
+    below 1e-9 of this loss)."""
+    import mpmath
+    quad, condition = Quadratic(n=1, ratio=1, scaling="fixed", warm=warm), Condition(batch=10**20, steps=10**5)
+    beta = 1 - 8 / condition.steps
+    lr = 2 * (1 + beta)
+    with mpmath.workdps(80):
+        h, b, step = (mpmath.mpf(float(quad.curvature(1.0).flatten()[0])), mpmath.mpf(beta), mpmath.mpf(lr))
+        warm = b ** quadratic.warm_steps(quad, (beta,))
+        mean = mpmath.matrix([[1 - step * h, -step * b], [h, b]]) ** condition.steps * mpmath.matrix(
+            [1, h * (1 - warm) / (1 - b)])
+        expected = float(mean[0] ** 2)
+    assert closed_form.exact_loss(quad, condition, condition, lr, beta) == pytest.approx(expected, rel=1e-5)

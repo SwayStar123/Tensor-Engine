@@ -20,7 +20,7 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    saturate; with bounded heads the share is at most H;
+    grow slowly (polylogarithmically: P43, `test_head_score_tails.py`); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
@@ -43,13 +43,16 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+import re
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize, torch_ops
-from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
+from tensor_engine import ADAM, assumptions, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, Stated
+from tensor_engine.claim_readers import used_by_references
+from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
                                   TRAINED_ATTENTION_GAUSSIAN_EVENT, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
@@ -109,7 +112,7 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    attention output seq^-1/2, logits width^-1/2."""
+    the attention output, merge and W_o 1 (q, k and v of one token input, read coherent), logits width^-1/2."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
     for name, init, lr in (("embed", 0.0, 0.0), ("ln", 0.0, 0.0), ("ln_f", 0.0, 0.0), ("W_q", -0.5, -1.0),
@@ -119,7 +122,7 @@ def test_scales_are_the_derived_rules(grow):
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
     assert (fwd["probs"], fwd["attn"], fwd["merge"], fwd["W_o"], fwd["unembed"]) == (
-        "seq^-1", "seq^(-1/2)", "seq^(-1/2)", "seq^(-1/2)", "n^(-1/2)")
+        "seq^-1", "1", "1", "1", "n^(-1/2)")
     assert str(d.factors["scores"]) == ("1" if grow == "heads" else "n^-1")
 
 
@@ -321,7 +324,7 @@ def test_heads_concentration():
     change whose image lies entirely in head 0 (H times the average share). (2) Adam-trained blocks: with a bounded number of
     heads the head share is at most H (deterministic: `headSup_of_heads_le`); with H growing heads of fixed head_dim the
     share of the large change channels grows only like a logarithm (the maxima of heavy-tailed head norms), and the per-head
-    score maxima saturate: no polynomial concentration, so the engine's rules are not contradicted (the theorem needs the
+    score maxima grow slowly: no polynomial concentration, so the engine's rules are not contradicted (the theorem needs the
     per-head conditions as hypotheses all the same)."""
     for H, Dn, s in ((1, 4, 0.7), (3, 5, 0.3), (8, 8, 1.0)):
         n = H * Dn
@@ -680,3 +683,24 @@ def test_probability_bound_exceeds_monte_carlo(T, H, widths):
     assert fails[widths[-1]][0] <= 0.05
     if (T, H) == (2, 2):
         assert fails[200][1] < 0.6                                              # nontrivial proved mass at N = 200
+
+
+def _cited_assumptions(text):
+    """The stated assumptions a claim's prose cites: `assumptions.NAME` references and backticked stated names."""
+    stated = {key: value for key, value in vars(assumptions).items() if isinstance(value, Stated)}
+    dotted = {stated[ref.rpartition(".")[2]] for ref in used_by_references(text)
+              if ref.startswith("assumptions.") and ref.rpartition(".")[2] in stated}
+    named = {value.name: value for value in stated.values()}
+    return dotted | {named[name] for name in re.findall(r"`([^`]+)`", text) if name in named}
+
+
+def test_fixed_head_bounds_are_not_the_head_averaged_premise():
+    """A claim taking a per-head bound with an N-independent constant (`HeadSup`, |S| <= M0) does not cite
+    `head-averaged scores`, which P43 restricts to head averages; the heads-growing graph, which reaches the rule,
+    states the averaged premise."""
+    fixed = [claim for claim in CLAIMS.values()
+             if "HeadSup" in claim.lean_identity or "S hd s| ≤ M0" in claim.lean_identity]
+    assert {RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL} <= set(fixed)
+    for claim in fixed:
+        assert HEAD_AVERAGED_SCORES not in _cited_assumptions(claim.used_by + claim.statement), claim.name
+    assert HEAD_AVERAGED_SCORES in _derived("heads")[0].stated

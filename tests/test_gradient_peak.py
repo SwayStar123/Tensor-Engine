@@ -8,16 +8,22 @@ SGD step: the one-step change of the projection's output grows like n^1/2 (the s
 projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`). Adam and Muon normalise the step: no change.
 """
 import functools
+from dataclasses import replace
+from fractions import Fraction
 import math
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, GradientScale, Stated
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
+from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, SGD_PEAK, TRAINING_GRADIENT_LR,
+                                       UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
+from tensor_engine.linting import lint
+from tensor_engine.provenance import gradient_premises, nonlinear_gradients
+from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
@@ -76,32 +82,52 @@ def gated_mix(readout: bool = True) -> Graph:
     return g
 
 
-def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
+def peak_issues(d) -> dict[str, NotMaximal]:
+    """The `NotMaximal` issues on the parameters whose init-scale and training-scale gradients differ."""
+    peaked = {n for n, r in d.params.items() if r.grad_init is not None and r.grad_init != r.grad}
+    return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.params[0] in peaked}
+
+
+def test_a_peak_sized_step_reports_its_gap_where_its_two_gradients_differ():
     """W_gate's gradient sums sigma' g_r v_ir over the width m, with g = W_out^T dL independent of v at init: CLT there
-    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its rule rests
-    on the training reading; W_out (gradient the same at both scales), a normaliser's W_r (init gradient the larger,
-    which sizes it), the plain MLP and Adam's normalised step do not."""
-    d = derive_for(gated_mix(), SGD)
+    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its early
+    steps are below maximal by the ratio: a `NotMaximal` issue naming it. A normaliser's W_r and the parameters
+    upstream of it (init gradient the larger) are below in training, where the derivation reads its update as attained:
+    that rests on `SGD_PEAK`, as does every step whose two readings rest on a premise (`gradient_premises`: W_gate's
+    and W_out's on the mix's). Adam: neither."""
+    graph = gated_mix()
+    d = derive_for(graph, SGD)
     gate = d.params["W_gate"]
-    # the derived CLT / LLN gap: the init-scale sum is below the aligned one, so training exceeds init
-    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)
-    sgd = parameterize(d, SGD, GAUGE)
-    assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
-    assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes
-    plain, adam = derive_for(mlp(), SGD), derive_for(gated_mix(), ADAM)
-    for derivation, optimizer in ((plain, SGD), (adam, ADAM)):
-        assert not any(TRAINING_GRADIENT_LR in rule.assumes
-                       for rule in parameterize(derivation, optimizer, GAUGE).values())
+    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)    # training exceeds init
+    issues = peak_issues(d)
+    assert set(issues) == {n for n, r in d.params.items() if r.grad_init is not None and r.grad_init != r.grad}
+    assert "W_gate" in issues and "W_out" not in issues
+    assert f"at init by ({gate.grad_init} / {gate.grad})^1" in issues["W_gate"] and "in training" not in issues["W_gate"]
+    premised = gradient_premises(d.graph, d.assumptions, d.scales)
+    assert {"W_gate", "W_out"} <= set(premised)
+    assert {name for name, rule in parameterize(d, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == set(premised)
+    assert [f.reason for f in lint(graph, SGD, derivation=d) if f.kind == "not_maximal"] == [issues["W_gate"]]
+    projection = derive_for(normalised_projection(), SGD)
+    r = projection.params["W_r"]
+    assert f"in training by ({r.grad} / {r.grad_init})^1" in peak_issues(projection)["W_r"]
+    below = {name for name, p in projection.params.items() if not p.grad_init.le(p.grad)}
+    assert "W_r" in below and "unembed" not in below
+    peaked = below | set(gradient_premises(projection.graph, projection.assumptions, projection.scales))
+    assert {name for name, rule in parameterize(projection, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == peaked
+    plain = derive_for(mlp(), SGD)
+    assert not peak_issues(plain)
+    assert {name for name, stated in plain.param_stated.items() if SGD_PEAK in stated} == set(
+        gradient_premises(plain.graph, plain.assumptions, plain.scales))
+    adam = derive_for(gated_mix(), ADAM)
+    assert not peak_issues(adam) and SGD_PEAK not in adam.stated
 
 
-def test_a_training_gradient_above_the_init_one_on_some_ray_lifts_the_lr():
-    """The predicate behind `TRAINING_GRADIENT_LR`: above on one axis and below on another is above on some ray."""
-    from tensor_engine.exponents import Mono
-    from tensor_engine.solve import lifts_training_gradient
+def test_above_somewhere_is_above_on_some_ray():
+    """The predicate behind the peak's two directions: above on one axis and below on another is above on some ray."""
     init = Mono.of(width=0, depth=0)
-    assert lifts_training_gradient(Mono.of(width=1, depth=-1), init)
-    assert lifts_training_gradient(Mono.of(width=0, depth=1), init)
-    assert not lifts_training_gradient(Mono.of(width=-1, depth=-1), init) and not lifts_training_gradient(init, init)
+    assert above_somewhere(Mono.of(width=1, depth=-1), init)
+    assert above_somewhere(Mono.of(width=0, depth=1), init)
+    assert not above_somewhere(Mono.of(width=-1, depth=-1), init) and not above_somewhere(init, init)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
@@ -232,3 +258,222 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
     assert first_step_slope(optimizer, "W_r") == first_step_slope(optimizer, "W_r", peak=False)
+
+
+def _small_readout() -> Graph:
+    """loss(W_out relu(W_h x)): a width hidden layer under a readout whose init exponent the test pins."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("readout", [-2, -1], ids=["below-its-growth", "at-it"])
+def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradient(readout):
+    """Under `GradientScale.INIT` W_h's SGD lr is sized at its init-scale gradient. With W_out's init n^-2, below what
+    its updates grow it to, the training-scale gradient is n above it: `INIT_SIZED_STEP` is stated on W_h, and it is
+    real: measured, hh's change per step after 12 steps grows with width above the engine's delta. With W_out at n^-1
+    the two gradients agree, but W_h's backward reads W_out's scale, which rests on W_out's premises
+    (`gradient_premises`): stated too, conservatively; the change stays at the delta."""
+    from tests.test_rule_findings import _step_change_slopes
+    graph = _small_readout()
+    d = derive_for(graph, SGD, Assumptions(gradient_scale=GradientScale.INIT), init_independent_of=("depth",),
+                   init={"W_out": Mono.of(width=readout)})
+    over = readout == -2
+    assert INIT_SIZED_STEP in d.param_stated["W_h"]
+    assert over or "W_h" in gradient_premises(d.graph, d.assumptions, d.scales)
+    (measured,) = _step_change_slopes(graph, SGD, d, ("hh",), steps=12)
+    delta = float(d.delta["hh"].get("width"))
+    assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured
+
+
+def _later_step_slope(d, quantity: str, step: int, ratios=(1, 4, 16, 64), seeds: int = 4) -> float:
+    """Log-log width slope of the RMS change of ``quantity`` over step ``step`` of SGD on one batch (`finite_trace`)."""
+    g, rules, changes = d.graph, parameterize(d, SGD, GAUGE), []
+    for ratio in ratios:
+        runs = []
+        for seed in range(seeds):
+            gen = torch.Generator().manual_seed(seed)
+            tokens, targets = (torch.randint(0, 16, (2, 4), generator=gen) for _ in range(2))
+            values = finite_trace(g, d, rules, SGD, {"vocab": 16, "d_model": 16, "k": 8}, {"width": float(ratio)},
+                                  tokens, targets, step, base_lr=0.2, seed=seed)["values"]
+            runs.append((values[step][(quantity, 0)] - values[step - 1][(quantity, 0)]).double().pow(2).mean()
+                        .sqrt().item())
+        changes.append(sum(runs) / seeds)
+    return float(np.polyfit([math.log(r) for r in ratios], [math.log(c) for c in changes], 1)[0])
+
+
+def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_update(monkeypatch):
+    """Under `GradientScale.INIT` W_r's step is sized at its init-scale gradient n^1/2, above its training-scale 1 (the
+    normaliser amplifies the init one). Both readings rest on the norms' premises (`gradient_premises`) and pass the
+    norms' nonlinear inputs (`nonlinear_gradients`), so `INIT_SIZED_STEP` stays stated on W_r and no gap is recorded.
+    With those taken as holding (patched away),
+    there is no over-step: in training the step is below its derived update by up to n^-1/2, a `NotMaximal` recorded
+    BOUNDED. Measured: the first step at the delta, the 12th below it, within that gap. ln_r's two gradients agree on
+    no premise: recorded DERIVED, no gap."""
+    init = Assumptions(gradient_scale=GradientScale.INIT)
+    d = derive_for(normalised_projection(), SGD, init)
+    assert INIT_SIZED_STEP in d.param_stated["W_r"]
+    assert not any("W_r: " in o.reason for o in d.decided if o.name == INIT_SIZED_STEP.name)
+    monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales: {})
+    monkeypatch.setattr(solve, "nonlinear_gradients", lambda graph, assumptions, scales: frozenset())
+    d = derive_for(normalised_projection(), SGD, init)
+    assert INIT_SIZED_STEP not in d.stated
+    gaps = {p for i in d.issues if isinstance(i, NotMaximal) and "init-scale gradient" in i for p in i.params}
+    assert "W_r" in gaps and "unembed" not in gaps
+    (record,) = [o for o in d.decided if o.name == INIT_SIZED_STEP.name and o.outcome.value == "bounded"]
+    assert "W_r: " in record.reason
+    (agree,) = [o for o in d.decided if o.name == INIT_SIZED_STEP.name and o.outcome.value == "derived"]
+    assert "unembed: " in agree.reason and "W_r: " not in agree.reason
+    delta = width(d.delta["W_r"])
+    training = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
+                                 d.evaluated_factors, unsettled=True)
+    gap = width(d.params["W_r"].grad) - width(training.params["W_r"].grad)      # the step falls by up to n^-gap
+    assert gap == 0.5
+    assert abs(_later_step_slope(d, "W_r", 1) - delta) < 0.15
+    assert delta - gap - 0.15 < _later_step_slope(d, "W_r", 12) < delta - 0.15
+
+
+def test_a_peak_stated_parameter_is_not_recorded_decided():
+    """Negative control: in training, W_r's init-scale gradient is the larger, so `SGD_PEAK` stays stated on it, and no
+    `sgd sized by its largest gradient` decision names it. Every parameter's readings rest on a norm's premises, so
+    none is decided."""
+    d = derive_for(normalised_projection(), SGD)
+    assert SGD_PEAK in d.param_stated["W_r"]
+    assert not any(o.name == SGD_PEAK.name for o in d.decided)
+    assert set(gradient_premises(d.graph, d.assumptions, d.scales)) == set(d.params)
+
+
+def offset_projection(offset: bool = True, kind: str = "layer", mixed: bool = False) -> Graph:
+    """`normalised_projection` with W_r's output shifted by a constant before the norm over k (``kind``). ``mixed``: a
+    gain-free norm, then sigmoid, mixing a dense input over k (m ~ width^1/2) before the readout W_out."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln"), k, "W_r")
+    if offset:
+        z = g.offset(z, "off", value=1.0)
+    if not mixed:
+        g.loss(g.linear(g.norm(z, "ln_r", kind=kind), vocab, "unembed"))
+        return g
+    gate = g.act(g.norm(z, "ln_r", kind=kind, gain=False), "sigmoid")
+    m = g.dim("m", width=Fraction(1, 2))
+    g.loss(g.linear(g.mix(gate, g.input("v", (k, m), "dense"), k, "mix"), vocab, "W_out"))
+    return g
+
+
+def _first_step(graph, assumptions, mixed=False, seeds=4, ratios=(1, 2, 4, 8)):
+    """{(quantity, name): Check} of the first SGD step along width, gradients compared at the init scale."""
+    base = {"vocab": 32, "d_model": 32, "k": 8} | ({"m": 16} if mixed else {})
+    checks = conformance(graph, SGD, "width", ratios=ratios, base=base, seeds=seeds, gradient_scale="init",
+                         assumptions=assumptions)
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
+                         ids=["training", "init"])
+def test_a_peak_decision_on_a_premised_reading_keeps_its_statement(scale, obligation):
+    """A constant offset into a LayerNorm is removed by its centring: the norm sees W_r's output at n^-1/2, not the
+    Theta(1) its rule reads under `LAYER_NORM_UNCORRELATED`, and amplifies the gradient by n^1/2. W_r's two gradient
+    readings rest on that premise (`gradient_premises`), stated only on ln_r's rule, so the decision comparing them is
+    not made: the obligation stays stated on W_r and embed. Measured: W_r's gradient and both steps grow with width."""
+    assumptions = Assumptions(gradient_scale=scale)
+    d = derive_for(offset_projection(), SGD, assumptions)
+    for name in ("W_r", "embed"):
+        assert obligation in d.param_stated[name]
+        assert not any(f"{name}: " in o.reason for o in d.decided if o.name == obligation.name)
+        assert LAYER_NORM_UNCORRELATED in gradient_premises(d.graph, d.assumptions, d.scales)[name]
+    rows = _first_step(offset_projection(), assumptions)
+    for key in (("grad", "W_r"), ("delta", "W_r"), ("delta", "embed")):
+        assert fired([rows[key]], SMALL_SIZES) and rows[key].error > 0, rows[key]
+
+
+def test_a_gap_on_a_premised_reading_is_not_recorded_bounded():
+    """The offset LayerNorm, then sigmoid and a mix: W_r's training gradient n^1/4 reads above its init one, a step
+    below its update at init by the readings, but the init one is amplified by the centred input (n^1/2): the step is
+    above. Resting on the premise, the gap is not recorded (`TRAINING_GRADIENT_LR`) and `SGD_PEAK` stays stated.
+    Measured: both steps grow with width; without the offset they do not."""
+    d = derive_for(offset_projection(mixed=True), SGD)
+    assert above_somewhere(d.params["W_r"].grad, d.params["W_r"].grad_init)
+    assert not any(o.name == TRAINING_GRADIENT_LR.name for o in d.decided)
+    assert SGD_PEAK in d.param_stated["W_r"] and SGD_PEAK in d.param_stated["embed"]
+    for offset in (True, False):
+        rows = _first_step(offset_projection(offset, mixed=True), Assumptions(), True, seeds=6, ratios=(1, 2, 4, 8, 16))
+        for name in ("W_r", "embed"):
+            row = rows[("delta", name)]
+            assert (row.error > 3 * row.se) if offset else not fired([row], SMALL_SIZES), (offset, row)
+
+
+def relu_after_readout(offset: float) -> Graph:
+    """A readout (init n^-1/2) plus a bias b, shifted by ``offset`` into a ReLU the loss reads: below zero the ReLU
+    dies as the width grows (its live fraction a Gaussian tail), above it stays alive."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", vocab), n, "W_in"), "tanh")
+    z = g.bias(g.linear(h, vocab, "W_out"), "b")
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    return g
+
+
+def relu_after_scaled_input(offset: float) -> Graph:
+    """`relu_after_readout` with the readout replaced by a dense input scaled by n^-1/2: no op upstream of the ReLU
+    states a premise, so only its own derivative's reading of its input carries the dependence."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    z = g.bias(g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s"), "b")
+    g.loss(g.act(g.offset(z, "off", value=offset), "relu", "r"))
+    return g
+
+
+@pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
+                         ids=["training", "init"])
+@pytest.mark.parametrize("build,offset,base", [(relu_after_readout, 0.25, {"vocab": 32, "d": 32}),
+                                               (relu_after_scaled_input, 1.0, {"vocab": 32})],
+                         ids=["readout", "scaled_input"])
+def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligation, build, offset, base):
+    """b's gradient passes the ReLU, whose derivative reads its input's law at its value, not only its scale
+    (`nonlinear_gradients`), so the decision comparing b's readings is not made and the obligation stays stated on b.
+    Measured: shifted below zero, b's step falls with width (the ReLU dies); shifted above, it does not."""
+    assumptions = Assumptions(gradient_scale=scale)
+    d = derive_for(build(-offset), SGD, assumptions)
+    assert obligation in d.param_stated["b"] and "b" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
+    assert not any(o.name == obligation.name for o in d.decided)
+    for shift in (-offset, offset):
+        row = {(c.quantity, c.name): c for c in conformance(
+            build(shift), SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6, gradient_scale=scale.value,
+            assumptions=assumptions)}[("delta", "b")]
+        assert (row.error < -3 * row.se) if shift < 0 else not fired([row], SMALL_SIZES), (shift, row)
+
+
+def gain_on_relu(offset: float) -> Graph:
+    """A gain the loss reads, on a ReLU of a premise-free n^-1/2-scaled input shifted by ``offset``: the gain's
+    gradient never passes the ReLU but reads its output, which dies with width below zero."""
+    g = Graph()
+    vocab = g.dim("vocab")
+    z = g.scale(g.input("x", vocab, encoding="dense"), Mono.of(width=Fraction(-1, 2)), "s")
+    g.loss(g.gain(g.act(g.offset(z, "off", value=offset), "relu", "r"), "gn", (vocab,)))
+    return g
+
+
+@pytest.mark.parametrize("scale,obligation", [(GradientScale.TRAINING, SGD_PEAK), (GradientScale.INIT, INIT_SIZED_STEP)],
+                         ids=["training", "init"])
+def test_a_gradient_reading_a_nonlinear_output_keeps_its_statement(scale, obligation):
+    """gn's own gradient reads the ReLU's output, computed through an input the ReLU is not linear in
+    (`nonlinear_gradients`): the obligation stays stated on gn, not decided. Measured: gn's step falls with width."""
+    assumptions = Assumptions(gradient_scale=scale)
+    d = derive_for(gain_on_relu(-0.5), SGD, assumptions)
+    assert obligation in d.param_stated["gn"] and "gn" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
+    assert not any(o.name == obligation.name for o in d.decided)
+    row = {(c.quantity, c.name): c for c in conformance(
+        gain_on_relu(-0.5), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32}, seeds=6, gradient_scale=scale.value,
+        assumptions=assumptions)}[("delta", "gn")]
+    assert row.error < -3 * row.se, row
+
+
+@pytest.mark.parametrize("offset,kind", [(False, "layer"), (True, "rms")], ids=["no-offset", "rms-norm"])
+def test_the_premised_peak_controls_step_at_their_derived_update(offset, kind):
+    """Controls: without the offset, or with an RMS norm (no centring), the first steps are at the engine's exponents;
+    their readings still rest on the norms' premises, so the statement is kept there too."""
+    d = derive_for(offset_projection(offset, kind), SGD)
+    assert SGD_PEAK in d.param_stated["W_r"]
+    rows = _first_step(offset_projection(offset, kind), Assumptions())
+    assert not fired([rows[("delta", "W_r")], rows[("delta", "embed")]], SMALL_SIZES)

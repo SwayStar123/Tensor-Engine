@@ -7,17 +7,22 @@ from dataclasses import fields, replace
 
 import pytest
 import torch
+from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
-from tensor_engine.assumptions import one_sided_gradient_coefficients
+from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import Rule
 from tensor_engine.calculus import MUON
+from tensor_engine.frontend import trace
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
+
+from experiments.frontier_rules import OPTIMIZERS
+from experiments.models.deepseek import STREAMS, Collapse, Sublayer
 
 
 def _logits(n, scale):
@@ -101,6 +106,22 @@ def behind_sinkhorns(graph):
     return {name for name in upstream_params(mixing_logits(graph)) - past if graph.params[name].trainable}
 
 
+def mhc_projections(graph):
+    """Per Sinkhorn, the linear its logits are sliced from (mHC's coefficient projection), generated from the graph."""
+    found = []
+    for sinkhorn_op in (op for op in graph.ops if op.kind == "sinkhorn"):
+        pending = [sinkhorn_op.inputs[0]]
+        while pending:
+            op = pending.pop(0).producer
+            if op is None:
+                continue
+            if op.kind == "linear" and op.param is not None:
+                found.append(op.param.name)
+                break
+            pending += op.inputs
+    return found
+
+
 def upper_gradients(d):
     """The parameters whose gradient the derivation reports as an upper bound only (`bounds`)."""
     return {name for (what, name), bound in bounds(d, d, "depth", False).items()
@@ -121,13 +142,73 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     shift = Mono.of(depth=-1)
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + shift) if name in behind else p
+    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + shift) if name in behind else p
                                             for name, p in d.params.items()}), optimizer)
     assert {name for name in rules if moved[name] != rules[name]} == behind
     for name in behind:
         transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
         assert (moved[name].lr == rules[name].lr) == transform.gradient_free_step
         assert moved[name].eps == (None if rules[name].eps is None else rules[name].eps + shift)
+
+
+class _Body(nn.Module):
+    def __init__(self, d: int):
+        super().__init__()
+        self.up, self.down = nn.Linear(d, 2 * d, bias=False), nn.Linear(2 * d, d, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+class _Block(nn.Module):
+    def __init__(self, d: int):
+        super().__init__()
+        self.sub = Sublayer(d, _Body(d))
+
+    def forward(self, X):
+        return self.sub(X)
+
+
+class _FusedMHC(nn.Module):
+    """DeepSeek V4's mHC stream around an MLP body, built from the replica's own `Sublayer` and `Collapse`: each
+    Sinkhorn's logits, the read gate and the write gate are slices of one projection (`HyperConnection.fn`)."""
+
+    def __init__(self, width: int, depth: int, vocab: int = 64):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([_Block(width) for _ in range(depth)])
+        self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(self.norm(self.collapse(X)))
+
+
+@pytest.fixture(scope="module")
+def fused_mhc():
+    torch.manual_seed(0)
+    return trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64), "depth": (1, 2)}).graph
+
+
+@pytest.mark.parametrize("name", sorted(OPTIMIZERS))
+def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name):
+    """The DeepSeek replicas' `test_mhc_mixing_only_gradients_are_upper_bounds` on V4's mHC block alone (the replica's
+    classes and Sinkhorn eps, an MLP body), under each frontier optimizer: exactly the mixing-only parameters have an
+    upper-bound gradient; the fused projection, upstream of the logits but also feeding the gates, does not; an
+    optimizer stepping its slices together leaves exactly its coefficients underived, as on the replicas."""
+    d = derive_for(fused_mhc, OPTIMIZERS[name])
+    behind = behind_sinkhorns(d.graph)
+    (fused,) = mhc_projections(d.graph)
+    assert fused in upstream_params(mixing_logits(d.graph)) - behind
+    assert behind and upper_gradients(d) == behind
+    assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
+    from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
+    assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
+    assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}
@@ -142,7 +223,7 @@ def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_b
     weak = upper_gradients(d)
     assert weak
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + Mono.of(depth=-1, width=-1))
+    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + Mono.of(depth=-1, width=-1))
                                             if name in weak else p for name, p in d.params.items()}), optimizer)
     changed = {name: {f.name for f in fields(Rule) if getattr(moved[name], f.name) != getattr(rules[name], f.name)}
                for name in rules}

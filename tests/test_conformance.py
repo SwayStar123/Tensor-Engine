@@ -23,7 +23,7 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine import validate
+from tensor_engine import solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -236,6 +236,106 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
     checks = [c for c in conformance(graph, SGD, "width", **MLP_KWARGS) if c.quantity == "forward"
               and graph.tensors[c.name].producer is not None and graph.tensors[c.name].producer.kind == "linear"]
     assert checks and off(checks, MLP_SIZES) == []
+
+
+def _gain_slope(tied: bool) -> float:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip`: 0 where W is independent of
+    its input (the CLT reading at W's fan-in scale), positive where the input is built from W's own entries."""
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
+                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=4)
+              if c.quantity == "forward"}
+    return checks["Wf"].measured - checks["a_detached"].measured
+
+
+def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
+    """Negative control for `linear.input_may_depend_on_weight`: Wf reads W^T c (another use of W upstream), so its
+    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
+    input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
+    assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
+    tied, untied = _gain_slope(True), _gain_slope(False)
+    assert abs(untied) < MLP_SIZES and tied - untied > 0.5 - MLP_SIZES, (tied, untied)
+
+
+def _stream_read(read: str, crossed: bool) -> Graph:
+    """A block writing W Q(..) into a stream; B = W^T (shared W) reads that stream's start ``read="start"`` (the stream
+    after its blocks), its last update ("update") or, the control, the input it starts from ("input": no write of W in
+    it). ``crossed``: two streams started before one block that writes W Q(s1) into s2 and V(s2) into s1; B reads s2."""
+    g = Graph()
+    vocab, n, code = g.dim("vocab"), g.dim("d_model", width=1), g.dim("code")
+    h = g.linear(g.input("tokens", vocab), n, "embed")
+    s = g.stream(h, "s", depth=Mono.of(depth=1))
+    first = g.stream(g.linear(g.input("tokens1", vocab), n, "embed1"), "s1", depth=Mono.of(depth=1)) if crossed else s
+    r = g.residual(s, g.linear(g.linear(g.norm(first, "ln", gain=False), code, "Q"), n, "W"), "res")
+    out = g.residual(first, g.linear(g.norm(r, "ln1", gain=False), n, "V"), "res1") if crossed else r
+    b = g.linear({"start": s, "update": r, "input": h}[read], code, "B", shared="W")
+    g.loss(g.add(g.linear(g.norm(out, "ln_f", gain=False), vocab, "unembed"), g.linear(b, vocab, "U2"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("crossed", [False, True], ids=["one_stream", "crossed_streams"])
+def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
+    """Negative control for `linear.input_may_depend_on_weight` through streams (`roles.refresh_weight_reads`): B reads
+    the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
+    Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
+    and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
+    the derived CLT reading holds as measured. Crossed: the write goes into another stream than the one the block's
+    input reads."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+
+    def b_forward(read):
+        graph = _stream_read(read, crossed)
+        d = derive_for(graph, ADAM)
+        b = next(op for op in d.graph.ops if op.output.name == "B")
+        (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
+                                           base={"vocab": 16, "d_model": 64, "code": 8},
+                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
+                    if (c.quantity, c.name) == ("forward", "B"))
+        return VANISHING_Z_DOT in of(b).stated(b) and VANISHING_Z_DOT in d.stated, bool(of(b).decided(b)), check
+    start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
+    assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
+    assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
+    assert crossed or start[2].measured == update[2].measured
+    assert abs(control[2].measured - control[2].engine) < MLP_SIZES, control[2]
+
+
+class _ConstantMiddle(nn.Module):
+    """in -> width -> width -> out; the middle matrix (growing fan-in) initialised to one constant."""
+
+    def __init__(self, width):
+        super().__init__()
+        width = int(width)
+        self.a, self.b, self.c = (nn.Linear(8, width, bias=False), nn.Linear(width, width, bias=False),
+                                  nn.Linear(width, 8, bias=False))
+        nn.init.constant_(self.b.weight, 1.0 / width)
+
+    def forward(self, x):
+        return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
+
+
+def test_a_constant_init_weight_has_no_derived_clt_reading():
+    """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
+    like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing
+    Z-dot's derived record rests on (W an independent zero-mean draw) fails: it is not recorded derived, and the
+    reading of an undrawn init is stated."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING, VANISHING_Z_DOT
+
+    def example(model):
+        return (torch.randn(4, 8),)
+
+    traced = trace(_ConstantMiddle, example, (32, 64), {"x": "BF"})
+    assert traced.graph.params["b.weight"].init_law == "const"
+    d = derive_for(traced.graph, ADAM)
+    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, parameterize(d, ADAM), ADAM,
+                                         ratios=(1, 4, 16), seeds=3, device="cpu")
+    (check,) = (c for c in checks["width"] if (c.quantity, c.name) == ("forward", "b.weight"))
+    assert check.engine == 0 and check.measured > 0.5 - MLP_SIZES, check
+    derived = " ".join(o.reason for o in d.decided if o.name == VANISHING_Z_DOT.name)
+    assert "b.weight:" not in derived, derived
+    assert UNDRAWN_INIT_READING in d.stated and UNDRAWN_INIT_READING in d.param_stated["b.weight"]
 
 
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():
@@ -467,12 +567,13 @@ def test_measurement_rederives_the_route_exposure():
     k, n = base["topk"], base["experts"]
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
-    built = parameter_exposures(g)
+    built = parameter_exposures(g, {op.output.name for op in g.ops if op.param is not None})
     declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
     assert {built[name].constant for name in members} == {declared}
     measured_graph = validate.at_measurement(g, base, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
-    exposures = parameter_exposures(measured_graph)
+    exposures = parameter_exposures(
+        measured_graph, {op.output.name for op in measured_graph.ops if op.param is not None})
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
     for op in measured_graph.ops:
         if op.param is not None and op.param.name in members:
@@ -1327,8 +1428,9 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
     assert check.margin(level, needed) <= 0.15 < check.margin(level, needed - 1)
     with pytest.raises(ValueError, match="no finite standard error"):
         _check(0.0, se=float("nan")).seeds_needed(0.15, level)
-    with pytest.raises(ValueError, match="no seed count brings"):
-        _check(0.0).seeds_needed(0.0, level)
+    for allowance in (0.0, float("nan")):
+        with pytest.raises(ValueError, match="no seed count brings"):
+            _check(0.0).seeds_needed(allowance, level)
 
 
 def test_an_underpowered_check_beyond_its_margin_still_fails():
@@ -1509,9 +1611,34 @@ def _case_ids():
 
 @cache
 def _cases():
-    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`)."""
+    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a case's
+    deviations derive its graph through `_plain_derivation`."""
     from tensor_engine.primitives import conformance_cases
-    return conformance_cases()
+    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items()}
+
+
+def _sharing_deviations(case):
+    if case.deviations is tuple:
+        return case
+
+    def deviations():
+        with _deriving(_plain_derivation(case), solve):
+            return case.deviations()
+    return replace(case, deviations=deviations)
+
+
+@copied
+def _plain_graph_derivation(build, optimizer, arguments, options):
+    return derive_for(build(), optimizer, *arguments, **dict(options))
+
+
+def _plain_derivation(case):
+    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
+    across a case's deviations and tests."""
+    def shared(graph, optimizer, *arguments, **options):
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
+        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
+    return shared
 
 
 def _counts(case):
@@ -1535,8 +1662,8 @@ def _case_derivation(build, opt, counts, arguments, options):
 
 
 @contextmanager
-def _deriving(derive):
-    """`validate`'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
+def _deriving(derive, module=validate):
+    """``module``'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
     derived = []
 
     def record(*args, **kwargs):
@@ -1544,22 +1671,26 @@ def _deriving(derive):
         return derived[-1]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(validate, "derive_for", record)
+        patch.setattr(module, "derive_for", record)
         yield derived
 
 
-@cache
-def _case_run(kind, axis, opt):
-    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
+def _shared_derivation(case, opt):
+    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
         return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+    return shared
 
+
+@cache
+def _case_run(kind, axis, opt):
+    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    with _deriving(shared) as derived:
+    with _deriving(_shared_derivation(case, opt)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
     return checks, derivation
@@ -1608,14 +1739,14 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
         for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
             checked += 1
             for opt in case.optimizers:
-                bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
+                with _deriving(_plain_derivation(case), solve):
+                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 
 
 def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):
-    from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()["route"]
+    case = _cases()["route"]
     draws = []
     mask = validate.HeldSelection.mask
 
@@ -1625,7 +1756,8 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         return used
 
     monkeypatch.setattr(validate.HeldSelection, "mask", spy)
-    conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+    with _deriving(_shared_derivation(case, "adam")):
+        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
     assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
     moved = False
     for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
@@ -1659,6 +1791,13 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     assert _observed(first) == _observed(fresh("adam"))
     muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
+
+
+def test_shared_plain_derivation_equals_a_fresh_one():
+    case = _cases()["pool"]
+    first = _plain_derivation(case)(case.graph(), _optimizer("adam"))
+    assert _observed(first) == _observed(derive_for(case.graph(), _optimizer("adam")))
+    assert first is not _plain_derivation(case)(case.graph(), _optimizer("adam"))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
@@ -1738,9 +1877,26 @@ def _differences(base_d, d) -> list[tuple[str, object]]:
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
+        elif isinstance(after, frozenset):
+            if before != after:             # a set's repr carries its iteration order, not its contents
+                out.append((f.name, None))
         elif repr(before) != repr(after):
             out.append((f.name, None))
     return out
+
+
+def test_derivation_differences_read_a_set_by_its_members():
+    """Equal `gradient_uses` built in different orders are no difference; a member more is one."""
+    class Reordered(frozenset):
+        """The same members, printed in another order (as a set built another way can be)."""
+        def __repr__(self):
+            return f"frozenset({sorted(self, reverse=True)})"
+
+    base = derive_for(mlp(2), ADAM)
+    same = dataclasses.replace(base, gradient_uses=Reordered(base.gradient_uses))
+    assert repr(same.gradient_uses) != repr(base.gradient_uses) and _differences(base, same) == []
+    assert _differences(base, dataclasses.replace(base, gradient_uses=base.gradient_uses | {"x"})) == [
+        ("gradient_uses", None)]
 
 
 def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
@@ -1835,7 +1991,10 @@ def _mutation_ids():
 
 
 def _case_runs(kind, runs):
-    case = _cases()[kind]
+    """The runs of `_unseen_reasons`: the baseline shares derivations, the mutated measure uses the unwrapped case
+    (never `_cases()`' cached `_plain_derivation`, which a rule patch would not reach)."""
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()[kind]
     return [(axis, case.allowance, partial(_case_run, kind, axis, opt), partial(case.measure, axis, _optimizer(opt)))
             for axis, opt in runs]
 
@@ -2051,3 +2210,29 @@ def test_declared_entry_floors_hold_on_every_executed_op():
             floored.add(op.kind)
             assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
     assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
+def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
+    """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with
+    blocks of 8 counts, never building an array of more than `SCAN_BLOCK` counts; an allowance needing more than 2^53
+    seeds is refused at once."""
+    lengths = []
+    arange = np.arange
+
+    def recorded(*args, **kwargs):
+        out = arange(*args, **kwargs)
+        lengths.append(out.size)
+        return out
+    check, level, allowance = _check(0.0), 0.05, 6.5e-5
+    monkeypatch.setattr(np, "arange", recorded)
+    n = check.seeds_needed(allowance, level)
+    assert check.margin(level, n) <= allowance < check.margin(level, n - 1) and n > 10**6
+    assert max(lengths) <= validate.SCAN_BLOCK
+    monkeypatch.setattr(validate, "SCAN_BLOCK", 8)
+    assert check.seeds_needed(allowance, level) == n
+    with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
+        check.seeds_needed(1e-12, level)
+
+
+def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
+    """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
+    with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
+        _check(0.0).seeds_needed(1e-300, 0.05)

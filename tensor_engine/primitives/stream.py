@@ -59,6 +59,9 @@ class Stream(Primitive):
     def value_preserving_inputs(self, op):
         return (0,)                         # its input
 
+    def held_coordinates(self, op, held):
+        return held                         # each entry where it was
+
     def dependence(self, op):
         return Dependence()     # the identity
 

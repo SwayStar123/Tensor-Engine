@@ -9,6 +9,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
+from tests.models_pretrained import pretrained_mlp
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -117,6 +118,23 @@ def _parallel_reuse(tied: bool):
     return g
 
 
+def _two_streams():
+    """A first stream's output ``a`` read by a second stream's block: W_a writes W_a a, W_s reads the second stream,
+    both shared by its layers (`Graph.tie_depth`); ``a`` is computed before that stream and carries no use of W_a."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    first = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "first", depth=Mono.of(depth=1))
+    first = g.residual(first, g.linear(g.norm(first, "ln1"), d, "W_1"), "res1")
+    a = g.norm(first, "a")
+    second = g.stream(g.linear(g.input("cond", vocab), d, "embed2"), "second", depth=Mono.of(depth=1))
+    second = g.residual(second, g.linear(a, d, "W_a"), "res_a")
+    second = g.residual(second, g.linear(g.norm(second, "ln2"), d, "W_s"), "res_s")
+    g.loss(g.linear(g.norm(second, "ln_f"), vocab, "head"))
+    g.tie_depth("W_a", "W_s")
+    return g
+
+
 def _block_linears(graph):
     from tensor_engine import roles
     return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
@@ -131,6 +149,11 @@ Z_DOT_CASES = {
     "untied": (lambda: M.deep_transformer(), lambda g: set()),
     "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
     "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+    # W_a reads the first stream, which no layer of its own block writes into; W_s reads its own block's stream
+    "two_streams": (_two_streams, lambda g: {"W_s"}),
+    # W_in trained, the layers after it pretrained (not drawn independently of the data)
+    "pretrained": (pretrained_mlp, lambda g: {op.output.name for op in g.ops
+                                              if op.kind == "linear" and op.param.name != "W_in"}),
 }
 
 
@@ -143,11 +166,25 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     from tensor_engine import ADAM, derive_for, measurable
     build, expected = Z_DOT_CASES[case]
     graph = build()
-    facts = measurable.analyse(graph)
+    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
     assert stated == expected(graph)
-    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
+    assert (VANISHING_Z_DOT in d.stated) == bool(stated)
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    assert not decided & stated      # a use states it or records it derived, never both
+    assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
+
+
+def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init():
+    """A constant init does not settle whether a use's input carries the weight: Wf reads W^T c with W constant, so it
+    states vanishing Z-dot beside the undrawn init's reading."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING
+    from tensor_engine.model_zoo.models import tied_roundtrip
+    graph = tied_roundtrip(True)
+    graph.params["W"].init_law = "const"
+    op = next(op for op in graph.ops if op.output.name == "Wf")
+    assert {VANISHING_Z_DOT, UNDRAWN_INIT_READING} <= set(primitives.of(op).stated(op))
 
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
@@ -218,9 +255,13 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
     """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
     from tensor_engine import ADAM, derive_for
-    d = derive_for(graph, optimizer or ADAM, assumptions)
-    carry = {name for name, found in d.param_stated.items() if stated in found}
-    assert (stated in d.stated) == bool(carry)
+    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated)
+
+
+def _carried(derivation, stated):
+    """`_carriers` of one derivation, for a graph read for more than one ``stated``."""
+    carry = {name for name, found in derivation.param_stated.items() if stated in found}
+    assert (stated in derivation.stated) == bool(carry)
     return carry
 
 
@@ -600,10 +641,11 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
 def test_fixed_sequence_attention_states_no_gradient_regime_over_positions(graph):
     """The attention gradients' sums over the keys (da) and the queries (db, dv) are over a fixed count when the
     sequence is fixed: no regime about a growing sum is stated."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    g = getattr(M, graph)()
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == set()
+    d = derive_for(getattr(M, graph)(), ADAM)
+    assert _carried(d, CONTRACT_GRADIENT_INDEPENDENCE) == set()
+    assert _carried(d, VALUES_GRADIENT_INDEPENDENCE) == set()
 
 
 ATTENTION_COUNT_CASES = {
@@ -978,17 +1020,20 @@ def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_br
     through the stream), not the head's collapse gate or readout, which carry only the coefficient gradients' regime
     (the collapse mix's weights); frozen block parameters carry neither. The conformance graph's streams are fixed, so
     the gate is off."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import HyperResidual, STREAM_GRADIENT_INDEPENDENCE
     assert STREAM_GRADIENT_INDEPENDENCE not in HyperResidual.assumes
     block = {"embed", "ln", "W_pre", "S_pre", "W_post", "S_post", "W_res", "S_res", "W_up", "W_down"}
     g = hyper_residual.conformance_graph()
-    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
+    d = derive_for(g, ADAM)
+    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block
+    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
     g.freeze("W_up", "W_down")
-    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
+    d = derive_for(g, ADAM)
+    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
+    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
 
 
 def _routed_experts(cut=None):
@@ -1041,8 +1086,10 @@ def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligne
     scores = g.act(g.linear(g.linear(x, d, "A"), experts, "router"), "sigmoid", "scores")
     values = g.linear(g.linear(x, d, "B"), (experts, d), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
-    assert _carriers(g, PER_BLOCK_ACTION, MUON) == per_block
-    assert _carriers(g, ALIGNED_MEMBERS, MUON) == aligned
+    from tensor_engine import derive_for
+    d = derive_for(g, MUON, Assumptions())
+    assert _carried(d, PER_BLOCK_ACTION) == per_block
+    assert _carried(d, ALIGNED_MEMBERS) == aligned
 
 
 def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):

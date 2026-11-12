@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import io
+import itertools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -28,17 +30,18 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, Structure, copies,
                            derive_for, export_rules, primitives, provenance, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+                                       FIXED_COUNT_ROUTER_UPDATE, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_ROUTER_UPDATE, ExactRank, GradientScale, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.sde import TrainingScale, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -47,6 +50,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
+from tensor_engine import roles
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ray_label
@@ -257,7 +261,7 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
     axis from reference 1 derives with the issue that the reference cannot tune the router."""
     block = moe_block()
     assert not untrained(block) and not untrained(block.along({"experts": F_(1)}))
-    assert derive_for(block, ADAM).params["W_router"].mu is not None
+    assert _moe_derived("sigmoid")[0].params["W_router"].mu is not None
     one = _rebased(block, {"experts": 1, "topk": 1})
     assert untrained(one.along({"experts": F_(1)})) == {"W_router"} and not untrained(one)
     with pytest.raises(DerivationError, match="where only experts grows"):
@@ -496,6 +500,97 @@ def test_spread_routing_is_stated_for_a_sigmoid_router_at_any_member_count(growi
     assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
     assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
     assert SPREAD_ROUTING in derive_for(graph, ADAM).stated
+def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: int) -> Graph:
+    """A routed block over ``members`` experts selecting ``top``: sigmoid scores (``positive``) or the router's signed
+    logits, selected on the scores plus a bias (``bias``) or on the scores."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    experts = g.dim("experts", base_size=members, width=1) if growing else g.dim("experts", base_size=members)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    logits = g.linear(x, experts, "router")
+    scores = g.act(logits, "sigmoid", "scores") if positive else logits
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed",
+                     selection_bias=bias)
+    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+    return g
+
+
+def _top_one_with_aux_scores() -> Graph:
+    """A normalised top-1 route over growing positive-score experts whose scores also feed the logits, so the router
+    trains under Muon though the route's selected weight is identically 1."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    experts = g.dim("experts", base_size=4, width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
+    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
+    """With its selection held, a normalised top-1 route's weight is identically 1 (`Route.invariance`): it reads no
+    change of the scores, so the Muon router's flat update is not refused there. Without the held selection a finite
+    change re-selects, which the route reads: refused."""
+    d = derive_for(_top_one_with_aux_scores(), MUON, Assumptions(held_selection=held))
+    refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    assert refused == ([] if held else [("router", "embed")])
+
+
+SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
+    "fixed": (False, True, False, 3, 2),
+    "growing": (True, True, False, 3, 2),
+    "biased": (False, True, True, 3, 2),      # Codex #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # Codex #168: scores (1, -1 + 1/n)
+}
+
+
+@pytest.mark.parametrize("case", SPREAD_CASES)
+def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
+    """Over a fixed member count, positive scores selected without a bias keep the weights' brackets
+    size-independent: neither the route nor a routed use states spread routing. Growing members, a selection bias or
+    signed scores leave it stated by both."""
+    growing, positive, bias, members, top = SPREAD_CASES[case]
+    graph = _spread_route(growing, positive, bias, members, top)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    stated = growing or not positive or bias
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert routed and all((SPREAD_ROUTING in support_stated(op)) == stated for op in routed)
+    assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == stated
+    d = derive_for(graph, ADAM)
+    assert (SPREAD_ROUTING in d.stated) == stated
+    assert [o.outcome for o in d.decided if o.name == SPREAD_ROUTING.name] == ([] if stated else ["derived"])
+
+
+@pytest.mark.parametrize("case", ["fixed", "growing", "growing k"])
+def test_a_flat_router_update_is_refused_unless_its_selection_is_fixed(case):
+    """Muon at the init reading on member-private values: a fixed k of fixed N members makes the split weights'
+    change, max(term - size / 2, term), the coherent sum over the k members, a bound (stated); a growing N (each
+    member's exposure k / N shrinking, `test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`) or a
+    growing k leaves the router's coefficients not derived."""
+    graph = (topk_moe(True, growing_topk=True, normalize=True, top=2) if case == "growing k"
+             else _spread_route(*SPREAD_CASES[case]))
+    d = derive_for(graph, MUON, Assumptions(gradient_scale="init"))
+    refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    router = "gate" if case == "growing k" else "router"
+    fixed = case == "fixed"
+    assert [set(i.params) for i in refused] == ([] if fixed else [{router, "embed"}])
+    assert (FIXED_COUNT_ROUTER_UPDATE in d.stated) == fixed
+
+
+@pytest.mark.parametrize("n", [8, 64, 512])
+def test_a_biased_or_signed_route_breaks_the_fixed_member_brackets(n):
+    """The executed route on the counterexamples above, over fixed N: a bias selecting the two scores 1/n of
+    (1, 1/n, 1/n) gives a score gradient of order n, and signed scores (1, -1 + 1/n) normalise to weights (n, 1 - n),
+    though every score is O(1) in RMS: the size-independent brackets need positive scores selected without a bias."""
+    values = torch.tensor([[[1.0], [-1.0], [0.5]]], dtype=torch.float64)
+    scores = torch.tensor([[1.0, 1 / n, 1 / n]], dtype=torch.float64, requires_grad=True)
+    out = torch_ops.route(scores, values, 2, bias=torch.tensor([-2.0, 0.0, 0.0], dtype=torch.float64))
+    out.sum().backward()
+    assert scores.grad.abs().max().item() == pytest.approx(3 * n / 8)        # (v_e - u) / S, S = 2 / n
+    signed = torch.tensor([[1.0, -1 + 1 / n]], dtype=torch.float64)
+    assert torch_ops.route(signed, values[:, :2], 2).item() == pytest.approx(2 * n - 1)
 
 
 def _router_with(extra):
@@ -576,6 +671,97 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     out.square().mean().backward()
     largest = router.grad.abs().max().item()
     assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+def _tied_router(cut: bool, top: int = 1) -> Graph:
+    """A router tied to a dense use whose output is cut (``cut``: so the router gets no gradient at all) or read by the
+    loss. Normalised top-1 routing (``top`` 1) is loss-invariant (`onset.invariant_params`): its routed use gets
+    none."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
+    dense = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    return g
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
+def test_a_use_no_gradient_reaches_does_not_set_the_exposure(cut):
+    """Exposures are read over the uses a gradient reaches (`Derivation.trained_uses`): the routed use's k / N is
+    dropped whether the router gets no step (its dense use cut) or is trained by its dense use alone."""
+    graph = _tied_router(cut)
+    exposures = {op.output.name: op.attrs.get("exposure_scale") for op in graph.ops if op.param is not None
+                 and op.param.name == "router"}
+    assert exposures == {"router": -graph.dims["experts"].size, "router_dense": None}     # k / N on the routed use
+    d = derive_for(graph, ADAM)
+    assert d.grad["router"] is None and (d.params["router"].mu is None) == cut
+    rules_by_param = parameterize(d, ADAM, training=TrainingScale())
+    assert rules_by_param["router"].exposure == Exposure()
+    assert (rules_by_param["router"].status is Status.UNSTEPPED) == cut
+    assert ("router" in parameter_schedules(d, ADAM, TrainingScale())) != cut
+
+
+def test_a_weight_trained_through_differently_exposed_uses_is_refused():
+    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
+    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+    assert {"router", "router_dense"} <= d.trained_uses
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameterize(d, ADAM, training=TrainingScale())
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameter_schedules(d, ADAM, TrainingScale())
+
+
+def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
+    """multi_stream's pre-projections get their gradient only with the copies broken (`solve._param_uses`' re-read):
+    their uses are trained all the same, so every stepped parameter has an exposure and the rules render."""
+    from tensor_engine.model_zoo.models import multi_stream
+    d = derive_for(multi_stream(), ADAM)
+    assert any(d.grad[op.output.name] is None for op in d.graph.ops if op.output.name in d.trained_uses)
+    assert set(parameter_exposures(d.graph, d.trained_uses)) == d.stepped
+    parameterize(d, ADAM, training=TrainingScale())
+
+
+def _gated_copies() -> Graph:
+    """W_pre shared by a read gate over exact copies (its gradient zero at the copies' symmetric point: identical at the
+    block's start, the norm ignores the read's scalar) and a top-2 router's routed use (k / N of the data)."""
+    g = Graph()
+    width, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
+    X = g.expand(g.linear(g.input("tokens", vocab), width, "embed"), (n, width), "copies", new=(0,))
+    xh = g.norm(X, "xh", gain=False)
+    h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    return g
+
+
+def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
+    """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
+    run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
+    them broken, stated, and its exposure conflicts with the routed use's."""
+    trained = derive_for(_gated_copies(), ADAM)
+    assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
+    rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
+    routed = next(op for op in trained.graph.ops if op.output.name == "router")
+    assert rule.exposure == Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])
+    at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
+    assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
+    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+        parameterize(at_init, ADAM, training=TrainingScale())
+
+
+@pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
+def test_exposures_of_names_that_are_not_parameter_uses_are_refused(uses):
+    with pytest.raises(ValueError, match="not parameter uses of the graph"):
+        parameter_exposures(_tied_router(cut=False), uses)
+
+
+def test_exposures_read_a_one_shot_iterable_of_uses_once():
+    graph = _tied_router(cut=False)
+    assert parameter_exposures(graph, iter(("router",))) == parameter_exposures(graph, ("router",)) != {}
 
 
 @pytest.mark.parametrize("bias", [False, True])
@@ -908,9 +1094,8 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
-            "aligned members"} <= names
+    assert {"spread routing weights", "uncorrelated selected members", "route margin", "router's own maximality",
+            "boundary avoidance", "resonant base constants", "balanced exposure", "aligned members"} <= names
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -927,7 +1112,7 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
 
     assert op.attrs["selects_all"] == every
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
-    flips = {"route margin", "route crossing", "expert contrast"}
+    flips = {"route margin"}
     names = {s.name for s in of(op).stated(op, Assumptions())}
     if every:
         assert flips.isdisjoint(names) and "boundary avoidance" not in names
@@ -955,7 +1140,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
     names = {s.name for s in held.stated}
     assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
-    assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
+    assert {s.name for s in d.stated} - names == {"route margin"}
 
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
@@ -965,12 +1150,15 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     leaves them uncited."""
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
     assert held is not None
-    assert derive_for(moe_block(), ADAM).attained_delta["routed"] == held
+    assert _moe_derived("sigmoid")[0].attained_delta["routed"] == held
     d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
     assert d.attained_delta["routed"] == held
     flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
     assert flips and {key.role for r in flips for key in r.cited} & {"dx2+factor+x0+x1-x2", "dx2+factor+x1-x2"}
     assert {nondegeneracy.row_status(r)[0] for r in flips} == {"upper_only"}
+    # the reason names the lower sides the reading leaves out, which nothing states
+    assert all(any(reason.endswith(ROUTE_FLIP.unattained) for reason in nondegeneracy.row_status(r)[1]) for r in flips)
+    assert "Gram hypothesis" in ROUTE_FLIP.unattained and "crossing's lower side" in ROUTE_FLIP.unattained
     listed = dict(attainment.attains_table())
     assert {nondegeneracy.row_status(r, listed)[0] for r in flips} == {"uncited"}
 
@@ -1181,7 +1369,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
-    assert stated == attained_change_uncancelled(f"{r.tensor} (read by {r.op})" for r in uncancelled)
+    assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
+                                                 + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("router1", "up1"))
 
 
@@ -1297,12 +1486,15 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. Its unattained change bound makes the sampled rule unknown rather than nondegenerate."""
+    experts grow together. At the sampled rule its attained change reaches Theta(1), as a fresh evaluation there finds:
+    nondegenerate."""
     d, _ = _moe_derived("sqrt_softplus", opt)
     sampled = d.params["W_router"].mu
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
-    assert d.regimes()[router_read] == "unknown"
+    fresh = evaluate(d.graph, d.scales, d.assumptions, d.factors)
+    assert d.regimes()[router_read] is None
+    assert {read.tensor: v for read, v in fresh.regimes().items() if not read.ratio}["W_router"] is None
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
@@ -1635,7 +1827,10 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
-        assert not d.issues, (opt.name, d.issues)
+        # an orthogonalised (flat) router update over a growing N is refused (`unsplit router update`), Adam's is not
+        refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert [i for i in d.issues if i not in refused] == [], (opt.name, d.issues)
+        assert [("router.weight" in i.params) for i in refused] == ([] if opt is ADAM else [True]), opt.name
         assert "selection bias" in {s.name for s in d.stated}
     # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its uses per step
     # is below its fans and shrinks along the experts, so it is the rank until one term per step, where the member's
@@ -1678,7 +1873,9 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
-        assert not d.issues, (opt.name, d.issues)
+        refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert bool(refused) == (opt is MUON), opt.name       # Muon's flat router update (`unsplit router update`)
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         differ = {(name, c) for name in rules_ for c in COEFFICIENTS
@@ -1783,10 +1980,12 @@ def _checks_bound() -> int:
 LEVEL = ERROR_RATE / _checks_bound()
 
 
-def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int):
-    """The derivation at the init reading, its checks along ``axis`` and the per-seed RMS ({ratio: {key: [seeds]}})."""
+def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
+              assumptions=INIT):
+    """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
+    [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=INIT)
+                                       assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_one_use_step=executed.first_one_use_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2118,11 +2317,11 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
 
 @pytest.mark.parametrize("normalize", [True, False])
 def test_muon_router_change_exceeds_its_rises(normalize):
-    """Open (todo P0.10.2, `unsplit router update`): at k_base = 8, N_base = 16 and 16 positions per step (router
-    only, 32 seeds), Muon's routed change lies above the rule by more than the derivation's finite-size factors allow
-    (`_rise`) plus the slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same
-    design does not: the excess is the flat router update's. The derivation states the gap under Muon, the summed
-    update's bound under Adam."""
+    """Open (todo P0.10.2): at k_base = 8, N_base = 16 and 16 positions per step (router only, 32 seeds), Muon's
+    routed change lies above the rule by more than the derivation's finite-size factors allow (`_rise`) plus the
+    slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same design does not: the
+    excess is the flat router update's. The derivation refuses the router's coefficients under Muon (`NotDerived`),
+    states the summed update's bound under Adam."""
     seeds, ratios = 32, (1, 2, 4)
     for optimizer, fires in ((MUON, True), (ADAM, False)):
         d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
@@ -2130,8 +2329,151 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)
-        stated = (UNSPLIT_ROUTER_UPDATE in d.stated, SUMMED_ROUTER_UPDATE in d.stated)
-        assert stated == (fires, not fires), optimizer
+        route_op = next(op for op in d.graph.ops if op.kind == "route")
+        refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        upstream = tuple(o.param.name for o in d.graph.ops if o.param is not None
+                         and roles.depends_on(route_op.inputs[0], o.output))
+        assert all(set(i.params) <= set(upstream) for i in refused) and all(i.params for i in refused), optimizer
+        assert bool(refused) == fires, optimizer
+        assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
+
+
+def _identity_values_moe() -> Graph:
+    """`moe_block("sqrt_softplus", shared_act="softplus")` with an identity activation on the route's values."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
+    shared_ff = g.dim("shared_ff", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sqrt_softplus", "scores")
+    glu = g.mul(g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate"), g.grouped(x, experts, ff, "W_up"), "glu")
+    values = g.act(g.grouped(glu, experts, d, "W_down"), "identity", "values")
+    routed = g.route(scores, values, experts, topk, "routed")
+    shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), "softplus", "shared_h"), d, "W_shared_down")
+    h = g.add(h, g.add(routed, shared, "moe"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def _growing_experts_router(identity_values: bool = False) -> Graph:
+    """The router-only MoE block along experts (N grows, k = 2 fixed); ``identity_values``: the route reads its values
+    through an identity activation, so they are no member-private matrix use (`route.member_values` false)."""
+    graph = _identity_values_moe() if identity_values else moe_block("sqrt_softplus", shared_act="softplus")
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    return graph.along({"experts": Fraction(1)}, axis="t")
+
+
+def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool = False):
+    """`_growing_experts_router` at 16 positions per step (32 seeds): the derivation, the routed change's check and
+    the most its exponent, TOL, finite-size factors and margin allow."""
+    graph = _growing_experts_router(identity_values)
+    base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
+    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16,
+                             assumptions=assumptions)
+    routed = checks["delta", "routed"]
+    engine = float(held_reading(d).delta["routed"].get("t"))
+    return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
+
+
+@pytest.mark.xfail(strict=True, reason="route._unsplit reads the router's inner transform (Adam: SIGN, split), not the "
+                   "executed step: the synthesis preset normalises it over the whole matrix on a sphere, a fraction with "
+                   "no coherent / own split; its routed change measures 0.380 +- 0.012 against a 0.291 ceiling at 16 "
+                   "positions, 96 seeds (todo)")
+def test_a_sphere_normalised_router_step_is_refused_as_experts_grow():
+    from tensor_engine.geometry import PRESETS
+    d = derive_for(_growing_experts_router(), PRESETS["synthesis"].optimizer, INIT)
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
+
+
+def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
+    """A Muon router over a growing N at the init reading: refused (`NotDerived`), recorded `unsplit router update`
+    FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
+    from dataclasses import replace
+    from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE, Decision
+    from tools import assumption_reach as reach
+    d = derive_for(_spread_route(*SPREAD_CASES["growing"]), MUON, Assumptions(gradient_scale="init"))
+    rules_list = [parameterize(d, MUON)]
+    (failed,) = [o for o in d.decided if o.outcome is Decision.FAILED]
+    assert failed.name == UNSPLIT_ROUTER_UPDATE.name and UNSPLIT_ROUTER_UPDATE not in d.stated
+    counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
+    without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
+                                        rules_list, "grid:routed", {}))
+    assert counted["failed records"] >= 1 and counted["unchecked"] == without["unchecked"] + 1
+
+
+def test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow():
+    """Muon with k fixed and N growing: the routed change lies above its exponent plus TOL, its finite-size factors
+    and the slope's margin, so the router's coefficients are refused (`NotDerived`), not stated as a fixed-count
+    bound."""
+    d, routed, ceiling = _fixed_k_growing_experts(MUON)
+    assert FIXED_COUNT_ROUTER_UPDATE not in d.stated
+    assert any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
+    assert routed.measured > ceiling, (routed, ceiling)
+
+
+@pytest.mark.parametrize("gradient_scale, identity_values", [("training", False), ("training", True),
+                                                              ("init", True)])
+def test_a_flat_router_update_is_refused_at_every_reading(gradient_scale, identity_values):
+    """Muon over a growing N at fixed k, at the training reading (the weights' change summed aligned over the selected
+    members) or with values that are no member-private matrix use (identity activation: never split): the routed
+    change lies above that reading too (its exponent plus TOL, finite-size factors and the slope's margin), so the
+    router's coefficients are refused (`NotDerived`) and `unsplit router update` recorded FAILED (counted unchecked),
+    as at the init reading (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`)."""
+    from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE, Decision
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    d = derive_for(_growing_experts_router(identity_values), MUON, assumptions)
+    route_op = next(op for op in d.graph.ops if op.kind == "route")
+    assert route_op.attrs["member_values"] == (not identity_values)
+    assert [(o.name, o.outcome) for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [
+        (UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED)]
+    assert UNSPLIT_ROUTER_UPDATE not in d.stated
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
+    _, routed, ceiling = _fixed_k_growing_experts(MUON, assumptions, identity_values)
+    assert routed.measured > ceiling, (routed, ceiling)
+
+
+def test_a_flat_router_update_is_bounded_at_the_training_reading_under_adam():
+    """Control for the test above: Adam's sign update at the training reading, values not member-private, is not
+    refused and its routed change lies within the reading."""
+    d, routed, ceiling = _fixed_k_growing_experts(ADAM, Assumptions(), identity_values=True)
+    assert not any(isinstance(i, NotDerived) for i in d.issues)
+    assert routed.measured <= ceiling, (routed, ceiling)
+
+
+def test_a_fixed_k_summed_router_update_is_bounded_as_experts_grow():
+    """Control for the test above: the same design and measurement under Adam (`summed router update`) conforms."""
+    d, routed, ceiling = _fixed_k_growing_experts(ADAM)
+    assert SUMMED_ROUTER_UPDATE in d.stated
+    assert routed.measured <= ceiling, (routed, ceiling)
+
+
+# polar steps read at rank one (`rank_one_gradient`: a Θ(1) rank, here the 16 positions per step held as N grows)
+RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
+                  "soap": Chain(Rotated(True, True, rank="one"), "soap_rank_one")}
+
+
+@functools.cache
+def _rank_one_router(step: str):
+    """`_fixed_k_growing_experts` under ``RANK_ONE_STEPS[step]``."""
+    return _fixed_k_growing_experts(RANK_ONE_STEPS[step])
+
+
+@pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
+def test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_grow(step):
+    """Muon or two-sided SOAP read at rank one: the router's update reads ALIGNED (`summed router update`), but over 16
+    positions per step the executed step is U V^T over the gradient's 16 directions (SOAP: Adam in its own eigenbases),
+    Muon's polar step: the routed change lies above the reading's ceiling, as flat Muon's does
+    (`test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`). The aligned reading rests on the
+    declared rank (`rank_one_gradient`: 16 positions are not few beside 16-64 experts), which W_router's rule states."""
+    d, routed, ceiling = _rank_one_router(step)
+    assert dict(d.assumptions.structures)["W_router"] == Structure.ALIGNED and SUMMED_ROUTER_UPDATE in d.stated
+    assert "rank_one_gradient" in {s.name for s in parameterize(d, RANK_ONE_STEPS[step])["W_router"].assumes}
+    assert routed.measured > ceiling, (routed, ceiling)
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
@@ -2229,7 +2571,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g.loss(g.linear(h, width, "V", shared="W"))
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
-                    exposure_constant=Fraction(1, 2), support_spread=True)
+                    exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
 
@@ -2299,3 +2641,115 @@ def test_spread_routing_stays_stated_unless_the_selection_ranks_scores_floored_a
     route_op = next(op for op in contrast.ops if op.kind == "route")
     assert SPREAD_ROUTING not in primitives.of(route_op).stated(route_op)
     assert all(SPREAD_ROUTING not in support_stated(op) for op in contrast.ops if "support_over" in op.attrs)
+# Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
+# margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
+# leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
+MEMBERS, TOP = 4, 2
+VALUES = (1.0, 1.1, 1.2, 1.3)       # the members' fixed scalar values, a separate input
+AUX_WEIGHTS = (-9.0, -3.0, 3.0, 9.0)
+ETA = 4.0                           # the maximal-scale rate: W steps ETA / n, the bias ETA
+WIDTHS = (1024, 4096, 16384)
+SEEDS = 3
+
+
+def _counterexample(case: str) -> Graph:
+    """The review's router: scores of ``z = W x`` over a unit-norm-per-coordinate dense input (``a``: sigmoid, ``b``:
+    feature_softmax, ``c``: z + b with an auxiliary loss on z, ``d``: the raw z with an auxiliary loss on it), routed
+    unnormalised over the values input."""
+    g = Graph()
+    members, top = g.dim("members", base_size=MEMBERS, experts=1), g.dim("top", base_size=TOP)
+    x = g.norm(g.input("x", g.dim("hidden", width=1), encoding="dense"), "ln")
+    values = g.input("values", (members, g.dim("fixed")), encoding="dense")
+    z = g.linear(x, members, "W")
+    scores = {"a": lambda: g.act(z, "sigmoid", "scores"), "b": lambda: g.feature_softmax(z, members, "scores"),
+              "c": lambda: g.bias(z, "b", zero_init=False), "d": lambda: z}[case]()
+    if case in "cd":
+        g.loss(z)
+    g.loss(g.route(scores, values, members, top, "routed", normalize=False))
+    return g
+
+
+def _vanishing_ops(d) -> set[str]:
+    return {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("case", "abcd")
+def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_avoidance(case, optimizer):
+    """The engine does not refute avoidance on the reviews' counterexamples: each is on a vanishing margin ray and
+    still states it. The derived bias init is Theta(1) (it would not vanish), so case c sets the review's b ~ n^-1
+    through `evaluate`."""
+    d = derive_for(_counterexample(case), optimizer)
+    if case == "c":
+        scales = {**d.scales, "b": replace(d.scales["b"], sigma=Mono.of(width=-1))}
+        d = evaluate(d.graph, scales, d.assumptions)
+    assert _vanishing_ops(d) == {"routed"}
+    names = [s.name for s in d.stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+
+
+def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
+    """The initial selection and the cutoff gap after one ``optimizer`` step ("sgd" or "adam", torch's) at rate ETA / n
+    (the bias at ETA) on the case's loss through `torch_ops.route`: z = W x with W ~ N(0, n^-2), b likewise, x = 1."""
+    gen = torch.Generator().manual_seed(seed)
+    weights = (torch.randn(MEMBERS, n, generator=gen, dtype=torch.float64) / n).requires_grad_()
+    bias = (torch.randn(MEMBERS, generator=gen, dtype=torch.float64) / n).requires_grad_()
+    x, values = torch.ones(n, dtype=torch.float64), torch.tensor(VALUES, dtype=torch.float64)
+    aux = torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
+
+    def ranking():
+        z = weights @ x
+        return z, (z + bias if case == "c" else z)
+
+    z, rank = ranking()
+    scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
+    routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
+    (sign * routed + (aux * z).sum() * (case in "cd")).backward()
+    groups = [{"params": [weights], "lr": ETA / n}, {"params": [bias], "lr": ETA if case == "c" else 0.0}]
+    (torch.optim.SGD(groups) if optimizer == "sgd" else torch.optim.Adam(groups, eps=1e-12)).step()
+    cut = ranking()[1].detach().sort(descending=True).values[TOP - 1:TOP + 1]
+    return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()
+
+
+def _limit_gap(case: str, selected: tuple[int, ...], sign: float, optimizer: str) -> float:
+    """The cutoff gap of the n -> infinity ranking after the step, from the loss gradients at a zero ranking (m the
+    selected mask, a the values): the routed term's ``sign`` times a m / 4 for ``a`` (sigmoid'(0) = 1/4), the softmax
+    Jacobian at p = 1/N's a m / 4 - sum(a m) / 16 for ``b``, a m for ``c`` and ``d`` plus their aux weights; ``c``'s
+    bias takes the routed term again. Each moves the ranking by -ETA times the gradient (SGD) or its sign (Adam's first
+    step; x = 1 keeps a row's entries one sign)."""
+    mask = torch.zeros(MEMBERS, dtype=torch.float64)
+    mask[list(selected)] = 1
+    a, c = torch.tensor(VALUES, dtype=torch.float64), torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
+    routed = sign * {"a": a * mask / 4, "b": a * mask / 4 - (a * mask).sum() / 16}.get(case, a * mask)
+    paths = (routed + c, routed) if case == "c" else (routed + c,) if case == "d" else (routed,)
+    step = (lambda g: g) if optimizer == "sgd" else torch.sign
+    cut = (-ETA * sum(step(g) for g in paths)).sort(descending=True).values[TOP - 1:TOP + 1]
+    return (cut[0] - cut[1]).item()
+
+
+COUNTEREXAMPLE_CASES = [(case, sign) for case in "abcd" for sign in (1.0, -1.0)]
+
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "adam"])
+@pytest.mark.parametrize("case, sign", COUNTEREXAMPLE_CASES)
+def test_counterexample_routers_keep_an_uncontested_cutoff_through_the_executed_route(case, sign, optimizer):
+    """The limit ranking's cutoff gap is positive for every initial selection (Theta(1): no tie), and one step through
+    `torch_ops.route` and autograd lands within half of it at every width and seed. ``sign``: the routed output
+    minimised or maximised (c, d: beside the reviews' auxiliary loss)."""
+    least = min(_limit_gap(case, s, sign, optimizer) for s in itertools.combinations(range(MEMBERS), TOP))
+    assert least > 0, (case, sign, optimizer, least)
+    for n in WIDTHS:
+        for seed in range(SEEDS):
+            selected, gap = _one_step(case, n, seed, sign, optimizer)
+            limit = _limit_gap(case, tuple(selected.tolist()), sign, optimizer)
+            assert abs(gap - limit) < least / 2, (case, n, seed, gap, limit)
+
+
+@pytest.mark.parametrize("case", "abcd")
+def test_held_reading_states_boundary_avoidance_once(case):
+    """`validate.held_reading` merges the held evaluation's statements with the derivation's: boundary avoidance of a
+    re-selecting route appears once."""
+    d = derive_for(_counterexample(case), ADAM)
+    names = [s.name for s in held_reading(d).stated]
+    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)

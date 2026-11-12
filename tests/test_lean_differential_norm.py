@@ -2,7 +2,8 @@
 `primcheck_norm`, helpers: tests/lean_runner.py) against `tensor_engine.torch_ops.norm` (float64):
 
   * `l2norm` (+ gain): the forward of `torch_ops.norm(kind="l2")`;
-  * `rmsnorm_vjp` / `l2norm_vjp` (with and without gain): the backward maps, against `torch.autograd.grad` of
+  * `layernorm` (+ gain): the forward of `torch_ops.norm(kind="layer")`;
+  * `rmsnorm_vjp` / `l2norm_vjp` / `layernorm_vjp` (with and without gain): the backward maps, against `torch.autograd.grad` of
     `torch_ops.norm` itself w.r.t. x (the gradient the engine's graph executes), never a reimplementation.
 
 The claims in Generated/Norm.lean are proved about these Lean definitions at ℝ, so this test ties them to the
@@ -119,3 +120,61 @@ def test_l2norm_backward(lean):
         ss = x.pow(2).sum()
         no_eps = dy[0, 0] / ss.sqrt() - x * (dy[0, 0] @ x) / ss.sqrt() ** 3
         assert (outs[i] - no_eps).abs().max() > 1e3 * TOL
+
+
+def test_layernorm_forward(lean):
+    gen = torch.Generator().manual_seed(23)
+    cases, refs = [], []
+    for n, scale in SHAPES:
+        x, gain = _randn(gen, n, scale=scale), _randn(gen, n)
+        cases.append(["layernorm", str(n), *floats(EPS), "0", *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), kind="layer"))
+        cases.append(["layernorm", str(n), *floats(EPS), "1", *floats(gain), *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), gain, kind="layer"))
+    x, gain = _randn(gen, 3, 4), _randn(gen, 3, 4)            # normalised over two trailing dims
+    cases.append(["layernorm", "12", *floats(EPS), "1", *floats(gain), *floats(x)])
+    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), (-2, -1), gain, kind="layer"))
+    x = _randn(gen, 7)
+    cases.append(["layernorm", "7", *floats(0.5), "0", *floats(x)])
+    refs.append(torch_ops.norm(x.view(1, 1, 7), (-1,), eps=0.5, kind="layer"))
+    outs = lean(cases)
+    _check(outs, refs, "layernorm")
+    # the comparison can see the centring: an uncentred RMSNorm of the same input differs at O(1)
+    assert (outs[-1] - torch_ops.norm(x.view(1, 1, 7), (-1,), eps=0.5)[0, 0]).abs().max() > 1e-3
+
+
+def test_layernorm_backward(lean):
+    gen = torch.Generator().manual_seed(24)
+    cases, refs, tiny = [], [], []
+    for n, scale in SHAPES:
+        # an offset mean, so the centring changes the input at O(1) relative to its centred part
+        x, dy, gain = _randn(gen, n, scale=scale) + 3 * scale, _randn(gen, 1, 1, n), _randn(gen, n)
+        cases.append(["layernorm_vjp", str(n), *floats(EPS), "0", *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, None, "layer"))
+        cases.append(["layernorm_vjp", str(n), *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, gain, "layer"))
+        if scale < 1e-3:
+            tiny.append((len(cases) - 2, x, dy))
+    x, dy, gain = _randn(gen, 3, 4), _randn(gen, 1, 1, 3, 4), _randn(gen, 3, 4)       # n_over = 2
+    cases.append(["layernorm_vjp", "12", *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 3, 4), dy, 2, gain, "layer"))
+    x, dy = _randn(gen, 7), _randn(gen, 1, 1, 7)
+    cases.append(["layernorm_vjp", "7", *floats(0.5), "0", *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 7), dy, 1, None, "layer", eps=0.5))
+    generic = len(cases) - 1
+    const = torch.full((1, 1, 7), 1.7, dtype=torch.float64)         # a cotangent constant over the entries
+    cases.append(["layernorm_vjp", "7", *floats(EPS), "0", *floats(const), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 7), const, 1, None, "layer"))
+    outs = lean(cases)
+    _check(outs, refs, "layernorm backward")
+    assert outs[-1].abs().max() < TOL                               # annihilated: dx = 0
+    # the comparison can see the centring: the RMS backward at the same point differs at O(1)
+    (rms_dx,) = lean([["rmsnorm_vjp", "7", *floats(0.5), "0", *floats(dy), *floats(x)]])
+    assert (outs[generic] - rms_dx).abs().max() > 1e-3
+    # and eps inside the sqrt: without it the tiny cases differ at O(1)
+    for i, x, dy in tiny:
+        z = x - x.mean()
+        n = z.numel()
+        ms = z.pow(2).mean()
+        no_eps = dy[0, 0] / ms.sqrt() - z * (dy[0, 0] @ z) / (n * ms.sqrt() ** 3)
+        assert (outs[i] - (no_eps - no_eps.mean())).abs().max() > 1e3 * TOL

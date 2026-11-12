@@ -49,6 +49,7 @@ class SinkSoftmax(Primitive):
         return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
 
     assumes = (SPREAD_ATTENTION,)
+    normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
 
@@ -126,6 +127,9 @@ class SinkSoftmax(Primitive):
 
     def dependence(self, op):
         return Dependence()     # as softmax
+
+    def logits(self, op):
+        return op.inputs[0]
 
     # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
     def forward_zero(self, op, z, pz):

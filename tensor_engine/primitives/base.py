@@ -63,8 +63,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
-from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           Coherence, GradientScale, Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -168,6 +168,12 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
 
 
+def weights_logits(t: Tensor) -> Tensor | None:
+    """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
+    from . import of
+    return None if t.producer is None else of(t.producer).logits(t.producer)
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
@@ -196,7 +202,14 @@ class Dependence:
     is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
     growing one their cross moment at each position does not average down); ``uncorrelated``:
     the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
-    read alike): stated where they repeat a source."""
+    read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
+    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
+    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
+    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
+    ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
+    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -205,6 +218,9 @@ class Dependence:
     sum: bool = False
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
+    across: tuple[tuple[int, int], ...] = ()
+    logits: Tensor | None = None
+    across_moment: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -221,7 +237,8 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
 
@@ -367,6 +384,8 @@ class Primitive:
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
     sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
+    # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
+    normalises: tuple[Any, tuple[int, ...] | None] | None = None
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -395,9 +414,10 @@ class Primitive:
         applies are `Regime` effects of its rule set."""
         return ()
 
-    def issues(self, op: Op) -> tuple[str, ...]:
-        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
-        reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
+    def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
+        derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
+        set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
@@ -417,8 +437,12 @@ class Primitive:
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
-        or fewer or more when they depend on the op's attributes (a variant of the kind)."""
-        return self.assumes + coupled_examples(op)
+        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
+        return self.assumes + coupled_examples(op) + count_rate_stated(op)
+
+    def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
+        """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
+        return ()
 
     def certificates(self, op: Op) -> dict:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
@@ -433,6 +457,14 @@ class Primitive:
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
+        return None
+
+    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
+        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
+        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
+        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
+        needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
         return None
 
     def floored(self, op: Op) -> bool | None:
@@ -491,9 +523,25 @@ class Primitive:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
 
+    def unit_l2_over(self, op: Op) -> tuple | None:
+        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None."""
+        return None
+
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
+
+    def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
+        """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
+        the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
+        cuts the input's gradient."""
+        return None
+
+    def logits(self, op: Op) -> Tensor | None:
+        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
+        softmax's logits); None: not derived. Default: a value-preserving input's."""
+        kept = self.value_preserving_inputs(op)
+        return weights_logits(op.inputs[kept[0]]) if kept else None
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
@@ -1075,30 +1123,77 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
 
 
+def gets_gradient(op: Op, param_zero: bool | None) -> bool:
+    """Whether ``op``'s parameter gets a gradient (``param_zero``: `Primitive.backward_zero`'s flag; a detached use
+    passes none)."""
+    return op.param is not None and param_zero is False and not op.attrs.get("parameter_detached")
+
+
+def trains(op: Op, inputs) -> bool:
+    """Whether training changes ``op``'s parameter or its ``inputs``: a stepped parameter is forward-upstream of them
+    along any path, stop_gradient and detached uses included (they cut the gradient, not the value). Stepped is
+    trainable on a derivation's graph: `solve.unstepped_graph` froze the trainable ones whose gradient is identically
+    zero (`onset.untrained`)."""
+    if op.param is not None and op.param.trainable:
+        return True
+    todo, seen = [op.inputs[i] for i in inputs], set()
+    while todo:
+        producer = todo.pop().producer
+        if producer is None or id(producer) in seen:
+            continue
+        if producer.param is not None and producer.param.trainable:
+            return True
+        seen.add(id(producer))
+        todo.extend(producer.inputs)
+    return False
+
+
+def count_rate_stated(op: Op) -> tuple[Stated, ...]:
+    """`KEY_COUNT_SCORE_RATE` where ``op`` normalises exp-logits (`Primitive.normalises`) over a count growing along a
+    scaling axis and its logits change in training (`trains`)."""
+    from . import of
+    normalises = of(op).normalises
+    if normalises is None:
+        return ()
+    count, logits = normalises
+    read = range(len(op.inputs)) if logits is None else logits
+    return (KEY_COUNT_SCORE_RATE,) if semantics.quantity(count, op).powers and trains(op, read) else ()
+
+
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
+                    spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
-    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
-    zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
-    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
-    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
+    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
+    training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the
+    primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard
+    count, not the nonzero share, must cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
+    over = op.attrs.get("support_over")
+    if over is not None:
+        share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
+    if spans is not None and not spans.le(batch + sequence_uses(op)):
+        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
+                         f"than the {spans} batch / position slots its statistic spans; declare the uses")
     count, pooled = batch + sequence_uses(op) + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
+    from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        (TRAINED_GAIN_READING,) if trained else ())
+                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op))
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
@@ -1171,6 +1266,29 @@ def identical_share(op: Op, d: Derivation) -> Mono | None:
     required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
                                                [None] * len(op.inputs))
     return mono_max(required) + d.forward[op.inputs[0].name]
+
+
+BUFFERS_DIFFER = ("the per-layer buffers read as differing across blocks (a sign-symmetric per-block draw): read as "
+                  "coinciding, their part adds coherently, the bound the stability rows read (`per-layer buffers "
+                  "coincide`)")
+
+
+def buffers_differ(op: Op, d: Derivation) -> Derivation | None:
+    """``d`` with the per-layer buffers feeding the stream update ``op``'s writes read as differing across blocks
+    (`Derivation.buffered_means`), the attained reading of its init sum where the coherent one rests on their values
+    coinciding; None where it does not."""
+    from .. import rules
+    name = op.output.name
+    if name not in d.buffered_means:
+        return None
+    means = {k: v for k, v in d.write_means.items() if k != name}
+    if d.buffered_means[name] is not None:
+        means[name] = d.buffered_means[name]
+    a = d.assumptions
+    if rules.stream_depth_tied(op, a):
+        a = replace(a, depth_tied=tuple(n for n in a.depth_tied if n != name))
+    return replace(d, assumptions=a, write_means=means,
+                   buffered_means={k: v for k, v in d.buffered_means.items() if k != name})
 
 
 def derived_factor(op: Op, d: Derivation) -> Mono:
