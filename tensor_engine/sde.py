@@ -872,6 +872,14 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
+def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and ``eps`` (`adam_clock_bound`), which
+    `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas {betas[0]} < {betas[1]} and "
+                   f"eps {eps} > 0")
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
@@ -950,9 +958,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
         proved = one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
         if proved and not equal_betas:     # decided at this use, under its guard
-            decided.append(Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas "
-                                   f"{betas[0]} < {betas[1]} and eps {eps} > 0"))
+            decided.append(clock_bound_record(betas, eps))
         elif not (equal_betas and damped):
             assumptions.append(MOVING_BETA_STEP_BOUND)
         if proved or (equal_betas and damped):
