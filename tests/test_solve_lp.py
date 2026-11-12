@@ -15,7 +15,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import STATED_DESIDERATA, Checked, Verdict, previous_solve_fixed_point
+from tensor_engine.assumptions import Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
@@ -517,7 +517,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
                                                      couplings=True))
     assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
     assert bool(d.enforced) is adopted and set(d.enforced) <= {"non_lazy"}
-    assert (STATED_DESIDERATA["non_lazy"] in d.param_stated.get("weight", ())) is adopted
+    assert ("weight" in d.bound.get("non_lazy", ())) is adopted
     for label in d.enforced.get("non_lazy", ()):
         rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
         assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
@@ -1203,9 +1203,16 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
-    crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its issues are lower
+    bounds only: the held init below its joint bound (recorded bounded) and the peak-sized SGD steps' gaps."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)
-    assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
+    assert d.params["W_router"].sigma == Mono.of(width=-1)
+    assert all(isinstance(issue, NotMaximal) for issue in d.issues)
+    (held,) = [issue for issue in d.issues if "init is held" in issue]
+    assert held.params == ("W_router",)
+    assert ("crossed-fan inits held", "bounded") in {(o.name, o.outcome.value) for o in d.decided}
+    gaps = [issue for issue in d.issues if issue is not held]
+    assert gaps and all("linear in its gradient" in issue for issue in gaps)
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
@@ -1227,7 +1234,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
     g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
     d = derive(g)
-    assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
+    assert d.unresolved == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
     assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note.reason]
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]

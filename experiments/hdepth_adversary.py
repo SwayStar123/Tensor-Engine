@@ -61,8 +61,8 @@ def _engine_blueprint(norm_eps: float):
                             scale=Mono.of(depth="-1/2"))
     graph.loss(graph.linear(graph.norm(stream, "final", gain=False, eps=norm_eps), out, "head"))
     derivation = derive(graph, init_independent_of=("depth",))
-    if derivation.issues:
-        raise ValueError(f"engine derivation failed: {derivation.issues}")
+    if derivation.unresolved:
+        raise ValueError(f"engine derivation failed: {derivation.unresolved}")
     rules = parameterize(derivation, ADAM)
     residual = next(op for op in graph.ops if op.kind == "residual")
     return graph, derivation, rules, residual

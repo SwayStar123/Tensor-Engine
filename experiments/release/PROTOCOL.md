@@ -50,7 +50,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
 - lr grids are half-octave (×√2).
-- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.issues` is non-empty or
+- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.unresolved` is non-empty or
   any rule it uses is `Undetermined`.
 
 ## Stages of evidence

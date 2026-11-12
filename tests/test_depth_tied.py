@@ -12,15 +12,16 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 """
 import functools
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
-from tensor_engine.primitives.base import IDENTICAL_PART
+from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -154,8 +155,8 @@ def test_writes_identical_in_every_block_add_coherently(write):
     """A write built from nothing that differs across blocks at init (no stream, no per-block random parameter: a
     gain's ones and a zero bias are the same in every block) is one vector in every block: derived as depth-tied with
     no weight tie on the stream, it sums coherently, L. At the factor L^-1 the L writes are Theta(1) of the stream at
-    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects (read as a
-    CLT sum, ``depth_tied=()``, it was accepted)."""
+    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects, also with
+    the writes left out of ``depth_tied`` (their part identical in every block, here all of them, adds coherently)."""
     g = _added_every_block(write, Mono.of(depth=-1))
     assert roles.identical_writes(g) == ["res_c"] and roles.depth_tied_streams(g) == []
     d = derive_for(g, ADAM)
@@ -165,7 +166,8 @@ def test_writes_identical_in_every_block_add_coherently(write):
     assert (share.init - d.forward["stream"], share.init_reading) == (Mono(), ONE_VECTOR)
     with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
         derive_for(_added_every_block(write, HALF), ADAM)
-    assert derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=())).issues == []
+    with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=()))
 
 
 @pytest.mark.parametrize("write", ["per block", "per block, zero bias"])
@@ -202,7 +204,9 @@ def test_a_pretrained_per_block_gain_is_read_coherently_as_a_bound():
 def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
     the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
-    block: the latter two are not one vector."""
+    block. The buffer's values are not in the graph, so it is read as coinciding across blocks, the coherent upper
+    bound, reported as not maximal and, where a divisor reads it as attained, stated (a user's `depth_tied` leaving the
+    write out is the stated CLT reading); the noise draw is not one vector."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -214,11 +218,276 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
         if source == "buffer":
             w.producer.attrs.update(buffer="shift", buffer_axis=-1)
     h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    h_res = h
     g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
-    assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
+    assert roles.identical_writes(g) == ([] if source == "noise" else ["res_c"])
     assert roles.buffered_writes(g) == (["res_c"] if source == "buffer" else [])
-    stated = [item.name for item in derive_for(g, ADAM).stated]
-    assert ("per-layer buffers differ" in stated) == (source == "buffer")
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == tuple(roles.identical_writes(g))
+    assert "per-layer buffers differ" not in [item.name for item in d.stated]
+    coherent = [issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.startswith("res_c: the per-layer")]
+    # (the write reads no parameter: the issue names those reading the stream it writes)
+    reading = tuple(o.param.name for o in g.ops if o.param is not None and roles.depends_on(o.output, h_res))
+    assert [issue.params for issue in coherent] == ([reading] if source == "buffer" else [])
+    # ln_f divides by the stream the coherent sum sets: an attained reading of it, stated
+    attained = [s.statement for s in d.stated if s.name == "per-layer buffers coincide"]
+    assert [a.split(":")[0] for a in attained] == (["res_c"] if source == "buffer" else [])
+    assert source != "buffer" or "divisor" in attained[0]
+    if source == "buffer":
+        clt = derive_for(g, ADAM, Assumptions(depth_tied=()))
+        assert "per-layer buffers differ" in [item.name for item in clt.stated]
+        assert not any(isinstance(issue, NotMaximal) and issue.startswith("res_c") for issue in clt.issues)
+
+
+def _left_out(write) -> Graph:
+    """``write(g, c_norm)`` written L times into a stream at a derived multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, write(g, g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)), "res_c", scale=None,
+                   free_axes=("depth",))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    return g
+
+
+def _shifted(scale: Mono):
+    """norm(c) at ``scale`` plus a per-layer buffer."""
+    def write(g, x):
+        w = g.offset(g.scale(x, scale, "c_scaled"), "c_shift", table="shift")
+        w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+        return w
+    return write
+
+
+def _stream_slope(g: Graph, derivation, coincide: bool | None = None) -> float:
+    """The executed stream's RMS, its log-slope along depth (L = 16 .. 256); per-layer buffers drawn per block
+    (sign-symmetric), or one draw every block shares (``coincide``)."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    rms = []
+    for depth in (16, 256):
+        torch.manual_seed(0)
+        shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM), shape).double()
+        shared = torch.randn(256, dtype=torch.float64)
+        for (name, layer), storage in model._fixed_buffer_names.items():
+            setattr(model, storage, shared if coincide else torch.randn(256, dtype=torch.float64))
+        inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        _, recorded = model(None, record=True, inputs=inputs)
+        rms.append(recorded["res_c"][-1].pow(2).mean().sqrt().item())
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+@pytest.mark.parametrize("kind", ["identical", "buffered"])
+def test_a_write_left_out_of_depth_tied_keeps_its_part_identical_whatever_the_buffers_hold(kind):
+    """norm(c), or norm(c) + b_l, written L times with a derived multiplier, `Assumptions.depth_tied` leaving it out
+    (for the buffered one the stated `per-layer buffers differ`): what is the same in every block (norm(c)) still adds
+    coherently, so the derived multiplier is L^-1 and the executed stream (buffers drawn per block, that statement's
+    premise) stays within the derivation's forward exponent."""
+    g = _left_out((lambda g, x: x) if kind == "identical" else _shifted(Mono()))
+    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
+    assert ("per-layer buffers differ" in [s.name for s in derivation.stated]) == (kind == "buffered")
+    assert derivation.factors["res_c"] == derive_for(g, ADAM).factors["res_c"]
+    assert _stream_slope(g, derivation) < float(derivation.forward["res_c"].get("depth")) + 0.1
+
+
+def test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated():
+    """Negative control: L^-1 norm(c) + b_l left out of `depth_tied`, the buffer dominating the write. Read as a
+    sign-symmetric per-block draw (stated `per-layer buffers differ`), its sum is sqrt L and the derived multiplier
+    L^-1/2 keeps the executed stream within its exponent; coinciding buffers add as L, so the stream grows (+1/2)."""
+    g = _left_out(_shifted(Mono.of(depth=-1)))
+    derivation = derive_for(g, ADAM, Assumptions(depth_tied=()))
+    assert "per-layer buffers differ" in [s.name for s in derivation.stated]
+    forward = float(derivation.forward["res_c"].get("depth"))
+    assert _stream_slope(g, derivation, coincide=False) < forward + 0.1
+    assert _stream_slope(g, derivation, coincide=True) > forward + 0.4
+
+
+def _buffered_branch() -> Graph:
+    """Frozen blocks writing L^-1 (W_l c + b_l): a per-block random branch shifted by a per-layer buffer."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.offset(g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W"), "b_shift", table="shift")
+    w.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+    g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=Mono.of(depth=-1)), "ln_f"), g.dim("out"), "W_out"))
+    g.freeze("W")
+    return g
+
+
+def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
+    """The executed blocks' write sum's RMS, its log-slope along depth (L = 16 .. 256), per-layer buffers drawn per
+    block (sign-symmetric) or one draw shared by every block."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    rms = []
+    for depth in (16, 256):
+        torch.manual_seed(0)
+        shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+        shared = torch.randn(256, dtype=torch.float64)
+        for layer in range(depth):
+            setattr(model, model._fixed_buffer_names["shift", layer],
+                    shared if coincide else torch.randn(256, dtype=torch.float64))
+        inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        _, recorded = model(None, record=True, inputs=inputs)
+        rms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item())
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported():
+    """The coherent sum of per-layer buffers read as coinciding is the bound the stability rows read, not attained:
+    executed, sign-symmetric per-block buffers sum as sqrt L (the blocks' share Theta(L^-1/2), the attained reading
+    `depth_share` gives, so the fading is reported), coinciding ones as L (the bound, Theta(1)); its reading by ln_f is
+    stated and the rows are reported not maximal."""
+    from tensor_engine.linting import lint
+    g = _buffered_branch()
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    attained = of(op).depth_share(op, d).init - d.forward["stream"]
+    bound = identical_share(op, d) - d.forward["stream"]
+    assert attained.strictly_below(bound)
+    assert roles.buffered_parts(g) == ["res"]
+    assert abs(_buffered_sum_slope(g, d, False) - float(attained.get("depth"))) < 0.1
+    assert abs(_buffered_sum_slope(g, d, True) - float(bound.get("depth"))) < 0.1
+    (fading,) = [f for f in lint(g, derivation=d) if f.kind == "fading"]
+    assert fading.params == ("W",)
+    assert any(s.name == "per-layer buffers coincide" and "divisor" in s.statement for s in d.stated)
+    assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
+    assert [(o.outcome, o.reason.split(":")[0]) for o in d.decided if o.name == "per-layer buffers differ"] == [
+        (Decision.BOUNDED, "res")]
+
+
+def _buffer_scaled_branch(buffered: bool) -> Graph:
+    """Frozen blocks writing W_l c, times a per-layer buffer b_l where ``buffered``, at a derived multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W")
+    if buffered:
+        w = g.scale(w, Mono(), "w_buf")
+        w.producer.attrs.update(buffer="scale", buffer_axis=-1, physical_rank=3)
+    h = g.residual(h, w, "res", scale=None, free_axes=("depth",))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    g.freeze("W")
+    return g
+
+
+def _scaled_sum_slope(g: Graph, d, correlated: bool) -> float:
+    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), each block's buffer
+    sign(W_l[:, 0]) (set from its own weight draw) or an independent sign draw."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    rms = []
+    for depth in (16, 256):
+        total = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            params = dict(model.named_parameters())
+            for layer in range(depth):
+                draw = params[f"params.W__{layer}"][:, 0] if correlated else torch.randn(256, dtype=torch.float64)
+                setattr(model, model._fixed_buffer_names["scale", layer], torch.sign(draw.detach()))
+            inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+            _, recorded = model(None, record=True, inputs=inputs)
+            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item()
+        rms.append(total / 4)
+    return math.log(rms[1] / rms[0]) / math.log(16)
+
+
+def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
+    """W_l c times a per-layer buffer b_l: odd in the block's own draw W_l, so read mean zero given the earlier blocks
+    (a CLT sum, multiplier L^-1/2), which holds only if b_l is independent of W_l. Executed, independent sign buffers
+    keep the sum within the derived exponent, buffers set from W_l (sign of its first column) add coherently above it;
+    so the CLT reading is stated (`writes mean zero over depth`, naming the buffer). Control: without the buffer the
+    same write is mean zero whatever, and nothing is stated."""
+    g = _buffer_scaled_branch(True)
+    d = derive_for(g, ADAM)
+    engine = float(d.forward["res"].get("depth") - d.forward["stream"].get("depth"))
+    assert roles.mean_zero_writes(g) == ["res"] and d.factors["res"] == Mono.of(depth=Fraction(-1, 2))
+    assert _scaled_sum_slope(g, d, False) < engine + 0.1
+    assert _scaled_sum_slope(g, d, True) > engine + 0.4
+    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
+    assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
+    plain = _buffer_scaled_branch(False)
+    assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
+    assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
+
+
+def _buffer_weighed_writes() -> Graph:
+    """A multi-stream residual writing L^-1 C_l (norm(c) + W r) (W frozen, per block), its write weights C_l = L^-1 V e
+    + b_l (V depth-tied) shifted by a per-layer buffer: the writes' part identical in every block is weighed by it."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
+                 depth=Mono.of(depth=1))
+    e = g.norm(g.input("e", g.dim("ein"), encoding="dense"), "e_n", gain=False)
+    mixing = g.sinkhorn(g.bias(g.linear(e, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
+    weights = g.offset(g.scale(g.linear(e, (n,), "V"), Mono.of(depth=-1), "C_scaled"), "C", table="shift")
+    weights.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+    g.tie_depth("W_res", "V")
+    r = g.linear(g.norm(g.input("r", g.dim("rin"), encoding="dense"), "r_n", gain=False), d, "W")
+    w = g.add(g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False), r, "w")
+    x = g.hyper_residual(x, mixing, weights, w, "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(g.mix(g.input("p", n, encoding="dense"), x, n, "collapse"), "ln_f"), vocab, "head"))
+    g.freeze("W")
+    return g
+
+
+def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
+    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), the write weights'
+    buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block (sign-symmetric) or
+    one draw shared by every block."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    ms = []
+    for depth in (16, 256):
+        total = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            shape = Shape({"vocab": 16, "d": 256, "n": 4, "ein": 8, "rin": 8}, AxisRatios({"depth": depth}),
+                          {"stream": 1})
+            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            draws = torch.Generator().manual_seed(seed)
+            shared = torch.randn(1, dtype=torch.float64, generator=draws).expand(4)
+            for layer in range(depth):
+                setattr(model, model._fixed_buffer_names["shift", layer],
+                        shared if coincide else torch.randn(1, dtype=torch.float64, generator=draws).expand(4))
+            inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(g, shape, 4, 2).items()}
+            _, recorded = model(None, record=True, inputs=inputs)
+            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item()
+        ms.append(total)
+    return math.log(ms[1] / ms[0]) / 2 / math.log(16)
+
+
+def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported():
+    """The writes' identical part weighed by per-layer buffers: read coherently, it is the bound the stability rows
+    read, attained only by coinciding buffers (executed); a sign-symmetric per-block draw sums it as sqrt L, the
+    attained reading `depth_share` gives. The bound's reading by the nondegenerate rows is stated (`per-layer buffers
+    coincide`) and the rows are reported not maximal."""
+    g = _buffer_weighed_writes()
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
+    bound = float((identical_share(op, d) - d.forward["stream"]).get("depth"))
+    assert abs(_weighed_sum_slope(g, d, True) - bound) < 0.1
+    assert abs(_weighed_sum_slope(g, d, False) - attained) < 0.1 and attained < bound - 0.4
+    assert "nondegenerate" in d.assumptions.desiderata
+    assert any(s.name == "per-layer buffers coincide" for s in d.stated)
+    assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
 
 
 def _two_streams(b_first: bool) -> Graph:
@@ -403,19 +672,31 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
     ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
     ("dropped projection", False, True, None),
     ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
-    ("buffer", True, False, "offset e_shift reads a per-layer buffer")])
+    ("buffer", True, False, "per-layer buffers e_shift")])
 def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
     """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
-    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; the stream itself, or a
-    buffer whose per-layer values the graph does not hold, is not shown either, and is stated."""
+    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; a per-layer buffer, whose
+    values the graph does not hold, is read as the same in every block (the coherent upper bound: the attained init sum
+    reads the buffers differing, and ln_f's division by the bound is stated); the stream itself is not shown either, and
+    is stated. The buffered write's mean-zero part (W_l's) sits beside a per-layer buffer, which the parity reads as
+    independent of W_l: stated, conservatively, though here the buffer only adds (`writes mean zero over depth`)."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]
     assert mean.carries == carries
     assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
-    assert roles.unproved_writes(g).get("res") == unproved
-    stated = [s.statement for s in derive_for(g, ADAM).stated if s.name == "writes mean zero over depth"]
+    why = roles.unproved_writes(g).get("res")
+    assert (why is None) == (unproved is None) and (unproved is None or unproved in why), why
+    d = derive_for(g, ADAM)
+    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
     assert bool(stated) == (unproved is not None)
+    buffered = kind == "buffer"
+    assert roles.buffered_parts(g) == (["res"] if buffered else [])
+    assert any(s.name == "per-layer buffers coincide" for s in d.stated) == buffered
+    share = of(op).depth_share(op, d)
+    assert (BUFFERS_DIFFER in share.init_reading) == buffered
+    # the shifted input e_norm is the same in every block whatever the buffers hold: its coherent part stays attained
+    assert not buffered or share.init == identical_share(op, d)
 
 
 @pytest.mark.parametrize("kind", ["injected", "projected"])
@@ -679,3 +960,13 @@ def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
                   check=False).graph
         scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
         assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random
+
+
+def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
+    """`evaluate` keeps the buffered writes' coherent bound (its `NotMaximal`) and, unable to see which readings take
+    it as attained, states `per-layer buffers coincide`, as the derivation does."""
+    from tensor_engine.solve import evaluate
+    d = derive_for(_buffered_branch(), ADAM)
+    e = evaluate(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert any(isinstance(i, NotMaximal) and "read as coinciding" in i for i in e.issues)
+    assert "per-layer buffers coincide" in {s.name for s in d.stated} & {s.name for s in e.stated}
