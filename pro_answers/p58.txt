@@ -1,0 +1,1143 @@
+# P58: a trained router-input RMS floor
+
+**PROVED — the unconditional target is false.** Even with a genuine vector gain, RMSNorm immediately before the router, a width-averaged loss, and admissible decoupled decay, maximal-rate training can set the entire gain to zero. This can happen after any prescribed fixed number \(K\) of steps.
+
+The replacement is a sharp finite-dimensional bound:
+
+\[
+\boxed{
+\operatorname{rms}(h_K)
+\ge
+\operatorname{rms}(\operatorname{RMSNorm}(z_K))
+\left[
+\prod_{t<K}(1-\delta_t)
+-
+\sum_{t<K}\ell_t
+\left(\prod_{j=t+1}^{K-1}(1-\delta_j)\right)
+\|v_t\|_\infty
+\right]_+ .
+}
+\tag{1}
+\]
+
+Here \(\ell_t\) is the gain’s learning rate, \(v_t\) is its optimizer direction, and \(\delta_t\) is its actual decoupled-decay amount. For SGD, controlling \(v_t\) requires a gradient hypothesis. For Adam, substitute the supplied deterministic bound \(S_{t+1}\).
+
+Thus:
+
+- **Adam with gain learning rate \(o(1)\):** a positive normalized-input RMS gives an asymptotic floor, without any gradient-size hypothesis.
+- **SGD:** the corresponding condition is that learning rate times the gain-gradient coordinate supremum tends to zero.
+- **Maximal rates allowing order-one gain movement:** a floor requires a numerical step-budget condition or an additional gain constraint.
+- **Decay of the gain alone:** cannot cause collapse in fixed \(K\), provided the normalized input itself has a floor.
+
+All results below are **proved**. I use the supplied row-exclusion, fresh-fields, two-scale-selection, scalar-collapse, and Adam-step results as given.
+
+---
+
+## 1. Conventions and the normalization hypothesis
+
+Write
+
+\[
+R(x):=\frac{\|x\|_2}{\sqrt d},
+\qquad
+x_t:=\operatorname{RMSNorm}_{\varepsilon_N}(z_t),
+\qquad
+h_t:=\gamma_t\odot x_t.
+\]
+
+I distinguish the normalization stabilizer \(\varepsilon_N\) from Adam’s denominator stabilizer \(\varepsilon_A\).
+
+For the stabilized normalization, use
+
+\[
+\operatorname{RMSNorm}_{\varepsilon_N}(z)
+=
+\frac{z}{\sqrt{R(z)^2+\varepsilon_N}}.
+\tag{2}
+\]
+
+This is the denominator convention used by PyTorch’s RMSNorm. Exact RMSNorm is the case \(\varepsilon_N=0\), restricted to \(z\ne0\). [PyTorch 2.15 documentation](https://docs.pytorch.org/docs/2.15/generated/torch.nn.RMSNorm.html?utm_source=chatgpt.com)
+
+Define
+
+\[
+\rho_t:=R(x_t).
+\]
+
+### Lemma 1 — Normalization factor: **PROVED**
+
+Whenever the denominator in (2) is positive,
+
+\[
+\boxed{
+\rho_t^2=\frac{R(z_t)^2}{R(z_t)^2+\varepsilon_N}.
+}
+\tag{3}
+\]
+
+Consequently:
+
+1. If \(\varepsilon_N=0\) and \(z_t\ne0\), then \(\rho_t=1\).
+2. If \(R(z_t)\ge b>0\), then
+   \[
+   \rho_t\ge \frac{b}{\sqrt{b^2+\varepsilon_N}}.
+   \]
+3. More generally, if \(z_t\ne0\) and
+   \[
+   \varepsilon_N\le C\,R(z_t)^2,
+   \]
+   then
+   \[
+   \rho_t\ge(1+C)^{-1/2}.
+   \]
+
+**Proof.** Square (2), sum its coordinates, and divide by \(d\). The inequalities follow by substitution. ∎
+
+The normalization hypothesis needed below is therefore
+
+\[
+\boxed{\rho_t\ge\rho_*>0}
+\tag{N}
+\]
+
+at the relevant readouts. For exact RMSNorm, this reduces to requiring that those pre-normalization inputs are nonzero.
+
+**Direct placement before the router removes upstream amplitude dependence only under this hypothesis.** It does not protect the gain that multiplies the normalized vector.
+
+---
+
+## 2. The exact finite-step theorem
+
+Assume \(d\ge1\), \(K\ge0\), and
+
+\[
+\gamma_0=\mathbf1,
+\qquad
+\gamma_{t+1}=a_t\gamma_t-\ell_t v_t,
+\tag{4}
+\]
+
+where
+
+\[
+a_t=1-\delta_t,\qquad
+0\le\delta_t\le\lambda_{\max}<1,\qquad
+\ell_t\ge0.
+\]
+
+Set
+
+\[
+a_*:=1-\lambda_{\max}>0,
+\qquad
+A_t:=\prod_{j=0}^{t-1}a_j,
+\qquad A_0=1.
+\]
+
+Equation (4) specifies the update convention: decay multiplies the old parameter, and the gradient update is subtracted separately, as in the usual AdamW recurrence. [PyTorch 2.15 documentation](https://docs.pytorch.org/docs/2.15/generated/torch.optim.AdamW.html?utm_source=chatgpt.com)
+
+No independence between \(z_t,\gamma_t,v_t\), or the training history is assumed in this section.
+
+### Lemma 2 — Gain expansion: **PROVED**
+
+For every \(j\le K\),
+
+\[
+\boxed{
+\gamma_j
+=
+A_j\mathbf1
+-
+\sum_{t<j}\ell_t
+\left(\prod_{r=t+1}^{j-1}a_r\right)v_t.
+}
+\tag{5}
+\]
+
+Equivalently,
+
+\[
+\gamma_j
+=
+A_j\left(
+\mathbf1-\sum_{t<j}\frac{\ell_t}{A_{t+1}}v_t
+\right).
+\tag{6}
+\]
+
+**Proof.** At \(j=0\), the sum is empty. If (5) holds at \(j\), multiplying it by \(a_j\) and subtracting \(\ell_jv_j\) gives (5) at \(j+1\). Equation (6) follows from
+
+\[
+\prod_{r=t+1}^{j-1}a_r=\frac{A_j}{A_{t+1}},
+\]
+
+whose denominator is positive. ∎
+
+### Theorem 3 — Sharp coordinate-envelope bound: **PROVED**
+
+Suppose
+
+\[
+|v_{t,i}|\le M_{t,i}
+\]
+
+for specified nonnegative envelopes \(M_{t,i}\). Define
+
+\[
+B_{j,i}
+:=
+\sum_{t<j}\ell_t
+\left(\prod_{r=t+1}^{j-1}a_r\right)M_{t,i}.
+\]
+
+Then
+
+\[
+\boxed{
+R(h_j)^2
+\ge
+\frac1d\sum_{i=1}^d
+x_{j,i}^2(A_j-B_{j,i})_+^2.
+}
+\tag{7}
+\]
+
+In particular, if \(\|v_t\|_\infty\le M_t\), define
+
+\[
+B_j:=
+\sum_{t<j}\ell_t
+\left(\prod_{r=t+1}^{j-1}a_r\right)M_t.
+\]
+
+Then
+
+\[
+\boxed{
+R(h_j)\ge \rho_j(A_j-B_j)_+.
+}
+\tag{8}
+\]
+
+Also,
+
+\[
+\|\gamma_j-A_j\mathbf1\|_\infty\le B_j,
+\tag{9}
+\]
+
+and
+
+\[
+\boxed{
+\left|R(h_j)-A_j\rho_j\right|\le B_j\rho_j.
+}
+\tag{10}
+\]
+
+**Proof.** Equation (5) gives, coordinatewise,
+
+\[
+|\gamma_{j,i}|
+\ge
+\left[
+A_j-
+\sum_{t<j}\ell_t
+\left(\prod_{r=t+1}^{j-1}a_r\right)|v_{t,i}|
+\right]_+
+\ge(A_j-B_{j,i})_+.
+\]
+
+Squaring, multiplying by \(x_{j,i}^2/d\), and summing proves (7). Using \(B_{j,i}\le B_j\) gives (8). The triangle inequality applied directly to (5) proves (9).
+
+Finally, write \(e_j=\gamma_j-A_j\mathbf1\). The reverse triangle inequality gives
+
+\[
+\begin{aligned}
+\left|R(h_j)-A_jR(x_j)\right|
+&\le R(e_j\odot x_j)\\
+&\le\|e_j\|_\infty R(x_j)
+\le B_j\rho_j,
+\end{aligned}
+\]
+
+proving (10). ∎
+
+### Sharpness of (7): **PROVED**
+
+For fixed terminal \(x_j\), decay factors, learning rates, and envelopes, (7) is the exact minimum over arbitrary update vectors satisfying those envelopes.
+
+For each coordinate with \(B_{j,i}>0\), choose
+
+\[
+v_{t,i}
+=
+M_{t,i}\frac{\min(A_j,B_{j,i})}{B_{j,i}}.
+\]
+
+If \(B_{j,i}=0\), choose all those updates to be zero. These choices satisfy the envelopes and give
+
+\[
+\gamma_{j,i}
+=
+A_j-\min(A_j,B_{j,i})
+=
+(A_j-B_{j,i})_+.
+\]
+
+Thus equality holds in (7). ∎
+
+This sharpness concerns **arbitrary update sequences satisfying the envelopes**. It does not assert that the separate Adam extrema \(S_t\) can all be attained by one shared gradient history.
+
+### Corollary 4 — A uniform certificate for every prefix: **PROVED**
+
+Define the relative update budget
+
+\[
+\mathcal B_K
+:=
+\sum_{t<K}\frac{\ell_tM_t}{A_{t+1}}.
+\tag{11}
+\]
+
+If, for some \(0<\theta\le1\),
+
+\[
+\boxed{\mathcal B_K\le1-\theta,}
+\tag{12}
+\]
+
+then for every \(j\le K\) and every coordinate,
+
+\[
+\gamma_{j,i}\ge\theta A_j\ge\theta a_*^K.
+\]
+
+Consequently, under (N),
+
+\[
+\boxed{
+R(h_j)\ge\rho_*\theta a_*^K
+\qquad(j\le K).
+}
+\tag{13}
+\]
+
+A simpler, more conservative sufficient condition is
+
+\[
+\boxed{
+\sum_{t<K}\ell_tM_t
+\le(1-\theta)a_*^K.
+}
+\tag{14}
+\]
+
+**Proof.** The relative budgets for prefixes are bounded by \(\mathcal B_K\), because their summands are nonnegative. Apply (6) coordinatewise. For (14), use \(A_{t+1}\ge a_*^K\) in (11). ∎
+
+This is a pathwise certificate. When a gain is shared across tokens, it protects every token whose normalization factor satisfies (N).
+
+---
+
+## 3. What gain information is actually necessary?
+
+### Lemma 5 — Weighted gain identity: **PROVED**
+
+If \(\rho_j>0\), define
+
+\[
+p_{j,i}:=\frac{x_{j,i}^2}{d\rho_j^2}.
+\]
+
+Then \(p_{j,i}\ge0\), \(\sum_i p_{j,i}=1\), and
+
+\[
+\boxed{
+R(h_j)^2=\rho_j^2\sum_i p_{j,i}\gamma_{j,i}^2.
+}
+\tag{15}
+\]
+
+**Proof.** Substitute the definition of \(p_{j,i}\) into the right-hand side. ∎
+
+Thus the exact requirement for the **actual** stream is a positive weighted second moment of the gain.
+
+For a guarantee uniform over arbitrary normalized stream directions, the answer is stronger:
+
+\[
+\boxed{
+\inf_{R(x)=1}R(\gamma\odot x)=\min_i|\gamma_i|.
+}
+\tag{16}
+\]
+
+**Proof.** The lower bound follows by taking \(\min_i|\gamma_i|\) outside the norm. Equality is attained at \(x=\sqrt d\,e_i\), where \(i\) minimizes \(|\gamma_i|\). ∎
+
+Therefore a coordinatewise gain floor is necessary and sufficient for a direction-independent guarantee. It is not necessary when additional information about the actual stream is available.
+
+For example, either of the following weaker certificates suffices:
+
+- If \(|\gamma_i|\ge c\) on a set \(I\) and \(\sum_{i\in I}p_i\ge\vartheta\), then
+  \[
+  R(h)\ge\rho c\sqrt\vartheta.
+  \]
+- If \(e=\gamma-A\mathbf1\), then
+  \[
+  R(h)\ge A\rho-\|x\|_\infty R(e).
+  \]
+
+The first follows from (15); the second follows from the reverse triangle inequality.
+
+### A gain-RMS floor alone is insufficient: **PROVED counterexample**
+
+Take
+
+\[
+\gamma=(0,1,\ldots,1),
+\qquad
+x=\sqrt d\,e_1.
+\]
+
+Then
+
+\[
+R(\gamma)=\sqrt{\frac{d-1}{d}}\longrightarrow1,
+\qquad
+R(x)=1,
+\qquad
+R(\gamma\odot x)=0.
+\]
+
+So an argument based only on \(R(\gamma)\) needs an additional hypothesis controlling how stream energy aligns with small gain coordinates.
+
+---
+
+## 4. SGD and Adam give different structural conditions
+
+### Theorem 6 — SGD certificate: **PROVED**
+
+For SGD, let
+
+\[
+v_t=\nabla_\gamma L_t.
+\]
+
+Suppose, along the trained trajectories under consideration,
+
+\[
+\ell_{t,d}\le\eta_t d^a,
+\qquad
+\|\nabla_\gamma L_t\|_\infty\le C_t d^{-b},
+\tag{17}
+\]
+
+where \(\eta_t,C_t\) are dimension-independent. Set
+
+\[
+C_{\mathrm{SGD}}:=\sum_{t<K}\eta_tC_t.
+\]
+
+Then
+
+\[
+\boxed{
+R(h_K)
+\ge
+\rho_K
+\left[a_*^K-C_{\mathrm{SGD}}d^{a-b}\right]_+.
+}
+\tag{18}
+\]
+
+In particular:
+
+- If \(a<b\), the gain disturbance vanishes.
+- If \(a=b\), a sufficient constant-margin condition is
+  \[
+  C_{\mathrm{SGD}}<a_*^K.
+  \]
+- A learning-rate exponent alone gives no guarantee without control of the gain gradients.
+
+**Proof.** In (8), bound every later-decay product by \(1\), and use (17). ∎
+
+The hypothesis in (17) is on the **trained coordinate supremum**, not merely the initialization gradient, a typical coordinate, or the gradient RMS.
+
+One checkable sufficient condition comes from the chain rule. If the gain is used only in
+
+\[
+h^{(p)}=\gamma\odot x^{(p)},\qquad p=1,\ldots,P,
+\]
+
+with no other forward dependence on \(\gamma\), then
+
+\[
+\frac{\partial L}{\partial\gamma_i}
+=
+\sum_{p=1}^P
+x_i^{(p)}
+\frac{\partial L}{\partial h_i^{(p)}}.
+\]
+
+Therefore bounds
+
+\[
+|x_i^{(p)}|\le X_t,
+\qquad
+\left|\frac{\partial L}{\partial h_i^{(p)}}\right|\le H_t
+\]
+
+give \(\|\nabla_\gamma L_t\|_\infty\le PX_tH_t\).
+
+Conversely, even an arbitrarily small positive SGD rate \(\ell_d\) can be defeated by an unconstrained loss. With \(x=\mathbf1\), the smooth nonnegative loss
+
+\[
+L_d(\gamma)=\frac{a}{2\ell_d}\sum_i\gamma_i^2
+\]
+
+has initialization gradient \(a/\ell_d\) in every coordinate. One update with decay factor \(a\) sends \(\gamma\) to zero. This proves why some gradient control is indispensable.
+
+### Theorem 7 — Adam certificate: **PROVED**
+
+Quote the supplied Adam theorem: at step \(t+1\),
+
+\[
+\|v_t\|_\infty\le S_{t+1},
+\]
+
+where, for \(j\ge1\),
+
+\[
+S_j^2
+=
+\frac{(1-\beta_1)^2}{(1-\beta_1^j)^2}
+\frac{1-\beta_2^j}{1-\beta_2}
+\sum_{r=0}^{j-1}
+\left(\frac{\beta_1^2}{\beta_2}\right)^r.
+\tag{19}
+\]
+
+Consequently,
+
+\[
+\boxed{
+R(h_K)
+\ge
+\rho_K
+\left[
+A_K-
+\sum_{t<K}\ell_t
+\left(\prod_{j=t+1}^{K-1}a_j\right)S_{t+1}
+\right]_+.
+}
+\tag{20}
+\]
+
+This holds for every gradient sequence and every \(\varepsilon_A\ge0\).
+
+**Proof.** Apply Theorem 3 with \(M_t=S_{t+1}\). ∎
+
+In particular, suppose
+
+\[
+\ell_{t,d}\le\eta_t d^{-\alpha},
+\qquad \alpha>0,
+\]
+
+and define
+
+\[
+C_{\mathrm{Adam}}:=\sum_{t<K}\eta_tS_{t+1}.
+\]
+
+Then
+
+\[
+\boxed{
+R(h_K)
+\ge
+\rho_K
+\left[a_*^K-C_{\mathrm{Adam}}d^{-\alpha}\right]_+.
+}
+\tag{21}
+\]
+
+Under (N), for every integer
+
+\[
+d\ge
+\max\left\{
+1,\
+\left\lceil
+\left(\frac{2C_{\mathrm{Adam}}}{a_*^K}\right)^{1/\alpha}
+\right\rceil
+\right\},
+\]
+
+we obtain
+
+\[
+\boxed{
+R(h_j)\ge\frac{\rho_*a_*^K}{2}
+\qquad\text{for every }j\le K.
+}
+\tag{22}
+\]
+
+No condition \(\beta_1^2<\beta_2\) is needed here: \(K\) is fixed, and each \(S_j\) is finite under the supplied assumptions.
+
+At width exponent zero, the explicit sufficient condition is instead
+
+\[
+\boxed{
+\sum_{t<K}\frac{\ell_tS_{t+1}}{A_{t+1}}<1.
+}
+\tag{23}
+\]
+
+A constant learning rate can satisfy this. A vanishing learning rate is sufficient, not necessary.
+
+### Adam with fixed positive epsilon — refinement: **PROVED**
+
+If \(\varepsilon_A>0\) and the past coordinate gradients satisfy
+
+\[
+\max_{r\le t}\|\nabla_\gamma L_r\|_\infty\le G_t,
+\]
+
+then
+
+\[
+\boxed{
+\|v_t\|_\infty
+\le
+\min\left(S_{t+1},\frac{G_t}{\varepsilon_A}\right).
+}
+\tag{24}
+\]
+
+**Proof.** The bias-corrected first moment is a convex combination of past gradients, so its coordinate magnitude is at most \(G_t\). The denominator is at least \(\varepsilon_A\). Combine this with the supplied \(S_{t+1}\) bound. ∎
+
+For example, fixed positive \(\varepsilon_A\), gradients bounded by \(C/d\), and order-one gain learning rates imply a vanishing gain disturbance. In that regime, an order-one Adam learning rate no longer produces order-one gain movement.
+
+This is why “maximal-update rate” must specify the loss/gradient scale and Adam-epsilon scaling.
+
+---
+
+## 5. Maximal-rate collapse with a vector gain
+
+### Counterexample 8 — Exact one-step collapse: **PROVED**
+
+Take \(N=4,\ k=2\), exact RMSNorm, and
+
+\[
+z=\mathbf1_d,
+\qquad
+x=\mathbf1_d,
+\qquad
+h=\gamma,
+\qquad
+\gamma_0=\mathbf1_d.
+\]
+
+Let all experts be identity maps:
+
+\[
+F_e(h)=h.
+\]
+
+With the stipulated selected softmax gates,
+
+\[
+y=\sum_{e\in S}p_eF_e(h)=h
+\]
+
+because the selected gates sum to one. Use the width-averaged loss
+
+\[
+L(y)=\frac{\|y\|^2}{2d}.
+\tag{25}
+\]
+
+At initialization,
+
+\[
+\frac{\partial L}{\partial\gamma_i}=\frac1d,
+\qquad
+\frac{\partial L}{\partial W_r}=0.
+\tag{26}
+\]
+
+Fix any allowed gain decay factor \(a\in[a_*,1]\).
+
+#### SGD
+
+Choose
+
+\[
+\ell_\gamma=ad.
+\]
+
+Then
+
+\[
+\gamma_{1,i}=a-ad\frac1d=0.
+\]
+
+Hence
+
+\[
+\boxed{R(h_1)=0}
+\]
+
+at every width.
+
+The rate is order \(d\), producing order-one coordinate updates from order-\(d^{-1}\) gradients. The router may use its stipulated rate \(d\eta\); its gradient is zero.
+
+#### Adam
+
+At its first step,
+
+\[
+\widehat m_{1,i}=\frac1d,
+\qquad
+\widehat v_{1,i}=\frac1{d^2},
+\]
+
+so the direction is exactly
+
+\[
+v_{0,i}=\frac1{1+d\varepsilon_A}.
+\]
+
+Choosing
+
+\[
+\ell_\gamma=a(1+d\varepsilon_A)
+\tag{27}
+\]
+
+again gives \(\gamma_1=0\).
+
+The relevant scaling cases are:
+
+| Adam epsilon | Rate giving exact collapse |
+|---|---:|
+| \(\varepsilon_A=0\) | \(a\) |
+| \(\varepsilon_A=\kappa/d\) | \(a(1+\kappa)\) |
+| Fixed \(\varepsilon_A>0\) | \(a(1+d\varepsilon_A)\) |
+
+For fixed positive \(\varepsilon_A\), the same averaged-loss example therefore needs an order-\(d\) rate. Since the setting imposes no loss-normalization restriction, fixed epsilon still provides no universal protection: with \(L(y)=\|y\|^2/2\), the gain gradient is \(1\), and the order-one rate \(a(1+\varepsilon_A)\) gives exact collapse.
+
+**Verification of the structural assumptions.** The gain has \(d\) independently parameterized coordinates; no scalar tying is used. RMSNorm is directly before its gain and the router. The router rows remain at initialization. Any unused pair satisfies the supplied exclusion assumptions. If \(z\) itself is trainable, its initial task gradient is zero, because at \(\gamma=\mathbf1\) the loss is constant over nonzero \(z\) under exact normalization.
+
+Taking \(a=1\) proves that decay is unnecessary. Taking any other allowed \(a\) proves that decay does not prevent cancellation. ∎
+
+### Counterexample 9 — Collapse after any prescribed fixed \(K\): **PROVED**
+
+The one-step example can be extended without relying on Adam momentum disappearing after an early collapse.
+
+Fix \(K\ge1\), a constant decay factor \(a\in[a_*,1]\), and let
+
+\[
+R_t:=\sum_{j=0}^{t-1}a^j,
+\qquad
+c:=\frac{a^K}{R_K}.
+\]
+
+Use the same normalized input and identity experts, but take the fixed nonnegative \(C^1\) loss
+
+\[
+L(h)=\frac1d\sum_i\phi(h_i),
+\]
+
+where
+
+\[
+\phi(u)=
+\begin{cases}
+(u+1)^2/2,&u\le0,\\[2mm]
+u+1/2,&u\ge0.
+\end{cases}
+\tag{28}
+\]
+
+The values and derivatives match at zero, and \(\phi'(u)=1\) for \(u\ge0\).
+
+Use either
+
+\[
+\ell_\gamma^{\mathrm{SGD}}=dc
+\]
+
+or
+
+\[
+\ell_\gamma^{\mathrm{Adam}}
+=c(1+d\varepsilon_A).
+\]
+
+Then the exact trajectory is
+
+\[
+\boxed{
+\gamma_t=b_t\mathbf1,
+\qquad
+b_t=a^t-cR_t
+=\frac{a^tR_{K-t}}{R_K},
+\qquad 0\le t\le K.
+}
+\tag{29}
+\]
+
+In particular,
+
+\[
+b_t>0\quad(t<K),
+\qquad
+b_K=0.
+\]
+
+**Proof.** While \(b_t\ge0\), every gain gradient is exactly \(1/d\). SGD therefore gives
+
+\[
+b_{t+1}=ab_t-c.
+\]
+
+For Adam, a constant gradient sequence has bias-corrected moments \(1/d\) and \(1/d^2\) at every step. Its direction is \(1/(1+d\varepsilon_A)\), giving the identical recurrence. Solving that recurrence yields (29), which verifies retrospectively that all gradient-evaluation points satisfy \(b_t>0\). ∎
+
+For \(a=1\), this is simply
+
+\[
+c=\frac1K,
+\qquad
+b_t=1-\frac tK.
+\]
+
+Thus fixed-\(K\) collapse is possible at SGD rate \(d/K\) and epsilon-free Adam rate \(1/K\), both maximal in width exponent.
+
+Moreover, multiply either cancelling rate by \(1-d^{-1/2}\), for \(d>1\). The same calculation gives
+
+\[
+\boxed{
+R(h_K)=\frac{a^K}{\sqrt d}>0,
+\qquad
+R(h_K)\longrightarrow0.
+}
+\tag{30}
+\]
+
+So the obstruction persists even when the finite-width trained RMS is strictly positive.
+
+Throughout the steps before the final readout, \(b_t>0\), and the router rows do not change. The selected set therefore stays equal to its initial selected set, leaving the same two unused rows throughout.
+
+---
+
+## 6. What decay and upstream training can do
+
+### Proposition 10 — Gain decay alone cannot collapse the RMS: **PROVED**
+
+If \(v_t=0\) for all \(t<K\), then
+
+\[
+\gamma_K=A_K\mathbf1
+\]
+
+and therefore
+
+\[
+\boxed{
+R(h_K)=A_K\rho_K\ge a_*^K\rho_K.
+}
+\tag{31}
+\]
+
+Under (N), this is at least \(a_*^K\rho_*>0\).
+
+**Proof.** Substitute zero updates into (5), then take the RMS. ∎
+
+Both restrictions matter:
+
+- If \(K=K(d)\to\infty\), a fixed factor \(a<1\) gives \(a^{K(d)}\to0\).
+- If decay factors are allowed to approach zero with width, one step can suffice.
+
+Under the question’s fixed-\(K\), uniform-\(\lambda_{\max}<1\) assumptions, the additive gradient term is what can cancel the remaining gain.
+
+### Counterexample 11 — Stabilized RMSNorm needs upstream protection: **PROVED**
+
+Let \(\varepsilon_N>0\), and use
+
+\[
+z=b\mathbf1_d,\qquad b_0=1,\qquad\gamma_0=\mathbf1_d,
+\]
+
+identity experts, and the averaged quadratic loss. Initially,
+
+\[
+L(b)=\frac{b^2}{2(b^2+\varepsilon_N)},
+\]
+
+so
+
+\[
+\left.\frac{\partial L}{\partial b}\right|_{b=1}
+=
+\frac{\varepsilon_N}{(1+\varepsilon_N)^2}.
+\]
+
+A width-independent upstream SGD rate
+
+\[
+\ell_b=\frac{(1+\varepsilon_N)^2}{\varepsilon_N}
+\]
+
+sets \(b_1=0\).
+
+Simultaneously, choose gain SGD rate
+
+\[
+\ell_\gamma=\frac{d(1+\varepsilon_N)}2.
+\]
+
+Since the initial gain gradient is \(1/[d(1+\varepsilon_N)]\), this gives
+
+\[
+\gamma_1=\tfrac12\mathbf1.
+\]
+
+Thus
+
+\[
+\min_i\gamma_{1,i}=\tfrac12,
+\qquad
+h_1=0.
+\]
+
+Replacing \(\ell_b\) by \((1-d^{-1})\ell_b\) instead gives \(b_1=d^{-1}\ne0\), while
+
+\[
+R(h_1)
+=
+\frac{1}{2}
+\frac{d^{-1}}{\sqrt{d^{-2}+\varepsilon_N}}
+\longrightarrow0.
+\]
+
+Therefore nonzero upstream inputs alone do not suffice when \(\varepsilon_N>0\). ∎
+
+For exact RMSNorm, one must retain \(z_t\ne0\) as an explicit domain hypothesis. If the formal definition totalizes normalization at zero as zero, that case has no positive floor.
+
+Also, arbitrary upstream parameter decay need not merely rescale \(z\). For example, choose an allowed \(a<1\),
+
+\[
+z(b)=(b-a)\mathbf1,\qquad b_0=1,
+\]
+
+and zero task gradients. Decaying \(b\) by \(a\) gives \(b_1=a\), hence \(z_1=0\). Thus the harmlessness of **gain decay** must not be extended to arbitrary upstream architectures.
+
+---
+
+## 7. Width limits and Gram transfer
+
+The small-update condition gives more than a lower bound.
+
+### Theorem 12 — Decay-only limit and Gram transfer: **PROVED**
+
+Suppose, at each relevant step,
+
+\[
+\|\gamma_{t,d}-A_{t,d}\mathbf1\|_\infty\le B_{t,d},
+\qquad
+B_{t,d}\longrightarrow0,
+\tag{32}
+\]
+
+and \(A_{t,d}\to A_t\).
+
+For exact RMSNorm with nonzero inputs,
+
+\[
+\boxed{
+R(h_{t,d})\longrightarrow A_t,
+\qquad
+\frac{\|h_{t,d}\|^2}{d}\longrightarrow A_t^2\ge a_*^{2K}.
+}
+\tag{33}
+\]
+
+No convergence of the stream directions is needed for this diagonal statement.
+
+For normalized readouts \(x_{t,p}\) and \(x_{s,q}\), one also has
+
+\[
+\begin{aligned}
+&
+\left|
+\frac{\langle\gamma_t\odot x_{t,p},
+                 \gamma_s\odot x_{s,q}\rangle}{d}
+-
+A_tA_s\frac{\langle x_{t,p},x_{s,q}\rangle}{d}
+\right|
+\\
+&\hspace{10mm}\le
+\rho_{t,p}\rho_{s,q}
+\left(A_tB_s+A_sB_t+B_tB_s\right).
+\end{aligned}
+\tag{34}
+\]
+
+Hence convergence of the normalized-stream Gram matrix transfers to convergence of the gained-stream Gram matrix, with entries multiplied by the corresponding decay products.
+
+**Proof.** Equation (33) follows from (10) with \(\rho=1\).
+
+For (34), write \(\gamma_t=A_t\mathbf1+e_t\) and similarly for \(s\). Expand the inner product. The three error terms are bounded by
+
+\[
+\left(A_t\|e_s\|_\infty+
+A_s\|e_t\|_\infty+
+\|e_t\|_\infty\|e_s\|_\infty\right)
+\frac1d\sum_i|x_{t,p,i}x_{s,q,i}|.
+\]
+
+Cauchy–Schwarz bounds the last factor by \(\rho_{t,p}\rho_{s,q}\). ∎
+
+For Adam with vanishing coordinate learning rates, (32) follows deterministically from the supplied \(S_t\) bound. For SGD it follows from the stated gradient bounds.
+
+Any probabilistic gradient or stream hypotheses retain their actual convergence mode. A bound in probability does not by itself become an almost-sure statement.
+
+---
+
+## 8. Consequence for unused-row selection
+
+### Corollary 13 — Positive contrast variance and small-ball bound: **PROVED using the supplied premises**
+
+Fix a frozen history and an excluded pair \(e,f\). Suppose a certificate above gives
+
+\[
+R(h_d)\ge c>0.
+\]
+
+Quote the supplied row-exclusion law:
+
+\[
+X_d:=\sqrt d(s_e-s_f)\mid\mathcal B
+\sim N\!\left(0,2R(h_d)^2\right).
+\tag{35}
+\]
+
+Then, for every \(\tau\ge0\),
+
+\[
+\boxed{
+\Pr(|X_d|\le\tau\mid\mathcal B)
+\le
+\min\left(1,\frac{\tau}{c\sqrt\pi}\right).
+}
+\tag{36}
+\]
+
+**Proof.** A centered Gaussian of variance \(2R(h_d)^2\) has density bounded by
+
+\[
+\frac1{2\sqrt\pi\,R(h_d)}
+\le\frac1{2\sqrt\pi\,c}.
+\]
+
+Integrating over \([-\tau,\tau]\) gives (36). ∎
+
+For \(M\) relevant comparisons with the same floor, a union bound gives
+
+\[
+\Pr(\text{some comparison has magnitude }\le\tau)
+\le\frac{M\tau}{c\sqrt\pi}.
+\tag{37}
+\]
+
+If the required row-free Gram convergence holds, the limiting diagonal variance satisfies \(q\ge c^2\). The supplied fresh-fields result then makes each relevant limiting contrast nonzero almost surely.
+
+This supplies the nonzero-contrast premise of the supplied two-scale-selection theorem. The following remain separate hypotheses:
+
+1. Ordinary frozen-program convergence.
+2. Joint fresh-field/Gram convergence.
+3. The protected unused cutoff-class condition.
+
+Restriction to a realized-history event preserves probability-zero tie events. It does **not** generally preserve the Gaussian conditional law (35); that law is used in the frozen program before restriction.
+
+---
+
+## 9. Structural conditions the engine can certify
+
+### Corollary 14 — Explicit certification rule: **PROVED**
+
+For every relevant readout, assume:
+
+- The router input is exactly \(h=\gamma\odot\operatorname{RMSNorm}_{\varepsilon_N}(z)\).
+- The normalization factor has a certified floor \(\rho_*>0\).
+- The gain starts at \(\mathbf1\).
+- Decay factors lie in \([a_*,1]\).
+- The optimizer supplies valid coordinate bounds \(M_t\).
+
+If
+
+\[
+\sum_{t<K}\frac{\ell_tM_t}{A_{t+1}}\le1-\theta,
+\]
+
+the engine may certify
+
+\[
+\boxed{
+\frac{\|h\|^2}{d}
+\ge
+\rho_*^2\theta^2(1-\lambda_{\max})^{2K}.
+}
+\tag{38}
+\]
+
+For Adam, \(M_t=S_{t+1}\) requires no data hypothesis. For SGD, \(M_t\) must come from a proved bound on the trained gain gradient.
+
+If the budget fails, that does not prove collapse; it means this certificate is unavailable. The exact weighted identity (15), sharper signed-update information, or additional stream structure may still prove a floor.
+
+### Alternative parameterization — a floor at order-one Adam rates: **PROVED for the modified model**
+
+If maintaining maximal gain movement is important, a structural constraint can replace the small-step condition.
+
+For example, optimize log-gains,
+
+\[
+\gamma_i=e^{\vartheta_i},
+\qquad
+\vartheta_{0,i}=0.
+\]
+
+With Adam on \(\vartheta\), its supplied coordinate-step bound gives
+
+\[
+|\vartheta_{K,i}|
+\le\sum_{t<K}\ell_tS_{t+1}.
+\]
+
+Therefore
+
+\[
+\boxed{
+\gamma_{K,i}
+\ge
+\exp\!\left(-\sum_{t<K}\ell_tS_{t+1}\right)>0.
+}
+\tag{39}
+\]
+
+If the positive gains also receive multiplicative decay factors \(a_t\), implemented as additive \(\log a_t\) changes to their log-gains, the lower bound becomes
+
+\[
+\boxed{
+\gamma_{K,i}
+\ge
+A_K\exp\!\left(-\sum_{t<K}\ell_tS_{t+1}\right).
+}
+\tag{40}
+\]
+
+These follow by summing the log-gain updates and exponentiating. They hold at order-one Adam learning rates for fixed \(K\). They concern a changed parameterization, not ordinary additive Adam on \(\gamma\).
+
+**The original additive-gain model therefore admits a rigorous positive-RMS certificate, but maximal-update exponents alone do not provide one.** The certificate must control the gain’s finite-step movement, enforce a gain constraint, or establish the actual energy-weighted gain floor. Decoupled gain decay with factors bounded away from zero supplies a positive baseline; gradient updates can cancel that baseline exactly.

@@ -1,0 +1,1241 @@
+# The geometry-only exponent table is false
+
+**PROVED — the assumptions do not determine a universal first-step or fixed-\(K\) trained-read exponent.** This fails within the iid spherical class, with Gaussian initialization, one fixed probe, and globally bounded loss derivatives bounded away from zero.
+
+The missing quantity is the **loss-weighted cross-position Jacobian kernel**. Its contraction can have different exponents for two admissible losses on exactly the same data law.
+
+A concrete counterexample is:
+
+\[
+n=m=d,\qquad \sigma_q=\sigma_k=\sigma_v=1,\qquad
+\beta=d^{-1/2},\qquad T=d^3,\qquad \alpha=d^{-4},
+\qquad \omega_t=e_1.
+\]
+
+Thus the gate is strictly inside your allowed setting, and \(M_\alpha=(1-d^{-4})^{-1}\asymp1\). Write \(\lambda_p\) for the **physical learning rate applied to \(W_p\)**. Compare
+
+\[
+\ell_{\rm lin}(f)=f,
+\qquad
+\ell_{\rm nl}(f)=2f+\log\cosh f.
+\]
+
+Their derivatives satisfy, respectively, \(\ell'=1\) and \(1<\ell'<3\). Nevertheless:
+
+| Isolated first-step change | Linear loss | Nonlinear loss |
+|---|---:|---:|
+| Query | \(\Theta(\lambda_q d^{-3/2})\) | \(\Omega(\lambda_q d^{-1})\) |
+| Key | \(\Theta(\lambda_k d^{-3/2})\) | \(\Omega(\lambda_k d^{-1})\) |
+| Value | \(\Theta(\lambda_v d^{-1})\) | \(\Theta(\lambda_v)\) |
+
+Here the norm is \(L^2\) over initialization and inputs, uniformly over the tested position \(t\). The query/key nonlinear entries are lower bounds, not claims of matching upper bounds.
+
+In particular, **the value learning rate giving an order-one read change is \(\lambda_v\asymp d\) for the linear loss and \(\lambda_v\asymp1\) for the nonlinear loss.** Under your convention \(\lambda_v=\eta_v/d\), these become \(\eta_v\asymp d^2\) and \(\eta_v\asymp d\).
+
+Below I prove this, give a complete first-step theorem for a nontrivial diffuse subcase, exhibit an additional Adam obstruction, and state the exact replacement results and fixed-rank data-law condition.
+
+## Conventions
+
+Let
+
+\[
+f_t=\omega_t^\top o_t.
+\]
+
+An **isolated block change** means replacing \(W_p\) by its actual averaged-loss SGD update while holding the other blocks at their current values. This is exact, even at a large learning rate, because \(f_t\) is linear in each block separately. Simultaneous updates also have mixed terms; those are addressed below.
+
+All \(\asymp,\Theta,\Omega\) constants are independent of \(d,T,t\) and the learning rates. Initialization is independent of the input sequence.
+
+For the value-block examples with one probe,
+
+\[
+\delta_v o_t=\omega\,\delta_v f_t.
+\]
+
+Thus their scalar changes equal the Euclidean norms of their full vector changes. If the intended observable is vector RMS instead, divide both sides by \(\sqrt m\); the separation between the losses remains.
+
+---
+
+# 1. Exact first-step replacement: a kernel contraction
+
+## Lemma 1 — Averaged-loss block update  
+**PROVED.**
+
+At any parameter state, set
+
+\[
+J_{p,t}=\nabla_{W_p}f_t,\qquad
+K_p(t,u)=\langle J_{p,t},J_{p,u}\rangle_F,
+\qquad h_u=\ell'(f_u).
+\]
+
+Then an isolated SGD update gives exactly
+
+\[
+\boxed{
+\delta_p f_t
+=-\frac{\lambda_p}{T}\sum_{u=1}^T K_p(t,u)h_u.
+}
+\tag{1}
+\]
+
+For explicit finite-dimensional formulas, define
+
+\[
+r_t=\sum_{s\le t}w_{t,s}(\omega_t^\top v_s)k_s,
+\]
+
+\[
+b_t=\sum_{s\le t}w_{t,s}(\omega_t^\top v_s)x_s,
+\qquad
+c_t=\sum_{s\le t}w_{t,s}(q_t^\top k_s)x_s.
+\]
+
+Then
+
+\[
+J_{q,t}=\beta r_tx_t^\top,\qquad
+J_{k,t}=\beta q_tb_t^\top,\qquad
+J_{v,t}=\beta\omega_tc_t^\top,
+\]
+
+and hence
+
+\[
+\begin{aligned}
+K_q(t,u)&=\beta^2(x_t^\top x_u)(r_t^\top r_u),\\
+K_k(t,u)&=\beta^2(q_t^\top q_u)(b_t^\top b_u),\\
+K_v(t,u)&=\beta^2(\omega_t^\top\omega_u)(c_t^\top c_u).
+\end{aligned}
+\tag{2}
+\]
+
+**Proof.** Differentiate the finite memory sum. The averaged gradient is \(T^{-1}\sum_u h_uJ_{p,u}\). Pairing it with \(J_{p,t}\) gives (1), with no Taylor remainder because of blockwise linearity. ∎
+
+This identifies the distinction from your supplied terminal-scalar theorem: the averaged loss involves the entire row \(K_p(t,\cdot)\), contracted against \(h\), rather than just the terminal self-kernel.
+
+---
+
+# 2. An exact diffuse non-cancellation certificate
+
+There is a useful identity stronger than an unspecified “alignment” hypothesis.
+
+## Lemma 2 — Sign decomposition at initialization  
+**PROVED.**
+
+For iid spherical inputs, write
+
+\[
+x_u=\varepsilon_u y_u,
+\]
+
+where the \(\varepsilon_u\) are independent Rademachers, independent of unsigned representatives \(y_u\) and the initial weights.
+
+For fixed initial weights,
+
+\[
+f_u=\varepsilon_u\bar f_u,\qquad
+J_{p,u}=\varepsilon_u\bar J_{p,u},
+\qquad
+K_p(t,u)=\varepsilon_t\varepsilon_u\bar K_p(t,u).
+\]
+
+Define
+
+\[
+a_u=\frac{\ell'(\bar f_u)+\ell'(-\bar f_u)}2,
+\qquad
+b_u=\frac{\ell'(\bar f_u)-\ell'(-\bar f_u)}2.
+\]
+
+Conditional on the unsigned inputs and weights,
+
+\[
+\boxed{
+\mathbb E_\varepsilon|\delta_pf_t|^2
+=
+\frac{\lambda_p^2}{T^2}
+\left[
+\sum_u \bar K_p(t,u)^2a_u^2
++
+\left(\sum_u\bar K_p(t,u)b_u\right)^2
+\right].
+}
+\tag{3}
+\]
+
+**Proof.** Every memory write \(k_sv_s^\top\) is even under \(x_s\mapsto-x_s\). Only the query contributes an uncancelled token sign. This proves the stated parity, including the self-memory term.
+
+Since \(\ell'(f_u)=a_u+\varepsilon_ub_u\), the kernel contraction equals
+
+\[
+\bar K_p(t,t)a_t
++\varepsilon_t\sum_{u\ne t}\varepsilon_u\bar K_p(t,u)a_u
++\varepsilon_t\sum_u\bar K_p(t,u)b_u.
+\]
+
+The constant term, the distinct degree-two sign monomials, and the degree-one term are orthogonal in conditional \(L^2\). Squaring proves (3). ∎
+
+This is a **projection certificate** of the kind requested in the problem.
+
+For linear loss, \(a_u=1,b_u=0\), so
+
+\[
+\boxed{
+\mathbb E|\delta_pf_t|^2
+=\frac{\lambda_p^2}{T^2}\sum_u\mathbb E K_p(t,u)^2.
+}
+\tag{4}
+\]
+
+For \(0<c\le\ell'\le C\), the first term in (3) lies between
+
+\[
+c^2\sum_u\bar K_p(t,u)^2
+\quad\text{and}\quad
+C^2\sum_u\bar K_p(t,u)^2.
+\]
+
+The second term is additional and can survive position averaging. For \(\ell'=2+\tanh f\), it contains the contraction against \(\tanh\bar f_u\). It vanishes for linear loss.
+
+**Consequently, even under the same iid data law, the loss can change the exponent.** The two terms are orthogonal, so this is not an unproved cancellation argument.
+
+This lemma is an initialization result. After training, the weights depend on the input signs, so this conditioning argument cannot simply be iterated.
+
+---
+
+# 3. A complete diffuse first-step theorem, including a \(T\asymp d^2\) crossover
+
+## Theorem 3 — Linear averaged loss with strictly positive gate  
+**PROVED.**
+
+Assume
+
+\[
+n=m=d,\quad \sigma_p=1,\quad
+\beta=d^{-1/2},\quad
+\ell(f)=f,\quad
+\omega_t=\omega,\quad
+\alpha=d^{-4},\quad d\ge4.
+\]
+
+Then, uniformly over \(t\le T\),
+
+\[
+\boxed{
+\|\delta_qf_t\|_{L^2}
+\asymp\lambda_q\sqrt{\frac{d^2}{T^2}+\frac1T},
+\qquad
+\|\delta_kf_t\|_{L^2}
+\asymp\lambda_k\sqrt{\frac{d^2}{T^2}+\frac1T},
+}
+\tag{5}
+\]
+
+and
+
+\[
+\boxed{
+\|\delta_vf_t\|_{L^2}
+\asymp\lambda_v\sqrt{\frac{d^2}{T^2}+\frac dT}.
+}
+\tag{6}
+\]
+
+Therefore the physical rates giving an order-one isolated first-step read change are
+
+| Block | Regime | Physical rate |
+|---|---|---:|
+| Query/key | \(T\le d^2\) | \(\lambda_{q,k}\asymp T/d\) |
+| Query/key | \(T\ge d^2\) | \(\lambda_{q,k}\asymp\sqrt T\) |
+| Value | \(T\le d\) | \(\lambda_v\asymp T/d\) |
+| Value | \(T\ge d\) | \(\lambda_v\asymp\sqrt{T/d}\) |
+
+Under \(\lambda_p=\eta_p/d\), multiply these rates by \(d\).
+
+Thus even this restricted model has a query/key crossover **inside** \(T\gg d\), at \(T\asymp d^2\).
+
+### Proof: exact auxiliary calculation at \(\alpha=0\)
+
+The zero gate is only an auxiliary calculation; we transfer the result to positive \(\alpha\) below.
+
+Write \(v_t=\omega^\top W_vx_t\). Then
+
+\[
+J_{q,t}=d^{-1/2}v_tk_tx_t^\top,\quad
+J_{k,t}=d^{-1/2}v_tq_tx_t^\top,\quad
+J_{v,t}=d^{-1/2}(q_t^\top k_t)\omega x_t^\top.
+\]
+
+Equation (4) gives
+
+\[
+\mathbb E|\delta_pf_t|^2
+=\frac{\lambda_p^2}{T^2}\bigl[D_d+(T-1)A_{p,d}\bigr],
+\tag{7}
+\]
+
+where direct Gaussian moments yield
+
+\[
+D_d=3d^2+6d,
+\tag{8}
+\]
+
+\[
+A_{q,d}=A_{k,d}
+=
+1+\frac{3(d+3)}{d+2}
++\frac{30(d+1)}{(d+2)(d+4)},
+\tag{9}
+\]
+
+\[
+A_{v,d}
+=
+d+\frac{12}{d+2}
++\frac{30(d+1)}{(d+2)(d+4)}.
+\tag{10}
+\]
+
+Here is the moment calculation explicitly. For two independent inputs put \(c=x^\top y/d\). Conditional on \(x,y\),
+
+\[
+\mathbb E[v_x^2v_y^2]=1+2c^2,
+\]
+
+\[
+\mathbb E(k_x^\top k_y)^2=d+d(d+1)c^2,
+\]
+
+and, writing \(a_x=q_x^\top k_x\),
+
+\[
+\mathbb E[a_x^2a_y^2]
+=d^2+4dc^2+2d(d+1)c^4.
+\]
+
+For the last identity, condition first on \(q_x,q_y\):
+
+\[
+\mathbb E_k[a_x^2a_y^2]
+=\|q_x\|^2\|q_y\|^2+2c^2(q_x^\top q_y)^2.
+\]
+
+Then average the two Gaussian quadratic expressions.
+
+The spherical moments are
+
+\[
+\mathbb Ec^2=\frac1d,\quad
+\mathbb Ec^4=\frac3{d(d+2)},\quad
+\mathbb Ec^6=\frac{15}{d(d+2)(d+4)}.
+\]
+
+They follow by writing a standard Gaussian as its independent radius times its uniform spherical direction and comparing Gaussian moments. Substitution gives (8)–(10).
+
+In particular,
+
+\[
+3d^2\le D_d\le9d^2,\qquad
+4\le A_{q,d}\le9,\qquad
+d\le A_{v,d}\le9d.
+\tag{11}
+\]
+
+The off-diagonal kernel second moments are therefore order one for query/key and order \(d\) for value.
+
+### Proof: transfer to positive \(\alpha\)
+
+Every individual lag contribution to any of the three block Jacobians satisfies
+
+\[
+\mathbb E\|J_{p,t}^{\rm lag}\|_F^4
+=3d^2(1+2/d)\le9d^2.
+\]
+
+Minkowski gives
+
+\[
+\|J_{p,t}^{(\alpha)}\|_{L^4(F)}
+\le\frac{\sqrt3\sqrt d}{1-\alpha},
+\]
+
+\[
+\|J_{p,t}^{(\alpha)}-J_{p,t}^{(0)}\|_{L^4(F)}
+\le\frac{\sqrt3\sqrt d\,\alpha}{1-\alpha}.
+\]
+
+Thus Hölder gives
+
+\[
+\|K_p^{(\alpha)}(t,u)-K_p^{(0)}(t,u)\|_{L^2}
+\le\frac{6d\alpha}{(1-\alpha)^2}.
+\]
+
+The differences retain the same independent-sign orthogonality as in (4), so
+
+\[
+\|\delta_p^{(\alpha)}f_t-\delta_p^{(0)}f_t\|_{L^2}
+\le
+\frac{6\lambda_pd\alpha}{(1-\alpha)^2\sqrt T}.
+\tag{12}
+\]
+
+The auxiliary norm in (7) is at least \(\lambda_p/\sqrt T\). For \(d\ge4,\alpha=d^{-4}\),
+
+\[
+\frac{6d\alpha}{(1-\alpha)^2}<\frac14.
+\]
+
+Consequently,
+
+\[
+\frac34\|\delta_p^{(0)}f_t\|_{L^2}
+\le\|\delta_p^{(\alpha)}f_t\|_{L^2}
+\le\frac54\|\delta_p^{(0)}f_t\|_{L^2}.
+\]
+
+This proves the theorem for the strictly permitted gate. ∎
+
+---
+
+# 4. The nonlinear loss changes the exponent
+
+## Theorem 4 — Same diffuse geometry, different read scaling  
+**PROVED.**
+
+Keep the preceding initialization, probes and gate, but use
+
+\[
+\ell(f)=2f+\log\cosh f.
+\]
+
+Then, as \(d\to\infty\), uniformly over \(t\) and \(T\ge d\),
+
+\[
+\boxed{\|\delta_vf_t\|_{L^2}\asymp\lambda_v.}
+\tag{13}
+\]
+
+At \(T=d^3\),
+
+\[
+\boxed{
+\|\delta_qf_t\|_{L^2}\gtrsim\lambda_q/d,
+\qquad
+\|\delta_kf_t\|_{L^2}\gtrsim\lambda_k/d.
+}
+\tag{14}
+\]
+
+No additional data-law non-cancellation hypothesis is used.
+
+### Lemma 4.1 — Nonlinear lower bounds
+
+Work first at \(\alpha=0\). Let
+
+\[
+h_t=2+\tanh f_t,\qquad
+G_p=\frac1T\sum_t h_tJ_{p,t}.
+\]
+
+Blockwise linearity gives the exact energy identity
+
+\[
+\frac1T\sum_t h_t\delta_pf_t
+=-\lambda_p\|G_p\|_F^2.
+\]
+
+Since \(|h_t|\le3\),
+
+\[
+\frac1T\sum_t|\delta_pf_t|^2
+\ge\frac{\lambda_p^2}{9}\|G_p\|_F^4.
+\tag{15}
+\]
+
+At zero gate the positions are exchangeable.
+
+For value, use the active vector \(v=W_v^\top\omega\), whose expected squared norm is one. Homogeneity gives
+
+\[
+\mathbb E\langle v,G_v\rangle
+=\mathbb E[f\tanh f]=:\mu_d.
+\]
+
+Cauchy–Schwarz therefore yields
+
+\[
+\mathbb E\|G_v\|^2\ge\mu_d^2.
+\]
+
+Here
+
+\[
+\mathbb Ef^2=1,\qquad
+\mathbb Ef^4=9+18/d\le27.
+\]
+
+For \(y\ge0\), \(\tanh y\ge y/(1+y)\). Hence
+
+\[
+\begin{aligned}
+\mu_d
+&\ge\mathbb E\frac{f^2}{1+|f|}\\
+&\ge\frac{(\mathbb Ef^2)^2}
+{\mathbb E[f^2(1+|f|)]}\\
+&\ge\frac1{1+\sqrt{27}}
+=:\mu_*.
+\end{aligned}
+\tag{16}
+\]
+
+The middle inequality is Cauchy–Schwarz; the last uses
+\(\mathbb E|f|^3\le\sqrt{\mathbb Ef^2\,\mathbb Ef^4}\).
+
+Combining exchangeability, Jensen and (15),
+
+\[
+\boxed{
+\mathbb E|\delta_vf_t|^2
+\ge\frac{\lambda_v^2}{9(1+\sqrt{27})^4}.
+}
+\tag{17}
+\]
+
+For query/key the same argument uses
+
+\[
+\mathbb E\|W_q\|_F^2
+=\mathbb E\|W_k\|_F^2=d,
+\]
+
+and gives
+
+\[
+\boxed{
+\mathbb E|\delta_pf_t|^2
+\ge\frac{\lambda_p^2}{9d^2(1+\sqrt{27})^4},
+\qquad p=q,k.
+}
+\tag{18}
+\]
+
+### Lemma 4.2 — Matching value upper bound
+
+This requires controlling the population gradient, rather than merely bounding each Jacobian by its norm.
+
+Put
+
+\[
+R=\frac{W_q^\top W_k+W_k^\top W_q}{2},
+\qquad
+J(x)=d^{-1/2}(x^\top Rx)x,
+\]
+
+and, conditional on \(W_q,W_k\), define
+
+\[
+C=\mathbb E_x[J(x)J(x)^\top].
+\]
+
+Expanding the spherical sixth moment gives
+
+\[
+C=\frac d{(d+2)(d+4)}
+\left(
+[(\operatorname{tr}R)^2+2\|R\|_F^2]I
++4(\operatorname{tr}R)R+8R^2
+\right).
+\tag{19}
+\]
+
+For completeness, the moment used here is
+
+\[
+\mathbb E[x_{i_1}\cdots x_{i_6}]
+=\frac{d^2}{(d+2)(d+4)}
+\sum_{\text{15 pairings}}\prod\delta_{i_a i_b};
+\]
+
+contracting it against \(R_{i_1i_2}R_{i_3i_4}\) gives (19).
+
+It follows that
+
+\[
+\|C\|_{\rm op}
+\le\frac{3(\operatorname{tr}R)^2+12\|R\|_F^2}{d}.
+\]
+
+Gaussian sixth moments give
+
+\[
+\mathbb E(\operatorname{tr}R)^6\le225,
+\qquad
+\mathbb E\|R\|_F^6\le225d^3.
+\]
+
+Indeed, conditioning on \(W_q\) gives the first bound. For the second, each entry has sixth moment at most \(225/d^3\); Minkowski applied to \(\sum_{ij}R_{ij}^2\) gives the result. Thus
+
+\[
+\mathbb E\|C\|_{\rm op}^3
+\le4\cdot225(27+1728)
+=:A_*=1{,}579{,}500.
+\tag{20}
+\]
+
+Define
+
+\[
+m=\mathbb E_x[J(x)\tanh(J(x)^\top v)].
+\]
+
+Writing \(\psi(z)=\tanh z/z\), extended by \(\psi(0)=1\), gives
+
+\[
+m=D(v)v,\qquad
+D(v)=\mathbb E_x[JJ^\top\psi(J^\top v)],
+\qquad 0\preceq D(v)\preceq C.
+\]
+
+Consequently,
+
+\[
+\mathbb E\,m^\top Cm
+\le\mathbb E\|C\|_{\rm op}^3\|v\|^2
+\le A_*,
+\tag{21}
+\]
+
+using independence of \(v\) and \(C\).
+
+Set
+
+\[
+\bar J=T^{-1}\sum_uJ_u,\qquad
+Y=T^{-1}\sum_uJ_u\tanh f_u,\qquad G_v=2\bar J+Y.
+\]
+
+For a fixed position, split \(J_t^\top Y\) into its self term, its conditional population mean, and the centered sum over the other inputs. Conditional independence and \(|\tanh|\le1\) give
+
+\[
+\mathbb E(J_t^\top Y)^2\le3A_*+3L_{d,T},
+\]
+
+where
+
+\[
+L_{d,T}=\frac{D_d+(T-1)A_{v,d}}{T^2}.
+\]
+
+Therefore
+
+\[
+\boxed{
+\mathbb E|\delta_vf_t|^2
+\le\lambda_v^2(6A_*+14L_{d,T}).
+}
+\tag{22}
+\]
+
+For \(T\ge d\), \(L_{d,T}\le18\), so the upper constant is at most \(9{,}477{,}252\). The constant is loose but dimension independent.
+
+### Lemma 4.3 — Positive-gate perturbation
+
+For either loss, every block, and \(0\le\alpha\le1/2\),
+
+\[
+\boxed{
+\|\delta_p^{(\alpha)}f_t-\delta_p^{(0)}f_t\|_{L^2}
+\le128\lambda_pd\alpha.
+}
+\tag{23}
+\]
+
+To verify this, individual lag read and Jacobian terms satisfy
+
+\[
+\|f_{ts}\|_{L^8}\le105^{3/8},\quad
+\|J_{p,ts}\|_{L^4(F)}\le\sqrt3\sqrt d,\quad
+\|J_{p,ts}\|_{L^8(F)}\le105^{1/4}\sqrt d.
+\]
+
+These follow from Gaussian eighth and chi-square moments. Put \(r=\alpha/(1-\alpha)\). Minkowski, \(|h|\le3\), and \(\operatorname{Lip}(h)\le1\) give
+
+\[
+\|G_p^{(\alpha)}-G_p^{(0)}\|_{L^4(F)}
+\le r\sqrt d(3\sqrt3+105^{5/8}),
+\]
+
+\[
+\|G_p^{(\alpha)}\|_{L^4(F)}
+\le\frac{3\sqrt3\sqrt d}{1-\alpha}.
+\]
+
+Apply Hölder to
+\(-\lambda_p\langle J_{p,t},G_p\rangle\). The resulting bound is
+
+\[
+\lambda_pd\,r
+\left[\frac9{1-\alpha}+9+\sqrt3\,105^{5/8}\right]
+\le128\lambda_pd\alpha.
+\]
+
+At \(\alpha=d^{-4}\), the error is at most \(128\lambda_p/d^3\). This is negligible compared with the lower bounds in (17) and (18), proving Theorem 4. ∎
+
+The value result is not merely an expectation carried by arbitrarily rare events. The energy identity also gives
+\(\mathbb E|\delta_vf_t|\ge\lambda_v\mu_*^2/3\) at zero gate. Together with (22) and the perturbation bound, this implies a dimension-independent positive probability of an order-\(\lambda_v\) change. By contrast, the linear-loss change at \(T=d^3,\lambda_v=1\) converges to zero in \(L^2\).
+
+If an actual simultaneous step with all three physical rates positive is required, take \(\lambda_v=1\) and \(\lambda_q=\lambda_k=d^{-100}\). The displayed moment bounds, Gaussian weight-norm moments, and trilinearity bound the additional terms by \(O(d^{-97})\) in \(L^2\). Thus the same vanishing-versus-nonvanishing comparison holds for the simultaneous read change.
+
+---
+
+# 5. The obstruction also exists with growing memory
+
+The preceding sharp exponent counterexample has bounded memory. The phenomenon is not confined to that case.
+
+## Proposition 5 — No-decay, growing-memory obstruction  
+**PROVED.**
+
+Take
+
+\[
+n=m=d,\quad \sigma_p=1,\quad \alpha=1,\quad
+\beta=1/T,\quad \omega_t=\omega.
+\]
+
+There is a deterministic joint sequence \(T=T(d)\ge d^{10}\) such that, for a query-block physical rate \(\lambda_q=1\),
+
+\[
+\delta_qf_T\longrightarrow0
+\quad\text{in probability under }\ell(f)=f,
+\]
+
+whereas under \(\ell(f)=2f+\log\cosh f\),
+
+\[
+\delta_qf_T\ \Rightarrow\ -c_*Z,
+\qquad Z\sim N(0,1),
+\tag{24}
+\]
+
+with
+
+\[
+c_*=\int_0^1u^2\mathbb E[\operatorname{sech}^2(uZ)]\,du>0.
+\tag{25}
+\]
+
+This proposition asserts a nondegenerate limit, not a sharp polynomial rate for the linear case.
+
+**Proof.** First fix \(d\). Put
+
+\[
+v=W_v^\top\omega,\qquad b=W_kv,\qquad r=W_q^\top b,
+\qquad A_t=\sum_{s\le t}x_sx_s^\top.
+\]
+
+The uniform prefix strong law gives
+
+\[
+\max_{t\le T}\left\|A_t/T-(t/T)I\right\|\longrightarrow0
+\quad\text{almost surely}.
+\]
+
+Since \(d\) is fixed, the inputs are bounded. Consequently, uniformly over positions,
+
+\[
+f_t-(t/T)x_t^\top r\longrightarrow0,
+\]
+
+\[
+J_{q,t}-(t/T)bx_t^\top\longrightarrow0.
+\]
+
+A finite partition of \([0,1]\), followed by the ordinary iid strong law on each interval, gives
+
+\[
+\nabla_{W_q}L
+\longrightarrow
+b\,a_d(r)^\top,
+\]
+
+where
+
+\[
+a_d(r)=\int_0^1u\,\mathbb E_X[X\ell'(uX^\top r)]\,du.
+\]
+
+For linear loss this is zero. For the nonlinear loss, rotational invariance gives
+
+\[
+a_d(r)=c_d(r)r,
+\]
+
+\[
+c_d(r)=\frac1{\|r\|^2}
+\int_0^1u\,\mathbb E[(X^\top r)\tanh(uX^\top r)]\,du>0
+\quad(r\ne0).
+\]
+
+Therefore the terminal query change is, up to an error tending to zero for fixed \(d\),
+
+\[
+-\|b\|^2c_d(r)X_T^\top r.
+\]
+
+Gaussian norm concentration gives \(\|b\|,\|r\|\to1\) as \(d\to\infty\), and a spherical projection converges to \(N(0,1)\). Uniform integrability follows from its bounded second moments, giving \(c_d(r)\to c_*\). Gaussian integration by parts yields (25). For example,
+
+\[
+c_*\ge
+\frac13\operatorname{sech}^2(1)\Pr(|Z|\le1)>0.
+\]
+
+For each \(d\), choose a deterministic \(T(d)\ge d^{10}\) large enough that the fixed-\(d\) approximation errors for both losses exceed \(d^{-10}\) with probability at most \(d^{-10}\). This diagonal choice proves (24). ∎
+
+Here \(M=T\gg d\), and the initial read is order one by your supplied initialization formula. The loss-dependent distinction persists.
+
+---
+
+# 6. Adam has an additional coordinate obstruction
+
+## Theorem 6 — Allowed probe orientations change Adam’s exponent  
+**PROVED.**
+
+Use standard coordinatewise, bias-corrected Adam, with zero initial moments. Its first update is the coordinatewise normalized gradient update in the original algorithm. [arxiv.org](https://arxiv.org/pdf/1412.6980?utm_source=chatgpt.com)
+
+Take one fixed unit probe, linear loss, and arbitrary allowed memory. Define
+
+\[
+a_t=\beta\sum_{s\le t}w_{t,s}(q_t^\top k_s)x_s,
+\qquad
+g=\frac1T\sum_ta_t.
+\]
+
+Then
+
+\[
+f_t=(W_v^\top\omega)^\top a_t,\qquad
+\nabla_{W_v}L=\omega g^\top.
+\]
+
+For \(\varepsilon=0\), with \(\operatorname{sign}(0)=0\),
+
+\[
+\Delta W_v
+=-\lambda_v\operatorname{sign}(\omega)
+                  \operatorname{sign}(g)^\top.
+\]
+
+Therefore
+
+\[
+\boxed{
+\delta_vf_t
+=-\lambda_v\|\omega\|_1
+  a_t^\top\operatorname{sign}(g).
+}
+\tag{26}
+\]
+
+The two permitted probes
+
+\[
+\omega^{(1)}=e_1,\qquad
+\omega^{(2)}=m^{-1/2}(1,\ldots,1)
+\]
+
+give, under identical inputs and query/key weights,
+
+\[
+\boxed{
+\delta_vf_t^{(2)}
+=\sqrt m\,\delta_vf_t^{(1)}
+}
+\tag{27}
+\]
+
+for every realization.
+
+Both have \(p=1\), and their scalar initialization laws agree. Their width exponents differ by \(1/2\). Nontriviality follows also from
+
+\[
+\frac1T\sum_t\delta_vf_t
+=-\lambda_v\|\omega\|_1\|g\|_1,
+\]
+
+which is strictly negative almost surely under the stated random initialization and inputs.
+
+For \(\varepsilon>0\), the exact formula is
+
+\[
+\boxed{
+\Delta v_j
+=-\lambda_vg_j\sum_i
+\frac{\omega_i^2}{|\omega_i||g_j|+\varepsilon},
+\qquad v=W_v^\top\omega.
+}
+\tag{28}
+\]
+
+For the sparse probe the denominator is \(|g_j|+\varepsilon\); for the uniform dense probe it is \(|g_j|/\sqrt m+\varepsilon\).
+
+Thus an Adam theorem requires both:
+
+- a coordinate-layout condition on the probes/parameters;
+- a comparison of \(\varepsilon\) with the **averaged coordinate gradients**.
+
+The supplied terminal-scalar Adam identity cannot be applied separately to each position’s Jacobian.
+
+More generally, for \(\varepsilon>0\), the exact first-step replacement is
+
+\[
+\delta_pf_t
+=-\frac{\lambda_p}{T}\sum_u\widetilde K_p(t,u)h_u,
+\]
+
+\[
+\widetilde K_p(t,u)
+=\sum_i\frac{J_{p,t,i}J_{p,u,i}}{|g_{p,i}|+\varepsilon},
+\qquad
+g_p=T^{-1}\sum_uh_uJ_{p,u}.
+\]
+
+This weighted kernel is positive semidefinite, but depends on the full averaged gradient.
+
+---
+
+# 7. What the input geometry does certify
+
+## Proposition 7 — Initialization regimes  
+**PROVED from the supplied initialization theorem.**
+
+Let \(M_t=\min(t,M_\alpha)\), interpreting \(M_\alpha=\infty\) when \(\alpha=1\), and put \(c_0=1-e^{-1}\). Geometric-series bounds give
+
+\[
+c_0M_t\le H_1\le M_t,\qquad
+\frac{c_0}{2}M_t\le H_2\le M_t.
+\]
+
+Thus for iid spherical inputs and \(d\ge2\),
+
+\[
+\frac{c_0}{4}
+\left(M_t+\frac{M_t^2}{d}\right)
+\le\mathbb EQ
+\le M_t+\frac{M_t^2}{d}.
+\tag{29}
+\]
+
+Together with your supplied concentration statement, this gives:
+
+| Memory regime | Initialization memory factor \(\sqrt Q\) |
+|---|---:|
+| \(M_t\ll d\) | \(\Theta(\sqrt{M_t})\) |
+| \(M_t\asymp d\) | \(\Theta(\sqrt{M_t})=\Theta(M_t/\sqrt d)\) |
+| \(M_t\gg d\) | \(\Theta(M_t/\sqrt d)\) |
+| Fixed input rank \(r\) | \(\Theta(M_t)\), with constants depending on \(r\) |
+
+Multiply by \(|\beta|\sigma_q\sigma_k\sigma_v\sqrt n\) for the scalar read scale.
+
+These are initialization statements. Also, the relevant crossover is \(M_t/d\); it is a \(T/d\) crossover only when \(M_t\asymp T\).
+
+## Proposition 8 — A sufficient trained-memory projection certificate  
+**PROVED.**
+
+Let \(C_s\) be the rate-normalized scalar contributions to an isolated trained memory increment, so that
+
+\[
+\delta_pf_t/\lambda_p=\sum_sw_sC_s.
+\]
+
+Suppose there is a unit vector \(Z\) in the probability-space Hilbert space \(L^2\) such that
+
+\[
+C_s=a_sZ+R_s,\qquad \mathbb E[ZR_s]=0.
+\]
+
+Then exactly
+
+\[
+\boxed{
+\mathbb E\left(\sum_sw_sC_s\right)^2
+=
+\left(\sum_sw_sa_s\right)^2
++\mathbb E\left(\sum_sw_sR_s\right)^2.
+}
+\tag{30}
+\]
+
+This is your supplied projection certificate, applied to projection onto \(\operatorname{span}\{Z\}\).
+
+Consequently:
+
+- If \(a_s=0\) and the residual variance is between \(c_-H_2\) and \(c_+H_2\), the sum has scale \(\sqrt{H_2}\).
+- If \(0<a_-\le a_s\le a_+\) and the residual variance is at most \(c_+H_2\), it has scale \(H_1\).
+- If \(a_-/\sqrt d\le a_s\le a_+/\sqrt d\), and the residual variance is between \(c_-H_2\) and \(c_+H_2\), it has scale
+  \[
+  \sqrt{H_2+H_1^2/d}.
+  \]
+
+These are sufficient certificates, not necessary forms of every valid proof.
+
+Crucially, they are conditions on the **joint law of the trained contributions**. In this problem that law includes the loss, probes, optimizer and parameter state. The counterexamples prove that a condition on the iid input law alone cannot select one of these conclusions for all admissible losses.
+
+---
+
+# 8. Exact finite-\(K\) SGD replacement
+
+The requested universal theorem includes \(K=1\), so the counterexamples already refute it. There is nevertheless an exact finite-state statement valid at every rank.
+
+## Theorem 9 — Exact reduced recursion, including growing rank  
+**PROVED.**
+
+Let \(U\in\mathbb R^{d\times r}\) be an orthonormal basis for the input span, with
+
+\[
+x_t=\sqrt d\,Uz_t,\qquad \omega_t=Pa_t.
+\]
+
+Assume \(\sigma_p>0\), and define
+
+\[
+A=\frac{\sqrt d}{\sigma_q}W_qU,\quad
+G=\frac{\sqrt d}{\sigma_k}W_kU,\quad
+V=\frac{\sqrt d}{\sigma_v}U^\top W_v^\top P,
+\]
+
+\[
+H=A^\top G/\sqrt n,\qquad
+U_q=A^\top A/n,\qquad U_k=G^\top G/n.
+\]
+
+For raw reads set
+
+\[
+D_t=\beta\sigma_q\sigma_k\sigma_v\sqrt n
+\sum_{s\le t}w_{t,s}z_sz_s^\top.
+\]
+
+For your normalized fixed-rank reads instead set \(D_t=B_t/s_T\). In either case,
+
+\[
+f_t=z_t^\top HD_tVa_t.
+\]
+
+Write \(E=\nabla_HL\), \(R=\nabla_VL\). With physical rates
+\(\lambda_p=\sigma_p^2\eta_p/d\), simultaneous SGD is exactly
+
+\[
+\boxed{
+\begin{aligned}
+H^+&=H-\eta_qEU_k-\eta_kU_qE
++\frac{\eta_q\eta_k}{n}EH^\top E,\\
+V^+&=V-\eta_vR,\\
+U_q^+&=U_q+\frac1n
+\left[-\eta_q(HE^\top+EH^\top)
++\eta_q^2EU_kE^\top\right],\\
+U_k^+&=U_k+\frac1n
+\left[-\eta_k(H^\top E+E^\top H)
++\eta_k^2E^\top U_qE\right].
+\end{aligned}}
+\tag{31}
+\]
+
+**Proof.** The chain rule and rate conversion give
+
+\[
+A^+=A-\eta_qGE^\top/\sqrt n,\qquad
+G^+=G-\eta_kAE/\sqrt n,\qquad
+V^+=V-\eta_vR.
+\]
+
+Expanding their defining Gram products proves (31). ∎
+
+For iid spherical inputs, \(r=\min(d,T)\) almost surely. Therefore the reduced state grows, and explicit \(1/n\) factors do not justify discarding terms without uniform bounds on the matrices multiplying them.
+
+Furthermore, a simultaneous read update has three single-block terms, three pair terms and one triple term. In the reduced representation, the query–value and key–value mixed terms include
+
+\[
+\eta_q\eta_v z_t^\top EU_kD_tRa_t,
+\qquad
+\eta_k\eta_v z_t^\top U_qED_tRa_t,
+\]
+
+with no explicit \(1/n\) suppression.
+
+A valid fixed-\(K\) exponent theorem therefore needs uniform bounds on the relevant kernel contractions and mixed terms along the trained trajectory. Neither the supplied terminal-loss theorem nor the fixed-rank limit establishes those bounds for growing rank.
+
+---
+
+# 9. Fixed-rank data-law condition and nondegeneracy
+
+Here your supplied fixed-rank theorem applies once its gradient-limit hypothesis is checked.
+
+## Theorem 10 — An occupation-measure criterion  
+**PROVED.**
+
+Assume \(r,p\) fixed, use \(D_t=B_t/s_T\), and suppose
+
+\[
+\sup_{T,t}\|D_t\|_{\rm op}\le B<\infty.
+\]
+
+Define
+
+\[
+\mu_T=\frac1T\sum_t\delta_{(z_t,D_t,a_t)}.
+\]
+
+Suppose \(\mu_T\) converges weakly to \(\mu\) on the compact observation space
+
+\[
+S^{r-1}\times
+\{D=D^\top:\|D\|_{\rm op}\le B\}
+\times S^{p-1}.
+\]
+
+For \(\ell\in C^2\), set
+
+\[
+L_\infty(H,V)
+=\int\ell(z^\top HDVa)\,d\mu.
+\]
+
+Then
+
+\[
+\boxed{\nabla L_T\to\nabla L_\infty
+\quad\text{locally uniformly}.}
+\tag{32}
+\]
+
+On the ball \(\|H\|_F^2+\|V\|_F^2\le R^2\), a gradient Lipschitz constant is
+
+\[
+\boxed{
+L_{1,R}B^2R^2+L_{0,R}B,
+}
+\tag{33}
+\]
+
+where
+
+\[
+L_{i,R}
+=\sup_{|y|\le BR^2/2}|\ell^{(i+1)}(y)|,\qquad i=0,1.
+\]
+
+**Proof.** For \(f_e(H,V)=z^\top HDVa\),
+
+\[
+|f_e|\le BR^2/2,\qquad
+\|\nabla f_e\|\le BR,\qquad
+\|\nabla^2f_e\|_{\rm op}\le B.
+\]
+
+The chain rule gives (33). The gradient integrand is jointly continuous on each compact parameter ball times the compact observation space. Weak convergence gives convergence at a finite parameter net; uniform continuity extends it uniformly over the ball. ∎
+
+The bounded-support and occupation-measure assumptions are **sufficient, not necessary**. Suitable uniform-integrability conditions can replace bounded support.
+
+### An iid fixed-rank specialization
+
+If \(z_t\) are iid with law \(\nu\), there is no decay, the probe is constant, and \(s_T=T\), write
+
+\[
+\Sigma=\mathbb E_\nu[ZZ^\top].
+\]
+
+The same uniform-prefix law of large numbers used above gives
+
+\[
+\mu=\operatorname{Law}(Z,u\Sigma,a),
+\]
+
+where \(u\) is uniform on \([0,1]\), independent of \(Z\). Hence
+
+\[
+\boxed{
+L_\infty(H,V)
+=\int_0^1\mathbb E_Z
+\ell\!\left(uZ^\top H\Sigma Va\right)\,du.
+}
+\tag{34}
+\]
+
+A centered symmetric \(\nu\) with linear loss makes this limiting loss identically zero. Rank and unsigned covariance do not prevent that degeneracy.
+
+### What nondegeneracy actually requires
+
+For a specified limiting evaluation observation \(e\), let \(\Phi\) be the update map in your supplied fixed-rank theorem. The needed condition at step \(j\) is
+
+\[
+\boxed{
+\mathbb E\left[
+f_e(\Phi^j(H_0,V_0))
+-f_e(\Phi^{j-1}(H_0,V_0))
+\right]^2>0.
+}
+\tag{35}
+\]
+
+Together with moment convergence, this is precisely nondegeneracy of the limiting \(L^2\) change. A nonzero gradient alone does not ensure a nonzero change of every particular evaluated read.
+
+With bounded \(D_t\), globally bounded \(\ell'\), fixed rates and fixed \(K,r,p\), finite-step moment bounds follow from the exact recursion and Gaussian initial moments, supplying the required uniform integrability.
+
+### A fully explicit nondegenerate law
+
+Take
+
+\[
+r=p=1,\quad z_t=1,\quad a_t=1,\quad
+\alpha=1,\quad s_T=T,\quad \ell(f)=f.
+\]
+
+Then
+
+\[
+L_\infty(H,V)=\frac12HV.
+\]
+
+Choose
+
+\[
+\eta_q+\eta_k=1,\qquad\eta_v=1.
+\]
+
+The supplied fixed-rank limit becomes
+
+\[
+H^+=H-\tfrac12V,\qquad V^+=V-\tfrac12H.
+\]
+
+For the terminal normalized read \(f=HV\),
+
+\[
+\begin{aligned}
+f^+-f
+&=-\frac12(H^2+V^2)+\frac14HV\\
+&\le-\frac38(H^2+V^2).
+\end{aligned}
+\tag{36}
+\]
+
+The state-update matrix has eigenvalues \(1/2\) and \(3/2\), so it is invertible. Starting from independent standard Gaussian \(H_0,V_0\), the change is strictly negative almost surely at every fixed step. This gives an explicit data law satisfying both gradient convergence and nondegeneracy for every fixed \(K\).
+
+---
+
+## Consequence for the scaling engine
+
+The engine can certify the supplied initialization scale
+
+\[
+\sqrt{H_2+H_1^2/d}
+\]
+
+for diffuse inputs, and the fixed-rank normalized training limit under conditions such as (32) and (35).
+
+It **cannot certify a universal trained “aligned” memory exponent under the present averaged-loss assumptions**. The exact first-step object is \(K_ph/T\); its two sign components in (3) already yield different exponents for admissible losses. Query/key can also introduce a \(T\asymp d^2\) threshold, and Adam additionally depends on physical coordinate layout.
+
+A further diffuse fixed-\(K\) theorem must specify the loss and normalization, then prove uniform estimates for those kernel contractions and the simultaneous-update terms. Input Gram geometry alone is insufficient.

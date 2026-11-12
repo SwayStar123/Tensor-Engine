@@ -1,0 +1,1043 @@
+## Result
+
+**PROVED.** The normalized signal-plus-noise model admits an exact mean and variance, together with a normalization estimate that is uniform in the noise level.
+
+The useful law functional is
+\[
+L_\tau=\mathbb E\frac{zz^\top}{\|z\|^2+\tau^2},
+\qquad
+a_\tau=\operatorname{tr}L_\tau,
+\qquad
+m_\tau=\operatorname{tr}(L_\tau^2).
+\]
+Equivalently, for independent \(z,z'\),
+\[
+m_\tau=
+\mathbb E\frac{(z^\top z')^2}
+{(\|z\|^2+\tau^2)(\|z'\|^2+\tau^2)}.
+\]
+
+If \(f=\mathbb E C_{12}^2\), then
+\[
+\boxed{\mathbb E Q=(1-f)H_2+fH_1^2.}
+\]
+For \(d\ge \max\{r,5\}\),
+\[
+\boxed{
+\left|f-\left(m_\tau+\frac{1-a_\tau^2}{d}\right)\right|
+\le \frac{8m_\tau}{d-1}.
+}
+\]
+In particular, for \(d\ge\max\{r,9\}\),
+\[
+\boxed{
+\frac15\left(m_\tau+\frac1d\right)
+\le f\le m_\tau+\frac1d.
+}
+\]
+
+Thus the requested crossover is
+\[
+\boxed{
+\mathbb E Q\asymp
+\max\left\{H_2,\ H_1^2\left(m_\tau+\frac1d\right)\right\},
+}
+\]
+with explicit constants \(1/5\) and \(2\).
+
+Two qualifications matter:
+
+- **The exact variance generally requires \(H_3=\sum_s w_s^3\)** in addition to \(H_1,H_2,H_4\).
+- **Joint \(d,T\to\infty\) alone does not imply concentration.** A sufficient condition, uniform over the signal law and noise level, is \(H_1^2/H_2\to\infty\). Alternatively, \(f\to0\) suffices without any condition on the weights.
+
+All results below are **PROVED**. No heuristic or numerical step is needed.
+
+---
+
+## 1. Hypotheses and conventions
+
+Assume
+\[
+d\ge2,\qquad 1\le r\le d,\qquad \tau\ge0,
+\]
+with the independence assumptions in the question. Write
+\[
+U_s=\frac{x_s}{\sqrt d}
+=\frac{Az_s+\tau\xi_s}{\|Az_s+\tau\xi_s\|}.
+\]
+Then the \(U_s\) are iid unit vectors, and
+\[
+B=\sum_s w_sU_sU_s^\top,
+\qquad
+Q=\sum_{s,t}w_sw_t(U_s^\top U_t)^2.
+\]
+
+Assume \(H_1>0\). If \(H_1=0\), all weights vanish and \(Q=0\); relative concentration is then undefined.
+
+For \(d\ge2\), normalization is almost surely well-defined: conditional on a nonzero \(z\), cancellation can occur only at one specified point of the noise sphere, which has probability zero. The restriction matters at \(d=1\): if \(\mathbb P(|z|=\tau)>0\), cancellation can have positive probability.
+
+No fourth moment of \(z\), lower bound on \(\|z\|\), or regularity of its law is required.
+
+## 2. General iid-direction theorem: exact mean and variance
+
+This section applies to **any** iid unit-vector law. It is the elementary pair-counting form of an order-two U-statistic calculation; the classical framework goes back to Hoeffding. The proof here is self-contained. [mathnet.ru](https://www.mathnet.ru/php/archive.phtml?jrnid=mat\&option_lang=eng\&paperid=55\&wshow=paper\&utm_source=chatgpt.com)
+
+### Lemma 1 — PROVED: exact mean
+
+Define
+\[
+M=\mathbb E[UU^\top],
+\qquad
+f=\operatorname{tr}(M^2).
+\]
+Then
+\[
+\boxed{\mu:=\mathbb E Q=H_2+f(H_1^2-H_2).}
+\tag{1}
+\]
+
+**Proof.** The diagonal overlaps equal one. For independent \(U,V\),
+\[
+\mathbb E(U^\top V)^2
+=\sum_{i,j}\mathbb E[U_iU_j]\mathbb E[V_iV_j]
+=\operatorname{tr}(M^2).
+\]
+Separating diagonal and off-diagonal terms proves (1). \(\square\)
+
+Since \(M\succeq0\) and \(\operatorname{tr}M=1\),
+\[
+\frac1d\le f\le1.
+\]
+Consequently,
+\[
+\boxed{
+\max\{H_2,fH_1^2\}
+\le\mu
+\le2\max\{H_2,fH_1^2\}.
+}
+\tag{2}
+\]
+
+### Lemma 2 — PROVED: exact variance
+
+For independent \(U,V\), define
+\[
+V_1=\operatorname{Var}(U^\top MU),
+\qquad
+V_2=\operatorname{Var}\bigl((U^\top V)^2\bigr).
+\]
+Set
+\[
+S_w=H_2^2-H_4,
+\]
+\[
+D_w=H_1^2H_2-2H_1H_3-H_2^2+2H_4.
+\]
+Then
+\[
+\boxed{
+\operatorname{Var}Q=2V_2S_w+4V_1D_w.
+}
+\tag{3}
+\]
+
+Both weight coefficients are nonnegative. In particular,
+\[
+D_w=
+2\sum_{i<j<k}
+\left(w_i^2w_jw_k+w_iw_j^2w_k+w_iw_jw_k^2\right).
+\tag{4}
+\]
+
+**Proof.** Put \(h(u,v)=(u^\top v)^2\). Then
+\[
+Q=H_2+2\sum_{i<j}w_iw_jh(U_i,U_j).
+\]
+Disjoint pairs are independent. For pairs sharing one index,
+\[
+\begin{aligned}
+\operatorname{Cov}(h(U,V),h(U,W))
+&=\operatorname{Var}\!\left(\mathbb E[h(U,V)\mid U]\right)\\
+&=\operatorname{Var}(U^\top MU)=V_1.
+\end{aligned}
+\]
+Here \(V,W\) are independent conditional on \(U\). Therefore
+\[
+\begin{aligned}
+\operatorname{Var}Q
+={}&4V_2\sum_{i<j}w_i^2w_j^2\\
+&+8V_1\sum_{i<j<k}
+\left(w_i^2w_jw_k+w_iw_j^2w_k+w_iw_jw_k^2\right).
+\end{aligned}
+\]
+The identities
+\[
+2\sum_{i<j}w_i^2w_j^2=S_w
+\]
+and (4) give (3). Expanding the right side of (4) gives the stated expression for \(D_w\). \(\square\)
+
+An equivalent form is
+\[
+\operatorname{Var}Q
+=
+4V_1\sum_iw_i^2(H_1-w_i)^2
++2(V_2-2V_1)(H_2^2-H_4),
+\tag{5}
+\]
+where \(V_2-2V_1\ge0\). To verify the last assertion, set
+\[
+g(u)=u^\top Mu-f,\qquad
+h_0(u,v)=h(u,v)-f-g(u)-g(v).
+\]
+The three terms \(g(U),g(V),h_0(U,V)\) are pairwise orthogonal in \(L^2\), so
+\[
+V_2=2V_1+\mathbb E h_0(U,V)^2.
+\]
+
+### Exact finite-dimensional law functionals — PROVED
+
+Let
+\[
+F_{ijkl}=\mathbb E[U_iU_jU_kU_l].
+\]
+Then
+\[
+\boxed{
+V_1=\sum_{i,j,k,l}F_{ijkl}M_{ij}M_{kl}-f^2,
+\qquad
+V_2=\sum_{i,j,k,l}F_{ijkl}^2-f^2.
+}
+\tag{6}
+\]
+These follow simply by expanding the relevant squares and using independence.
+
+Thus **the second and fourth angular moment tensors determine the entire exact answer**. Section 4 gives explicit formulas for these tensors in the requested model.
+
+### Why \(H_3\) cannot generally be omitted — PROVED counterexample
+
+The weight lists
+\[
+(1,3,6,7,10,11),
+\qquad
+(2,2,5,9,9,11)
+\]
+have identical
+\[
+T=6,\quad H_1=38,\quad H_2=316,\quad H_4=28420,\quad w_*=11,
+\]
+but their \(H_3\) values are \(2918\) and \(2930\).
+
+By (3), their variances differ by
+\[
+-8V_1\cdot38\cdot12=-3648V_1
+\]
+(second minus first).
+
+A compatible law with \(V_1>0\) is a direction on the first axis with probability \(p\) and the second with probability \(1-p\), where \(p\ne1/2\):
+\[
+V_1=p(1-p)(2p-1)^2>0.
+\]
+Your unequal-amplitude example realizes this while retaining \(\Sigma_z=I/2\).
+
+## 3. Exact normalization calculation and its uniform error
+
+### Lemma 3 — PROVED: conditional second moment
+
+Fix \(z\ne0\), and write
+\[
+R=\|z\|,\qquad e=\frac{Az}{R},
+\qquad
+q=\frac{R^2}{R^2+\tau^2},\qquad
+\ell=1-q,\qquad
+h=2\sqrt{q\ell}.
+\]
+Let \(t\) have the law of the first coordinate of a uniform unit vector in \(\mathbb R^d\). Explicitly,
+\[
+\nu_d(dt)=
+\frac{(1-t^2)^{(d-3)/2}\mathbf1_{(-1,1)}(t)\,dt}
+{\displaystyle\int_{-1}^1(1-s^2)^{(d-3)/2}\,ds}.
+\]
+This law is symmetric and \(\mathbb E t^2=1/d\).
+
+Define
+\[
+b(R)=\frac{\ell}{d-1}
+\mathbb E_t\frac{1-t^2}{1-h^2t^2}.
+\tag{7}
+\]
+Then
+\[
+\boxed{
+\mathbb E[UU^\top\mid z]
+=b(R)I+\bigl(1-db(R)\bigr)ee^\top.
+}
+\tag{8}
+\]
+
+**Proof.** Decompose
+\[
+\xi=te+\sqrt{1-t^2}\,\eta,
+\]
+where, conditional on \(t\), \(\eta\) is uniform on the unit sphere in \(e^\perp\). Its conditional second moment is
+\[
+\mathbb E[\eta\eta^\top]=\frac{I-ee^\top}{d-1}.
+\]
+Moreover,
+\[
+\|Re+\tau\xi\|^2=(R^2+\tau^2)(1+ht).
+\]
+Hence the coefficient of \(I-ee^\top\) in the conditional second moment is
+\[
+\frac{\ell}{d-1}\mathbb E_t\frac{1-t^2}{1+ht}.
+\]
+Symmetry of \(t\) gives
+\[
+\mathbb E_t\frac{1-t^2}{1+ht}
+=
+\mathbb E_t\frac{1-t^2}{1-h^2t^2}.
+\]
+The total trace is one, determining the coefficient of \(ee^\top\), and proving (8). \(\square\)
+
+Any endpoint singularities in these expressions are on null sets and can be assigned their limiting values.
+
+### Lemma 4 — PROVED: normalization moves only \(O(q/d)\) mass
+
+Define
+\[
+\delta(R)=db(R)-\ell.
+\]
+Then
+\[
+\boxed{
+0\le\delta(R)
+\le\frac{4q\ell^2}{d-1}
+\le\frac{4q}{d-1}.
+}
+\tag{9}
+\]
+
+**Proof.** The identity
+\[
+\frac{1-t^2}{1-h^2t^2}
+=(1-t^2)+h^2\frac{t^2(1-t^2)}{1-h^2t^2}
+\]
+and \(\mathbb E(1-t^2)=(d-1)/d\) imply
+\[
+\delta(R)
+=
+\frac{d\ell h^2}{d-1}
+\mathbb E_t\frac{t^2(1-t^2)}{1-h^2t^2}.
+\]
+Since \(0\le h^2\le1\),
+\[
+0\le\frac{t^2(1-t^2)}{1-h^2t^2}\le t^2.
+\]
+Use \(\mathbb E t^2=1/d\) and \(h^2=4q\ell\). \(\square\)
+
+### Theorem 5 — PROVED: exact overlap functional
+
+Define the \(d\times d\) matrices
+\[
+K=AL_\tau A^\top,\qquad
+D=\mathbb E[\delta(R)ee^\top],\qquad
+G=K-D,
+\qquad g=\operatorname{tr}G.
+\]
+Then
+\[
+\boxed{
+M=G+\frac{1-g}{d}I,
+\qquad
+f=\operatorname{tr}(G^2)+\frac{1-g^2}{d}.
+}
+\tag{10}
+\]
+
+**Proof.** In (8),
+\[
+1-db(R)=q-\delta(R).
+\]
+Averaging this coefficient times \(ee^\top\) gives \(G\). The remaining isotropic coefficient is \((1-\operatorname{tr}G)/d\). Squaring \(M\) and taking its trace gives the second formula. \(\square\)
+
+Equations (7)–(10) are an **exact** expression for \(f\) using one-dimensional spherical integrals and the specified law of \(z\).
+
+### Theorem 6 — PROVED: uniform leading term
+
+For \(d\ge5\), put
+\[
+\varepsilon_d=\frac4{d-1}\le1.
+\]
+Then
+\[
+\boxed{
+\left|f-\bar f_\tau\right|
+\le\frac{8m_\tau}{d-1},
+\qquad
+\bar f_\tau=m_\tau+\frac{1-a_\tau^2}{d}.
+}
+\tag{11}
+\]
+
+**Proof.** Equation (9) gives the matrix inequalities
+\[
+0\preceq D\preceq\varepsilon_dK,
+\qquad
+(1-\varepsilon_d)K\preceq G\preceq K.
+\]
+Therefore
+\[
+(1-\varepsilon_d)^2m_\tau
+\le\operatorname{tr}G^2\le m_\tau,
+\]
+and
+\[
+(1-\varepsilon_d)a_\tau\le g\le a_\tau.
+\]
+For the squared-trace inequalities, use monotonicity of \(\operatorname{tr}(A^2)\) on positive semidefinite matrices: if \(A\succeq B\succeq0\), then
+\[
+\operatorname{tr}(A^2-B^2)
+=\operatorname{tr}((A-B)(A+B))\ge0.
+\]
+
+Substitution into (10) yields
+\[
+(1-\varepsilon_d)^2m_\tau+\frac{1-a_\tau^2}{d}
+\le f
+\le m_\tau+\frac{1-(1-\varepsilon_d)^2a_\tau^2}{d}.
+\]
+Finally,
+\[
+a_\tau^2\le r\,m_\tau\le d\,m_\tau,
+\]
+so either deviation from \(\bar f_\tau\) is at most
+\[
+(2\varepsilon_d-\varepsilon_d^2)m_\tau
+\le\frac{8m_\tau}{d-1}.
+\]
+\(\square\)
+
+This gives the requested explicit mean error:
+\[
+\boxed{
+\left|
+\mathbb E Q-
+\left[H_2+(H_1^2-H_2)\bar f_\tau\right]
+\right|
+\le
+\frac{8(H_1^2-H_2)m_\tau}{d-1}.
+}
+\tag{12}
+\]
+Writing the bracketed expression as \(\mu_0\), we also have
+\[
+\boxed{\left|\frac{\mathbb E Q}{\mu_0}-1\right|\le\frac8{d-1}.}
+\tag{13}
+\]
+Indeed, \(\bar f_\tau\ge m_\tau\).
+
+The error shrinks with \(m_\tau\), so this estimate remains useful when the diffuse \(1/d\) contribution dominates.
+
+## 4. Exact variance: explicit fourth-moment integrals
+
+The variance formula (3) is exact once \(M\) and \(F\) are specified. Here is an explicit construction of \(F\), requiring only the same one-dimensional noise integrals.
+
+### Lemma 7 — PROVED: conditional fourth moment
+
+For fixed \(z,t\), let
+\[
+D_t=R^2+\tau^2+2R\tau t,\qquad
+c_t=\frac{R+\tau t}{\sqrt{D_t}},
+\qquad
+P=I-ee^\top.
+\]
+Define
+\[
+A_4(R)=\mathbb E_t c_t^4,
+\]
+\[
+B_{22}(R)=\frac{\mathbb E_t[c_t^2(1-c_t^2)]}{d-1},
+\qquad
+C_4(R)=\frac{\mathbb E_t(1-c_t^2)^2}{(d-1)(d+1)}.
+\]
+Then
+\[
+\begin{aligned}
+\mathbb E[U_iU_jU_kU_l\mid z]
+={}&A_4e_ie_je_ke_l\\
+&+B_{22}\bigl(
+e_ie_jP_{kl}+e_ie_kP_{jl}+e_ie_lP_{jk}\\
+&\hspace{19mm}
++e_je_kP_{il}+e_je_lP_{ik}+e_ke_lP_{ij}
+\bigr)\\
+&+C_4\bigl(P_{ij}P_{kl}+P_{ik}P_{jl}+P_{il}P_{jk}\bigr).
+\end{aligned}
+\tag{14}
+\]
+Averaging (14) over \(z\) gives \(F_{ijkl}\). Substitution into (6) and then (3) gives the complete exact variance.
+
+**Proof.** Conditional on \(z,t\),
+\[
+U=c_te+\sqrt{1-c_t^2}\,\eta,
+\]
+with \(\eta\) uniform on the unit sphere of \(e^\perp\). Odd moments of \(\eta\) vanish, and
+\[
+\mathbb E\eta_i\eta_j=\frac{P_{ij}}{d-1},
+\]
+\[
+\mathbb E\eta_i\eta_j\eta_k\eta_l
+=
+\frac{P_{ij}P_{kl}+P_{ik}P_{jl}+P_{il}P_{jk}}
+{(d-1)(d+1)}.
+\]
+For completeness, in an orthonormal basis of a \(p\)-dimensional sphere, reflection symmetry eliminates odd coordinate multiplicities. A \(45^\circ\) rotation shows
+\[
+\mathbb E\eta_1^4=3\mathbb E\eta_1^2\eta_2^2.
+\]
+Expanding \((\sum_i\eta_i^2)^2=1\) gives
+\[
+\mathbb E\eta_1^2\eta_2^2=\frac1{p(p+2)}.
+\]
+For \(p=1\), the tensor identity follows directly. Take \(p=d-1\) and expand the fourth tensor power of \(U\). \(\square\)
+
+All integrands defining the actual angular moments are bounded. Thus these exact formulas do not assume \(\mathbb E\|z\|^4<\infty\).
+
+## 5. Concentration and counterexamples
+
+### Theorem 8 — PROVED: uniform relative concentration
+
+Define
+\[
+N=\frac{H_1^2}{H_2}\ge1,
+\qquad
+\zeta=\min\left\{\sqrt f,\frac1{\sqrt N}\right\}.
+\]
+For every iid unit-vector law,
+\[
+\boxed{
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le4\zeta+2\zeta^2.
+}
+\tag{15}
+\]
+Consequently,
+\[
+\boxed{
+\mathbb E\left|\frac Q{\mathbb E Q}-1\right|
+\le\sqrt{4\zeta+2\zeta^2},
+}
+\tag{16}
+\]
+and, for every \(\epsilon>0\),
+\[
+\boxed{
+\mathbb P\!\left(\left|\frac Q{\mathbb E Q}-1\right|>\epsilon\right)
+\le
+\min\left\{1,\frac{4\zeta+2\zeta^2}{\epsilon^2}\right\}.
+}
+\tag{17}
+\]
+
+**Proof.** Since \(M\succeq0\),
+\[
+0\le U^\top MU\le\|M\|_{\mathrm{op}}\le\sqrt f.
+\]
+Therefore
+\[
+V_1\le\mathbb E(U^\top MU)^2
+\le\sqrt f\,\mathbb E(U^\top MU)=f^{3/2}.
+\]
+Also \(0\le(U^\top V)^2\le1\), so \(V_2\le f\).
+
+Using \(S_w\le H_2^2\), \(D_w\le H_1^2H_2\), and (3),
+\[
+\operatorname{Var}Q
+\le2fH_2^2+4f^{3/2}H_1^2H_2.
+\]
+Equation (2) gives
+\[
+\mathbb E Q\ge H_2\max\{1,fN\}.
+\]
+Putting \(x=fN\),
+\[
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le
+\frac{2f+4f^{3/2}N}{\max\{1,x\}^2}.
+\]
+The first term is at most \(2\min\{f,N^{-1}\}\). The second is at most both \(4\sqrt f\) and \(4N^{-1/2}\), using
+\[
+\frac{x}{\max\{1,x\}^2}\le1,
+\qquad
+\frac{x^{3/2}}{\max\{1,x\}^2}\le1.
+\]
+This proves (15); Cauchy–Schwarz and Chebyshev prove the remaining statements. \(\square\)
+
+### Consequences — PROVED
+
+**Effective weighted sample size.** Uniformly over \(d,\tau\), and the law of \(z\),
+\[
+\boxed{N\to\infty\quad\Longrightarrow\quad Q/\mathbb E Q\to1\text{ in }L^2.}
+\]
+The universal mean absolute error is bounded by
+\[
+\sqrt{\frac4{\sqrt N}+\frac2N}.
+\]
+No additional assumption on the radial law is needed.
+
+**The suggested weight condition is sufficient but stronger.** If
+\[
+\delta_w=\frac{w_*}{\sqrt{H_2}},
+\]
+then \(H_2\le w_*H_1\) implies \(N^{-1/2}\le\delta_w\), giving
+\[
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le4\delta_w+2\delta_w^2.
+\]
+For example, one weight \(\sqrt T\) and \(T\) weights equal to one have \(N\sim T/2\to\infty\), although \(\delta_w\to1/\sqrt2\).
+
+**Diffuse directions need no weight hypothesis.**
+\[
+\boxed{f\to0\quad\Longrightarrow\quad Q/\mathbb E Q\to1\text{ in }L^2.}
+\]
+This follows directly from (15).
+
+**A fixed positive overlap gives a sharper rate.** If \(f\ge f_{\min}>0\), dividing the variance bound by \(f^2H_1^4\) yields
+\[
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le
+\frac4{\sqrt{f_{\min}}N}
++\frac2{f_{\min}N^2}.
+\tag{18}
+\]
+Thus the mean absolute error is \(O(N^{-1/2})\). Degenerate cases with \(V_1=0\) can converge faster.
+
+**The exact criterion.** Relative \(L^2\) concentration is equivalent to
+\[
+\frac{2V_2S_w+4V_1D_w}
+{[H_2+f(H_1^2-H_2)]^2}\longrightarrow0.
+\tag{19}
+\]
+This is the sharp law-sensitive replacement for any blanket sufficient condition.
+
+### Failure without averaging or diffusion — PROVED counterexample
+
+Take
+\[
+r=2,\qquad \tau=0,
+\qquad
+z\sim\operatorname{Unif}\{\pm e_1,\pm e_2\},
+\]
+and \(w_1=w_2=1\), with all other weights zero. These inputs satisfy \(\Sigma_z=I/2\).
+
+For every \(d,T\ge2\),
+\[
+Q=2+2B,\qquad B\sim\operatorname{Bernoulli}(1/2),
+\qquad \mathbb E Q=3.
+\]
+Hence \(Q/\mathbb E Q\) takes values \(2/3\) and \(4/3\), each with probability \(1/2\), even as \(d,T\to\infty\).
+
+Strictly positive weights do not repair this: set \(w_s=T^{-2}\) for \(s\ge3\). Their total contribution to \(Q\) is bounded by \(H_1^2-4\to0\), leaving the same limiting failure.
+
+## 6. Crossover, covariance dependence, and the high-noise limit
+
+### Theorem 9 — PROVED: crossover with explicit constants
+
+For \(d\ge\max\{r,9\}\),
+\[
+\boxed{
+\frac15\left(m_\tau+\frac1d\right)\le f\le m_\tau+\frac1d.
+}
+\tag{20}
+\]
+
+**Proof.** In Section 3, \(\varepsilon_d\le1/2\), so
+\[
+\operatorname{tr}(G^2)\ge\frac14m_\tau.
+\]
+Also \(0\le g\le1\), giving \(f\ge m_\tau/4\). Independently, \(\operatorname{tr}M=1\) gives \(f\ge1/d\). Thus
+\[
+f\ge\max\{m_\tau/4,1/d\}\ge\frac15(m_\tau+1/d).
+\]
+The upper bound follows from \(\operatorname{tr}(G^2)\le m_\tau\) and (10). \(\square\)
+
+Combining (20) with (2),
+\[
+\boxed{
+\frac15\max\left\{H_2,H_1^2(m_\tau+d^{-1})\right\}
+\le\mathbb E Q
+\le2\max\left\{H_2,H_1^2(m_\tau+d^{-1})\right\}.
+}
+\tag{21}
+\]
+
+There are two distinct crossover conditions:
+
+- Signal versus diffuse overlap: \(m_\tau\asymp1/d\).
+- Diagonal versus accumulated cross terms: \(Nf\asymp1\), since
+  \[
+  \mathbb E Q=H_2[1+(N-1)f].
+  \]
+
+### Covariance dependence — PROVED
+
+At \(\tau=0\), normalization is exact without any correction:
+\[
+L_0=\mathbb E[\widehat z\widehat z^\top],
+\qquad
+a_0=1,
+\qquad
+f=m_0=\|L_0\|_F^2.
+\]
+Thus
+\[
+\frac1r\le f\le1,
+\qquad
+\mathbb E Q\asymp H_1^2
+\]
+for fixed \(r\). Your examples with \(c=1/2\) and \(c=0.82\) show why \(\Sigma_z\) alone is insufficient.
+
+A useful sufficient condition for covariance to determine the mean is
+\[
+\|z\|=1\quad\text{almost surely}.
+\]
+Then
+\[
+L_\tau=\frac{\Sigma_z}{1+\tau^2},
+\qquad
+m_\tau=\frac{\|\Sigma_z\|_F^2}{(1+\tau^2)^2}.
+\]
+In fact, defining
+\[
+\kappa_d(\tau)=1-db(1),
+\]
+the exact formula is
+\[
+\boxed{
+f=\kappa_d(\tau)^2\|\Sigma_z\|_F^2
++\frac{1-\kappa_d(\tau)^2}{d}.
+}
+\tag{22}
+\]
+This follows from (8), because its radial coefficient is constant.
+
+For unit-norm isotropic \(z\), \(\Sigma_z=I_r/r\), the explicit leading term is
+\[
+\boxed{
+\bar f_\tau=
+\frac1d+
+\left(\frac1r-\frac1d\right)\frac1{(1+\tau^2)^2}.
+}
+\tag{23}
+\]
+
+More generally, if \(z=R\theta\) with independent radius and direction, then \(L_\tau\) is a scalar multiple of \(\Sigma_z\), but that scalar still depends on the radial law.
+
+**Covariance does not determine the variance even at fixed norm.** At \(\tau=0,r=2\), uniform unit-circle directions and uniform signed coordinate-axis directions both have \(\Sigma_z=I/2\) and \(f=1/2\). But
+\[
+\mathbb E(U^\top V)^4=\frac38
+\quad\text{and}\quad
+\frac12,
+\]
+respectively. The first value follows by averaging \(\cos^4\theta\); the second follows because the overlap squared is a Bernoulli variable. Formula (3) therefore gives different variances.
+
+### Theorem 10 — PROVED: high noise with an explicit tail error
+
+Let
+\[
+c_\Sigma=\|\Sigma_z\|_F^2,
+\qquad
+\eta_\tau=\mathbb E\frac{\|z\|^4}{\|z\|^2+\tau^2}.
+\]
+For \(\tau>0\), \(d\ge5\),
+\[
+\boxed{
+\left|f-\left(\frac1d+\frac{c_\Sigma}{\tau^4}\right)\right|
+\le
+\frac1{\tau^4}
+\left(
+2\eta_\tau+\frac1d+\frac{8c_\Sigma}{d-1}
+\right).
+}
+\tag{24}
+\]
+Furthermore,
+\[
+\eta_\tau\to0,
+\]
+and, for every \(L>0\),
+\[
+\eta_\tau\le
+\mathbb E[\|z\|^2\mathbf1_{\{\|z\|>L\}}]+\frac{L^2}{\tau^2}.
+\tag{25}
+\]
+If \(\mathbb E\|z\|^4=M_4<\infty\), then \(\eta_\tau\le M_4/\tau^2\).
+
+**Proof.** We have
+\[
+0\preceq L_\tau\preceq\frac{\Sigma_z}{\tau^2},
+\]
+and
+\[
+\Sigma_z-\tau^2L_\tau
+=
+\mathbb E\frac{zz^\top\|z\|^2}{\|z\|^2+\tau^2}
+\succeq0,
+\]
+with trace \(\eta_\tau\). Since \(\|\Sigma_z\|_{\mathrm{op}}\le1\),
+\[
+0\le c_\Sigma-\tau^4m_\tau\le2\eta_\tau.
+\]
+Also \(a_\tau\le\tau^{-2}\). Combining these facts with (11) gives (24).
+
+The integrand defining \(\eta_\tau\) is bounded by \(\|z\|^2\), whose expectation is one, so dominated convergence proves \(\eta_\tau\to0\). Splitting at \(\|z\|=L\) proves (25). \(\square\)
+
+For a fixed \(r\) and fixed law of \(z\), along \(d,\tau\to\infty\),
+\[
+f=\frac1d+\frac{c_\Sigma+o(1)}{\tau^4}.
+\]
+The angular signal/noise crossover therefore occurs at
+\[
+\boxed{\tau\asymp d^{1/4}}
+\]
+(up to the fixed factor \(c_\Sigma^{1/4}\)). The fourth power arises because \(f\) is a **squared-overlap** functional.
+
+## 7. Beyond: vocabulary inputs
+
+Let the vocabulary be finite or countable, with probabilities \(p_v\), and define
+\[
+\pi=\sum_vp_v^2,\qquad
+\pi_3=\sum_vp_v^3,\qquad
+\pi_4=\sum_vp_v^4.
+\]
+The embedding table and token IDs are independent, as in the question.
+
+All expectations in the next two subsections average over **both** sources of randomness.
+
+### Theorem 11 — PROVED: exact vocabulary mean
+
+Define
+\[
+f_{\mathrm{vocab}}=\pi+\frac{1-\pi}{d}.
+\]
+Then
+\[
+\boxed{
+\mathbb E Q=(1-f_{\mathrm{vocab}})H_2+
+f_{\mathrm{vocab}}H_1^2.
+}
+\tag{26}
+\]
+
+**Proof.** Two distinct token positions have identical IDs with probability \(\pi\), giving squared overlap one. Otherwise their embeddings are independent spherical vectors, with expected squared overlap \(1/d\). Apply the diagonal/off-diagonal decomposition. \(\square\)
+
+### Theorem 12 — PROVED: exact vocabulary variance
+
+Aggregate weights by vocabulary entry:
+\[
+A_v=\sum_s w_s\mathbf1_{\{v_s=v\}},
+\qquad
+J_k=\sum_v A_v^k.
+\]
+Put
+\[
+\delta_d=1-\frac1d,
+\qquad
+k_d=\frac{4(d-1)}{d^2(d+2)}.
+\]
+Conditional on the IDs, apply the supplied spherical theorem to the distinct embeddings with weights \(A_v\):
+\[
+\mathbb E[Q\mid(v_s)]=\delta_dJ_2+\frac{H_1^2}{d},
+\]
+\[
+\operatorname{Var}(Q\mid(v_s))=k_d(J_2^2-J_4).
+\]
+Hence
+\[
+\boxed{
+\operatorname{Var}Q
+=\delta_d^2\operatorname{Var}J_2
++k_d\mathbb E(J_2^2-J_4).
+}
+\tag{27}
+\]
+
+For a fully expanded answer, define
+\[
+E_w=H_1^4-6H_1^2H_2+3H_2^2+8H_1H_3-6H_4
+=24\sum_{i<j<k<l}w_iw_jw_kw_l.
+\]
+Then
+\[
+\boxed{
+\operatorname{Var}J_2
+=2\pi(1-\pi)S_w+4(\pi_3-\pi^2)D_w,
+}
+\tag{28}
+\]
+and
+\[
+\boxed{
+\mathbb E(J_2^2-J_4)
+=(1-\pi)S_w+2(\pi-\pi_3)D_w+(\pi^2-\pi_4)E_w.
+}
+\tag{29}
+\]
+
+**Proof.** Write
+\[
+J_2=H_2+2\sum_{i<j}w_iw_j\mathbf1_{\{v_i=v_j\}}.
+\]
+A collision indicator has variance \(\pi(1-\pi)\). Two disjoint pairs are independent, while pairs sharing one index have covariance \(\pi_3-\pi^2\). The pair/triple calculation from Lemma 2 proves (28).
+
+For (29), expand
+\[
+J_2^2-J_4=\sum_{u\ne v}A_u^2A_v^2.
+\]
+Terms use two, three, or four distinct token positions. The required collision-pattern probabilities are respectively
+\[
+1-\pi,\qquad \pi-\pi_3,\qquad \pi^2-\pi_4,
+\]
+and their weighted coefficient sums are \(S_w,2D_w,E_w\). This proves (29). Countable vocabularies follow by bounded convergence. \(\square\)
+
+### Theorem 13 — PROVED: concentration using only \(\pi,d,H_1,H_2\)
+
+Let
+\[
+N=\frac{H_1^2}{H_2},
+\qquad
+b=\min\{\sqrt\pi,N^{-1/2}\}.
+\]
+Then
+\[
+\boxed{
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le k_d+(1+k_d)(4b+2b^2).
+}
+\tag{30}
+\]
+Thus
+\[
+\mathbb P\!\left(\left|\frac Q{\mathbb E Q}-1\right|>\epsilon\right)
+\le
+\frac{k_d+(1+k_d)(4b+2b^2)}{\epsilon^2}.
+\tag{31}
+\]
+
+**Proof.** Let \(\nu=\mathbb E J_2=(1-\pi)H_2+\pi H_1^2\). Since
+\[
+\pi_3\le\pi^{3/2},
+\]
+equation (28) gives
+\[
+\operatorname{Var}J_2
+\le2\pi H_2^2+4\pi^{3/2}H_1^2H_2.
+\]
+Also \(\nu\ge\max\{H_2,\pi H_1^2\}\). The same algebra as in Theorem 8 gives
+\[
+R:=\frac{\operatorname{Var}J_2}{\nu^2}\le4b+2b^2.
+\]
+Because \(J_2\le H_1^2\),
+\[
+\mathbb E Q=\delta_d\nu+\frac{H_1^2}{d}\ge\nu.
+\]
+Using (27) and \(J_2^2-J_4\le J_2^2\),
+\[
+\frac{\operatorname{Var}Q}{(\mathbb E Q)^2}
+\le R+k_d(1+R).
+\]
+This proves (30). \(\square\)
+
+Consequently, even for vocabulary laws varying along the sequence,
+\[
+\boxed{
+d\to\infty,\qquad
+\min\{\sqrt\pi,N^{-1/2}\}\to0
+\quad\Longrightarrow\quad
+Q/\mathbb E Q\to1\text{ in }L^2.
+}
+\]
+Either \(N\to\infty\) or \(\pi\to0\) suffices, together with \(d\to\infty\).
+
+### Limitations and fixed-table behavior — PROVED
+
+**Collision probability alone does not determine the exact variance.** The laws
+\[
+p=(1/2,1/2),
+\qquad
+p'=(2/3,1/6,1/6)
+\]
+both have \(\pi=1/2\), but \(\pi_3=1/4\) and \(11/36\). For three unit weights, (28) gives
+\[
+\operatorname{Var}J_2=3
+\quad\text{and}\quad
+13/3.
+\]
+By (27), these are also the respective limits of \(\operatorname{Var}Q\) as \(d\to\infty\).
+
+**At a fixed embedding table, the limiting overlap is table-dependent.** Write
+\[
+U_v=e_v/\sqrt d,\qquad
+M_E=\sum_vp_vU_vU_v^\top,\qquad
+F=\operatorname{tr}(M_E^2).
+\]
+Conditional on the table,
+\[
+\mathbb E[Q\mid E]=(1-F)H_2+FH_1^2.
+\]
+If \(N\to\infty\), then
+\[
+\frac Q{H_1^2}\to F
+\]
+in conditional \(L^2\). Indeed,
+\[
+\mathbb E\left[\left.
+\left\|\frac B{H_1}-M_E\right\|_F^2\right|E\right]
+=\frac1N(1-F).
+\]
+Both matrices have Frobenius norm at most one, so
+\[
+\mathbb E\left[\left.
+\left|\frac Q{H_1^2}-F\right|^2\right|E\right]\le\frac4N.
+\]
+
+Applying the supplied spherical result to the vocabulary weights \(p_v\),
+\[
+\mathbb EF=f_{\mathrm{vocab}},
+\qquad
+\operatorname{Var}F=k_d(\pi^2-\pi_4).
+\]
+Thus table randomness disappears as \(d\to\infty\), but need not disappear at fixed \(d\). For two equally probable entries,
+\[
+F=\frac12+\frac12(U_1^\top U_2)^2
+\]
+is nonconstant for every fixed \(d\ge2\).
+
+## 8. The certified read scale
+
+**PROVED, using the exact read law supplied in the question.** Conditional on the inputs,
+\[
+\mathbb E_{\!W}(u^\top o_t)^2
+=n\sigma_q^2\beta^2\sigma_k^2\sigma_v^2Q.
+\]
+Averaging over the inputs therefore gives the exact RMS scale
+\[
+\boxed{
+|\beta|\sigma_q\sigma_k\sigma_v
+\sqrt{n\,[H_2+f(H_1^2-H_2)]}.
+}
+\]
+
+For the normalized signal-plus-noise model, the engine can use
+\[
+\boxed{
+|\beta|\sigma_q\sigma_k\sigma_v
+\sqrt{
+n\left[
+H_2+(H_1^2-H_2)
+\left(m_\tau+\frac{1-a_\tau^2}{d}\right)
+\right]
+},
+}
+\]
+with the squared-scale relative error bounded by \(8/(d-1)\).
+
+Under either \(N\to\infty\) or \(f\to0\), this also describes the conditional RMS scale for a typical sampled input collection, with the explicit concentration bounds above. The realized scalar read still has the Gaussian and quadratic-form fluctuations in the supplied exact law; concentration of \(Q\) certifies its scale, rather than making the read itself deterministic.

@@ -1,0 +1,1203 @@
+## Result and scope
+
+**The data-restricted certificate in part 1 is proved.** For part 2, the meaning of “fixed readout” matters:
+
+- **If the readout may be chosen from the initialization and then frozen, the proposed trained bounds are false.** I give a bounded, smooth, output-only loss whose first Adam step produces the required \(\sqrt n\) steering correlation. At a fixed sufficiently large depth,
+  \[
+  Z^{\mathrm{data}}_{n,L}\gtrsim n^{(k-1)/2},\qquad
+  S^{\mathrm{data}}_L\gtrsim n^{(k-1)/2},\qquad
+  V^{\mathrm{data}}_L\gtrsim n^{k-1}
+  \]
+  with probability tending to one.
+
+- **If “fixed” means that the readout and loss are fixed independently of initialization, that construction is excluded. I do not have a proof or a counterexample for the trained signed-sum claim under that stronger interpretation.** I am not claiming to have closed that remaining gap.
+
+There are two further proved conclusions:
+
+1. For **ReLU**, \(V^{\mathrm{data}}_L\) is tight uniformly in both width and depth at every fixed \(\rho>0\), for *any* parameter trajectory satisfying the supplied movement cap. No output-loss property is needed.
+2. **Uniformity as \(\rho\downarrow0\) is false in the stated activation class, already at initialization.** This holds for ReLU and for the admissible \(C^3\) activation \(z\mapsto z_+^4\). The failure affects the actual branch derivative, not only its proxy.
+
+All results labelled **PROVED** below have proofs. The initialization-independent trained signed-sum problem remains explicitly unresolved.
+
+---
+
+# 1. The data-restricted certificate
+
+## Lemma 1 — Data transport certificate  
+**PROVED**
+
+Put
+\[
+K_a=8(1+D_a)^2,\qquad c=L^{-1/2}.
+\]
+Assume
+\[
+\|a_j^u-\mathbf1\|_\infty\le D_ac,
+\qquad
+c\le \frac1{4(1+D_a)}.
+\]
+
+Use either the actual branch norm \(\|J_{B_j}\|\), or the stated upper bound
+\[
+M_j
+=
+\lambda(F_j)\|W_{b,j}D_jW_{a,j}\|,
+\qquad
+\lambda(F)=\frac1{\sqrt{\rho^2+\|F\|^2/n}}.
+\]
+
+Then, with the data-restricted suprema specified in the question,
+\[
+\boxed{
+Z^{\mathrm{data}}_{n,L}
+\le
+\exp\!\left(
+S^{\mathrm{data}}_L+8(1+D_a)^2V^{\mathrm{data}}_L
+\right).
+}
+\tag{1}
+\]
+
+### Proof
+
+First, every outer normalization is well defined. Write
+\[
+X=h+c\,a\odot(B(h)-h).
+\]
+Since \(\|h\|=r\) and \(\|B(h)\|\le r\),
+\[
+\|X-h\|
+\le 2c(1+D_ac)r
+\le 2c(1+D_a)r
+\le r/2.
+\]
+Therefore
+\[
+\|X\|\ge r/2.
+\tag{2}
+\]
+
+Fix \(u,i,\ell,m\) and a unit vector
+\[
+v_\ell\in T_{h_\ell^u(x_i)}S_r.
+\]
+Suppose first that
+\[
+T^u_{m\leftarrow\ell}v_\ell\ne0.
+\]
+Every intermediate image is then nonzero, so the normalized recursion is defined. By the chain rule,
+\[
+\left\|T^u_{m\leftarrow\ell}v_\ell\right\|
+=
+\prod_{j=\ell}^{m-1}\|J_{G_j}v_j\|.
+\]
+The supplied stretch lemma gives
+\[
+\begin{aligned}
+\log\left\|T^u_{m\leftarrow\ell}v_\ell\right\|
+&=
+\sum_{j=\ell}^{m-1}\log\|J_{G_j}v_j\|\\
+&\le
+c\sum_{j=\ell}^{m-1}\xi_j
++
+K_ac^2\sum_{j=\ell}^{m-1}(1+M_j)^2\\
+&\le S^{\mathrm{data}}_L+K_aV^{\mathrm{data}}_L.
+\end{aligned}
+\]
+Exponentiating and taking the suprema proves (1). If the product kills \(v_\ell\), its norm is zero and the same upper bound holds without continuing the normalized path.
+
+Finally,
+\[
+J_B
+=
+\lambda(F)
+\left(
+I-\frac{FF^\top}{n\rho^2+\|F\|^2}
+\right)
+W_bDW_a.
+\tag{3}
+\]
+The matrix in parentheses has operator norm at most \(1\), so the proposed \(M_j\) is a valid upper bound for \(\|J_{B_j}\|\). ∎
+
+**There is no \(\pi/2\) factor.** This is a tangent operator norm estimate; no conversion between spherical geodesic distance and chordal distance is involved.
+
+### ReLU qualification
+
+For ReLU, the literal classical derivative in the definition of \(Z^{\mathrm{data}}\) need not exist at every interpolation value. A continuum of interpolation values can contain activation crossings, even when every fixed deterministic interpolation value avoids them almost surely.
+
+A precise formulation must therefore do one of the following:
+
+- assume classical differentiability at every point included in the supremum;
+- define \(Z\) using allowable derivative products, with the usual ReLU diagonal entries off zero and entries in \([0,1]\) at zero;
+- use limiting/generalized Jacobians and bound them by the allowable products.
+
+The proof above works for every allowable product. Allowing all such products can overestimate the true generalized Jacobian, which is harmless for this upper bound. One should not identify an arbitrary automatic-differentiation product with the classical or Clarke derivative without an additional argument; this distinction is documented in the primary literature on ReLU chain rules. [proceedings.neurips.cc](https://proceedings.neurips.cc/paper/2020/file/5227fa9a19dce7ba113f50a405dcaf09-Paper.pdf?utm_source=chatgpt.com)
+
+## Lemma 2 — The scale needed by this certificate  
+**PROVED**
+
+Bounds of the form
+\[
+S^{\mathrm{data}}_L,\ V^{\mathrm{data}}_L=n^{o_{\mathbb P}(1)}
+\]
+alone do **not** imply
+\[
+Z^{\mathrm{data}}_{n,L}=n^{o_{\mathbb P}(1)}
+\]
+through (1).
+
+The sufficient condition supplied by (1) is
+\[
+\boxed{
+\bigl(S^{\mathrm{data}}_L\bigr)^+
++
+8(1+D_a)^2V^{\mathrm{data}}_L
+=o_{\mathbb P}(\log n).
+}
+\tag{4}
+\]
+
+Indeed, \((\log n)^2=n^{o(1)}\), whereas
+\[
+\exp((\log n)^2)=n^{\log n}
+\]
+is superpolynomial. Conversely, divide the logarithm of (1) by \(\log n\) to obtain (4)’s implication. ∎
+
+This is a substantive distinction for the scaling engine: a subpolynomial bound on an exponent is weaker than a subpolynomial bound on the quantity being exponentiated.
+
+---
+
+# 2. An output-only counterexample with a frozen, initialization-dependent readout
+
+This section permits the readout to depend on initialization **when it is chosen**. It is thereafter held constant, and its construction is not differentiated during training.
+
+## Theorem 3 — Frozen-readout steering counterexample  
+**PROVED, under the stated readout dependence**
+
+Fix
+\[
+k\ge2,\qquad \rho>0,\qquad \kappa_a>0,\qquad \varepsilon_A>0.
+\]
+Take
+\[
+\phi(z)=\sin(z^k),\qquad
+b=\min(\kappa_a,1),
+\]
+and fix an integer \(L\) such that
+\[
+c=L^{-1/2}\le \frac1{64(1+\kappa_a)}.
+\tag{5}
+\]
+Use one training input, \(h_0=\mathbf1\), one Adam step, and
+\[
+\eta_a=bc,\qquad \eta_W=0.
+\tag{6}
+\]
+Every gate \(a_j\) is updated at this same learning rate. The zero weight learning rate is an admissible choice under the stated upper bound.
+
+There is a frozen linear scalar readout \(f\), chosen from initialization, and the fixed bounded smooth loss
+\[
+\ell(s)=2-\arctan s,
+\tag{7}
+\]
+for which the following bounds hold with probability tending to one:
+\[
+\boxed{
+Z^{\mathrm{data}}_{n,L}\ge A n^e,\qquad
+S^{\mathrm{data}}_L\ge A n^e,\qquad
+V^{\mathrm{data}}_L\ge B n^{2e},
+}
+\tag{8}
+\]
+where
+\[
+e=\frac{k-1}{2}
+\]
+and the following constants are explicit and independent of \(n\):
+\[
+\begin{gathered}
+p_0=\Phi(-1),\qquad
+\gamma=\frac{p_0}{2(1+\varepsilon_A)},\qquad
+\delta=\frac{b\gamma c^2}{16},\\
+d_*=k\delta^{k-1},\qquad
+\lambda_*=(\rho^2+64)^{-1/2},\\
+A=\frac{c\lambda_*d_*}{128},
+\qquad
+B=\frac{c^2\lambda_*^2d_*^2}{64}.
+\end{gathered}
+\tag{9}
+\]
+
+Thus the width conclusions fail already at one fixed sufficiently large depth. This does not, by itself, refute fixed-width tightness as depth varies.
+
+## 2.1. Invertibility of the initial downstream tangent map
+
+Let
+\[
+T^0=T^0_{L\leftarrow1}:
+T_{h_1^0}S_r\longrightarrow T_{h_L^0}S_r.
+\]
+
+### Lemma 3.1 — Almost-sure invertibility  
+**PROVED**
+
+For the analytic activation \(\sin(z^k)\), \(T^0\) is invertible almost surely.
+
+### Proof
+
+At initialization,
+\[
+G_j(h)=N_r((1-c)h+cB_j(h)).
+\]
+Its normalization denominator is at least \((1-2c)r>0\). Consequently the executed streams and derivatives are real-analytic functions of the Gaussian weights.
+
+Extend each tangent derivative to an ambient \(n\times n\) map by sending the incoming unit radial vector to the outgoing unit radial vector. Its determinant is real analytic in the weights. When all \(W_{b,j}=0\), every initial block is the identity on the sphere, and this determinant equals \(1\).
+
+A nonzero real-analytic function has a Lebesgue-null zero set. One obtains this fact by the one-dimensional isolated-zero property and induction/Fubini applied to the first nonzero Taylor coefficient. Since the joint Gaussian law has a density, the determinant vanishes with probability zero. Apply this to the finitely many downstream blocks. ∎
+
+No bound on \(\|(T^0)^{-1}\|\) is needed.
+
+## 2.2. Choosing the output covector
+
+Write
+\[
+q=B_0(\mathbf1)-\mathbf1,\qquad
+x_0=(1-c)\mathbf1+cB_0(\mathbf1),\qquad
+h=h_1^0=N_r(x_0).
+\]
+Let \(w\) be the first row of \(W_{a,1}\), regarded as a column vector, and put
+\[
+P_h=I-\frac{hh^\top}{n},
+\qquad p=P_hw.
+\]
+
+Choose the frozen readout vector
+\[
+\boxed{
+v_L=\frac{\|x_0\|}{c}\,((T^0)^*)^{-1}p
+\in T_{h_L^0}S_r,
+\qquad
+f(y)=v_L^\top y.
+}
+\tag{10}
+\]
+Because \(v_L\) is tangent at \(h_L^0\),
+\[
+f(h_L^0)=0.
+\]
+For (7), \(\ell'(0)=-1\), and backpropagation gives
+\[
+\nabla_{h_1}\mathcal L
+=
+-\frac{\|x_0\|}{c}p.
+\]
+On the other hand,
+\[
+D_{a_0}h_1
+=
+\frac{cr}{\|x_0\|}P_h\operatorname{diag}(q).
+\]
+Therefore
+\[
+\boxed{
+\nabla_{a_0}\mathcal L=-\sqrt n\,q\odot p.
+}
+\tag{11}
+\]
+
+This is an exact identity.
+
+At the first bias-corrected Adam step, the direction is \(g/(|g|+\varepsilon_A)\), independently of \(\beta_1,\beta_2\). Define
+\[
+f_\varepsilon(s)=\frac{s}{|s|+\varepsilon_A},
+\qquad
+d_i=q_i f_\varepsilon(\sqrt n\,p_iq_i).
+\]
+Then
+\[
+\Delta a_{0,i}
+=
+bc\,f_\varepsilon(\sqrt n\,p_iq_i),
+\]
+and the executed interpolation is exactly
+\[
+\boxed{
+h_1(u)=N_r(x_0+ubc^2d),\qquad 0\le u\le1.
+}
+\tag{12}
+\]
+
+Although (10) uses the entire initialization, the cancellation in (11) means that **the path (12) depends only on layer \(0\) and the single row \(w\)**. It is independent of the other rows of \(W_{a,1}\) and of all of \(W_{b,1}\).
+
+Other gates update, but satisfy
+\[
+\|a_j(u)-\mathbf1\|_\infty\le bc.
+\tag{13}
+\]
+
+## 2.3. The tangent projection preserves steering
+
+### Lemma 3.2 — Projection robustness  
+**PROVED**
+
+Suppose
+\[
+\|h\|=\sqrt n,\qquad \|q\|\le2\sqrt n,\qquad p=P_hw.
+\]
+Set
+\[
+d_i=q_i f_\varepsilon(\sqrt n\,p_iq_i),\qquad
+d_i^0=q_i f_\varepsilon(\sqrt n\,w_iq_i).
+\]
+Then
+\[
+\boxed{
+w^\top d\ge w^\top d^0-4|w^\top h|.
+}
+\tag{14}
+\]
+
+### Proof
+
+The function
+\[
+F_\varepsilon(s)=s f_\varepsilon(s)
+=\frac{s^2}{|s|+\varepsilon_A}
+\]
+is globally \(1\)-Lipschitz: for \(s>0\),
+\[
+F_\varepsilon'(s)
+=
+1-\frac{\varepsilon_A^2}{(s+\varepsilon_A)^2}
+\in[0,1],
+\]
+and the function is even.
+
+Write
+\[
+p=w-\alpha h,\qquad \alpha=\frac{w^\top h}{n}.
+\]
+Then
+\[
+\begin{aligned}
+p^\top d
+&=\frac1{\sqrt n}\sum_iF_\varepsilon(\sqrt n\,p_iq_i)\\
+&\ge
+w^\top d^0-|\alpha|\sum_i|h_iq_i|.
+\end{aligned}
+\]
+Also, because \(|f_\varepsilon|\le1\),
+\[
+\alpha h^\top d\ge-|\alpha|\sum_i|h_iq_i|.
+\]
+Adding and using Cauchy–Schwarz proves
+\[
+w^\top d
+\ge w^\top d^0
+-2|\alpha|\|h\|\|q\|
+\ge w^\top d^0-4|w^\top h|.
+\]
+∎
+
+### Lemma 3.3 — Quantitative steering  
+**PROVED**
+
+With probability at least
+\[
+1-e^{-p_0n/8},
+\]
+\[
+w^\top d^0\ge\gamma\sqrt n.
+\tag{15}
+\]
+
+### Proof
+
+Let \(\xi_i=\sqrt n\,w_i\). Conditional on the activation vector in layer \(0\), the coordinates of \(F_0(\mathbf1)\) are independent centered nondegenerate Gaussians. Thus the signs of \(B_{0,i}\) are independent fair signs.
+
+The events
+\[
+\{B_{0,i}\le0,\ |\xi_i|\ge1\}
+\]
+are independent Bernoulli events of probability
+\[
+\frac12\Pr(|G|\ge1)=p_0.
+\]
+On each such event,
+\[
+|q_i|\ge1,\qquad
+F_\varepsilon(\xi_iq_i)\ge\frac1{1+\varepsilon_A}.
+\]
+A binomial lower-tail estimate gives at least \(p_0n/2\) such coordinates except with probability \(e^{-p_0n/8}\). For completeness, apply Markov to \(2^{-X}\) for \(X\sim\mathrm{Bin}(n,p_0)\):
+\[
+\Pr(X\le np_0/2)
+\le 2^{np_0/2}(1-p_0/2)^n
+\le e^{-np_0/8}.
+\]
+All remaining summands are nonnegative, so
+\[
+w^\top d^0
+=
+\frac1{\sqrt n}\sum_iF_\varepsilon(\xi_iq_i)
+\ge \gamma\sqrt n.
+\]
+∎
+
+Because \(h\) is independent of \(w\),
+\[
+w^\top h\sim N(0,1).
+\]
+On the additional event
+\[
+|w^\top h|\le\delta\sqrt n/2,
+\tag{16}
+\]
+whose failure probability is at most \(2e^{-\delta^2n/8}\), (14)–(15) give
+\[
+\boxed{w^\top d\ge\gamma\sqrt n/2.}
+\tag{17}
+\]
+
+## 2.4. Crossing a large oscillatory derivative
+
+We have
+\[
+\|q\|\le2r,\qquad \|d\|\le2r,\qquad \|x_0\|\le r.
+\]
+Under (5), the raw vector in (12) has norm between \(r/2\) and \(2r\).
+
+At \(u=0\), (16) gives
+\[
+|w^\top h_1(0)|\le\delta r/2.
+\]
+At \(u=1\), using \(bc^2\gamma/2=8\delta\),
+\[
+\begin{aligned}
+w^\top h_1(1)
+&=
+\frac{r(w^\top x_0+bc^2w^\top d)}
+{\|x_0+bc^2d\|}\\
+&\ge \frac{15}{4}\delta r.
+\end{aligned}
+\tag{18}
+\]
+
+Choose
+\[
+z_*=
+\left(
+2\pi\left\lceil\frac{(\delta\sqrt n)^k}{2\pi}\right\rceil
+\right)^{1/k}.
+\tag{19}
+\]
+For sufficiently large \(n\),
+\[
+\delta\sqrt n\le z_*\le2\delta\sqrt n.
+\]
+Continuity gives a first crossing \(u_*\) with
+\[
+w^\top h_1(u_*)=z_*.
+\]
+This crossing depends only on layer \(0\) and \(w\). At \(h_*=h_1(u_*)\),
+\[
+\phi(z_*)=0,\qquad
+d_{\mathrm{sp}}:=\phi'(z_*)
+=kz_*^{k-1}\ge d_*n^e.
+\tag{20}
+\]
+
+## 2.5. A rank-one derivative spike
+
+Let \(\beta\) be the first column of \(W_{b,1}\). At the crossing,
+\[
+J_F(h_*)=d_{\mathrm{sp}}\beta w^\top+E.
+\tag{21}
+\]
+Because the first activation is exactly zero, \(F=F_1(h_*)\) is independent of \(\beta\).
+
+Conditional on \(h_*\), all remaining preactivations are independent \(N(0,1)\). On
+\[
+\max_{j\ne1}|(W_{a,1}h_*)_j|
+\le\sqrt{6\log n},
+\qquad
+\|W_{a,1}\|,\|W_{b,1}\|\le8,
+\]
+\[
+\|E\|\le E_n:=64k(6\log n)^e.
+\tag{22}
+\]
+The preactivation event fails with probability at most \(2/n^2\).
+
+Write
+\[
+R=I-\frac{FF^\top}{n\rho^2+\|F\|^2},
+\qquad
+\lambda=(\rho^2+\|F\|^2/n)^{-1/2}.
+\]
+Then
+\[
+J_B=\lambda R(d_{\mathrm{sp}}\beta w^\top+E),
+\qquad
+\|R\|\le1,\qquad \lambda\ge\lambda_*.
+\tag{23}
+\]
+The last inequality follows from \(|\phi|\le1\) and \(\|W_b\|\le8\).
+
+Put
+\[
+P=P_{h_*},\qquad p_*=Pw,\qquad y_*=PR\beta.
+\]
+Consider the following Gaussian events:
+\[
+\|w\|\in[3/4,2],\qquad
+\|\beta\|\le2,\qquad
+\|Q\beta\|\ge1/2,\qquad
+|p_*^\top R\beta|\le1/8,
+\tag{24}
+\]
+where \(Q\) projects onto \(\operatorname{span}(h_*,F)^\perp\).
+
+They have probability tending to one. In particular:
+
+- \(Q\) has rank at least \(n-2\), and \(Q\beta\) is a projected \(N(0,I/n)\) vector;
+- \(R\) is the identity on \(F^\perp\), hence
+  \[
+  \|y_*\|\ge\|Q\beta\|\ge1/2;
+  \]
+- since \(w^\top h_*/r\le2\delta\),
+  \[
+  \|p_*\|\ge1/2;
+  \]
+- conditional on everything except \(\beta\),
+  \[
+  \operatorname{Var}(p_*^\top R\beta)
+  \le\|p_*\|^2/n.
+  \]
+
+The largest eigenvalue of the symmetric part of \(y_*p_*^\top\) is
+\[
+\frac{p_*^\top y_*+\|p_*\|\|y_*\|}{2}
+\ge\frac1{16}.
+\tag{25}
+\]
+
+### Lower bound on \(S\)
+
+Equations (23)–(25), and
+\[
+|\langle h_*/r,B(h_*)/r\rangle|\le1,
+\]
+give the conservative bound
+\[
+\sup_{\substack{\|v\|=1\\v\perp h_*}}
+\xi(h_*,v,J_B)
+\ge
+\lambda(d_{\mathrm{sp}}/32-E_n)-1.
+\tag{26}
+\]
+Thus the one-block interval \([1,2]\) supplies the claimed lower bound on \(S\).
+
+The normalization term has been retained throughout; it contributes at most \(1\), while the first term grows polynomially.
+
+### Lower bound on \(V\)
+
+From (21) and (24),
+\[
+M=\lambda\|J_F\|
+\ge \lambda(d_{\mathrm{sp}}/4-E_n).
+\]
+If \(E_n\le d_{\mathrm{sp}}/256\), then
+\[
+M\ge\lambda_*d_{\mathrm{sp}}/8,
+\]
+and consequently
+\[
+V^{\mathrm{data}}_L
+\ge c^2\lambda_*^2d_{\mathrm{sp}}^2/64.
+\tag{27}
+\]
+
+### Lower bound on actual transport
+
+It remains to check that the update of \(a_1\) and the outer normalization cannot remove the spike.
+
+Let
+\[
+A_1=\operatorname{diag}(a_1(u_*)),
+\qquad
+Y=h_*+cA_1(B(h_*)-h_*).
+\]
+By (13),
+\[
+\|A_1-I\|\le bc,\qquad
+r/2\le\|Y\|\le2r.
+\]
+Moreover,
+\[
+\|P_Y-P_{h_*}\|
+\le4c(1+bc)\le5c.
+\]
+Therefore, on (24),
+\[
+\begin{aligned}
+\|P_YA_1R\beta-P_{h_*}R\beta\|
+&\le (bc+5c)\|\beta\|\\
+&\le12c\le3/16.
+\end{aligned}
+\]
+In particular,
+\[
+\|P_YA_1R\beta\|\ge1/4.
+\tag{28}
+\]
+This argument is uniform over \(A_1\) satisfying its cap; no independence between \(A_1\) and \(\beta\) is assumed.
+
+The actual tangent derivative is
+\[
+J_G
+=
+\frac r{\|Y\|}P_Y
+\left[I-cA_1+cA_1J_B\right].
+\]
+Its rank-one term, using (28) and \(\|p_*\|\ge1/2\), dominates the remaining terms to give
+\[
+\|J_G|_{T_{h_*}S_r}\|
+\ge
+\frac{c\lambda d_{\mathrm{sp}}}{32}
+-4-4c\lambda E_n.
+\tag{29}
+\]
+
+For every sufficiently large \(n\) satisfying
+\[
+(\delta\sqrt n)^k\ge2\pi,\qquad
+E_n\le d_*n^e/256,\qquad
+d_*n^e\ge\frac{512}{c\lambda_*},
+\tag{30}
+\]
+equations (26)–(29) prove (8).
+
+If a vector maximizing the quadratic form in (26) is killed by \(J_G\), approximate it by vectors outside the proper kernel. Equation (29) shows that this kernel is proper, and the quadratic form is continuous.
+
+### Explicit probability control
+
+For \(n\ge8\), one valid upper bound on the total failure probability is
+\[
+\boxed{
+e^{-p_0n/8}
++2e^{-\delta^2n/8}
++\frac{300}{n}
++\frac2{n^2}
++4e^{-(8-2\log9)n}.
+}
+\tag{31}
+\]
+Here the \(300/n\) bound follows from the means and variances of the Gaussian squared norms and the conditional variance bound in (24). The matrix norm term follows from \(1/4\)-nets of cardinality at most \(9^n\):
+\[
+\Pr(\|W\|>s)
+\le2\exp(2n\log9-ns^2/8).
+\tag{32}
+\]
+All terms in (31) tend to zero. This completes the proof of Theorem 3. ∎
+
+## What property of an output loss was used?
+
+The relevant output-loss restriction is the pullback identity
+\[
+\nabla_{h_1}\mathcal L=(T^0)^*\nabla_{h_L}\mathcal L.
+\tag{33}
+\]
+When \(T^0\) is invertible, an initialization-dependent terminal covector can make the right-hand side equal any prescribed tangent covector. Equation (10) chooses the one that isolates the desired row \(w\).
+
+Thus **dependence on the output alone does not imply probabilistic independence from the internal weights**.
+
+This counterexample uses a smooth bounded scalar loss and a linear readout. Its essential extra freedom is the readout’s dependence on initialization. If the intended hypotheses require \(f,\ell\), and any targets to be fixed independently of all initial trainable weights, then this construction is inadmissible.
+
+Under that stronger hypothesis, I have not established the necessary trained cancellation. In particular, conditioning on earlier forward layers does not automatically make the trained \(\xi_j\) centered: trained earlier parameters contain information from later layers through backpropagation.
+
+---
+
+# 3. What can be proved for \(V\) without any output-loss assumption?
+
+## Theorem 4 — ReLU quadratic budget  
+**PROVED**
+
+Let
+\[
+K_W=\kappa_W\Gamma_t.
+\]
+For ReLU, under the supplied movement cap,
+\[
+\boxed{
+\sup_{n\ge4,L}
+\mathbb E V^{\mathrm{data}}_L
+\le
+C_V
+:=
+2+2\rho^{-2}(164+2K_W^2)^2.
+}
+\tag{34}
+\]
+The same bound holds with the supremum taken over the whole sphere.
+
+Consequently,
+\[
+\boxed{
+\sup_{n\ge4,L}
+\Pr(V^{\mathrm{data}}_L>R)
+\le C_V/R.
+}
+\tag{35}
+\]
+
+### Proof
+
+Write
+\[
+A_j=\|W^0_{a,j}\|,\qquad B_j=\|W^0_{b,j}\|.
+\]
+Because \(c\le1\) and \(\|D_j\|\le1\), uniformly over every interpolation value and every input,
+\[
+M_j\le
+\rho^{-1}(A_j+K_W)(B_j+K_W).
+\tag{36}
+\]
+Hence
+\[
+V^{\mathrm{data}}_L
+\le
+2+\frac{2}{\rho^2L}
+\sum_{j=0}^{L-1}(A_j+K_W)^2(B_j+K_W)^2.
+\tag{37}
+\]
+
+The net estimate (32) implies
+\[
+\mathbb E\|W\|^2<82,\qquad n\ge4.
+\tag{38}
+\]
+For example, for \(s\ge9\), the right-hand side of (32) is at most \(2e^{-s^2/4}\), so
+\[
+\mathbb E\|W\|^2
+\le81+\int_{81}^\infty2e^{-x/4}\,dx
+=81+8e^{-81/4}<82.
+\]
+Thus
+\[
+\mathbb E(A_j+K_W)^2\le164+2K_W^2.
+\]
+The initial \(W_a,W_b\) in each layer are independent. Taking expectations in (37) proves (34), and Markov proves (35). ∎
+
+This proof controls the supremum over \(u\) directly through a common envelope. It does not require independence of the trained inputs from the current layer.
+
+The same theorem holds for any activation satisfying
+\[
+|\phi'|\le H,
+\]
+with \(H^2\rho^{-2}\) replacing \(\rho^{-2}\).
+
+## Corollary 4.1 — The remaining ReLU requirement  
+**PROVED**
+
+Combining (1) and (35), for \(n>1\) and \(\varepsilon>0\),
+\[
+\boxed{
+\Pr(Z^{\mathrm{data}}_{n,L}>n^\varepsilon)
+\le
+\Pr\!\left(
+S^{\mathrm{data}}_L>\frac{\varepsilon}{2}\log n
+\right)
++
+\frac{2K_aC_V}{\varepsilon\log n}.
+}
+\tag{39}
+\]
+Therefore, for ReLU at fixed \(\rho>0\), it is sufficient to prove
+\[
+(S^{\mathrm{data}}_L)^+=o_{\mathbb P}(\log n)
+\]
+uniformly in depth. The quadratic budget is already controlled.
+
+Likewise, at fixed width, uniform-in-depth tightness of \(S^{\mathrm{data}}_L\) implies uniform-in-depth tightness of \(Z^{\mathrm{data}}_{n,L}\).
+
+## Proposition 4.2 — Polynomial derivatives: fixed-width control  
+**PROVED**
+
+Suppose
+\[
+|\phi'(z)|\le H(1+|z|^p),\qquad p\ge0.
+\]
+Then
+\[
+M_j
+\le
+\frac H\rho
+(B_j+K_W)(A_j+K_W)
+\left[1+n^{p/2}(A_j+K_W)^p\right].
+\tag{40}
+\]
+Thus \(V_L\) is tight uniformly in depth at every fixed \(n,\rho\), for arbitrary trajectories satisfying the movement cap.
+
+An explicit bound is
+\[
+\boxed{
+\mathbb E V_L
+\le
+2+\frac{4H^2}{\rho^2}
+m_2(K_W)\left[
+m_2(K_W)+n^p m_{2p+2}(K_W)
+\right],
+}
+\tag{41}
+\]
+where, for \(s\ge1\), one may take
+\[
+m_s(K)
+=
+2^{s-1}\left[
+9^s+s2^s\Gamma(s/2)+K^s
+\right].
+\]
+Indeed, integrating the same Gaussian norm tail gives
+\[
+\mathbb E\|W\|^s\le9^s+s2^s\Gamma(s/2).
+\]
+Equation (40) follows from
+\[
+\|W_a^uh\|_\infty
+\le\sqrt n\,(A_j+K_W),
+\]
+and (41) follows by squaring, using \((1+x)^2\le2+2x^2\), and independence of the initial matrices. ∎
+
+This proves fixed-width tightness of \(V\), but supplies only a polynomial width envelope for the full activation class. Theorem 3 shows that a subpolynomial replacement cannot hold for all initialization-dependent frozen readouts.
+
+---
+
+# 4. The branch-floor question
+
+## Theorem 5 — Floor-uniform quadratic control fails at initialization  
+**PROVED**
+
+Fix any \(n\ge4\), one deterministic input, and no training. Take
+\[
+\phi(z)=z_+^p,\qquad p\in\{1,4\}.
+\]
+The first choice is ReLU; the second is \(C^3\) with the required polynomial growth.
+
+Then neither of the following families is tight jointly over depth and \(0<\rho\le1\):
+\[
+V_L,
+\]
+or
+\[
+\frac1L\sum_{j=0}^{L-1}
+\|W_{b,j}D_jW_{a,j}\|
+\min\left(\frac1\rho,\frac2{\operatorname{RMS}(F_j)}\right).
+\tag{42}
+\]
+The same failure occurs for the full-depth average of the **actual** squared branch derivative norms.
+
+## 4.1. Exact one-active-coordinate formula
+
+Condition on the current stream and rotate coordinates so that
+\[
+h=\sqrt n\,e_1.
+\]
+Suppose only the first hidden preactivation is positive. Write
+\[
+z=w^\top h>0,
+\]
+where \(w^\top\) is the first row of \(W_a\), and let \(b\) be the first column of \(W_b\). Then
+\[
+F=bz^p,\qquad
+H:=W_bDW_a=pz^{p-1}bw^\top.
+\]
+Writing \(s_b=\|b\|/\sqrt n\),
+\[
+M_\rho
+=
+\frac{pz^{p-1}\|b\|\|w\|}
+{\sqrt{\rho^2+s_b^2z^{2p}}},
+\tag{43}
+\]
+whereas the actual derivative is
+\[
+\boxed{
+J_B
+=
+\gamma_\rho(z,b)\,bw^\top,\qquad
+\gamma_\rho(z,b)
+=
+\frac{pz^{p-1}\rho^2}
+{(\rho^2+s_b^2z^{2p})^{3/2}}.
+}
+\tag{44}
+\]
+
+The numerator \(\rho^2\) in (44) matters: the actual derivative and the proxy are different, and both will be treated explicitly.
+
+## 4.2. A finite-dimensional event with explicit probability
+
+Define
+\[
+d_1=\frac{e^{-1/2}}{\sqrt{2\pi}},\qquad
+d_2=\frac{e^{-2}}{\sqrt{2\pi}},\qquad
+\delta_n=d_2^2d_1^n>0.
+\]
+In addition to all other preactivations being negative, impose
+\[
+\sqrt n\,w_2\in[1,2],\qquad
+\sqrt n\,b_2\in[1,2],
+\]
+and
+\[
+|\sqrt n\,b_j|\le1\quad(j\ne2).
+\]
+These conditions imply
+\[
+\|w_\perp\|\ge n^{-1/2},\qquad
+\|b_\perp\|\ge n^{-1/2},\qquad
+\|b\|\le2,\qquad s_b\le1.
+\tag{45}
+\]
+
+For every interval \(I\subset[0,1]\), the probability of these side conditions and \(z\in I\) is at least
+\[
+\boxed{\delta_n|I|.}
+\tag{46}
+\]
+To check the constant, multiply:
+
+- \(2^{-(n-1)}\) for the other inactive coordinates;
+- \(d_2^2\) for the two coordinates in \([1,2]\);
+- \((2d_1)^{n-1}\) for the remaining \(b\)-coordinates;
+- \(d_1|I|\) for \(z\in I\).
+
+The product is exactly the displayed lower bound.
+
+## 4.3. Diverging moments
+
+For \(z\in[\rho^{1/p},1]\), (43) and (45) give
+\[
+M_\rho\ge\frac{p}{n\sqrt2\,z}.
+\]
+Therefore
+\[
+\boxed{
+\mathbb E M_\rho^2
+\ge
+\frac{\delta_np^2}{2n^2}
+\left(\rho^{-1/p}-1\right).
+}
+\tag{47}
+\]
+
+For
+\[
+R_\rho
+=
+\|H\|
+\min\left(\frac1\rho,\frac2{\operatorname{RMS}(F)}\right),
+\]
+both entries of the minimum are at least \(z^{-p}\) on this range. Hence
+\[
+R_\rho\ge\frac p{nz},
+\]
+and integration gives
+\[
+\boxed{
+\mathbb E R_\rho
+\ge\frac{\delta_n}{n}\log(1/\rho).
+}
+\tag{48}
+\]
+
+The actual branch derivative also has a divergent second moment. On
+\[
+z\in[\rho^{1/p},2\rho^{1/p}],
+\qquad 2\rho^{1/p}\le1,
+\]
+equation (44) implies
+\[
+\|J_B\|
+\ge
+\frac{p}{n(1+4^p)^{3/2}}\rho^{-1/p}.
+\]
+Using (46),
+\[
+\boxed{
+\mathbb E\|J_B\|^2
+\ge
+\frac{\delta_np^2}
+{n^2(1+4^p)^3}\rho^{-1/p}.
+}
+\tag{49}
+\]
+
+## 4.4. Why this disproves tightness of the realized averages
+
+At initialization, each fresh layer is independent of the executed stream entering it. Rotating that stream to \(\sqrt n e_1\) leaves the Gaussian matrix law unchanged. Thus, for fixed \(n,\rho\), the layerwise quantities in (47)–(49) are identically distributed and independent across layers.
+
+Their distributions do not depend on \(c\) or \(L\). Although the streams change when \(L\) changes, each resulting finite array has this same product distribution.
+
+For fixed \(\rho>0\), all required moments are finite, since the denominator is bounded below by \(\rho\) and the numerators have Gaussian polynomial moments. Independence and Chebyshev therefore make each full-depth average converge in probability to its mean.
+
+Given any threshold, first choose \(\rho\) so that the appropriate mean in (47), (48), or (49) exceeds it, and then choose \(L\) large enough for concentration. Since \(V_L\) includes the full-depth interval, this proves Theorem 5. ∎
+
+This argument still works if the permitted depths must satisfy an additional condition such as \(L\ge L_*(\rho)\): after fixing \(\rho\), \(L\) can be taken arbitrarily large.
+
+## Proposition 5.1 — Actual transport can diverge as the floor vanishes  
+**PROVED**
+
+For ReLU, the actual \(Z^{\mathrm{data}}\) is not uniformly tight jointly in depth and floor.
+
+On the event above, set
+\[
+X=(1-c)h+cB(h).
+\]
+Since \(\|X-h\|\le2c\sqrt n\),
+\[
+\|P_X-P_h\|\le4c.
+\]
+If \(c\le(16\sqrt n)^{-1}\), (45) gives
+\[
+\|P_Xb\|\ge\frac1{2\sqrt n}.
+\]
+Choose \(v=w_\perp/\|w_\perp\|\). Formula (44) and the derivative of the outer normalization imply
+\[
+\|J_G\|
+\ge
+\frac{p}{2n(1+4^p)^{3/2}}c\rho^{-1/p}-2
+\tag{50}
+\]
+on \(z\in[\rho^{1/p},2\rho^{1/p}]\).
+
+Now take \(p=1\) and
+\[
+L_\rho=\lceil\rho^{-3/2}\rceil.
+\]
+The event in each layer has probability at least \(\delta_n\rho\), independently across layers. Therefore, with probability at least
+\[
+1-\exp(-\delta_n\rho^{-1/2}),
+\]
+some layer satisfies
+\[
+\boxed{
+Z^{\mathrm{data}}_{n,L_\rho}
+\ge
+\frac{1}{2\sqrt2\,n\,5^{3/2}}\rho^{-1/4}-2.
+}
+\tag{51}
+\]
+The right-hand side diverges, and the probability tends to one. ∎
+
+The analogous one-block calculation also works for \(p=4\) with \(L_\rho=\lceil\rho^{-3/8}\rceil\), although that particular depth choice need not exceed a separately imposed \(O(1/\rho)\) lower threshold. The quadratic-budget failure in Theorem 5 has no such qualification.
+
+---
+
+# 5. A valid floor-independent replacement
+
+A sufficient nondegeneracy condition is a uniform moment bound on the realized ratio
+\[
+\frac{\|W_bDW_a\|}{\operatorname{RMS}(F)},
+\tag{52}
+\]
+with \(W_bDW_a=0\) whenever \(F=0\). For trained interpolation, the condition must control the actual interpolation states and their supremum.
+
+Indeed,
+\[
+\lambda_\rho(F)\le\frac1{\operatorname{RMS}(F)}
+\]
+when \(F\ne0\), so a bound on (52) directly controls the floor-dependent proxy.
+
+There is a nontrivial example where this works.
+
+## Proposition 6 — Linear activation at initialization  
+**PROVED**
+
+For \(\phi(z)=z\), initialization, \(n\ge4\), and \(N\) fixed inputs,
+\[
+\boxed{
+\sup_{\rho>0,n,L}
+\mathbb E V_L^{\mathrm{data}}
+\le 2+2N\cdot165^2.
+}
+\tag{53}
+\]
+
+### Proof
+
+For a single executed input, rotate to \(h=\sqrt n e_1\). Write
+\[
+A=W_a,\qquad B=W_b,\qquad
+a=Ah,\qquad R=\|a\|,\qquad \theta=a/R.
+\]
+Then \(a\sim N(0,I_n)\), and
+\[
+M_\rho^2
+\le
+\frac{n\|BA\|^2}{\|Ba\|^2}
+\le
+n\frac{\|B\|^2}{\|B\theta\|^2}
+\frac{\|A\|^2}{R^2}.
+\tag{54}
+\]
+
+Conditional on \(A\), rotate the columns of \(B\) so that \(\theta=e_1\), and write \(B=[b,B_\perp]\). The two parts are independent, and
+\[
+\|B\|^2\le\|b\|^2+\|B_\perp\|^2.
+\]
+Using (38) and
+\[
+\mathbb E\|b\|^{-2}=\frac n{n-2},
+\]
+gives
+\[
+\mathbb E_B\frac{\|B\|^2}{\|B\theta\|^2}
+\le1+\frac{82n}{n-2}.
+\]
+Similarly, \(A=[a/\sqrt n,A_\perp]\), with independent parts, so
+\[
+\mathbb E\frac{\|A\|^2}{R^2}
+\le\frac1n+\frac{82}{n-2}.
+\]
+The inverse-square expectations follow directly by integrating the \(\chi_n^2\) density.
+
+Consequently,
+\[
+\mathbb E M_\rho^2
+\le
+\left(1+\frac{82n}{n-2}\right)^2
+\le165^2.
+\]
+Fresh-layer rotational invariance gives this bound at every executed initial stream. Averaging, using \((1+M)^2\le2+2M^2\), and bounding the maximum over \(N\) inputs by the sum proves (53). ∎
+
+The obstruction for ReLU and \(z_+^4\) is therefore specific: a small active preactivation can make \(F\) small relative to its derivative, and the narrow region where the floor changes the normalization has a nonintegrable limiting squared stretch.
+
+---
+
+# 6. Consequences for the scaling engine
+
+The following conclusions are justified by the proofs above:
+
+| Clause | What can be certified |
+|---|---|
+| Data-restricted exponential certificate | **PROVED**, with no \(\pi/2\), subject to a precise ReLU derivative convention |
+| ReLU \(V_L\), fixed \(\rho>0\) | **PROVED** uniformly in width, depth, interpolation, and input; the movement cap suffices |
+| Smooth polynomial-growth \(V_L\), fixed width and floor | **PROVED** uniformly in depth, with the explicit envelope (41) |
+| Subpolynomial trained \(S_L,V_L,Z\) for arbitrary initialization-dependent frozen readouts | **False**, by Theorem 3 |
+| Trained \(S_L\) for a readout and loss fixed independently of initialization | **Unresolved here** |
+| Floor-independent \(V_L\) for the stated activation class | **False already at initialization** |
+| Floor-independent control with an appropriate realized ratio-moment condition | **PROVED conditionally**, with linear activation at initialization as an explicit example |
+
+For the usual interpretation of an initialization-independent output loss, **the trained signed sum must remain an assumption in the engine on the basis of this answer**. The deterministic certificate and the ReLU quadratic budget are available, but neither supplies the missing cancellation. To obtain subpolynomial ReLU transport through this certificate, the outstanding statement should specifically target
+\[
+\boxed{
+\sup_L
+\Pr\!\left(
+S_L^{\mathrm{data}}>\varepsilon\log n
+\right)\longrightarrow0
+\quad\text{for every }\varepsilon>0,
+}
+\]
+rather than only a subpolynomial upper bound on \(S_L^{\mathrm{data}}\) itself.

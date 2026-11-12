@@ -1,0 +1,1247 @@
+There is a useful general replacement for the refusal: **apply the TP limit calculator to a reverse-mode program and two Gaussian-correlated executions of that program.** This computes the covariance, including negative corrections and arbitrary fixed matrix reuse. It also proves the CLT for every fixed polynomial NETSOR⊤ program, and for the smooth Lipschitz class specified below.
+
+For your correlated fresh-input model, the answer is particularly simple. If
+\[
+Z\sim N(0,C),\qquad
+C=\begin{pmatrix}1&\rho\\ \rho&1\end{pmatrix},
+\qquad h(Z)=\phi(Z_1)\psi(Z_2),
+\]
+and
+\[
+Q=\mathbb E\!\left[(h(Z)-\mathbb Eh(Z))(ZZ^\top-C)\right],
+\]
+then
+\[
+\boxed{\displaystyle
+\Delta=\frac12\operatorname{tr}(C^\dagger Q C^\dagger Q),
+\qquad
+F_d\Rightarrow N\!\left(0,\operatorname{Var}(h(Z))+\Delta\right).
+}
+\tag{1}
+\]
+This holds for every \(\rho\in[-1,1]\), including the singular endpoints, and requires only measurable polynomial growth of \(\phi,\psi\).
+
+Here is the scope of what follows.
+
+| Target | Status |
+|---|---|
+| Correlated Gaussian inputs independent of \(W\), arbitrary pseudo-Lipschitz maps | **PROVED**, with explicit Gaussian expectations and a full CLT |
+| Arbitrary fixed reuse and transposes, polynomial coordinate maps | **PROVED**, with a finite covariance calculation |
+| Arbitrary fixed reuse and transposes, \(C^1\) globally Lipschitz core maps | **PROVED**, with explicit moment bounds |
+| More general programs admitting the derivative and moment certificates below | **PROVED** |
+| Every moment-free program with arbitrary pseudo-Lipschitz maps | **Not proved here**; the remaining hypotheses are identified explicitly |
+| Every pseudo-Lipschitz program allowing moment instructions | **False**, by the non-Gaussian counterexample below |
+
+The distinction concerning moment instructions matters: strict NETSOR⊤ uses matrix applications and coordinatewise maps; moment instructions belong to its \(+\) extension. The TP master theorem also has a polynomially bounded formulation, which I use below when the derivative maps are bounded but need not themselves be pseudo-Lipschitz. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+I take your stipulated results as given. All new mathematical results below are labeled **PROVED**; no numerical evidence is used.
+
+---
+
+# 1. What the original coordinate law cannot determine
+
+## Proposition 1 — Negative corrections with no moment instructions
+
+**PROVED.** Let \(e=(1,\ldots,1)^\top\), and execute
+\[
+a=We,\qquad b=W^\top e,\qquad w=a-b,\qquad x=y=e+w.
+\]
+All operations are polynomial, and both contraction factors are nonconstant.
+
+Then
+\[
+V_{\mathrm{iid}}=16,\qquad \Delta=-8,\qquad
+F_d\Rightarrow N(0,8).
+\tag{2}
+\]
+
+### Proof
+
+The vectors \(a,b\) are jointly Gaussian, with
+\[
+\operatorname{Cov}(a_i,a_j)
+=\operatorname{Cov}(b_i,b_j)=\delta_{ij},
+\qquad
+\operatorname{Cov}(a_i,b_j)=\frac1d.
+\]
+Consequently
+\[
+w\sim N\!\left(0,2\left(I-\frac{ee^\top}{d}\right)\right),
+\qquad e^\top w=0.
+\tag{3}
+\]
+
+Since \(P_i=(1+w_i)^2\),
+\[
+\sum_i(P_i-\mathbb EP_i)
+=\|w\|^2-\mathbb E\|w\|^2.
+\]
+The covariance in (3) is twice a rank-\((d-1)\) orthogonal projection. Therefore
+\[
+F_d\overset{\mathrm{law}}=
+\frac{2(\chi^2_{d-1}-(d-1))}{\sqrt d}
+\Rightarrow N(0,8).
+\]
+
+The limiting coordinate is \(P=(1+G)^2\), where \(G\sim N(0,2)\), so
+\[
+V_{\mathrm{iid}}
+=\operatorname{Var}(2G+G^2)=8+8=16.
+\]
+For distinct rows, Gaussian fourth moments give
+\[
+\begin{aligned}
+\operatorname{Cov}(P_i,P_j)
+&=4\operatorname{Cov}(w_i,w_j)
+  +2\operatorname{Cov}(w_i,w_j)^2\\
+&=-\frac8d+\frac8{d^2}.
+\end{aligned}
+\]
+Thus \((d-1)\operatorname{Cov}(P_1,P_2)\to-8\). ∎
+
+This example also identifies an information deficit in the original particle law. Replace \(b=W^\top e\) by \(b=\widetilde W e\), with an independent Gaussian matrix. The joint limiting coordinate law of \(a,b,x,y\) is unchanged. But the rows are then iid and \(\Delta=0\).
+
+Hence:
+
+> **PROVED:** The joint law of the original coordinate-limit variables, without their matrix-sharing provenance or an augmentation, does not determine \(\Delta\).
+
+In particular, a correction consisting only of a nonnegative variance of the original forward \(\dot Z\) terms cannot work. In this example the relevant forward \(\dot Z\) terms vanish.
+
+---
+
+## Proposition 2 — A non-Gaussian limit when moments are permitted
+
+**PROVED, for the moment-enabled language.** Execute
+\[
+z=We,\qquad
+m_d=\frac1d\sum_i z_i,\qquad
+x_i=z_i+|m_d|,\qquad y_i=1.
+\tag{4}
+\]
+Every map is Lipschitz. Nevertheless \(F_d\) is non-Gaussian at every width.
+
+### Proof
+
+The \(z_i\) are iid standard normals, and
+\[
+H_d=\sqrt d\,m_d\sim N(0,1).
+\]
+Writing \(c=\sqrt{2/\pi}\),
+\[
+F_d=H_d+|H_d|-c
+\tag{5}
+\]
+exactly.
+
+The law in (5) has an atom of mass \(1/2\) at \(-c\), so it is not Gaussian. Meanwhile \(P_i\Rightarrow N(0,1)\), and symmetry gives
+\[
+\operatorname{Cov}(z_i,|m_d|)=0.
+\]
+Thus
+\[
+V_{\mathrm{iid}}=1,\qquad
+\operatorname{Cov}(P_i,P_j)=\frac{1-2/\pi}{d}\quad(i\ne j),
+\]
+and
+\[
+\Delta=1-\frac2\pi.
+\tag{6}
+\]
+The covariance exists and has the requested scaling, but it does not establish a CLT. ∎
+
+This does **not** refute the strict moment-free pseudo-Lipschitz class. It shows why a moment-enabled calculator must check behavior at nonsmooth scalar limits rather than substitute their deterministic limits before analyzing fluctuations.
+
+---
+
+# 2. A general computable covariance theorem
+
+The construction below handles reuse through the full computation graph. It does not require Gaussian conditioning on a trained transcript.
+
+## 2.1 Initialization and derivatives
+
+Use finitely many independent primitive Gaussian seeds:
+
+\[
+\xi^\alpha\sim N(0,I_d),
+\qquad
+G^k_{ij}\sim N(0,1),
+\qquad
+W^k=\frac{G^k}{\sqrt d}.
+\]
+
+Fixed correlated Gaussian input vectors can be represented by fixed linear combinations of the \(\xi^\alpha\).
+
+Assume the graph is fixed as \(d\to\infty\), and its coordinate maps have width-independent definitions. Deterministic constant vectors are allowed. This gives exchangeable coordinate rows.
+
+For \(s\) row features \(P_{i,a}\), define
+\[
+S_{d,a}=\sum_iP_{i,a},
+\qquad
+F_{d,a}=\frac{S_{d,a}-\mathbb ES_{d,a}}{\sqrt d}.
+\]
+
+For every vector \(v\) in the original graph, let
+\[
+b_a^v=\nabla_v S_{d,a}
+\]
+be its ordinary reverse-mode adjoint, including contributions from all downstream uses.
+
+For each **original** application \(e\) of \(W^k\), define two vectors:
+
+\[
+\begin{array}{c|cc}
+\text{Instruction}&L_{a,e}&R_{a,e}\\ \hline
+z=W^kh&b_a^z&h\\
+z=(W^k)^\top h&h&b_a^z
+\end{array}
+\tag{7}
+\]
+
+The distinction between the two orientations is essential.
+
+---
+
+## Theorem 3 — Covariance from a derivative program and correlated replicas
+
+**PROVED.** Suppose:
+
+1. **Valid derivative program.** The maps are \(C^1\), and the forward program together with its reverse-mode computations is covered by the TP master theorem. A sufficient condition is that the maps and their first partial derivatives are pseudo-Lipschitz.
+
+2. **Replica admissibility.** The same holds for the joint execution with correlated replicas defined below, for every \(\theta\in[0,1]\). For moment-enabled programs, this includes the required rank-stability hypotheses for the augmented program.
+
+3. **Uniform derivative integrability.** For some explicit \(M<\infty\),
+   \[
+   \sup_{d,a}\mathbb E\|\nabla F_{d,a}\|^4\le M^2.
+   \tag{8}
+   \]
+
+4. **Row integrability.** For some \(\varepsilon>0\),
+   \[
+   \sup_{d,a}\mathbb E|P_{1,a}|^{2+\varepsilon}<\infty.
+   \tag{9}
+   \]
+
+Here \(\nabla\) differentiates with respect to **all primitive standard Gaussian seeds**, including the input vectors.
+
+For an independent copy \(\mathcal G'\) of the complete seed family \(\mathcal G\), set
+\[
+\mathcal G_\theta
+=\theta\mathcal G+\sqrt{1-\theta^2}\,\mathcal G'.
+\tag{10}
+\]
+Superscript \(\theta\) denotes execution at \(\mathcal G_\theta\), and superscript \(0\) below denotes the original execution at \(\mathcal G\).
+
+The replica adjoints are derivatives of the original program evaluated at the interpolated seeds; one does not differentiate the interpolation map itself.
+
+Let \(Z_\theta\) denote the joint TP coordinate law of these forward and reverse executions. Define
+
+\[
+\boxed{
+\begin{aligned}
+q_{ab}(\theta)
+={}&
+\sum_\alpha
+\mathbb E\!\left[
+Z^{b_a^{\xi^\alpha},\theta}
+Z^{b_b^{\xi^\alpha},0}
+\right]\\
+&+
+\sum_k\sum_{e,f\in\operatorname{uses}(W^k)}
+\mathbb E\!\left[
+Z^{L_{a,e},\theta}Z^{L_{b,f},0}
+\right]
+\mathbb E\!\left[
+Z^{R_{a,e},\theta}Z^{R_{b,f},0}
+\right].
+\end{aligned}}
+\tag{11}
+\]
+
+Then
+\[
+\boxed{
+\Omega=\int_0^1q(\theta)\,d\theta,
+\qquad
+F_d\Rightarrow N(0,\Omega),
+\qquad
+\operatorname{Cov}(F_d)\longrightarrow\Omega.
+}
+\tag{12}
+\]
+Moreover, with
+\[
+V_{\mathrm{iid},ab}
+=\operatorname{Cov}(Z^{P_a},Z^{P_b}),
+\]
+the between-row correction exists and is
+\[
+\boxed{\Delta=\Omega-V_{\mathrm{iid}}.}
+\tag{13}
+\]
+
+Thus the required calculation uses finitely many expectations over an **augmented** TP coordinate law and a one-dimensional integral. It does not assume an unknown second-order TP limit.
+
+### Proof
+
+#### Lemma 3.1 — Exact gradient factorization
+
+For a vector seed,
+\[
+\nabla_{\xi^\alpha}F_{d,a}
+=\frac{b_a^{\xi^\alpha}}{\sqrt d}.
+\]
+For a matrix seed,
+\[
+\nabla_{G^k}F_{d,a}
+=\frac1d\sum_{e\in\operatorname{uses}(W^k)}
+L_{a,e}R_{a,e}^\top.
+\tag{14}
+\]
+
+These are the ordinary chain rule. The two factors \(d^{-1/2}\) in the matrix formula come from the normalization of \(F_d\) and from \(W^k=G^k/\sqrt d\).
+
+Write
+\[
+\langle u,v\rangle_d=\frac1d u^\top v.
+\]
+Using the Frobenius inner product of rank-one matrices, the raw gradient overlap is therefore exactly
+\[
+\begin{aligned}
+Q_{d,ab}(\theta)
+&:=\left\langle
+\nabla F_{d,a}(\mathcal G_\theta),
+\nabla F_{d,b}(\mathcal G)
+\right\rangle\\
+&=
+\sum_\alpha
+\langle b_a^{\xi^\alpha,\theta},b_b^{\xi^\alpha,0}\rangle_d\\
+&\quad+
+\sum_k\sum_{e,f}
+\langle L_{a,e}^{\theta},L_{b,f}^{0}\rangle_d
+\langle R_{a,e}^{\theta},R_{b,f}^{0}\rangle_d.
+\end{aligned}
+\tag{15}
+\]
+
+Every normalized inner product on the right is a first-order observable of the augmented TP.
+
+#### Lemma 3.2 — Concentration of the raw overlap
+
+The master theorem gives
+\[
+Q_{d,ab}(\theta)\longrightarrow q_{ab}(\theta)
+\quad\text{in probability}
+\tag{16}
+\]
+for each fixed \(\theta\).
+
+By Cauchy–Schwarz and (8),
+\[
+\mathbb E|Q_{d,ab}(\theta)|^2
+\le
+\left(
+\mathbb E\|\nabla F_{d,a}\|^4
+\mathbb E\|\nabla F_{d,b}\|^4
+\right)^{1/2}
+\le M^2.
+\tag{17}
+\]
+Thus (16) upgrades to \(L^1\) convergence.
+
+#### Lemma 3.3 — The stipulated Gaussian certificate now concentrates
+
+Changing variables \(\theta=e^{-t}\) in your certificate gives
+\[
+\Gamma_{d,ab}
+=
+\int_0^1
+\mathbb E\!\left[
+Q_{d,ab}(\theta)\mid\mathcal G
+\right]\,d\theta.
+\]
+Conditional Jensen yields
+\[
+\mathbb E\|\Gamma_d-\Omega\|_{\mathrm{op}}
+\le
+\int_0^1
+\mathbb E\|Q_d(\theta)-q(\theta)\|_{\mathrm{op}}\,d\theta.
+\tag{18}
+\]
+The integrand converges to zero and is bounded by \(2sM\). Dominated convergence proves that (18) tends to zero.
+
+Your stipulated certificate proves (12), including covariance convergence. It also gives the explicit estimate
+\[
+\left|
+\mathbb Ee^{it^\top F_d}
+-e^{-t^\top\Omega t/2}
+\right|
+\le
+\frac{\|t\|^2}{2}
+\int_0^1
+\mathbb E\|Q_d(\theta)-q(\theta)\|_{\mathrm{op}}\,d\theta.
+\tag{19}
+\]
+
+#### Lemma 3.4 — Identification of \(\Delta\)
+
+The master theorem, exchangeability, and (9) imply
+\[
+\operatorname{Cov}(P_1)\longrightarrow V_{\mathrm{iid}}.
+\]
+Apply the between-row covariance identity stipulated in the question:
+\[
+(d-1)\operatorname{Cov}(P_1,P_2)
+=\operatorname{Cov}(F_d)-\operatorname{Cov}(P_1).
+\]
+Taking limits gives (13). ∎
+
+### An explicit sufficient moment certificate
+
+**PROVED.** Suppose all forward and reverse vectors needed in (15) satisfy
+\[
+\sup_d
+\mathbb E\left[\frac1d\sum_i|v_i|^8\right]\le B^8.
+\tag{20}
+\]
+Let \(n_v\) be the number of independent vector seeds and \(m_k\) the number of original uses of \(W^k\). Then (8) holds with
+\[
+\boxed{
+M=n_vB^2+\sum_km_k^2B^4.
+}
+\tag{21}
+\]
+
+Indeed, normalized vector inner products have \(L^4\) norm at most \(B^2\), and products of two such inner products have \(L^2\) norm at most \(B^4\). Apply this to (15) at \(\theta=1\). For a terminal product \(P_i=x_iy_i\), eighth moments of \(x_i,y_i\) also give fourth moments of \(P_i\), proving (9).
+
+The eighth-moment condition is sufficient, not necessary. The actual requirement is uniform integrability strong enough to justify (18) and the diagonal covariance limit.
+
+---
+
+## 2.2 The integral has a certified finite approximation
+
+## Proposition 4 — Monotonicity and explicit quadrature error
+
+**PROVED.** Under Theorem 3,
+\[
+0\preceq q(\theta)\preceq q(\eta)
+\quad(0\le\theta\le\eta\le1).
+\tag{22}
+\]
+Consequently, defining
+\[
+L_n=\frac1n\sum_{j=0}^{n-1}q(j/n),
+\qquad
+U_n=\frac1n\sum_{j=1}^{n}q(j/n),
+\]
+gives
+\[
+L_n\preceq\Omega\preceq U_n,
+\qquad
+\boxed{
+\|U_n-L_n\|_{\mathrm{op}}\le\frac{sM}{n}.
+}
+\tag{23}
+\]
+
+### Proof
+
+Expand each centered \(F_{d,a}\) in Gaussian Hermite chaoses. Let \(C_{d,k}\) be the covariance matrix of its degree-\(k\) components. Orthogonality and differentiation of Hermite polynomials give
+\[
+\mathbb E Q_d(\theta)
+=\sum_{k\ge1}k\theta^{k-1}C_{d,k},
+\qquad C_{d,k}\succeq0.
+\tag{24}
+\]
+The identity follows first for polynomials and then by Gaussian Sobolev approximation; (8) supplies the required integrability.
+
+Thus the finite-dimensional kernels are PSD and nondecreasing in PSD order. Their pointwise limits inherit both properties.
+
+The Riemann bounds follow from monotonicity, while
+\[
+U_n-L_n=\frac{q(1)-q(0)}n.
+\]
+Finally \(q(1)_{aa}\le M\), so \(\|q(1)\|_{\mathrm{op}}\le\operatorname{tr}q(1)\le sM\). ∎
+
+This certifies the **outer integration**. The Gaussian expectations in \(q(j/n)\) must themselves be evaluated exactly or with certified errors.
+
+---
+
+# 3. Two large classes where the general hypotheses are automatic
+
+## Corollary 5 — Every fixed polynomial, moment-free program
+
+**PROVED.** For standard exchangeable Gaussian initialization and fixed polynomial coordinate maps, arbitrary reuse and transposes are allowed. Theorem 3 applies without an additional moment assumption.
+
+Furthermore, if the Gaussian polynomial degree of \(F_d\) is at most \(D\), then \(q(\theta)\) has degree at most \(D-1\). Thus \(\Omega\) can be computed from **\(D\) evaluations** of augmented-TP expectations and exact polynomial integration.
+
+### Proof
+
+Reverse differentiation preserves polynomiality. The forward, reverse, and replica computations are fixed moment-free TPs, so their empirical inner products converge in probability.
+
+We need the following dimension-independent fact.
+
+### Lemma 5.1 — Bounded Gaussian degree upgrades convergence
+
+If \(X_d\) is a polynomial of degree at most \(D\) in any number of standard Gaussian variables, and \(X_d\to c\) in probability, then \(X_d\to c\) in \(L^2\).
+
+Here is a proof with an explicit constant. Define
+\[
+A_D=
+\max_{0\le k,l\le D}
+\sum_{j=0}^{\min(k,l)}
+j!\binom kj\binom lj
+\sqrt{\frac{(k+l-2j)!}{k!\,l!}},
+\qquad
+K_D=(D+1)^2A_D^2.
+\]
+Then
+\[
+\mathbb EX^4\le K_D(\mathbb EX^2)^2.
+\tag{25}
+\]
+
+To verify (25), write the orthogonal Hermite expansion
+\(X=\sum_{k=0}^DI_k(f_k)\), normalized by
+\(\|I_k(f_k)\|_2=\sqrt{k!}\|f_k\|\).
+The Hermite product formula, obtained by multiplying Gaussian exponential generating functions, and the contraction bound
+\(\|f\otimes_jg\|\le\|f\|\|g\|\), imply
+\[
+\|X^2\|_2
+\le A_D\left(\sum_{k=0}^D\sqrt{k!}\|f_k\|\right)^2
+\le A_D(D+1)\|X\|_2^2.
+\]
+Squaring gives (25).
+
+Apply Paley–Zygmund to \((X_d-c)^2\):
+\[
+\mathbb P\!\left(
+|X_d-c|\ge\frac{\|X_d-c\|_2}{\sqrt2}
+\right)\ge\frac1{4K_D}.
+\]
+Convergence in probability therefore forces \(\|X_d-c\|_2\to0\). ∎
+
+Apply the lemma to the empirical row moments and to
+\[
+\|\nabla F_{d,a}\|^2=Q_{d,aa}(1).
+\]
+Their Gaussian degrees are bounded independently of \(d\). This proves the required row integrability and uniform fourth moments of the gradients.
+
+For the finite computation, (24) now stops at \(k=D\):
+\[
+\mathbb E Q_d(\theta)
+=\sum_{k=1}^Dk\theta^{k-1}C_{d,k}.
+\]
+Convergence at \(D\) distinct points implies convergence of the polynomial coefficients. Hence \(q\) has degree at most \(D-1\).
+
+For example, take \(\theta_j=j/(D+1)\). If \(\ell_j\) are their Lagrange basis polynomials,
+\[
+\boxed{
+\Omega=\sum_{j=1}^D
+\left(\int_0^1\ell_j(\theta)\,d\theta\right)q(\theta_j).
+}
+\tag{26}
+\]
+The weights are explicit rational numbers. ∎
+
+The degree bound is computable from the graph: primitive Gaussian seeds have degree one; matrix application adds one; polynomial coordinate operations combine the degrees of their monomials.
+
+---
+
+## Corollary 6 — Smooth globally Lipschitz core programs
+
+**PROVED.** Suppose all core vector maps are \(C^1\) and globally Lipschitz, and the terminal row feature is \(P_i=x_iy_i\). Then Theorem 3 applies to every fixed moment-free program, including arbitrary reuse and transposes.
+
+The first-order theorem applies to the reverse program because the derivatives are bounded and its coordinate maps are polynomially bounded. The remaining issue is integrability, proved next.
+
+### Explicit bounds
+
+Let:
+
+- \(N\) be the number of core vector-operation nodes;
+- \(k\) be the maximum arity;
+- \(L\ge1\) bound all Lipschitz constants and all \(|\phi(0)|\);
+- \(n_v,n_W\) count the primitive vector and matrix seeds.
+
+Set
+\[
+A=(k+2)L,\qquad
+B_d=1+\sum_\alpha\operatorname{rms}(\xi^\alpha)
+       +\sum_j\|W^j\|_{\mathrm{op}}.
+\]
+A deterministic induction through the forward graph and then the reverse graph gives
+\[
+\max_v\operatorname{rms}(v)\le(AB_d)^{N+1},
+\]
+\[
+\max_v\operatorname{rms}(b^v)\le2(AB_d)^{2N+1}.
+\tag{27}
+\]
+Indeed, matrix application multiplies RMS by at most its operator norm; coordinatewise Lipschitz maps have at most linear RMS growth; reverse propagation uses bounded coordinate derivatives and transposed matrices.
+
+Using (14),
+\[
+\boxed{
+\|\nabla F_d\|^2
+\le4(n_v+N^2)(AB_d)^{6N+4}.
+}
+\tag{28}
+\]
+
+All moments of \(B_d\) have explicit dimension-independent bounds. For \(p\ge2\), put
+\[
+j_p=\mathbb E|N(0,1)|^p
+=\frac{2^{p/2}\Gamma((p+1)/2)}{\sqrt\pi},
+\]
+\[
+k_p=9^p+p16^{p/2}\Gamma(p/2),
+\]
+\[
+C_p=(1+n_v+n_W)^{p-1}(1+n_vj_p+n_Wk_p).
+\]
+Then
+\[
+\mathbb EB_d^p\le C_p.
+\tag{29}
+\]
+For the vector terms this is Jensen. For a matrix, \(1/4\)-nets of the unit sphere, each of size at most \(9^d\), give
+\[
+\mathbb P(\|W\|_{\mathrm{op}}>t)\le2e^{-t^2/16}
+\quad(t\ge9),
+\]
+whose tail integral gives \(k_p\).
+
+Equations (28)–(29) verify (8), for example with
+\[
+M=
+4(n_v+N^2)A^{6N+4}\sqrt{C_{12N+8}}.
+\tag{30}
+\]
+
+For completeness, row moments also require justification. Reverse differentiation of one coordinate \(v_i\), starting with the coordinate vector \(e_i\), gives
+\[
+\|\nabla v_i\|^2
+\le(n_v+N^2)(AB_d)^{4N+2}.
+\tag{31}
+\]
+For a Gaussian function \(f\),
+\[
+\|f-\mathbb Ef\|_p
+\le\frac{\pi}{2}j_p^{1/p}\|\|\nabla f\|\|_p.
+\tag{32}
+\]
+To prove (32), interpolate between independent Gaussians using
+\(G_t=G\cos t+G'\sin t\), \(0\le t\le\pi/2\).
+Its velocity is an independent standard Gaussian at each \(t\). Integrate the derivative, apply Minkowski, and condition on \(G_t\).
+
+Exchangeability and (27) bound \(|\mathbb Ev_i|\). Equations (29), (31), and (32) then bound every coordinate moment uniformly in \(d\). In particular \(x_iy_i\) has uniformly bounded fourth moments. This proves (9). ∎
+
+Both the polynomial and smooth Lipschitz hypotheses are sufficient, not necessary. They are useful because their integrability proofs are automatic and do not assume concentration of \(\Gamma_d\).
+
+---
+
+## Extension to smooth moment instructions
+
+**PROVED under the augmented master-theorem hypotheses.** The same formula (11) remains valid when moment instructions are included, provided reverse propagation through them is retained.
+
+For a scalar \(c\), use the normalized scalar adjoint
+\[
+\beta_a^c=\frac1d\frac{\partial S_{d,a}}{\partial c}.
+\]
+For a vector instruction \(z_i=\phi(v_i;c)\), reverse propagation includes
+\[
+b_a^v\mathrel{+}=b_a^z\,\partial_v\phi,
+\qquad
+\beta_a^c\mathrel{+}=
+\frac1d\sum_i b_{a,i}^z\,\partial_c\phi(v_i;c).
+\]
+For a moment instruction \(c=d^{-1}\sum_i\phi(v_i;t)\), it includes
+\[
+b_a^v\mathrel{+}=\beta_a^c\,\partial_v\phi,
+\qquad
+\beta_a^t\mathrel{+}=
+\beta_a^c\frac1d\sum_i\partial_t\phi(v_i;t).
+\]
+These are again TP operations. The seed-gradient factorization remains (14), so the proof of Theorem 3 is unchanged once the augmented program and its moments satisfy its hypotheses.
+
+The absolute-value moment example fails precisely at this derivative-admissibility step: its scalar derivative depends on \(\operatorname{sign}(m_d)\), which does not approach a deterministic value.
+
+---
+
+# 4. Exact correction for correlated Gaussian inputs
+
+## Theorem 7 — Fresh shared matrix, arbitrary polynomial-growth row maps
+
+**PROVED.** Let \((u_i,u'_i)\) be iid standard bivariate Gaussian pairs with correlation \(\rho\), independent of \(W\). Let
+\[
+P_i=\phi((Wu)_i)\psi((Wu')_i),
+\]
+where \(\phi,\psi\) are measurable and polynomially bounded.
+
+Then (1) holds, and separately
+\[
+\operatorname{Var}(F_d)\longrightarrow V_{\mathrm{iid}}+\Delta,
+\qquad
+(d-1)\operatorname{Cov}(P_1,P_2)\longrightarrow\Delta.
+\tag{33}
+\]
+
+An inverse-free formula is often easier to implement. Let \(X,Y\) be independent standard normals, and define
+\[
+f(X,Y)=\phi(X)\psi\!\left(\rho X+\sqrt{1-\rho^2}\,Y\right).
+\]
+Set
+\[
+a=\mathbb E[(X^2-1)f(X,Y)],
+\quad
+b=\mathbb E[(Y^2-1)f(X,Y)],
+\quad
+c=\mathbb E[XYf(X,Y)].
+\]
+Then
+\[
+\boxed{\displaystyle
+\Delta=\frac{a^2+b^2}{2}+c^2.
+}
+\tag{34}
+\]
+
+At \(\rho=\pm1\), \(f\) is independent of \(Y\), so
+\[
+\boxed{
+\Delta=\frac12
+\left(
+\mathbb E[(X^2-1)\phi(X)\psi(\pm X)]
+\right)^2.
+}
+\tag{35}
+\]
+
+### Independent inputs and nonzero means
+
+For a scalar map \(g\), define
+\[
+g_0=\mathbb Eg(Z),\qquad
+g_1=\mathbb E[Zg(Z)],\qquad
+g_2=\mathbb E[(Z^2-1)g(Z)].
+\]
+When \(\rho=0\),
+\[
+\boxed{
+\Delta=
+\frac12(\phi_2\psi_0)^2
++\frac12(\phi_0\psi_2)^2
++(\phi_1\psi_1)^2.
+}
+\tag{36}
+\]
+
+The first two terms are the input-norm fluctuation contributions. They cannot be omitted when the row maps have nonzero means.
+
+For odd maps, the zeroth and second coefficients vanish, giving
+\[
+\Delta=(\phi_1\psi_1)^2=\kappa^2,
+\]
+exactly as in your stipulated bounded-odd theorem.
+
+---
+
+## Proof of Theorem 7
+
+It is convenient to prove a slightly more general finite-dimensional statement.
+
+Let \(\xi_1,\ldots,\xi_d\) be iid \(N(0,I_r)\), independent of \(W\), with fixed \(r\), and set
+\[
+A_i=\sum_jW_{ij}\xi_j,\qquad P_i=f(A_i),
+\]
+where
+\[
+|f(z)|\le A(1+\|z\|^p)
+\tag{37}
+\]
+for fixed \(A<\infty\) and integer \(p\ge1\).
+
+For \(G\sim N(0,I_r)\), define
+\[
+\mu=\mathbb Ef(G),\qquad
+V=\operatorname{Var}(f(G)),
+\qquad
+H=\mathbb E[f(G)(GG^\top-I_r)].
+\tag{38}
+\]
+We will prove
+\[
+F_d\Rightarrow N\!\left(0,V+\frac12\operatorname{tr}(H^2)\right).
+\tag{39}
+\]
+
+### Lemma 7.1 — Exact conditional decomposition
+
+Define the input Gram matrix
+\[
+S_d=\frac1d\sum_j\xi_j\xi_j^\top.
+\]
+Conditional on the inputs, the \(A_i\) are iid \(N(0,S_d)\). Write
+\[
+m(S)=\mathbb Ef(S^{1/2}G),\qquad
+v(S)=\operatorname{Var}(f(S^{1/2}G)).
+\]
+Then, exactly,
+\[
+F_d=R_d+\sqrt d\bigl(m(S_d)-\mathbb Em(S_d)\bigr),
+\tag{40}
+\]
+where
+\[
+R_d=\frac1{\sqrt d}\sum_i\bigl(f(A_i)-m(S_d)\bigr).
+\]
+Also, for \(i\ne j\),
+\[
+\operatorname{Cov}(P_i,P_j)=\operatorname{Var}(m(S_d)).
+\tag{41}
+\]
+
+### Lemma 7.2 — Differentiating the Gaussian law
+
+Although \(f\) need not be differentiable, \(m\) is smooth on the positive-definite cone. Differentiating the Gaussian density gives
+\[
+Dm(I_r)[D]
+=\frac12\mathbb E\!\left[
+f(G)(G^\top DG-\operatorname{tr}D)
+\right]
+=\frac12\operatorname{tr}(HD).
+\tag{42}
+\]
+
+Moreover,
+\[
+\sqrt d\left[
+m(S_d)-\mu-\frac12\operatorname{tr}(H(S_d-I_r))
+\right]\longrightarrow0
+\quad\text{in }L^2.
+\tag{43}
+\]
+
+Here are explicit bounds establishing the integrability in (43).
+
+Put
+\[
+M_q=\mathbb E\|G\|^q
+=2^{q/2}\frac{\Gamma((r+q)/2)}{\Gamma(r/2)},
+\]
+\[
+D_r=r^4+10r^3+25r^2+24r,
+\]
+\[
+J=A3^{r/2}\,
+\mathbb E_{Z\sim N(0,\frac32I_r)}
+\!\left[
+(1+\|Z\|^p)
+\left((2\|Z\|^2+r)^2+8\|Z\|^2+2r\right)
+\right],
+\]
+\[
+B_*
+=A\left[2+M_p(1+M_{4p}^{1/4})\right]
++\frac12\|H\|_F D_r^{1/4}.
+\]
+For
+\[
+\mathcal R(S)=m(S)-\mu-\frac12\operatorname{tr}(H(S-I_r)),
+\]
+one has, for every \(d\ge1\),
+\[
+\boxed{
+d\,\mathbb E|\mathcal R(S_d)|^2
+\le
+\frac{J^2D_r}{4d}
++\sqrt2\,rB_*^2d\,e^{-d/(64r^2)}.
+}
+\tag{44}
+\]
+
+To verify this, on \(\|S-I_r\|_{\mathrm{op}}\le1/2\), Gaussian density differentiation gives
+\[
+|D^2m(S)[D,E]|
+\le J\|D\|_{\mathrm{op}}\|E\|_{\mathrm{op}}.
+\]
+Thus
+\[
+|\mathcal R(S)|\le\frac J2\|S-I_r\|_{\mathrm{op}}^2.
+\]
+The Wishart fourth moment is
+\[
+\mathbb E\|S_d-I_r\|_F^4
+=\frac{C_r}{d^2}+\frac{D_r-C_r}{d^3}
+\le\frac{D_r}{d^2},
+\quad
+C_r=r(r+1)(r(r+1)+4).
+\]
+This follows by expanding the fourth moment of the sum of centered independent matrices \(\xi_j\xi_j^\top-I_r\).
+
+For the complement, each centered entry
+\(Y=\xi_a\xi_b-\delta_{ab}\) satisfies
+\[
+\log\mathbb Ee^{\lambda Y}\le2\lambda^2
+\quad(|\lambda|\le1/4).
+\]
+Chernoff and a union bound therefore give
+\[
+\mathbb P(\|S_d-I_r\|_{\mathrm{op}}>1/2)
+\le2r^2e^{-d/(32r^2)}.
+\]
+Finally, polynomial growth and
+\[
+\mathbb E(\operatorname{tr}S_d)^{2p}\le M_{4p}
+\]
+give \(\|\mathcal R(S_d)\|_4\le B_*\). Cauchy–Schwarz on the complement proves (44), hence (43).
+
+### Lemma 7.3 — The Gram fluctuation
+
+The finite-dimensional iid CLT gives
+\[
+T_d:=\sqrt d(S_d-I_r)\Rightarrow T,
+\]
+where \(T\) is a centered symmetric Gaussian matrix with covariance
+\[
+\mathbb E[T_{ab}T_{ce}]
+=\delta_{ac}\delta_{be}+\delta_{ae}\delta_{bc}.
+\tag{45}
+\]
+Equivalently, its diagonal entries are independent \(N(0,2)\), its upper off-diagonal entries are independent \(N(0,1)\), and these are mutually independent.
+
+By (43),
+\[
+\sqrt d\bigl(m(S_d)-\mathbb Em(S_d)\bigr)
+=\frac12\operatorname{tr}(HT_d)+o_{L^2}(1).
+\tag{46}
+\]
+
+### Lemma 7.4 — The conditional row noise becomes independent Gaussian noise
+
+Conditional on the inputs, the summands in \(R_d\) are iid centered. As \(S_d\to I_r\),
+\[
+v(S_d)\to V
+\]
+in probability.
+
+On \(\|S_d-I_r\|_{\mathrm{op}}\le1/2\), polynomial growth supplies a uniform conditional third-moment bound. For a centered conditional summand \(U\),
+\[
+\left|
+\mathbb Ee^{itU/\sqrt d}
+-\left(1-\frac{t^2\mathbb EU^2}{2d}\right)
+\right|
+\le\frac{|t|^3\mathbb E|U|^3}{6d^{3/2}}.
+\]
+Taking the \(d\)-th power proves
+\[
+\mathbb E[e^{itR_d}\mid \xi_1,\ldots,\xi_d]
+\longrightarrow e^{-t^2V/2}
+\]
+in probability and \(L^1\).
+
+Multiplying by the characteristic function factor of \(T_d\) shows
+\[
+(R_d,T_d)\Rightarrow(G_0,T),
+\qquad
+G_0\sim N(0,V),\quad G_0\perp T.
+\tag{47}
+\]
+
+Combining (40), (46), and (47),
+\[
+F_d\Rightarrow
+G_0+\frac12\operatorname{tr}(HT).
+\]
+By (45),
+\[
+\operatorname{Var}\!\left(\frac12\operatorname{tr}(HT)\right)
+=\frac12\operatorname{tr}(H^2),
+\]
+proving (39).
+
+The \(L^2\) approximation also gives
+\[
+d\,\operatorname{Var}(m(S_d))
+\longrightarrow\frac12\operatorname{tr}(H^2).
+\]
+Equation (41) proves the between-row limit. Finally,
+\[
+\operatorname{Var}(F_d)
+=\mathbb Ev(S_d)+d\,\operatorname{Var}(m(S_d))
+\]
+and the same polynomial moment bounds prove covariance convergence.
+
+### Recovering the formulas in the question
+
+Take \(r=2\) and
+\[
+f(z_1,z_2)
+=\phi(z_1)\psi(\rho z_1+\sqrt{1-\rho^2}\,z_2).
+\]
+Then
+\[
+H=\begin{pmatrix}a&c\\c&b\end{pmatrix},
+\]
+which proves (34), including the endpoints.
+
+For the intrinsic formula, factor \(C=BB^\top\) with \(B\) full column rank, and write \(Z=BG\). Then
+\[
+Q=BHB^\top,
+\qquad
+\operatorname{tr}(C^\dagger Q C^\dagger Q)
+=\operatorname{tr}(H^2).
+\]
+This proves (1). ∎
+
+The proof is also multivariate. For finitely many row features \(f_a\), define
+\[
+H_a=\mathbb E[f_a(G)(GG^\top-I_r)].
+\]
+Then
+\[
+\boxed{
+\Delta_{ab}=\frac12\operatorname{tr}(H_aH_b).
+}
+\tag{48}
+\]
+
+---
+
+## Proposition 8 — Sharp bounds and exact zero criterion in the fresh-input model
+
+**PROVED.** In Theorem 7,
+\[
+\boxed{
+0\le\Delta\le V_{\mathrm{iid}},
+\qquad
+\Delta=0\iff H=0.
+}
+\tag{49}
+\]
+Thus
+\[
+V_{\mathrm{iid}}
+\le V_{\mathrm{total}}
+\le2V_{\mathrm{iid}}.
+\]
+
+### Proof
+
+Define
+\[
+q_H(G)=\frac12(G^\top HG-\operatorname{tr}H).
+\]
+Gaussian fourth moments give
+\[
+\mathbb Eq_H^2
+=\mathbb E[(f(G)-\mu)q_H(G)]
+=\frac12\operatorname{tr}(H^2)=\Delta.
+\]
+Consequently
+\[
+\mathbb E(f(G)-\mu-q_H(G))^2=V_{\mathrm{iid}}-\Delta\ge0.
+\]
+Also \(\operatorname{tr}(H^2)=0\) exactly when \(H=0\). ∎
+
+So the correction is precisely the variance of the **degree-two Gaussian Hermite projection** of the row feature. The bound in (49) is specific to this fresh Gaussian-input model; Proposition 1 shows that general reuse can produce negative corrections.
+
+For a useful calibration, \(\phi(z)=\psi(z)=z\) gives
+\[
+V_{\mathrm{iid}}=\Delta=1+\rho^2.
+\]
+At \(\rho=0\), this agrees with the linear result stipulated in the question.
+
+---
+
+# 5. Which readouts can be certified safe from the graph?
+
+## Rule A — A fresh centered terminal reader
+
+**PROVED.** Suppose
+\[
+P_i=v_iA_i,
+\]
+where the \(v_i\) are independent, centered, unit-variance variables, independent of the entire ancestor graph of \(A\). Then
+\[
+\operatorname{Cov}(P_i,P_j)=0\quad(i\ne j)
+\]
+exactly.
+
+Indeed, conditional on \(A\),
+\[
+\mathbb E[P_iP_j\mid A]=A_iA_j\mathbb Ev_i\,\mathbb Ev_j=0.
+\]
+For a Gaussian reader, your stipulated fresh-reader theorem gives
+\[
+\frac1{\sqrt d}\sum_i v_iA_i
+\Rightarrow N(0,\mathbb E[(Z^A)^2]).
+\]
+
+This rule permits arbitrary upstream reuse and transposes. A provenance check verifies freshness.
+
+---
+
+## Rule B — A fresh forward matrix with deterministic input Gram
+
+**PROVED.** Suppose \(W\) is independent of all its input vectors, and
+\[
+P_i=h((Wg_1)_i,\ldots,(Wg_k)_i).
+\]
+If the Gram matrix
+\[
+Q_d=\left(\frac1d g_a^\top g_b\right)_{a,b}
+\]
+is deterministic, then the rows are iid unconditionally. Hence \(\Delta=0\) exactly.
+
+The reason is that their conditional iid Gaussian row law depends on the inputs only through \(Q_d\), which is nonrandom.
+
+A graph can certify this for deterministic inputs or for input constructions with a certified exact Gram identity. Merely knowing \(Q_d\to Q\) is insufficient.
+
+---
+
+## Rule C — A fresh forward matrix and an odd total row feature
+
+**PROVED.** Under the same freshness condition, suppose
+\[
+h(-z)=-h(z).
+\]
+Then, for every realized input Gram,
+\[
+\mathbb E[P_i\mid g_1,\ldots,g_k]=0.
+\]
+Conditional row independence gives exact zero between-row covariances.
+
+If \(Q_d\to Q\) in probability, pseudo-Lipschitz growth gives the conditional CLT:
+\[
+\frac1{\sqrt d}\sum_iP_i
+\Rightarrow N\!\left(0,\mathbb E[h(N(0,Q))^2]\right).
+\]
+
+For a product readout, **one odd map and one even map** certify this rule. This is a simple parity analysis over a primitive library.
+
+Freshness is essential. For example,
+\[
+g=W^\top e,\qquad P=Wg
+\]
+has an odd local output map, but
+\[
+F_d=\frac{\|W^\top e\|^2-d}{\sqrt d}\Rightarrow N(0,2),
+\]
+whereas its particle variance is \(1\), so \(\Delta=1\).
+
+---
+
+## Rule D — Exact second-Hermite cancellation for the Gaussian-input block
+
+**PROVED.** In Theorem 7,
+\[
+\Delta=0
+\iff
+\mathbb E[(X^2-1)f]
+=\mathbb E[(Y^2-1)f]
+=\mathbb E[XYf]=0.
+\tag{50}
+\]
+
+For independent inputs this becomes
+\[
+\phi_2\psi_0=0,\qquad
+\phi_0\psi_2=0,\qquad
+\phi_1\psi_1=0.
+\]
+For example, two centered even maps satisfy these conditions.
+
+These cancellations can be certified by primitive metadata or exact symbolic Gaussian integration. They are stronger than a topology-only rule.
+
+---
+
+## Proposition 9 — Exact decision for rational polynomial programs
+
+**PROVED.** For a fixed moment-free program with rational polynomial maps and standard Gaussian initialization, whether \(\Delta=0\) is decidable from its fully annotated graph.
+
+One procedure uses Corollary 5. Another is direct finite Wick expansion:
+
+1. Expand the fixed polynomial computation into indexed monomial types.
+2. Enumerate Gaussian pairings.
+3. Each pairing identifies indices; each remaining free index contributes a factor \(d\).
+4. The normalizations contribute powers of \(d^{-1/2}\); surviving Gaussian matrix pairings make the resulting exponents integral.
+
+Therefore both \(\operatorname{Var}(F_d)\) and \(\operatorname{Var}(P_1)\) are finite Laurent polynomials in \(d\) with rational coefficients. Corollary 5 guarantees their limits exist. The correction is the difference of their constant coefficients, whose equality to zero is decidable.
+
+This is a finite algorithm, although direct Wick enumeration can be expensive. The derivative-program construction provides a more structured implementation.
+
+---
+
+## Why a complete topology-only rule is impossible
+
+**PROVED.** Use the same two-forward-read graph with independent Gaussian inputs. With
+\[
+\phi(z)=z,\qquad\psi(z)=z,
+\]
+formula (36) gives \(\Delta=1\). With
+\[
+\phi(z)=z^3-3z,\qquad\psi(z)=z,
+\]
+it gives \(\Delta=0\).
+
+Thus matrix-sharing topology alone cannot classify safety; function-level information matters.
+
+There is a stronger limitation if arbitrary computable primitives are allowed. For a Turing machine \(M\), define the uniformly computable real
+\[
+c_M=
+\begin{cases}
+2^{-T},&M\text{ first halts at step }T,\\
+0,&M\text{ never halts}.
+\end{cases}
+\]
+Use \(\phi_M(z)=c_M\sin z\), \(\psi(z)=\sin z\). Then
+\[
+\Delta=c_M^2e^{-2}.
+\]
+A complete algorithm deciding \(\Delta=0\) for this unrestricted primitive representation would decide nonhalting. This does not obstruct exact decision for a restricted polynomial library.
+
+---
+
+# 6. What the calculator can now certify
+
+The general implementation supported by the proofs is:
+
+1. **Build reverse adjoints of the unnormalized row sum.**
+2. **Couple every primitive Gaussian seed**, including input vectors, at correlation \(\theta\).
+3. **Evaluate the augmented TP coordinate law.**
+4. **Compute (11), including every pair of original uses of each matrix.** Opposite orientations use the swapped factors in (7).
+5. **Integrate \(q\)** using the certified bounds (23), or exact polynomial integration (26).
+6. Return
+   \[
+   V_{\mathrm{iid}},\qquad
+   \Delta=\Omega-V_{\mathrm{iid}},\qquad
+   \Omega,
+   \]
+   together with the applicable derivative and moment certificate.
+
+As a direct check on transpose handling, Proposition 1 gives
+\[
+\partial_{G_{kl}}F_d=\frac2d(w_k-w_l),
+\]
+so
+\[
+Q_d(\theta)=\frac8d\sum_iw_i^\theta w_i
+\longrightarrow16\theta.
+\]
+The formula therefore returns
+\[
+\Omega=\int_0^116\theta\,d\theta=8,
+\qquad \Delta=8-16=-8,
+\]
+as required.
+
+Two boundaries should remain explicit.
+
+First, the identification of the particle variance with the diagonal stochastic variance used exchangeable initialization. For nonexchangeable deterministic input arrays, use
+\[
+V_{\mathrm{diag}}
+=\lim_d\frac1d\sum_i\operatorname{Cov}(P_i)
+\]
+in place of an unqualified variance of the empirical coordinate mixture. Deterministic coordinate heterogeneity is not stochastic variance.
+
+Second, **I have not proved that every arbitrary pseudo-Lipschitz, moment-free program automatically satisfies the derivative-admissibility and integrability conditions.** Those conditions are fully proved above for polynomial programs and for \(C^1\) globally Lipschitz core programs. The fresh correlated-Gaussian block is fully solved even without differentiability. For the remaining general class, ordinary first-order TP convergence alone does not close the gap; the calculator should retain a certificate requirement rather than silently infer a Gaussian fluctuation law.
