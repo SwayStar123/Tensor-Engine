@@ -938,7 +938,8 @@ uses in any order, nonlinearities of earlier G-vars and (NETSOR⊤+) earlier mom
 scalars. ∪_d TP4's pseudo-Lipschitz degree d = ∪_p `Limits.PseudoLipschitz _ _ p`. a.s. results hold under every
 coupling of the widths (`as_coupling`). The limit is a PL map of a standard Gaussian with Ż coefficients
 c*_tk = E[ξ_t res_k] (Stein form `netsor_moment_zdot_stein`; Yang's form `netsor_yang_zdot` needs nonzero
-opposite-class pivots).
+opposite-class pivots). It is Yang's Z of TP4 Def 7.3 / Rem F.2 at every program, zero pivots included
+(`netsor_zdot_identification`).
 
 ### Statements
 
@@ -986,13 +987,13 @@ opposite-class pivots).
 | TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
 | TP2 NETSOR⊤ (BP-like) | `netsor_general_master_as`; `netsor_transpose_master_theorem` (2) | no BP-like hypothesis needed, but the limit carries Ż: "c* = 0 ⇒ Gaussian" only for FwdThenBwd, "BP-like ⇒ c* = 0" not stated (G2); readouts are input G-vars with covariance (G1); PL (G5); σ = 0 allowed (stronger) | 9a#2 typo | PARTIAL: G1, G2, G5 |
 | TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above + G2; simplified ⁺ tests any vectors with parameters (G1); rank hypothesis bridge (G4) | typos | PARTIAL: G1, G2, G4, G5, G9 |
-| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱 by encoding (G1); Z = Yang's at zero pivots (G3) | — | PARTIAL: G1, G3, G5 |
-| TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5); Z identification (G3) | — | PARTIAL: G3, G5, G6 |
-| TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n under `DegMomentFree` (stronger) but only for inputs of zero-pivot uses; any y, y^i (G4); stated in Yang's Z (G3) | — | PARTIAL: G3, G4 |
-| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1); G3 | — | PARTIAL: G1, G3, G4, G5 |
-| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8); G3 | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G3, G5, G7, G8 |
-| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars (G1, G7); Def 7.3 / Rem F.2 at zero pivots (G3) | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G3, G7, G8 |
-| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class; PC form (G5); a.s. (G9); Z with moments (G3) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G5, G9 |
+| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱 by encoding (G1); Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: G1, G5 |
+| TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5) | — | PARTIAL: G5, G6 |
+| TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n under `DegMomentFree` (stronger) but only for inputs of zero-pivot uses; any y, y^i (G4); Yang's Z by `netsor_zdot_identification` | — | PARTIAL: G4 |
+| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1) | — | PARTIAL: G1, G4, G5 |
+| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8) | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G5, G7, G8 |
+| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars (G1, G7); Def 7.3 / Rem F.2: `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G7, G8 |
+| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class; PC form (G5); a.s. (G9); Yang's Z with moments at real ratios (G3) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G5, G9 |
 | TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
 
 ### Gaps, in dependency order
@@ -1004,8 +1005,10 @@ opposite-class pivots).
   necessity example uses θ = e^-n).
 - **G2 (L, after G1)** "BP-like ⇒ every c*_tk = 0", so the limit is N(μ, Σ) of `eqn:extendedMuSigma`: a joint sign flip
   of the readouts and every coordinate odd in them, invariant through the Cholesky / Ż recursion (0⁻¹ = 0 included).
-- **G3 (L)** Lean's Ż = Def 7.3 / Rem F.2's at zero opposite-class pivots (pseudoinverse form); moment-free square case
-  from `cdc_zdot_identification`.
+- **G3 (L)** Square programs COVERED (`netsor_zdot_identification`, moments and zero pivots allowed): Ẑ has Yang's
+  covariance; Ż_k is the combination of earlier opposite-class inputs with E[x̃^t Ż_k] = E[Ẑ_t x̃^k], equal to Rem
+  F.2's C⁺b and to Σ_t E[∂_tΦ] x̃^t for every differentiable PL unwinding Φ. No counterexample at a zero pivot. Open:
+  VarDim with moments at real ratios (ρ in Ż; `cdc_zdot_identification` is moment-free).
 - **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's
   `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling.
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
@@ -1110,6 +1113,9 @@ conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
+- [x] Lean's limit is Yang's Z (TP4 Def 7.3 / Rem F.2) at every NETSOR⊤+ program, zero pivots included: Ẑ covariance,
+  adjunction E[x̃^t Ż_k] = E[Ẑ_t x̃^k], every solution of C a = b (so C⁺b), every unwinding's E[∂Φ]
+  (`netsor_zdot_identification`; Gram-Schmidt across a class, `Programs.gs_bilin0_cross`)
 - [x] Task 40, NETSOR⊤+ without rank stability (`claims/no_rank.py`, `Proofs/Programs/NoRank/`): for jointly
   pseudo-Lipschitz φ, ψ (products g·g′ included) every degree converges iff the executed G-vars have bounded moments of
   every order (`MomBdd`), and then every moment and every average over G-vars and inputs converges

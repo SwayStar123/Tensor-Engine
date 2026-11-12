@@ -49,6 +49,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_TANH_LOGISTIC,
                                   NETSOR_MOMENT_MASTER_THEOREM, NETSOR_MOMENT_ZDOT_STEIN, NETSOR_LATER_USE_PIVOT,
                                   NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
+                                  NETSOR_ZDOT_IDENTIFICATION,
                                   NETSOR_GENERAL_SPECIAL_CASES, NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_RESAMPLE_LAW, NETSOR_REUSE_LIMIT_KERNEL,
                                   NETSOR_REUSE_MASTER_THEOREM, NETSOR_TRANSPOSE_MASTER_THEOREM, NETSOR_RANK_STABILITY,
                                   NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
@@ -786,7 +787,8 @@ def _stats_w3(g, lib):
 def test_moment_claims_statements():
     for claim in (NETSOR_MOMENT_MASTER_THEOREM, NETSOR_FIRST_USE_PIVOT, NETSOR_MLP_SGD_STEP_LIMIT,
                   NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_TANH_LOGISTIC,
-                  NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT):
+                  NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
+                  NETSOR_ZDOT_IDENTIFICATION):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     ident = NETSOR_MOMENT_MASTER_THEOREM.lean_identity
     assert "Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ" in ident and "∀ b ≤ K" in ident
@@ -831,6 +833,10 @@ def test_moment_claims_statements():
     # Yang form: dual directions, back substitution, the pointwise identity, covariance and derivative forms
     ident_y = NETSOR_YANG_ZDOT.lean_identity
     assert "Programs.GenX.yangW" in ident_y and "fderiv ℝ (Programs.GenX.resStar" in ident_y
+    # identification with Yang's Z: no pivot hypothesis; Ẑ covariance, span, adjunction, normal equations, unwinding
+    ident_z = NETSOR_ZDOT_IDENTIFICATION.lean_identity
+    assert "cholK" not in ident_z and "≠ 0" not in ident_z and "Programs.GenX.zHat" in ident_z
+    assert "fderiv ℝ Φ" in ident_z and "Programs.GenX.gramG" in ident_z
     # the T-step program is T executed steps; the executed outputs converge
     ex_t = NETSOR_MLP_T_STEPS_EXECUTED.lean_identity
     assert "Programs.GenX.tState act dact dl η T Ws t" in ex_t and "Filter.Tendsto" in ex_t
@@ -978,6 +984,40 @@ def test_yang_form_numeric():
         assert abs(deriv - a[j]) < 6e-3, (j, deriv, a[j])
     assert abs(a[2] - 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2 + z[3]))) < 5e-3
     assert abs(a[3]) < 5e-3
+
+
+def test_zdot_identification_numeric():
+    """netsor_zdot_identification at a ZERO pivot: W forward twice on the same input (g1 = W tanh(g0), g2 = W tanh(g0):
+    L*_22 = 0), then transposed on x~^3 = m_2 (g1 + 2 g2) with the moment m_2 = E g1². Yang (Rem F.2): C_tt' =
+    E x~^t x~^t' is singular, a = C⁺b with b_t = E[Ẑ_t x~^3]; the unwinding x~^3 = m_2 (Ẑ_1 + 2 Ẑ_2) gives
+    a = (m_2, 2 m_2), another solution of C a = b. The Lean limit row (`_limit_m`) gives Z_3 - Ẑ_3 = Σ_t a_t x~^t at every sampled row
+    for both, and the adjunction E[x~^t Ż_3] = E[Ẑ_t x~^3], t = 1, 2."""
+    mat, tr, sig = (0, 1, 1, 1), (False, False, False, True), (1.0, 1.0, 1.0, 1.0)
+
+    def inputs(g, m, k, n, lib):
+        if k in (1, 2):
+            return np.tanh(g[0])
+        if k == 3:
+            return m[2] * (g[1] + 2 * g[2])
+        return np.ones(n)
+    prog = (mat, tr, sig, inputs, lambda g, m, b, lib: g[1] ** 2 if b == 2 else None)
+    samples = 400_000
+    c, L, z, m = _limit_m(prog, samples=samples, seed=0)
+    xi = np.random.default_rng(0).standard_normal((len(mat), samples))       # the rows `_limit_m` drew
+    assert L[2, 2] == 0.0 and L[1, 1] > 0.5                                  # the zero pivot of the repeated use
+    cl = [_cls_g(mat, tr, s) for s in range(len(mat))]
+    zhat = {j: sum(L[j, s] * xi[s] for s in range(j + 1) if cl[s] == cl[j]) for j in range(len(mat))}
+    zdot = z[3] - zhat[3]
+    x = {t: sig[t] * inputs(z, m, t, samples, np) for t in (1, 2, 3)}
+    gram = np.array([[np.mean(x[a] * x[b]) for b in (1, 2)] for a in (1, 2)])
+    b = np.array([np.mean(zhat[t] * x[3]) for t in (1, 2)])
+    assert abs(np.linalg.det(gram)) < 1e-12 * np.abs(gram).max() ** 2      # singular C
+    for t, bt in zip((1, 2), b):                                             # adjunction
+        assert abs(np.mean(x[t] * zdot) - bt) < 5e-3, (t, np.mean(x[t] * zdot), bt)
+    for a in (np.linalg.pinv(gram) @ b, np.array([m[2], 2 * m[2]])):         # Rem F.2 and the unwinding
+        assert np.allclose(gram @ a, b, atol=1e-2)
+        assert np.max(np.abs(zdot - (a[0] * x[1] + a[1] * x[2]))) < 3e-2
+    assert np.mean(zdot ** 2) > 0.3                                          # Ż is not trivially 0
 
 
 # ----- T SGD steps of the MLP (`netsor_mlp_t_steps`): U, W and v trained, one training input -------------------

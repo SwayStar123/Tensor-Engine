@@ -21,6 +21,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
                                  "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",
+                                 "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                                  "TensorEngine.Proofs.Programs.Training.Defs",
                                  "TensorEngine.Proofs.Programs.Transpose.Defs")
@@ -878,6 +879,54 @@ NETSOR_YANG_ZDOT = Claim(
 """,
 )
 
+NETSOR_ZDOT_IDENTIFICATION = Claim(
+    name="netsor_zdot_identification",
+    used_by=("reading the limit of `netsor_moment_master_theorem` / `netsor_general_master_theorem` as Yang's Z of TP4 "
+             "Def 7.3 / Remark F.2 at every program, zero pivots included (gap G3 of docs/formalization.md); "
+             "`netsor_yang_zdot` is the nonzero-pivot special case"),
+    statement=("Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot "
+               "hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar` (moments θ̊ = E ψ), "
+               "Ẑ_j = `zHat` = Σ_(s in j's class) L_js ξ_s, L = `cholK K K`. (1) ZHat: Cov(Ẑ_i, Ẑ_j) = [same class] "
+               "E x̃^i x̃^j (Ẑ linear in ξ, so Gaussian, independent across classes). For each k, Ż_k = Z_k − Ẑ_k: (2) "
+               "is a fixed combination of the x̃^t, t < k of the opposite class; (3) E[x̃^t Ż_k] = E[Ẑ_t x̃^k]; (4) "
+               "every a solving C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k = Σ a_t x̃^t at every row; "
+               "by (2), (3) b ∈ range C, so Rem F.2's a = C⁺b is one; (5) for every unwinding x̃^k = Φ(Ẑ_<k), Φ "
+               "differentiable pseudo-Lipschitz, Ż_k = Σ_t E[∂_t Φ] x̃^t (eqn:Zdot, σ_W² folded into x̃). Proof: "
+               "Gram-Schmidt across a class for a PSD form (`Programs.gs_bilin0_cross`), `zG_decomp`, Stein."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → ∀ K : ℕ,
+  (∀ i j : ℕ, i < K → j < K →
+    ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
+      = if Programs.cls mat tr i = Programs.cls mat tr j then
+          Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j else 0) ∧
+  ∀ k (hk : k < K),
+    (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then b t * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+    (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+      ∫ ξ, Programs.GenX.xStar mat tr σ φ ψ K t ξ
+          * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+            - Programs.GenX.zHat mat tr σ φ ψ K k ξ) ∂(Programs.stdPi K)
+        = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi K)) ∧
+    (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+        ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
+            a t' * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) t t' else 0)
+          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ φ ψ K k ξ
+              ∂(Programs.stdPi K)) →
+      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then a t * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+    (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
+      (∀ ξ, Programs.GenX.xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
+      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
+                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0)
+""",
+)
+
 NETSOR_MLP_SGD_STEP_LIMIT = Claim(
     name="netsor_mlp_sgd_step_limit",
     used_by=("validation (tests/test_claims_programs.py): one μP SGD step of an MLP with an n x n hidden matrix at "
@@ -1663,7 +1712,7 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_FIRST_USE_PIVOT,
                              NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_SGD_STEP_EXECUTED,
                              NETSOR_MLP_TANH_LOGISTIC, NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_YANG_ZDOT,
-                             NETSOR_MLP_T_STEPS_EXECUTED,
+                             NETSOR_ZDOT_IDENTIFICATION, NETSOR_MLP_T_STEPS_EXECUTED,
     TRAINING_STEP_EXACT, TRAINING_STEP_MUP_LIMIT, TRAINING_STEP_NTK_CONTRAST,
     TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_ADAM_FEATURE_POSITIVITY,
     TRAINING_BATCH_SGD_LIMIT,
@@ -1781,7 +1830,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.rsA_flip", "Programs.Training.adam_cumulative_moving_event_iff_flat_left",
     "Programs.Training.flatEdge_relu_flip", "Programs.Training.relu_adam_moving_event_counterexample_beta2_zero",
     "Programs.Training.relu_adam_moving_event_iff_fails_beta2_zero",
-    "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
+    "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.gs_bilin0_cross", "Programs.pivot_zero_of_span",
+    "Programs.dir_mem_span",
     "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
     "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",
     "Programs.GenX.exact_of_momentFree", "Programs.GenX.rankStableG_of_momentFree", "Programs.gvarsT_eq_genX",

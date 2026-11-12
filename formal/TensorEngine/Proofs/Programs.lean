@@ -27,7 +27,8 @@
    `MlpTanh` (tanh with the logistic or squared loss discharges every hypothesis; the executed output converges),
    `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
    in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
-   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MlpTExec` (the T-step program is T executed SGD steps));
+   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MZdotDefs` / `MZdotId`
+   (Lean's limit is Yang's Z at every program, zero pivots included), `MlpTExec` (the T-step program is T executed SGD steps));
    `Degenerate/` (round 3: no nondegeneracy hypotheses: `Defs` (`empPivot`, `RankStableG`, `MomentFree`), `Chol`
    (continuity of `cholRec` with zero pivots), `Cvp` (convergence of the parameters and the NETSOR⊤+ master theorem
    under rank stability), `GS` (Gram-Schmidt for a positive semidefinite form, zero pivots allowed), `Exact` /
@@ -46,6 +47,7 @@ import TensorEngine.Proofs.Programs.Degenerate.Transpose
 import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
+import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep
@@ -186,6 +188,9 @@ theorem netsor_yang_zdot_identity_holds : netsor_yang_zdot_identity := by
     fun ξ => Programs.GenX.yang_form hφ hK hpiv ξ,
     fun j hj hjc => Programs.GenX.yangA_eq_cov hφ hpiv hj hjc,
     fun hφd j hj hjc => Programs.GenX.yangA_eq_deriv hφ hφd hpiv hj hjc⟩
+
+theorem netsor_zdot_identification_identity_holds : netsor_zdot_identification_identity :=
+  fun mat tr σ φ ψ hφ K => Programs.GenX.zdot_identification mat tr σ ψ hφ K
 
 theorem netsor_mlp_t_steps_executed_identity_holds : netsor_mlp_t_steps_executed_identity := by
   intro act dact dl η T
