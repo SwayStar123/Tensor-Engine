@@ -7,8 +7,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import (_SUPPLIED, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided, Decision, Irreducible,
-                                       NotMaximal, Rung, Stated, supplied)
+from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided,
+                                       Decision, Irreducible, NotMaximal, Rung, Stated, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.norm import RMS_NORM_OUTPUT
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
@@ -165,7 +165,7 @@ def _stub_check(monkeypatch, target, result):
     """A `validate` function checking ``target`` that returns ``result``."""
     def stub_check(executed):
         return result
-    stub_check.checks = (target.name,)
+    monkeypatch.setitem(CHECKS, "stub_check", (target.name,))
     monkeypatch.setattr(validate, "stub_check", stub_check, raising=False)
 
 
@@ -224,6 +224,20 @@ def test_a_check_run_subclass_carrying_the_token_is_refused(monkeypatch):
 
     with pytest.raises(ValueError, match="not built by"):
         reach.assess(moved, moved_rules, MODEL, {target.name: Sub("stub_check", MODEL, CONFIRMED)})
+
+
+def test_a_rule_level_decision_is_counted_once():
+    """An obligation a rule decided at its use (`Rule.decided`: the decay coherence `decay_tangent_momentum` proves for
+    heavy-ball SGD on a scale-invariant weight) is counted as a record, once over every rule set naming it."""
+    from tests.test_weight_decay import _norm_without_eps
+    from tensor_engine import SGD
+    d = derive_for(_norm_without_eps(0.0), SGD)
+    rules = parameterize(d, SGD)
+    (record,) = rules["W_in"].decided
+    data = reach.assess(d, [rules, rules], "grid:m", {})
+    assert [o for o in data["decided"] if o["name"] == record.name] == [
+        {"name": record.name, "outcome": Decision.DERIVED.value, "reason": record.reason}]
+    assert record.name not in data["stated"]
 
 
 def test_one_evidence_kind_per_assumption():

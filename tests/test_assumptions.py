@@ -157,13 +157,91 @@ def _inventory_stateds():
     return list(dict.fromkeys(found))
 
 
-def test_stated_evidence_of_every_held_and_exercised_assumption_validates():
-    from tensor_engine.primitives.norm import Norm
+def _expected_rung(s: Stated) -> Rung:
+    """The rung ``s``'s evidence earns, read off its fields: each referenced claim registered and declaring the
+    discharge, a check a `validate` function that lists it."""
+    from tensor_engine.claims import CLAIMS
+    if s.references:
+        assert all(name in CLAIMS and s.name in CLAIMS[name].discharges for name in s.references), s.name
+        return Rung.REFERENCED
+    if s.check:
+        from tensor_engine import validate
+        assert s.name in getattr(validate, s.check).checks, s.name
+        return Rung.CHECKABLE
+    return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
 
+
+def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
+    """Each inventory statement's rung is the one its evidence gives (the held-only "bounded radial share" among them).
+    A per-use proof is no rung but a derived record at the use, under its guard: `schedule`'s Adam clock bound
+    (`adam_clock_bound`, its statement absent there) and the decay coherence on a scale-invariant weight
+    (`decay_tangent_momentum`, decided-only); the stated forms, and the representable second moment, stay stated."""
+    from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, MOVING_BETA_STEP_BOUND,
+                                           REPRESENTABLE_SECOND_MOMENT, Decision)
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.sde import schedule
     stateds = _inventory_stateds()
-    assert set(Norm.assumes) <= set(stateds)        # held by a class only ("bounded radial share")
-    for s in stateds:
-        assert s.rung in Rung, s.name
+    assert set(Norm.assumes) <= set(stateds)
+    scheduled = schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95), eps=1e-8)
+    rungs = {s: s.rung for s in stateds + list(scheduled.assumes)}
+    assert all(rung is _expected_rung(s) for s, rung in rungs.items())
+    assert {rungs[s] for s in (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, MOVING_BETA_STEP_BOUND,
+                               REPRESENTABLE_SECOND_MOMENT)} == {Rung.STATED}
+    assert MOVING_BETA_STEP_BOUND not in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT in scheduled.assumes
+    assert [(o.name, o.outcome) for o in scheduled.decided] == [(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED)]
+
+
+def test_the_check_registry_is_validate_s_checks():
+    """`assumptions.CHECKS`, which `Stated.rung` reads without torch, names exactly the `validate` functions declaring
+    ``checks``, each with its own."""
+    import inspect
+
+    from tensor_engine import validate
+    from tensor_engine.assumptions import CHECKS
+    declared = {name: f.checks for name, f in vars(validate).items() if inspect.isfunction(f) and hasattr(f, "checks")}
+    assert declared == CHECKS
+
+
+def test_every_stated_rung_reads_without_torch():
+    """`Stated.rung` validates its evidence with torch unavailable: every module-level `Stated` of a module that
+    imports without torch reads the rung it reads with torch, and `schedule` decides the Adam clock bound at its use.
+    A module that fails to import must fail on torch alone."""
+    import importlib
+    import json
+    import subprocess
+    import sys
+
+    code = """
+import importlib, json, pkgutil, sys
+sys.modules["torch"] = None
+import tensor_engine
+from tensor_engine.assumptions import Stated
+read, blocked = [], []
+for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.", onerror=lambda name: blocked.append([name, str(sys.exc_info()[1])])):
+    try:
+        module = importlib.import_module(info.name)
+    except ImportError as error:
+        blocked.append([info.name, str(error)])
+        continue
+    read += [[info.name, attr, value.rung.value] for attr, value in vars(module).items() if isinstance(value, Stated)]
+from tensor_engine.calculus import Elementwise
+from tensor_engine.exponents import Mono
+from tensor_engine.sde import TrainingScale, schedule
+scheduled = [o.outcome.value for o in schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95),
+                                               eps=1e-8).decided if o.name == "moving-beta step bound"]
+assert sys.modules["torch"] is None
+print(json.dumps({"read": read, "blocked": blocked, "scheduled": scheduled}))
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert out.returncode == 0, out.stderr
+    result = json.loads(out.stdout)
+    assert all("torch" in error for _, error in result["blocked"]), result["blocked"]
+    assert result["read"] and result["scheduled"] == ["derived"]
+    for module, attr, rung in result["read"]:
+        assert getattr(importlib.import_module(module), attr).rung.value == rung, (module, attr)
+    assert ["tensor_engine.assumptions", "DECAY_EQUILIBRIUM_TANGENT", "stated"] in result["read"]
 
 
 def test_no_held_assumption_carries_an_irreducible_mark():

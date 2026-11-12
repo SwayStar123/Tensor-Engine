@@ -18,7 +18,6 @@ from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
 
-FROZEN_BY_NORM = (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 
 
 def _norm(kind: str, eps: float):
@@ -264,12 +263,13 @@ def _gated(eps: float) -> Graph:
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_a_gate_before_a_norm_is_unstepped(optimizer):
     """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0, the eps term otherwise, which the
-    norm's eps dominance neglects: the derivation does not step the gate at either eps, and the limit holds it at its
-    init while the normaliser's input keeps its gradient."""
+    norm's eps dominance neglects (stated only when there is an eps): the derivation does not step the gate at either
+    eps, and the limit holds it at its init while the normaliser's input keeps its gradient."""
     tokens, targets = _tokens()
     for eps in (0.0, 1e-12):
         d = derive_for(_gated(eps), optimizer)
-        assert d.unstepped == {"gate": FROZEN_BY_NORM}
+        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
+                               + ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE) if eps else ())}
         trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
         assert [u["gate__0"] for u in trace.updates] == [None] * 3

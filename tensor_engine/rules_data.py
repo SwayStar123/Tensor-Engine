@@ -408,6 +408,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                       "denominator": rule.exposure.constant.denominator}},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
+            "decided": [_decided(item) for item in rule.decided],
             "premises": [_stated(item) for item in rule.product_kept],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -580,6 +581,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
+                            decided=tuple(_load_decided(item, f"{name}.decided[{i}]")
+                                          for i, item in enumerate(parameter["decided"])),
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
