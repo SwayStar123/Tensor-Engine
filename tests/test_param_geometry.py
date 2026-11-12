@@ -84,10 +84,11 @@ HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambd
          "linear": (lambda g, h: g.linear(h, g.dim("m", width=1, base_size=32), "W"), "W")}
 
 
-@pytest.mark.parametrize("head", ["gain", "norm",
-                                  pytest.param("linear", marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-                                      "Linear declares full support without reading structural zeros of its input "
-                                      "(docs/todo.md, gradient support)")))])
+LINEAR_HOLE = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "Linear declares full support without reading structural zeros of its input (docs/todo.md, gradient support)"))
+
+
+@pytest.mark.parametrize("head", ["gain", "norm", pytest.param("linear", marks=LINEAR_HOLE)])
 def test_structural_zeros_leave_no_full_gradient_support(head):
     """Behind a concat with a zero part, the executed backward reaches the parameter's cat coordinates only through the
     16 tanh entries: its support is not full, and no whole-tensor dense law may be read."""
