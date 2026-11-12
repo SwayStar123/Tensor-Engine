@@ -984,8 +984,8 @@ p ∈ [1,∞). In either setup, if the initial scalars are all Õ(n^-1/2) then c
 | TP1 NETSOR | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL φ, ψ vs controlled (G5); inputs only by an unstated encoding (G1) | 9a#7: the 𝖠-term bound is not summable, so the a.s. proof slips; the statement stands for PL (Lean's own proof) | PARTIAL |
 | TP1 NETSOR⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. weaker (zero-pivot uses only, `RankStableI SummableRate`) or none (degree 1, `StableLipAt`); missing: external Θ, input C-vars (G1); JointPL / StableLipAt ⊂ parameter-controlled (G5) | — | PARTIAL |
 | TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge (paper: none); a.s. only commensurate (G9); PL (G5) | 9a#11 (extension unproved) | PARTIAL |
-| TP2 NETSOR⊤ (BP-like) | `netsor_general_master_as`, `netsor_transpose_master_theorem` | no BP-like hypothesis, but the limit carries Ż: BP-like ⇒ c* = 0 ⇒ N(μ, Σ) is proved only for FwdThenBwd (G2); PL vs poly. bounded (G5) | — | PARTIAL |
-| TP2 NETSOR⊤⁺, VarDim forms | as TP1 NETSOR⁺ / VarDim | as above + G2 | typos only | PARTIAL |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`) | stronger: O(n⁻²), any coupling, σ per use, forward inputs only even in v (paper: independent of v); weaker: PL vs poly. bounded (G5); zero-mean inputs by encoding (G1) | `defn:BPlike` read literally ("fixing all other G-vars") excludes its own backprop remark and admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ²E v² ≠ 0 (numerics: 0.98, Σ says 0); read semantically (as functions of the inputs), as `BPLike` does | PARTIAL (COVERED for PL) |
+| TP2 NETSOR⊤⁺, VarDim forms | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions | typos only | PARTIAL |
 | TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs poly. bounded (G5); 𝒱 by encoding (G1) | — | PARTIAL (COVERED for PL) |
 | TP3 modes (L¹, distribution) | none for square programs (Lʳ only VarDim) | G6 | — | OPEN |
 | TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n (stronger), but only for the inputs of zero-pivot uses; any y, y^i and ker K = ker K̊ missing (G4) | — | PARTIAL |
@@ -1002,7 +1002,9 @@ Effort: **L** = Lean engineering on existing machinery; **H** = hard, a gpt-6-pr
   (a.s. or in probability, width-dependent), external parameters Θ in φ and ψ, A3(1) continuous parameter-only
   moments. First: state the encoding theorem (initial vectors = G-vars of fresh matrices on a constant input), then
   add initial scalars to `GenX` as moments with a prescribed limit.
-- **G2 (L)** TP2's Gaussian limit: BP-like ⇒ every c*_tk = 0 ⇒ the limit is N(μ, Σ) with `eqn:extendedMuSigma`.
+- **G2 (L) DONE** `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (sign symmetry of the readouts,
+  `thetaStarG_cfree`) ⇒ the limit is `mv (limStage (cls mat tr))` ξ = N(0, Σ) with `eqn:extendedMuSigma`
+  (`zG_cfree`, `limit_kernel_free`), zero pivots included. Open: NETSOR⊤⁺ and VarDim BP-like forms.
 - **G3 (L)** Def 7.3 / Rem F.2: Lean's Ż equals Yang's at zero opposite-class pivots (pseudoinverse form).
 - **G4 (L)** Rank and zero stability for any vectors (ker K = ker K̊), NETSOR⊤ and rank-stable NETSOR⊤⁺.
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled

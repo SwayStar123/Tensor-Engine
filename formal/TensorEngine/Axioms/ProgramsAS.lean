@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms as_rate_ideals_identity_holds
 #print axioms as_coupling_identity_holds
 #print axioms netsor_general_master_as_identity_holds
+#print axioms netsor_bplike_master_as_identity_holds
 #print axioms netsor_moment_master_rate_identity_holds
 #print axioms netsor_moment_master_stable_as_identity_holds
 #print axioms netsor_rank_stability_rate_identity_holds

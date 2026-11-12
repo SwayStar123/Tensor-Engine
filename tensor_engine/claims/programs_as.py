@@ -23,6 +23,7 @@ AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
                                  "TensorEngine.Proofs.NetLaw.Transport",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.Programs.General.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
@@ -220,6 +221,41 @@ NETSOR_GENERAL_MASTER_AS = Claim(
     ({_coupling("M")}
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
         (nhds ({_GEN_LIM})))
+""",
+)
+
+_BP_L = "Programs.limStage (Programs.cls mat tr) σ φ K"
+_BP_LIM = f"∫ ξ, ψ (Programs.mv ({_BP_L}) ξ) ∂(Programs.stdPi K)"
+
+NETSOR_BPLIKE_MASTER_AS = Claim(
+    name="netsor_bplike_master_as",
+    used_by=("the gradient-independence assumption behind the engine's backward rules at init, now for every "
+             "BP-like program (TP2's NETSOR⊤ master theorem): `netsor_general_master_as` with its Ż terms shown to "
+             "vanish; previously only the FwdThenBwd class (`netsor_transpose_master_theorem` (2))"),
+    statement=("TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k "
+               "pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs.BPLike` with readout "
+               "matrices rd (`defn:BPlike`: negating the odd G-vars, readouts and transposed uses, negates each "
+               "transposed use's input and fixes each forward use's input; readout matrices only forward). Then "
+               "(1) every Ż coefficient c* of the limit is 0, by the sign symmetry of the readouts; (2) the limit "
+               "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
+               "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
+               "`eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to "
+               "E ψ(Z). Not covered: nonzero input means, polynomially bounded φ, ψ (G1, G5)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
+  ∀ (K : ℕ), Programs.BPLike mat tr φ rd K →
+    (∀ s t, Programs.pg (Programs.thetaStarG mat tr σ φ K K) 2 s t = 0) ∧
+    (∀ a b : Fin K, ∫ ξ, Programs.mv ({_BP_L}) ξ a * Programs.mv ({_BP_L}) ξ b ∂(Programs.stdPi K)
+      = if Programs.cls mat tr a = Programs.cls mat tr b then Programs.limGram σ φ ({_BP_L}) a b else 0) ∧
+    ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
+      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+        Programs.matsLaw M n {{Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n - {_BP_LIM}|}}
+          ≤ C / (n : ENNReal) ^ 2) ∧
+      ({_coupling("M")}
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
+          (nhds ({_BP_LIM})))
 """,
 )
 
@@ -639,7 +675,8 @@ BLOCK_MASTER_RATE = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
+CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_BPLIKE_MASTER_AS,
+                             NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,

@@ -30,6 +30,9 @@ theorem as_coupling_identity_holds : as_coupling_identity :=
 theorem netsor_general_master_as_identity_holds : netsor_general_master_as_identity :=
   ProgramsAS.netsor_general_master_as
 
+theorem netsor_bplike_master_as_identity_holds : netsor_bplike_master_as_identity :=
+  ProgramsAS.netsor_bplike_master_as
+
 theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_identity :=
   ProgramsAS.netsor_moment_master_rate
 
