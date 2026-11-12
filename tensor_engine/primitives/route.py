@@ -575,7 +575,7 @@ class Route(Primitive):
         def hadamard(a: Uses, b: Uses) -> Uses:
             return Uses(a.within * b.within, a.across_matrix * b.across_matrix)
         mapped = {name: mapped_uses(ranking, f.correlation) for name, f in law.factors.items() if f.ms > 0}
-        weights, v_uses = law.factors[WEIGHTS], sc.uses_of(values)
+        weights, v_uses = law.factors[VALUES_FACTOR], sc.uses_of(values)
         d = sc.ctx.numel(op.output.dims)
 
         def path(g, name: str, chain: dict):
@@ -591,14 +591,14 @@ class Route(Primitive):
                            Routed(None, None, chain))
 
         def backward(g):
-            r = factor_stat(weights, mapped[WEIGHTS], g.positions)
+            r = factor_stat(weights, mapped[VALUES_FACTOR], g.positions)
             dv = replace(product_stat(sc, g, r), member=Routed(over, (r.kurt, r.abs / r.rms), selected=law.exposure))
             chain: dict = {}
             chain.update({cop.output.name: path(g, cop.inputs[0].name, chain) for cop in law.chain})
             return path(g, op.inputs[0].name, chain), dv
         out = law.out
         return StepRule(backward, abs_mean=values.rms * out.abs, kurt=out.kurt, rms=values.rms * math.sqrt(out.ms),
-                        uses=hadamard(v_uses, mapped[WEIGHTS]))
+                        uses=hadamard(v_uses, mapped[VALUES_FACTOR]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
@@ -674,7 +674,7 @@ class Route(Primitive):
 # `routed_law`'s draw: positions, and the grid of ranking-tensor correlations its factors' correlations are read on
 DRAW_POSITIONS, DRAW_SEED = 1 << 14, 0
 CORRELATIONS = np.linspace(-1.0, 1.0, 21)
-WEIGHTS = "weights"                         # `RoutedLaw.factors`' key of the values' factor r = c w_e 1[e in S]
+VALUES_FACTOR = "weights"                   # `RoutedLaw.factors`' key of the values' factor r = c w_e 1[e in S]
 
 
 @dataclass(frozen=True)
@@ -694,7 +694,7 @@ class Factor:
 class RoutedLaw:
     """A route's first step at init on its draw (`ROUTED_DRAW`): ``exposure`` the fraction of (member, position) pairs
     selected; ``out`` the routed sum's moments per unit RMS of the values (its correlation unused); ``factors``: the
-    values' factor (`WEIGHTS`) and, by tensor name, the derivative of the routed sum (per unit value and output
+    values' factor (`VALUES_FACTOR`) and, by tensor name, the derivative of the routed sum (per unit value and output
     gradient) at the scores and every tensor of the path back to ``ranking`` (`rules.ranking_tensor`), whose ops
     ``chain`` lists from the scores back."""
     exposure: float
@@ -762,7 +762,7 @@ def routed_law(op: Op, sc) -> RoutedLaw:
         out = torch_ops.route(x, values, k, op.attrs["normalize"], scale, index=index)
         out.sum().backward()
         grads = {name: v.grad.detach().reshape(DRAW_POSITIONS, n) for name, v in tensors.items()}
-        grads[WEIGHTS] = values.grad.detach().reshape(DRAW_POSITIONS, n)
+        grads[VALUES_FACTOR] = values.grad.detach().reshape(DRAW_POSITIONS, n)
         mask = torch.zeros(DRAW_POSITIONS, 1, n, dtype=torch.float64).scatter_(-1, index, 1.0)
         return out.detach().reshape(-1).numpy(), {name: g.numpy() for name, g in grads.items()}, mask.numpy()
     out, factors, mask = run(ranking)

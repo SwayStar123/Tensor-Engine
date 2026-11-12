@@ -18,7 +18,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives import route as route_module
 from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
-from tensor_engine.primitives.route import MOE_BASE, ROUTED_DRAW, WEIGHTS, moe_block
+from tensor_engine.primitives.route import MOE_BASE, ROUTED_DRAW, VALUES_FACTOR, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -152,8 +152,8 @@ def test_the_gain_gate_catches_expert_uses_read_as_every_position(monkeypatch):
     """Mutant: each expert used at all batch x seq positions with its selected weights' law (the factor's mean square
     over its selected positions only): the experts' gains rise by sqrt(N / k)."""
     def everywhere(law):
-        f = law.factors[WEIGHTS]
-        return replace(law, factors={**law.factors, WEIGHTS: replace(f, ms=f.ms / law.exposure)})
+        f = law.factors[VALUES_FACTOR]
+        return replace(law, factors={**law.factors, VALUES_FACTOR: replace(f, ms=f.ms / law.exposure)})
     drawn_laws(monkeypatch, everywhere)
     with pytest.raises(AssertionError, match="expert_(up|down)"):
         assert_moe(predicted("adam", "2/8 normalised"), measured("adam", "2/8 normalised"), "adam")
@@ -301,7 +301,7 @@ def test_a_sum_of_routed_paths_keeps_its_member_factor():
 
 def factor_moments(law):
     """The draw's values' factor r: (kurtosis, E|r| / sqrt(E r^2))."""
-    f = law.factors[WEIGHTS]
+    f = law.factors[VALUES_FACTOR]
     return f.kurt, f.abs / math.sqrt(f.ms)
 
 
