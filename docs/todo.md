@@ -126,14 +126,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
   hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
   `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
-- **Absorptions no primitive declares.** lerp of equal operands ignores its weight; attend over values equal at every
-  key ignores its weights (break-it round 4, z measured still). The desiderata decision rests on `absorption` knowing
-  every exact invariance, and each break-it round found more, so non-lazy tensors and nondegenerate reads are never
-  recorded derived: stated with every member named. `tests/test_desiderata.py`
-  `test_an_undeclared_absorption_keeps_non_laziness_stated`.
-- **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
-  absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
-  constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.
+- **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
+  RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
+  over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:
+  `tests/test_desiderata.py` `test_an_undeclared_absorption_keeps_non_laziness_stated`, `_one_entry`.
+- **Buffer regressions are not null-calibrated.** `tests/test_depth_tied.py`'s buffered-sum slope tests use 1-4 seeds
+  and fixed 0.1 / 0.4 allowances at depths 16-256 (review pr169_s1): use the calibrated slope machinery (`validate.gate`)
+  or derive finite-sample bounds with power against the competing exponent.
 - **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
   removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
   `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
