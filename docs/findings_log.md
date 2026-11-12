@@ -105,6 +105,34 @@ projection fills the zero rows with a floor r²/n (LayerNorm (1 + r²)/n): kept 
 executed (review), with it 0.95-0.98 at widths 64-256. Rope pairs straddling the slice mix by position: refused.
 `concat.predict` reads feature parts unweighted although `concat_forward` is size-weighted (todo).
 
+## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
+
+y[h,m] = Σ_i W[m,i] x[h,i] with one W along h: Cov(y[h1,m], y[h2,m]) = σ² E⟨x_h1, x_h2⟩, so a sum over h is coherent
+where x correlates along h. Master framed W over (h, m) and read it CLT (+½ instead of +1, executed: copies, a relu's
+shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where `provenance.correlated_along(x, h)`.
+Break-it, executed, still open (`tests/test_lineage.py` holds the fixed cases):
+- under-stated on master and branch: `contract` over an axis both operands copy along (−1 vs −½: Contract reads parity
+  only); an rms norm over a fixed head of copies (`coupled("scaled")` hides the repetition); a random bias broadcast
+  along a prefix axis (no copy piece);
+- over-stated by the branch (master right): a prefix axis only part of which correlates (the copy axis is decided for
+  the whole axis); expand copies along h1 making W a copy along h2 (expand is a spread piece); a copy times an
+  independent centred factor; relu means that cancel exactly (`zero_mean`'s parity heuristic);
+- a sum over a copy axis and W's own axis together is C√B: the binary verdict reads +2 (master +1, truth 1.5).
+
+## 2026-11-12 — KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)
+
+Task 133. Kimi Delta Attention's decay passes a fixed rank (f_down: width → r, f_up: r → heads·dk): the engine derives
+the readout and input rules for them (init n^-1 / 1), equal to the same graph's head and embedding, not #174's cut
+reading (n^-1/2, which applies to a reader past a frozen bottleneck). Against the TP limit the cut's f_down saturates the
+decay at step 1 (h's change is built through f_down^T); the engine's rules agree on every forward row. Under Adam the
+limit's delta rows of f_down, f_up and the decay sit n^-1/2 below the engine's at steps 1–3: their init gradients are
+n^-1/2 below the trained ones that set ε, so the first steps are ε-damped and stay so (the LoRA class; SGD reports it
+as `peak_sized_step`). ε at the init-time order agrees on every row (`tests/test_delta_mixers_gate.py`); stated (`eps-damped onset`).
+At finite width with small ε that trap measures only −0.08 / −0.13; the decay chain's measured −0.3 to −0.4 at widths
+16–64 (−0.15 at 64–256) is a finite-size miss of unidentified cause (`test_delta_mixers.py`).
+Gated DeltaNet's per-head gate is hidden-class and agrees with the limit.
+At fixed sequence both mixers pass module conformance and coord along width at the release levels; the ~0.4 shortfall
+along a sequence tied to width does not reach that demo beyond the decay chain's finite-size miss above.
 ## 2026-11-12 — Gaussian attention moments need a head bound; finite-window gates remain uncalibrated
 
 P36's Gaussian comparison E o²/E v² ≍ m + λP requires lambda <= s_0 and head_dim > 32 s_0 eventually

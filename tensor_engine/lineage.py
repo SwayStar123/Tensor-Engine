@@ -5,7 +5,8 @@ The sources are `provenance`'s (graph inputs and random matrices, named by their
 by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
-piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation); a spread
+piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation; the same
+entry along an axis it copies, `Piece.axes`: one weight applied along an axis of its input); a spread
 piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
 """
@@ -34,15 +35,23 @@ class Piece:
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
                                 # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
+    axes: tuple | None = None   # an own piece's tensor axis per frame axis (None: pinned to its one-entry image); the
+                                # tensor axes it names none of are copies (one entry read at all their coordinates);
+                                # None: frame axis k is tensor axis k
 
 
 def whole(dims) -> tuple:
     return (WHOLE,) * len(dims)
 
 
-def source(name: str, dims, via: frozenset | None = None) -> dict:
-    """The lineage of a source's output: each entry reads itself."""
-    return {name: frozenset({Piece(Frame(tuple(dims)), whole(dims), whole(dims), True, via)})}
+def source(name: str, dims, via: frozenset | None = None, along: tuple | None = None) -> dict:
+    """The lineage of a source's output: each entry reads itself. ``along``: the output axes the source's entries are
+    laid out on (None: all), the others copies of them."""
+    dims = tuple(dims)
+    along = tuple(range(len(dims))) if along is None else tuple(along)
+    frame = tuple(dims[k] for k in along)
+    axes = None if len(along) == len(dims) else along
+    return {name: frozenset({Piece(Frame(frame), whole(dims), whole(frame), True, via, axes=axes)})}
 
 
 def merged(lineages) -> dict:
@@ -55,8 +64,9 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(replace(p, region=whole(dims), own=False, coupled=p.coupled if p.coupled == "centred"
-                                    else None) for p in pieces) for name, pieces in lineage.items()}
+    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, coupled=p.coupled
+                                    if p.coupled == "centred" else None) for p in pieces)
+            for name, pieces in lineage.items()}
 
 
 def normed(lineage: dict, dims) -> dict:
@@ -95,14 +105,24 @@ def onto(lineage: dict, dims, out_dims) -> dict:
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
-    entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is spread."""
+    entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with copy axes
+    keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
+    regrouped alike); any other piece is spread."""
+    kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    moved = tuple(range(kept, len(before)))
+
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
-        if (p.own and p.region == whole(before) and p.image[1:] == whole(before[1:])
+        if (p.own and p.axes is None and p.region == whole(before) and p.image[1:] == whole(before[1:])
                 and p.frame.dims[1:] == tuple(before[1:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
             return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after))
-        return replace(p, region=whole(after), own=False)
+        if (p.own and p.axes is not None and moved and p.axes[-len(moved):] == moved and p.region == whole(before)
+                and p.image == whole(p.frame.dims)):
+            frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
+            return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
+                           axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
+        return replace(p, region=whole(after), own=False, axes=None)
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
@@ -123,10 +143,10 @@ def _cut(p: Piece, kept: dict) -> Piece | None:
         lo, hi = max(r0, k0), min(r1, k1)
         if lo >= hi:
             return None
-        if p.own:
-            i0, i1 = image[axis]
+        if p.own and (f := _frame_axis(p, axis)) is not None:
+            i0, i1 = image[f]
             slope = (i1 - i0) / (r1 - r0)
-            image[axis] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
+            image[f] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
         region[axis] = ((lo - k0) / (k1 - k0), (hi - k0) / (k1 - k0))
     return replace(p, region=tuple(region), image=tuple(image))
 
@@ -150,8 +170,10 @@ def meet(p: Piece, q: Piece) -> bool:
         return False
     if p.frame != q.frame:
         return True
+    if not all(max(a0, b0) < min(a1, b1) for (a0, a1), (b0, b1) in zip(p.image, q.image)):
+        return False
     if not p.own and not q.own:
-        return all(max(a0, b0) < min(a1, b1) for (a0, a1), (b0, b1) in zip(p.image, q.image))
+        return True
     if not p.own:
         p, q = q, p
     return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
@@ -159,9 +181,9 @@ def meet(p: Piece, q: Piece) -> bool:
 
 def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
-    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`) or a centred one
-    spanning more than one of them, or two pieces whose regions meet off the axis reading overlapping entries (an own
-    piece alone reads distinct entries along it)."""
+    entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`), a centred one
+    or an own one copied along the axis spanning more than one of them, or two pieces whose regions meet off the axis
+    reading overlapping entries (an own piece alone reads distinct entries along an axis it reads its frame along)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
@@ -172,20 +194,41 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
                        if k != axis)
         return off_axis and max(a0, b0) < min(a1, b1) and (
             p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
+
+    def shared(p):
+        copy = p.own and _frame_axis(p, axis) is None
+        return (not p.own and p.coupled != "scaled" or p.coupled == "centred" or copy) and spans(p)
     return sorted(name for name, pieces in lineage.items()
-                  if any((not p.own and p.coupled != "scaled" or p.coupled == "centred") and spans(p) for p in pieces)
-                  or any(overlap(p, q) for p, q in combinations(pieces, 2)))
+                  if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
     """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry; own
-    pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's)."""
-    def line(piece):
-        (r0, r1), (i0, i1) = piece.region[axis], piece.image[axis]
-        slope = (i1 - i0) / (r1 - r0)
-        return slope, i0 - r0 * slope
-    slope, offset = line(p)
+    pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's). Taken
+    to meet where p copies along it or the two read it along different frame axes."""
+    f = _frame_axis(p, axis)
+    if f is None:
+        return True
+    slope, offset = _line(p, axis)
     if not q.own:
-        j0, j1 = q.image[axis]
+        j0, j1 = q.image[f]
         return max(lo, (j0 - offset) / slope) < min(hi, (j1 - offset) / slope)
-    return line(q) == (slope, offset)
+    return _frame_axis(q, axis) != f or _line(q, axis) == (slope, offset)
+
+
+def _read(p: Piece) -> tuple:
+    """An own piece's tensor axis per frame axis (`Piece.axes`)."""
+    return tuple(range(len(p.image))) if p.axes is None else p.axes
+
+
+def _frame_axis(p: Piece, axis: int) -> int | None:
+    """The frame axis an own piece reads along tensor ``axis`` (None: a copy axis)."""
+    read = _read(p)
+    return read.index(axis) if axis in read else None
+
+
+def _line(piece: Piece, axis: int) -> tuple:
+    """An own piece's map along tensor ``axis`` from the tensor's coordinate to its frame's: (slope, offset)."""
+    (r0, r1), (i0, i1) = piece.region[axis], piece.image[_frame_axis(piece, axis)]
+    slope = (i1 - i0) / (r1 - r0)
+    return slope, i0 - r0 * slope

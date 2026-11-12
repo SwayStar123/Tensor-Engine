@@ -339,12 +339,19 @@ class Linear(Primitive):
         # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
         # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
         # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
-        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
+        # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
+        # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
+        # (`provenance.correlated_along`) and read as distinct ones (uncorrelated, though dependent) where they do not
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
+        carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
+                      or not provenance.correlated_along(op.inputs[0], carried[k], sweep.out))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
-        read = [lineage.source(p.name, op.output.dims, via)]
+        read = [lineage.source(p.name, op.output.dims, via, along)]
         if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:

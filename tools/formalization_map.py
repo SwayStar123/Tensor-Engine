@@ -433,6 +433,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
+    "per-channel decay energy": ("conditional modelling approximation — a per-channel decay's init energy is read "
+                                 "at the channels' pooled E[alpha^2], not computed for unequal or persistent channel "
+                                 "laws (P54)"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
@@ -560,6 +563,10 @@ ASSUMPTION_DISPOSITIONS = {
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue)",
+    "eps-damped onset": "conditional modelling assumption — stated where a damped step's gradient at the run's other "
+                        "gradient scale (any row slice's) is below the gradient its eps is sized at: the derived "
+                        "update is reached only where the gradient grows back, which is not derived (a closed loop of "
+                        "damped steps never reaches it at a fixed step)",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
@@ -580,6 +587,9 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
+                                 "memory sum always holds; its attainment (the sum read aligned) is certified only "
+                                 "under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "

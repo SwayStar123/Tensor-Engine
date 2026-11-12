@@ -618,6 +618,16 @@ INIT_SIZED_STEP = Stated(
     "readings rest on a premise: `provenance.gradient_premises`), the same lr over-steps the derived update by their "
     "ratio once training grows the gradient: the rules hold only before then")
 
+EPS_DAMPED_ONSET = Stated(
+    "eps-damped onset",
+    "a damped step's eps is sized at its gradient at the derivation's gradient scale; where its gradient at the run's "
+    "other scale (a fused parameter's: any row slice's) is below that on some ray, exactly zero, or not read (that "
+    "evaluation refused or not settled), the step is eps-damped there by their ratio. Training-sized: the first steps "
+    "reach the derived update only once the gradient grows to the trained scale, which the engine does not derive (a "
+    "closed loop of damped steps stays damped at every fixed step in the Tensor Programs limit: KDA's fixed-rank decay "
+    "gate, tests/test_delta_mixers_gate.py). Init-sized (`GradientScale.INIT`): every step once training shrinks the "
+    "gradient")
+
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
