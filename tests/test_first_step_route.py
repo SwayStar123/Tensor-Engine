@@ -81,6 +81,19 @@ def test_routed_gains_match_the_executed_first_step(optimizer, variant):
 
 
 @functools.cache
+def measured_long(variant):
+    return measure(moe(variant), ADAM, base(variant), seeds=24, batch=32, block=SEED_BLOCK + 5)
+
+
+@pytest.mark.parametrize("variant", ["2/8 normalised", "1/32 unnormalised"])
+def test_low_exposure_excess_grows_with_the_batch(variant):
+    """At 256 positions the k / N = 1 / 32 experts and router over-read further (+40% / +45%: a token-read router keeps
+    a member's uses on its few tokens, which the kept-use count misses): pinned as gaps, while 2 / 8 holds."""
+    sc = predict(moe(variant), ADAM, base(variant), {}, 32, SEQ)
+    assert_moe(sc, measured_long(variant), "adam", variant)
+
+
+@functools.cache
 def softmax_router():
     """`moe_block` with a softmax router over the experts (its backward spreads off the selection: the logits' gradient
     is dense), SwiGLU experts and a shared expert."""
