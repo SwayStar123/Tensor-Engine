@@ -14,7 +14,6 @@ import TensorEngine.Proofs.StepConstants.Fourth
 import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.StepConstants.Quintic
 import TensorEngine.Proofs.StepConstants.Softmax
-import TensorEngine.Proofs.StepConstants.Wishart
 
 open MeasureTheory ProbabilityTheory
 
