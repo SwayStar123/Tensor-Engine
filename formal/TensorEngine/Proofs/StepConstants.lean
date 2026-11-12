@@ -57,9 +57,14 @@ theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_
   exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hmean hvar k
 
 theorem sink_softmax_backward_second_moment_identity_holds : sink_softmax_backward_second_moment_identity := by
-  intro Ω _ _ n s b σ dP hL2 horth _hmean hvar
-  exact StepConstants.weighted_backward_moment (fun k => Real.exp (s k) / (∑ i, Real.exp (s i) + Real.exp b))
-    (Real.exp b / (∑ i, Real.exp (s i) + Real.exp b)) σ dP hL2 horth hvar
+  intro Ω _ _ T q s b σ dP hL2 horth hvar
+  obtain ⟨hrow, hsink⟩ := StepConstants.weighted_backward_moment (Ops.causalSinkRow q s b)
+    (-Ops.causalSinkWeight q s b) σ dP hL2 horth hvar
+  refine ⟨fun k => ?_, ?_⟩
+  · simp only [Ops.causalSinkBackRow_apply]
+    exact hrow k
+  · simp only [Ops.causalSinkBackSink_apply, ← neg_mul]
+    rw [hsink, neg_sq]
 
 theorem step_function_space_coherent_identity_holds : step_function_space_coherent_identity := by
   intro Ω _ _ K R n m A q J g Z hZ hind hw
