@@ -2892,7 +2892,10 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    return _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+    # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated as read
+    d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
+    return d
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -5319,7 +5322,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    own_fractions=own_fractions, write_means=write_means,
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
-                   stated=_stated(graph, assumptions, change, grown) + ctx.regimes + _tied_stated(graph, assumptions)
+                   stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
@@ -5619,8 +5622,7 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
             "stream's grown-map response is not certified" for op, reading in grown if reading is None]
 
 
-def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict],
-            grown: list[tuple[Op, tuple[Stated, ...] | None]]) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
@@ -5633,7 +5635,6 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict],
         stated.append(DEPTH_COHERENCE)
     if any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_NEAR_IDENTITY)
-        stated += [s for _, reading in grown for s in reading or ()]
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_ATTAINMENT)

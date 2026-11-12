@@ -483,7 +483,8 @@ class Transform:
     @property
     def fixed_multiple(self) -> bool:
         """Its step is a fixed (gradient-free) multiple of its inner part's, so its coefficients rest on that part's
-        rank exactly as the part's own do: a wrapper adds no counted-rank premise (`with_rank_premise`)."""
+        rank exactly as the part's own do: it adds no counted-rank premise of its own (`with_rank_premise`). The
+        shape-constant subset of `Wrapper.scalar_multiple`."""
         return False
 
     def operator_bound(self, fi: Mono, fo: Mono) -> Mono | None:
@@ -652,7 +653,10 @@ def _entails_attainment(assumptions) -> bool:
 
 def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
     """``assumptions`` plus the flat step's counted-rank premise, unless ``rank_source``
-    (the assumptions of the part whose rank the step has) already premises that rank."""
+    (the assumptions of the part whose rank the step has) already premises that rank or the step is a fixed multiple
+    of that part's (`Transform.fixed_multiple`)."""
+    if transform.fixed_multiple:
+        return assumptions
     premise = flat_rank_premise(transform.cap)
     sourced = any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source)
     if premise is None or sourced or not transform.pins_flat_rank:
@@ -769,8 +773,7 @@ class Wrapper(Transform):
 
     def assumptions_for(self, first_update):
         inner = self.inner.assumptions_for(first_update)
-        own = inner + tuple(self.own_assumptions)
-        return reduced(own if self.fixed_multiple else with_rank_premise(self, own, inner))
+        return reduced(with_rank_premise(self, inner + tuple(self.own_assumptions), inner))
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -2630,8 +2633,7 @@ class Grafted(Transform):
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
         direction = self.direction.assumptions_for(first_update)
-        own = norm + direction + shared
-        return reduced(own if self.fixed_multiple else with_rank_premise(self, own, direction))
+        return reduced(with_rank_premise(self, norm + direction + shared, direction))
 
     @property
     def structure(self):

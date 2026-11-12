@@ -117,7 +117,7 @@ class UnitRMS(Wrapper):
 
     @property
     def fixed_multiple(self) -> bool:
-        return self.by == "shape"             # gamma / rho at the matrix's shape, not read off the step
+        return self.by == "shape" and self._shape_fixed    # gamma / rho a function of the shape alone
 
     @property
     def _shape_fixed(self) -> bool:

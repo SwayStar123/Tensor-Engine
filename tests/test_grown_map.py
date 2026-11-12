@@ -27,7 +27,7 @@ from tensor_engine.param_geometry import is_matrix, param_geometry
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAMUON, NORMUON, Clipped, PostSecondMoment, UnitRMS
+from tensor_engine.update_norms import ADAMUON, NOMINAL_SHAPE_RMS, NORMUON, Clipped, PostSecondMoment, UnitRMS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
 
 EPS = sys.float_info.epsilon
@@ -449,13 +449,15 @@ def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
                                        Clipped(Grafted(EXACT_POLAR, EXACT_POLAR), d=0.01)))
 def test_exact_square_polar_operator_bound_needs_no_rank_premise(transform):
     """The declared history-wide bound certifies the operator even when the counted full rank is false."""
-    assert transform.pins_flat_rank and with_rank_premise(transform, (), ()) == (FULL_RANK_GRADIENT,)
+    expected = () if transform.fixed_multiple else (FULL_RANK_GRADIENT,)     # a self-graft is its part's step
+    assert transform.pins_flat_rank and with_rank_premise(transform, (), ()) == expected
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators == {"W_a": (), "W_b": ()}
     assert GROWN_MAP_NEAR_IDENTITY in d.stated
-    # Operator upper bounds do not discharge coefficient/attainment conditions.
-    assert FULL_RANK_GRADIENT in d.stated
+    # The operator bound discharges only the operator reading: the coefficients keep the transform's own premises.
+    assert (FULL_RANK_GRADIENT in d.stated) == (FULL_RANK_GRADIENT in d.param_stated["W_a"]) == (
+        FULL_RANK_GRADIENT in transform.assumes)
     n = 64
     at = {"width": n, "depth": 1}
     step = _batch_one_step(optimizer, d, n, seed=n, lr=parameterize(d, optimizer)["W_a"].lr.value(at))
@@ -486,6 +488,19 @@ def test_operator_certificates_refuse_undeclared_transform_compositions(transfor
 def test_square_polar_operator_certificate_refuses_other_use_fans(wide):
     d = derive_for(_branch(wide=wide), EXACT_MUON)
     assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
+
+
+def test_a_fixed_multiple_adds_no_rank_premise_and_a_nominal_rho_keeps_it():
+    """`Transform.fixed_multiple`: a self-graft (equal norms cancel) and a shape-normalised step (rho a function of the
+    shape) add no counted-rank premise beyond their part's. A nominal rho (no full-rank RMS at the shape,
+    NOMINAL_SHAPE_RMS) is not gradient-free; a step-read or norm-pinning wrapper keeps the premise."""
+    rank = {FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT}
+    for fixed in (Grafted(EXACT_POLAR, EXACT_POLAR), UnitRMS(EXACT_POLAR, 0.2, by="shape")):
+        assert fixed.fixed_multiple and not set(fixed.assumes) & rank and not set(EXACT_POLAR.assumes) & rank
+    nominal = UnitRMS(Kronecker(), 0.2, by="shape")
+    assert not nominal.fixed_multiple and NOMINAL_SHAPE_RMS in nominal.assumes and FULL_RANK_GRADIENT in nominal.assumes
+    for pinned in (UnitRMS(EXACT_POLAR, 0.2, by="actual"), Grafted(Elementwise(), Orthogonal())):
+        assert not pinned.fixed_multiple and FULL_RANK_GRADIENT in pinned.assumes
 
 
 @pytest.mark.parametrize("step", ("normalized", "tangent"))
@@ -678,7 +693,7 @@ def test_a_graft_onto_itself_composes_as_that_transform(wrap):
     """Grafted(Q, Q) executes Q: under any wrapper it decides the rank premise as the wrapper of Q does."""
     graft, polar = wrap(Grafted(EXACT_POLAR, EXACT_POLAR)), wrap(EXACT_POLAR)
     assert graft.pins_flat_rank == polar.pins_flat_rank
-    assert with_rank_premise(graft, (), ()) == with_rank_premise(polar, (), ())
+    assert graft.assumes == polar.assumes
     assert derive_for(_branch(), Chain(graft, "graft")).grown_operators == \
         derive_for(_branch(), Chain(polar, "polar")).grown_operators
 
@@ -689,7 +704,7 @@ def test_a_manifold_steps_retraction_is_stated_outside_its_transform():
     lr (sqrt(n) - 1) / 2. Stated, not certified."""
     optimizer = Sphere(EXACT_MUON, step="raw")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT in d.stated
+    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated     # certified, as `param_stated`
     assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
     assert DECAYED_UPDATE_OPERATOR not in d.stated                                    # the radius replaces decay
     n, lr = 256, 1e-6
