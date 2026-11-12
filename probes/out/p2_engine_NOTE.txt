@@ -1,0 +1,1 @@
+Engine-arm coord reading (DeepSeek, registered design): trace+derive 67.1s, predicted 0.0s, held_reading 1.3s, then crossover_reach('width') ran >= 2h00 CPU-bound (single core, 3.9 GB RSS) without returning; the process was lost at a worker restart, no result. Not re-run.
