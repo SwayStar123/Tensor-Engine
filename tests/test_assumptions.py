@@ -1,5 +1,6 @@
 """Typed assumptions: strings are coerced to enums / fractions, unknown values raise, and every coerced field
 equals and serialises as the string it replaces."""
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -8,7 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, Rung, Stated
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung,
+                                        Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -126,18 +128,34 @@ def test_propagation_shares_default_to_the_whole_change_built():
         Assumptions(propagation="independent")
 
 
-def _inventory_stateds():
-    """Every `Stated` held by a module constant, and those the small grid derivations and their rules state."""
+def _held(value):
+    """The `Stated`s ``value`` holds: itself, or the members of a tuple of them."""
+    return [value] if isinstance(value, Stated) else \
+        [v for v in value if isinstance(v, Stated)] if isinstance(value, tuple) else []
+
+
+def _held_stateds():
+    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple)."""
     import importlib
+    import inspect
     import pkgutil
 
     import tensor_engine
+    modules = [importlib.import_module(info.name) for info in pkgutil.walk_packages(tensor_engine.__path__,
+                                                                                     "tensor_engine.")]
+    found = [s for module in modules for value in vars(module).values() for s in _held(value)]
+    found += [s for module in modules for cls in vars(module).values() if inspect.isclass(cls)
+              for value in vars(cls).values() for s in _held(value)]
+    return list(dict.fromkeys(found))
+
+
+def _inventory_stateds():
+    """The held `Stated`s and the instances the small grid derivations and their rules state; a dynamic family (built
+    by a function) only where those reach it."""
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
-    found = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
-             if not info.name.startswith("tensor_engine.claims")
-             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    found = _held_stateds()
     for graph in ("mlp2_relu", "attn_plain"):
         for optimizer in OPTIMIZERS.values():
             d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
@@ -147,40 +165,55 @@ def _inventory_stateds():
 
 
 def _expected_rung(s: Stated) -> Rung:
-    """The rung ``s``'s evidence earns, read off its fields: each proving claim registered and declaring the discharge,
-    a check a `validate` function that lists it."""
+    """The rung ``s``'s evidence earns, read off its fields: each referenced claim registered and declaring the
+    discharge, a check a `validate` function that lists it."""
     from tensor_engine.claims import CLAIMS
-    if s.proved:
-        assert all(name in CLAIMS and s.name in CLAIMS[name].discharges for name in s.proved), s.name
-        return Rung.PROVED
+    if s.references:
+        assert all(name in CLAIMS and s.name in CLAIMS[name].discharges for name in s.references), s.name
+        return Rung.REFERENCED
     if s.check:
         from tensor_engine import validate
         assert s.name in getattr(validate, s.check).checks, s.name
-        return Rung.CHECKED
+        return Rung.CHECKABLE
     return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
 
 
 def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
-    """Each inventory statement's rung is the one its evidence gives, and the inventory holds both a proved and a
-    stated one (the proved decay coherence on a scale-invariant weight, the Adam clock bound as `schedule` discharges
-    it), so the comparison is not vacuous."""
+    """Each inventory statement's rung is the one its evidence gives (the held-only "bounded radial share" among them).
+    A per-use proof is no rung but a derived record at the use, under its guard: `schedule`'s Adam clock bound
+    (`adam_clock_bound`, its statement absent there) and the decay coherence on a scale-invariant weight
+    (`decay_tangent_momentum`, decided-only); the stated forms, and the representable second moment, stay stated."""
     from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, MOVING_BETA_STEP_BOUND,
-                                           REPRESENTABLE_SECOND_MOMENT)
+                                           REPRESENTABLE_SECOND_MOMENT, Decision)
     from tensor_engine.calculus import Elementwise
+    from tensor_engine.primitives.norm import Norm
     from tensor_engine.sde import schedule
-    discharged = schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95), eps=1e-8).assumes
-    stateds = _inventory_stateds() + list(discharged)
-    rungs = {s: s.rung for s in stateds}
+    stateds = _inventory_stateds()
+    assert set(Norm.assumes) <= set(stateds)
+    scheduled = schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95), eps=1e-8)
+    rungs = {s: s.rung for s in stateds + list(scheduled.assumes)}
     assert all(rung is _expected_rung(s) for s, rung in rungs.items())
-    assert rungs[DECAY_EQUILIBRIUM_TANGENT] is Rung.PROVED and rungs[DECAY_EQUILIBRIUM] is Rung.STATED
-    assert rungs[MOVING_BETA_STEP_BOUND] is Rung.STATED and rungs[REPRESENTABLE_SECOND_MOMENT] is Rung.STATED
-    assert [rungs[s] for s in discharged if s.name == MOVING_BETA_STEP_BOUND.name] == [Rung.PROVED]
+    assert {rungs[s] for s in (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, MOVING_BETA_STEP_BOUND,
+                               REPRESENTABLE_SECOND_MOMENT)} == {Rung.STATED}
+    assert MOVING_BETA_STEP_BOUND not in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT in scheduled.assumes
+    assert [(o.name, o.outcome) for o in scheduled.decided] == [(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED)]
+
+
+def test_the_check_registry_is_validate_s_checks():
+    """`assumptions.CHECKS`, which `Stated.rung` reads without torch, names exactly the `validate` functions declaring
+    ``checks``, each with its own."""
+    import inspect
+
+    from tensor_engine import validate
+    from tensor_engine.assumptions import CHECKS
+    declared = {name: f.checks for name, f in vars(validate).items() if inspect.isfunction(f) and hasattr(f, "checks")}
+    assert declared == CHECKS
 
 
 def test_every_stated_rung_reads_without_torch():
-    """`Stated.rung` validates proof evidence with torch unavailable: every module-level `Stated` of a module that
-    imports without torch reads the rung it reads with torch, as does `schedule`'s discharged Adam clock bound. A
-    module that fails to import must fail on torch alone."""
+    """`Stated.rung` validates its evidence with torch unavailable: every module-level `Stated` of a module that
+    imports without torch reads the rung it reads with torch, and `schedule` decides the Adam clock bound at its use.
+    A module that fails to import must fail on torch alone."""
     import importlib
     import json
     import subprocess
@@ -202,8 +235,8 @@ for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.", oner
 from tensor_engine.calculus import Elementwise
 from tensor_engine.exponents import Mono
 from tensor_engine.sde import TrainingScale, schedule
-scheduled = [s.rung.value for s in schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95),
-                                            eps=1e-8).assumes if s.name == "moving-beta step bound"]
+scheduled = [o.outcome.value for o in schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95),
+                                               eps=1e-8).decided if o.name == "moving-beta step bound"]
 assert sys.modules["torch"] is None
 print(json.dumps({"read": read, "blocked": blocked, "scheduled": scheduled}))
 """
@@ -212,16 +245,46 @@ print(json.dumps({"read": read, "blocked": blocked, "scheduled": scheduled}))
     assert out.returncode == 0, out.stderr
     result = json.loads(out.stdout)
     assert all("torch" in error for _, error in result["blocked"]), result["blocked"]
-    assert result["read"] and result["scheduled"] == ["proved"]
+    assert result["read"] and result["scheduled"] == ["derived"]
     for module, attr, rung in result["read"]:
         assert getattr(importlib.import_module(module), attr).rung.value == rung, (module, attr)
-    assert ["tensor_engine.assumptions", "DECAY_EQUILIBRIUM_TANGENT", "proved"] in result["read"]
+    assert ["tensor_engine.assumptions", "DECAY_EQUILIBRIUM_TANGENT", "stated"] in result["read"]
 
 
-@pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
-def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
-    with pytest.raises(ValueError, match="irreducible"):
-        Stated("s", "statement", irreducible="a fact about the data", **evidence)
+def test_no_held_assumption_carries_an_irreducible_mark():
+    held = _held_stateds()
+    assert held
+    assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
+
+
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
+def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
+    marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
+    with pytest.raises(ValueError, match="one kind of evidence"):
+        replace(marked, **evidence)
+
+
+def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models():
+    from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw, Rung
+
+    laws, independence = DataLaw.from_counts(tokens=(3, 1), targets=(3, 1)).statements()
+    assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
+    assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
+    default, _ = DataLaw().statements()
+    assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared
+
+
+def test_a_target_law_filled_in_from_the_token_counts_is_not_declared():
+    from tensor_engine.assumptions import DataLaw, Rung
+    law = DataLaw.from_counts(tokens=(3, 1))
+    assert law.targets == law.tokens                    # filled in, not given
+    assert law.statements()[0].rung is not Rung.IRREDUCIBLE
+
+
+def test_negative_control_an_undeclared_target_law_is_stated():
+    from tensor_engine.assumptions import DataLaw, Rung
+    assert DataLaw(tokens=(0.75, 0.25)).statements()[0].rung is Rung.STATED
+    assert DataLaw.from_counts(tokens=(3, 1), targets=(1, 1)).statements()[0].rung is Rung.IRREDUCIBLE
 
 
 FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"

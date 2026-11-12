@@ -324,6 +324,11 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
     return memo[key][1]
 
 
+def cached(kind: tuple, graph: Graph, compute):
+    """``compute()`` once per ``kind``, graph and enclosing `memoized`'s zero set (outside one: every time)."""
+    return _cached(kind, graph, None, lambda _: compute())
+
+
 def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: `derive`'s,
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
@@ -965,30 +970,50 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
-    """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
-    whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
-    gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). A
-    parameter's own gradient reading (`rules.param_activation`) must read only regimes its op's `Primitive.stated`
-    gives the parameter (raises otherwise)."""
+# a probe scale for an input: a rule whose result changes with it reads that input's scale (`_gradient_flow`)
+_PROBE = Mono.of(width=1)
+
+
+def _gradient_flow(graph: Graph, assumptions, scales: dict):
+    """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on) for each input the
+    gradient reaches; per trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests
+    on; per op, the inputs whose forward scale its backward and its own gradient reading read; the tensors the loss's
+    gradient reaches; per tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen
+    parameters cut it; a repeated block is upstream of its own stream. A parameter's own gradient reading must read only
+    regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
     from . import primitives, rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
-    flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
+    flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
+        factor = ONE if op.has_factor else None
+        unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
-            grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
+            grads = rules.backward(op, unit, ONE, p, factor, assumptions)
         flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
-        if op.param is not None and op.param.trainable:
+        trained = op.param is not None and op.param.trainable
+        if trained:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
-                rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
+                activation = rules.param_activation(op, unit, assumptions)
+            own[op] = tuple(dict.fromkeys(r for _, r in regimes))
             stated = primitives.of(op).stated(op, assumptions)
             unstated = [r.name for _, r in regimes if r not in stated]
             if unstated:
                 raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
                                    f"which its {op.kind}'s stated lacks")
+        backward, param = set(), set()
+        for i in range(len(op.inputs)):
+            xs = unit[:i] + [_PROBE] + unit[i + 1:]
+            with claims_used(), regimes_read(len(op.inputs)):
+                if rules.backward(op, xs, ONE, p, factor, assumptions) != grads:
+                    backward.add(i)
+            if trained:
+                with claims_used(), regimes_read(1):
+                    if rules.param_activation(op, xs, assumptions) != activation:
+                        param.add(i)
+        reads[op] = (frozenset(backward), frozenset(param))
     repeated = blocks(graph).values()
     live, todo = set(), [t.name for t in graph.loss_inputs]
     while todo:                         # back from the loss along the flow; a block's output feeds its stream
@@ -1002,19 +1027,97 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     while True:                         # a block's parameters enter at its stream, to a fixed point
         upstream = {t.name: entering.get(t.name, frozenset()) for t in graph.tensors.values() if t.producer is None}
         for op in graph.ops:
-            own = {op.param.name} if op.param is not None and op.param.trainable else set()
-            upstream[op.output.name] = frozenset(own).union(entering.get(op.output.name, ()),
-                                                            *(upstream[t] for t, _ in flows[op]))
+            mine = {op.param.name} if op.param is not None and op.param.trainable else set()
+            upstream[op.output.name] = frozenset(mine).union(entering.get(op.output.name, ()),
+                                                             *(upstream[t] for t, _ in flows[op]))
         reached = {block.stream.name: upstream[block.output.name] for block in repeated}
         if reached == entering:
             break
         entering = reached
+    return flows, own, reads, live, upstream
+
+
+def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+    """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
+    whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
+    gradient's flow (`_gradient_flow`)."""
+    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales)
     out: dict[str, tuple[Stated, ...]] = {}
     for op in (op for op in graph.ops if op.output.name in live):
         for t, regimes in flows[op]:
             for name in sorted(upstream[t]) if regimes else ():
                 out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes))
     return out
+
+
+def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+    """Every premise each trained parameter's gradient readings rest on, wherever it is reported: the backward regimes
+    of the ops on its backward path and of its own reading; where one of those readings reads an input's forward scale,
+    the premises (`Primitive.stated`) of every op that input is computed from, and of a backward-path op its own (a
+    LayerNorm's centring premise sets the divisor its backward reads); and a backward-path op's weight's own premises
+    and its op's (the weight scale its backward reads, conservatively for every weighted op)."""
+    from . import primitives
+    from .primitives.base import SCALE
+    from .roles import blocks
+    flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales)
+    cones: dict[str, tuple[Stated, ...]] = {}
+    repeated = blocks(graph).values()
+
+    def cone(name: str) -> tuple[Stated, ...]:
+        """The premises of every op ``name``'s scale is computed from (a repeated block's stream: its block's too); an
+        input whose scale the op's output is invariant to (`Primitive.invariance`'s `SCALE`: a norm's) adds nothing."""
+        if name not in cones:
+            cones[name] = ()            # a repeated block reaches its own stream: the cycle adds nothing
+            producer = graph.tensors[name].producer
+            sources = []
+            if producer is not None:
+                kinds = primitives.of(producer).invariance(producer, frozenset(), [frozenset()] * len(producer.inputs))
+                sources = [t.name for t, kind in zip(producer.inputs, kinds) if SCALE not in kind]
+            sources += [block.output.name for block in repeated if block.stream.name == name]
+            here = primitives.of(producer).stated(producer, assumptions) if producer is not None else ()
+            cones[name] = tuple(dict.fromkeys(here + tuple(s for t in sources for s in cone(t))))
+        return cones[name]
+
+    def read(op, inputs: frozenset[int]) -> tuple[Stated, ...]:
+        return tuple(s for i in sorted(inputs) for s in cone(op.inputs[i].name))
+
+    out: dict[str, tuple[Stated, ...]] = {}
+    while True:                         # a weight's own premises reach the parameters upstream, to a fixed point
+        before = dict(out)
+        for op in (op for op in graph.ops if op.output.name in live):
+            backward, param = reads[op]
+            if op in own:               # its own reading's regimes are `own`'s
+                out[op.param.name] = tuple(dict.fromkeys(out.get(op.param.name, ()) + own[op] + read(op, param)))
+            passed = primitives.of(op).stated(op, assumptions) + read(op, backward) if backward else ()
+            if op.param is not None:    # its backward reads the weight's scale, which its own premises set
+                passed += primitives.of(op).stated(op, assumptions) + out.get(op.param.name, ())
+            for t, regimes in flows[op]:
+                for name in sorted(upstream[t]):
+                    out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes + passed))
+        if out == before:
+            return {name: stated for name, stated in out.items() if stated}
+
+
+def nonlinear_gradients(graph: Graph, assumptions, scales: dict) -> frozenset[str]:
+    """The trained parameters whose gradient passes an op through an input it is not linear in
+    (`Primitive.linear_inputs`): its derivative there reads that input's law at its value (a ReLU's live fraction at
+    an offset input), which no scale reading shows; and those whose own gradient reads the scale of an input computed
+    through such an op (a gain on a dead ReLU's output)."""
+    from . import primitives
+    flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales)
+    nonlinear: dict[str, bool] = {}     # tensors computed through an input some op is not linear in (ops in order)
+    for op in graph.ops:
+        linear = set(primitives.of(op).linear_inputs(op))
+        nonlinear[op.output.name] = any(i not in linear or nonlinear.get(t.name, False) for i, t in enumerate(op.inputs))
+    out: set[str] = set()
+    for op in (op for op in graph.ops if op.output.name in live):
+        linear = set(primitives.of(op).linear_inputs(op))
+        for i, t in enumerate(op.inputs):
+            if i not in linear and any(name == t.name for name, _ in flows[op]):
+                out |= upstream[t.name]
+        if op in own and any(i not in linear or nonlinear.get(op.inputs[i].name, False) for i in reads[op][1]):
+            out.add(op.param.name)
+    return frozenset(out)
 
 
 # ----- the built part of a change: how a fixed init weight acts on it (`Assumptions.propagation`) -------------------

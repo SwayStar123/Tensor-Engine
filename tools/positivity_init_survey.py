@@ -64,8 +64,8 @@ def survey(include_frontier: bool = True, selected: set[str] | None = None):
         except DerivationError as error:
             failures.append((label, str(error).splitlines()[0]))
             continue
-        if derivation.issues:
-            failures.append((label, "; ".join(derivation.issues)))
+        if derivation.unresolved:
+            failures.append((label, "; ".join(derivation.unresolved)))
             continue
         for report in reports:
             for target, rows in report.witness.items():

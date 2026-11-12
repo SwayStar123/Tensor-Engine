@@ -111,10 +111,10 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     import tensor_engine.solve as solver
     original = solver._held_stated
 
-    def noted(d):
+    def noted(graph, d):
         d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
                                                                         "injected"))
-        return original(d)
+        return original(graph, d)
 
     monkeypatch.setattr(solver, "_held_stated", noted)
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
@@ -631,10 +631,10 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     checked, rule, reason, owners = _PREMISE_CASES[origin, kind]
     original = solver._held_stated
 
-    def noted(d):
+    def noted(graph, d):
         d.joint_optimality_unchecked.append(
             Verdict(checked, None if rule is None else solver._rule_owners(d.graph, rule), reason))
-        return original(d)
+        return original(graph, d)
 
     monkeypatch.setattr(solver, "_held_stated", noted)
     traced = trace(_Kinds, lambda m: (torch.randint(0, 64, (2, 8)),), (32, 64), {"idx": "BT"},

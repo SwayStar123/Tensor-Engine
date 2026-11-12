@@ -348,8 +348,8 @@ def test_optimizer_response_requires_one_tested_value_per_update_row():
         optimizer_response_fraction([state], Identity())
 
 
-def test_sign_transform_states_gaussian_coherence_assumption_at_first_update():
-    assert Elementwise().assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+def test_sign_transform_states_gaussian_coherence_assumption():
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
 STATES, WIDTHS, MIX = 512, 3, 0.1

@@ -9,13 +9,15 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+                                       NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
                                            dropout_stack, mlp, prenorm_mlp_stack)
+
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -630,7 +632,7 @@ def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
     the gain's gradient nonzero): the frozen gain's rule then states the norm's own eps-dominance, derived from the
     norm's `Rescaling.stated`."""
 
-    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE,))):
+    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE))):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
         assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER,) + stated
 

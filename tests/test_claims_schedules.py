@@ -160,8 +160,6 @@ def test_moment_candidates_come_from_the_claim(monkeypatch):
 
 
 def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():
-    from dataclasses import replace
-
     from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
     from tensor_engine.calculus import MemoryClocks, transform_rule_data
     from tensor_engine.claims import ADAM_CLOCK_BOUND
@@ -171,9 +169,11 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     def stated(transform, **kwargs):
         return MOVING_BETA_STEP_BOUND in schedule(transform, scale, **kwargs).assumes
 
-    def proved(transform, **kwargs):
-        bound = replace(MOVING_BETA_STEP_BOUND, proved=(ADAM_CLOCK_BOUND.name,))
-        return bound in schedule(transform, scale, **kwargs).assumes
+    def proved(transform, **kwargs):        # decided at this use (`ScheduleExponents.decided`), not stated
+        found = schedule(transform, scale, **kwargs)
+        return (MOVING_BETA_STEP_BOUND not in found.assumes
+                and [(o.name, o.reason.split(":")[0]) for o in found.decided if o.name == MOVING_BETA_STEP_BOUND.name]
+                == [(MOVING_BETA_STEP_BOUND.name, ADAM_CLOCK_BOUND.name)])
 
     def clocked(first, second):
         return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens=first),
