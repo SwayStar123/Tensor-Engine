@@ -104,48 +104,52 @@ second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with 
 place of a measured κ. Registered, not run: a pair runs only once its preconditions hold.
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
-global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated
-h (q_h: h's risk term, c_a: B's global optimum). That is not 0 unless every κ_g/κ_h is equal, so a conversion that
-beats a would read "fail". The arm therefore tunes each group on both variants first, as the release does per role.
+global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated h
+(q_h: h's risk term, c_a: B's global optimum). That is not 0 unless every κ_g/κ_h is equal, so a conversion that beats a
+would read "fail". The arm therefore tunes each group on both variants first, as the release does per role.
 
 - **Per-group optima.** On A and on B, from the variant's Engine proxy optimum c* (`plan.proxy_optimum`): one coordinate
-  pass over the stepped groups in graph order, each group's lr times 2^m, m ∈ `plan.ARM_D_SCAN` (−2…2), seed 1, the
-  groups already scanned held at their fitted optima (parabola over the best point ± 1, rounded to half-octaves). This
-  gives c*_A,g and c*_B,h.
+  pass over the stepped groups in graph order, each group's lr times 2^m, m ∈ `plan.ARM_D_SCAN` (−2…2), seed 1, plus two
+  points beyond the edge where the best is an edge (as phase Px), the groups already scanned held at their fitted
+  optima. A fitted optimum is the parabola's vertex over the best point ± 1, unrounded (the release rounds to
+  half-octaves; here a, b and d0 all run at unrounded values, so rounding adds no second-order term). This gives c*_A,g
+  and c*_B,h.
 - **Inputs.** The match, κ_g and κ_h, e_h/e_g, shares and gates: `python -m experiments.demos.architecture_part`
   (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, first step at B's batch,
   sequence and betas; its stated assumptions are listed). A variant whose engine arm refuses has every κ undetermined.
   Nothing measured.
-- **α̂.** The demo trains one horizon (2²⁸ tokens), so it has none. α̂ enters only through (e_h/e_g)^(1/(α̂+1)), where
-  a matched group's ratio ≠ 1. In the registered pairs every ratio is 1 (the routed groups' k/N = 1/4 at every g), so
-  none is needed. A pair with a ratio ≠ 1 needs A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which
-  the plan does not run.
+- **α̂.** The demo trains one horizon (2²⁸ tokens), so it has none. α̂ enters only through (e_h/e_g)^(1/(α̂+1)), where a
+  matched group's ratio ≠ 1. In the registered pairs every ratio is 1 (the routed groups' k/N = 1/4 at every g), so none
+  is needed. A pair with a ratio ≠ 1 needs A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the
+  plan does not run.
 - **Conversion.** A matched group h of B (match g) gets c_B,h = c*_A,g (κ_g/κ_h) (e_h/e_g)^(1/(α̂+1)); a factorised
   match, its share of the sum, as the export states (`FACTORISED_RATE_SPLIT`).
-- **U**, each group once: the unmatched B groups, the gated ones (non-empty gates), and the matched ones with κ_g or
-  κ_h undetermined. No taring.
+- **U**, each group once: the unmatched B groups, the gated ones (non-empty gates), and the matched ones with κ_g or κ_h
+  undetermined. No taring.
 - **Runs on B** (seeds `plan.ARM_D_SEEDS`, 2–4): a = B at c*_B,h; b = B zero-shot, a matched group at c*_A,g, an
   unmatched one at c*_A; d0 = the conversion, U at its b value (S = D needs d0 and b equal on U); d1 = d0 times one
   global scalar re-tuned on B (a `plan.ARM_D_GRID`-point half-octave grid around 1 at seed 1, then seeds 2–4 at its
   best); per stepped group h, a replacement run (a but h at its b value), reg_h(b) = R − a. R = proxy val loss.
 - **Rules.** The release's: I_b = (b − a) − Σ_h reg_h(b), S = Σ_{h∈U} reg_h(b), D = d0 − a; void if |I_b| > 2 SE(I_b),
-  else pass if |D − S| ≤ 2 SE(D − S), else fail. Secondary, H = ½(b − a): substantial, inconclusive or insufficient as
-  D − H is below −2 SE, within ±2 SE, or above 2 SE. SEs pooled from the seed scatter over seeds 2–4. Reported: per
-  converted group, log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction (Theorem S under the
-  additive premise): pass. Not reported: the routed-to-shared
+  else pass if |D − S| ≤ 2 SE(D − S), else fail. Secondary, H = ½(b − a): substantial, inconclusive or insufficient
+  as D − H is below −2 SE, within ±2 SE, or above 2 SE. SEs pooled from the seed scatter over seeds 2–4. Reported: per
+  converted group, log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive
+  premise and the premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`). Not reported: the routed-to-shared
   ratio (no shared expert).
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.
-- **Preconditions** per pair: both variants' engine arms run; a matched non-gated group has κ_g ≠ κ_h, both
-  determined (else d0 = b on every group the arm converts); and a per-group lr multiplier in the run config (`RunConfig.role_lr` scales roles, not groups), which
-  is not built.
+- **Preconditions** per pair: both variants' engine arms run; a matched non-gated group has κ_g ≠ κ_h, both determined
+  (else d0 = b on every group the arm converts); and a per-group lr multiplier in the run config (`RunConfig.role_lr`
+  scales roles, not groups), which is not built. On qk_norm the init κ ratio of the query and key projections is
+  contradicted by the measured first step (findings 2026-11-12, `tests/test_demos_dryrun.py`): those groups are in U
+  until it is explained.
 - **Cost** (`architecture_part.arm_runs`, `sweep.config_gpu_hours` at the proxy config): 5 scan runs per stepped group
-  on A and B, and on B (stepped groups + 4) × 3 + 7 more. qk_norm 60 + 115 runs, 5.3 GPU-h; decay 95 + 179, 8.3;
-  granularity 65 + 123, 5.7; 19.3 GPU-h in all, 22.2 with 15% contingency, against the plan's 1551.
-- **Status** (the export at CPU sizes, `tests/test_demos_dryrun.py`): qk_norm matches every group at its exact key
-  with κ determined. decay: κ refused (first at the L2 normalisation of q and k).
-  granularity: both engine arms refuse (task 132).
+  on A and B (before edge extensions), and on B (stepped groups + 4) × 3 + 7 more. qk_norm 60 + 115 runs, 5.3 GPU-h;
+  decay 95 + 179, 8.3; granularity 65 + 123, 5.7; 19.3 GPU-h in all, 22.2 with 15% contingency, against the plan's 1551.
+- **Status** (the export at CPU sizes, `tests/test_demos_dryrun.py`): qk_norm matches every group at its exact key with
+  κ determined. decay: κ refused (first at the L2 normalisation of q and k). granularity: both engine arms refuse (task
+  132).
 
 ## Predictions
 
