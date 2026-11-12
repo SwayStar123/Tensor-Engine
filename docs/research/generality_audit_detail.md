@@ -158,16 +158,19 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
 - **contract:** `rank_one_lifts` compares the executed optimizer's gain against its rank-one control at declared
-  P_eff. A nonzero lift needs exactly one gradient-contributing use per parameter, counting broadcast copies and
-  depth ties; both measurement paths check recorded executions. The bound states its rank premise.
-- **limitations:** Unknown or growing use counts, overlapping stream blocks, coupled L2, sign-branch changes and
-  damping-regime changes refuse nonzero lifts. Constraints refuse transform-derived first-step certificates by
+  P_eff. Before constructing a control it requires exactly one known matrix use, counting broadcast copies and
+  depth ties, and a primitive-declared outer product (default refusal; ordinary ungrouped linear applications opt in).
+  Controls change only the selected assignment branch. Known multiple or growing uses need no control and receive
+  no rank exemption; both measurement paths check recorded executions for proposed lifts.
+- **limitations:** Unknown counts, overlapping stream blocks and undeclared layouts refuse even an unchanged action.
+  Coupled L2, sign-branch changes and damping-regime changes refuse nonzero lifts.
+  Constraints refuse transform-derived first-step certificates by
   default; only raw/normalised manifolds declare those gains applicable. Tangent steps execute a different map.
   Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
   coverage remain open; raw Shampoo2's coordinate-direction checks retain a stated flat-spectrum premise.
 - **evidence:** `tests/test_bounds_rank.py` (control gains, executed actions and use guards);
   `tests/test_grades.py::test_a_step_reads_its_damped_quantity_at_its_power` (damping dependence).
-- **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
+- **files**: `bounds.py`, `calculus.py`, `primitives/{base,linear}.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.

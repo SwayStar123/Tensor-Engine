@@ -8,7 +8,7 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step (no history) of a parameter with one executed use (`executed_uses`: batch x sequence x broadcast
+  * a first step (no history) of a matrix with one declared outer-product use (`executed_uses`: batch x sequence x broadcast
     copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain differs from its
     resolved gain it moves above or below its rule by that ratio; its output's change and every change downstream are
     lower or upper bounds respectively.
@@ -113,10 +113,12 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
 
 
 def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
-    """Per parameter with one use at the derivation's counts (`_one_use`), the signed difference of total first-step
-    update gain under the executed ``optimizer`` at rank one and at its resolved rank. A step's entry per unit lr is
-    read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a
-    normalised sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
+    """Per matrix with one primitive-declared outer-product use at the derivation's counts (`_one_use`), the signed
+    difference of total first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
+    Unknown counts and overlapping executions refuse before constructing a parameter's control.
+    A step's entry per unit lr is read through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry,
+    or a manifold's, e.g. a normalised sphere's radius, whatever the rank).
+    Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
     P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_damping_change`). The rank-one
     reading moves the settings a transform's rules tie to its rank
@@ -130,22 +132,33 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         if manifold is not None and not manifold.rank_one_gain_from_transform:
             raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
                              "rank-one gain certificate; keep its stated step assumptions")
-    one_optimizer = optimizer.with_settings(moving=True, rank="one")
     lifted = {}
     in_blocks = {}
     for stream, block in roles.blocks(d.graph).items():
         for op in block.ops:
             in_blocks.setdefault(op, []).append(stream)
     for name, r in d.params.items():
-        if r.mu is None:
+        if r.mu is None or not r.param.is_matrix:
             continue
+        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
+        if one is False:
+            continue
+        if one is None:
+            raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
+                             "base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not decided")
+        uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
+                and not op.attrs.get("parameter_detached")]
+        if len(uses) != 1 or not primitives.of(uses[0]).gradient_outer_product(uses[0]):
+            raise ValueError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
+                             "keep its stated step assumptions")
+        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one")
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
         readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                     for opt in (one_optimizer, optimizer)]
         damping = _damping_change(name, r, optimizer, one_optimizer, axis)
         sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
         if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
-            continue        # the same action and entry (a vector's, a rank-free transform's step): no lift
+            continue        # the same action and entry: no lift
 
         def gain(opt, how, rank):
             lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
@@ -155,9 +168,6 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         lift = gain(*readings[0]) - gain(*readings[1])
         if lift == 0 and damping is None and not sign_change:
             continue
-        one = _one_use(executed_uses(d.graph, name, in_blocks), axis)
-        if one is False:
-            continue
         if damping is not None:
             raise ValueError(damping)
         if sign_change:
@@ -166,10 +176,6 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
             raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                              "gradient; its first-step rank-one lift is not derived")
-        if one is None:
-            raise ValueError(f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry."
-                             f"base_uses`, `Graph.base_depths`), so whether its first gradient is rank one is not "
-                             f"decided; its lift would be {lift}")
         lifted[name] = lift
     return lifted
 

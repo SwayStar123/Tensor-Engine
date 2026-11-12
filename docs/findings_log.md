@@ -131,11 +131,13 @@ gradient/statistic scales remain undetermined, as do post-moment and Gram scales
 
 Rank-one bounds compare the optimizer's total action gain and require one gradient-contributing use, including
 broadcast copies and depth-tied layers along the requested ray; parameter-detached applications add no terms.
-Measurements verify those uses from recorded inputs. Unknown or mismatched counts, overlapping stream blocks,
-coupled L2, or changed damping regimes refuse a lift. Constrained steps need a primitive declaration to read transform
+Primitives refuse outer-product certificates by default; ordinary ungrouped linear applications opt in. Known
+multiple uses need no control or rank exemption; eligible controls change only their selected assignment branch.
+Measurements verify proposed lifts from recorded inputs. Unknown counts, overlapping stream blocks and undeclared
+layouts refuse even an unchanged action; mismatched executions, coupled L2 or changed damping regimes refuse a lift.
+Constrained steps need a primitive declaration to read transform
 gains: raw/normalised manifolds retain it; tangent and undeclared constraints refuse first-step certificates.
-Unchanged unconstrained actions need no rank exemption. Slow-memory
-lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
+Slow-memory lag response needs emitted beta1. Evidence and remaining limits: `generality_audit_detail.md`, O-1a and A2-2;
 `test_bounds_rank.py`, `test_precision_range.py`, `test_compounding_bias.py`, `test_beta_clocks.py`.
 
 ## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere

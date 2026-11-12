@@ -116,6 +116,100 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
+@pytest.mark.parametrize("path", ["measure", "conformance"])
+def test_full_rank_post_moment_needs_no_rank_one_control(path):
+    from tensor_engine.validate import conformance, expected_quantities, measure, measured
+
+    optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
+    graph = dense_tanh_mlp()
+    base = {"in": 64, "hidden": 64, "out": 64}
+    d = derive_for(at_measurement(graph, base, {}, batch=1024, seq=1), optimizer)
+    assert all(r.geometry.base_uses == 1024 for r in d.params.values())
+    assert rank_one_lifts(d, "width", optimizer) == {}
+    assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
+    options = dict(batch=1024, seq=1, seeds=2)
+    if path == "measure":
+        _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
+        assert executed.first_step is optimizer
+        for values in data.values():
+            assert set(values) == expected_quantities(graph)
+            assert all(np.isfinite(samples).all() for samples in values.values())
+    else:
+        checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
+        assert measured(checks) == expected_quantities(graph)
+        assert all(np.isfinite(c.measured) for c in checks)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("used", [False, True], ids=["unmatched", "many-use"])
+def test_rank_one_controls_leave_ineligible_assignment_branches_alone(nested, used):
+    from tensor_engine.calculus import Assignment
+
+    graph = _one_use(dense_tanh_mlp())
+    if used:
+        first = next(op for op in graph.ops if op.param is not None)
+        graph.base_uses[first.output.name] = 1024
+    unsupported_control = Chain(PostSecondMoment(Orthogonal(), block="entry"))
+    optimizer = Assignment([(lambda p, g: g.base_uses > 1, unsupported_control, None),
+                            (lambda p, g: True, SHAMPOO2, None)], "use-count assignment")
+    if nested:
+        optimizer = Assignment([(lambda p, g: True, optimizer, None)], "nested assignment")
+    d = derive_for(graph, optimizer)
+    expected = rank_one_lifts(derive_for(graph, SHAMPOO2), "width", SHAMPOO2)
+    assert expected["W_h1"] != 0
+    assert rank_one_lifts(d, "width", optimizer) == expected
+    assert unsupported_control.transform.inner.cap is None
+
+
+def test_a_vector_control_leaves_the_unused_matrix_transform_alone():
+    optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
+    d = derive_for(_one_use(dense_tanh_mlp(hidden_bias=True)), optimizer)
+    r = d.params["b_h1"]
+    control = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one")
+    assert control.transform is optimizer.transform
+    assert control.structure_for(r.param, r.geometry) == optimizer.structure_for(r.param, r.geometry)
+    assert control.lr(r, ONE) == optimizer.lr(r, ONE)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, ADAMUON])
+def test_unknown_uses_refuse_before_constructing_any_control(monkeypatch, optimizer):
+    import tensor_engine.calculus as calculus
+
+    d = derive_for(dense_tanh_mlp(), optimizer)
+    original = calculus.with_settings
+
+    def no_control(transform, moving=False, **settings):
+        assert not moving, "no control may be constructed without proven eligibility"
+        return original(transform, moving, **settings)
+
+    monkeypatch.setattr(calculus, "with_settings", no_control)
+    with pytest.raises(ValueError, match="uses per step at the measured counts are unknown"):
+        rank_one_lifts(d, "width", optimizer)
+
+
+def test_a_primitive_must_declare_its_outer_product_certificate(monkeypatch):
+    from tensor_engine.primitives.base import Primitive
+
+    graph = _one_use(dense_tanh_mlp())
+    d = derive_for(graph, ADAMUON)
+    op = next(op for op in graph.ops if op.param is not None)
+    assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
+    monkeypatch.setattr(type(of(op)), "gradient_outer_product", Primitive.gradient_outer_product)
+    with pytest.raises(ValueError, match="no primitive-declared single outer-product certificate"):
+        rank_one_lifts(d, "width", ADAMUON)
+
+
+def test_an_undeclared_linear_layout_has_no_outer_product_certificate():
+    graph = _one_use(dense_tanh_mlp())
+    d = derive_for(graph, ADAMUON)
+    op = next(op for op in d.graph.ops if op.param is not None)
+    assert of(op).gradient_outer_product(op)
+    op.attrs["unproved_layout"] = True
+    assert not of(op).gradient_outer_product(op)
+    with pytest.raises(ValueError, match="no primitive-declared single outer-product certificate"):
+        rank_one_lifts(d, "width", ADAMUON)
+
+
 def _diagonal_action(optimizer, r, n: int, uses: int) -> float:
     """Own-input action of a sphere-normalised first step on equal coordinate singular directions."""
     import torch
@@ -550,17 +644,17 @@ def _overlapping_streams():
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
-def test_overlapping_stream_blocks_need_no_rank_premise_for_an_unchanged_action(optimizer):
+def test_overlapping_stream_blocks_refuse_even_an_unchanged_action(optimizer):
     from tensor_engine.validate import measure
 
     g = _overlapping_streams().along({"width": Fraction(1), "outer_depth": Fraction(1)})
     d = derive_for(g, optimizer)
-    assert rank_one_lifts(d, "t", optimizer) == {}
-    assert bounds(d, d, "t", optimizer) == bounds(d, d, "t", None)
     base = {name: dim.base_size for name, dim in g.dims.items()}
-    _, _, _, executed = measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1},
-                                 batch=1, seq=1, seeds=1, derivation=d)
-    assert executed.first_step is optimizer
+    for read in (lambda: rank_one_lifts(d, "t", optimizer), lambda: bounds(d, d, "t", optimizer),
+                 lambda: measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1},
+                                 batch=1, seq=1, seeds=1, derivation=d)):
+        with pytest.raises(ValueError, match="W: overlapping-stream-blocks"):
+            read()
 
 
 def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():

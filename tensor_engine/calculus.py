@@ -90,6 +90,10 @@ class Optimizer:
         default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
         raise NotImplementedError
 
+    def with_settings_for(self, param, geometry: ParamGeometry, moving: bool = False, **settings) -> Optimizer:
+        """Change only the branch selected for this parameter; other branches need not support the control."""
+        raise NotImplementedError
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         raise NotImplementedError
@@ -2898,6 +2902,14 @@ class Chain(Optimizer):
         out.vectors = out.transform.vectors()
         return out
 
+    def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Chain:
+        out = copy.copy(self)
+        if param.is_matrix:
+            out.transform = with_settings(self.transform, moving, **settings)
+        else:
+            out.vectors = with_settings(self.vectors, moving, **settings)
+        return out
+
     def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
         """The transform's; else, where its rules rest on `FULL_RANK_GRADIENT`, that premise checked against the graph
         (`full_rank_reading`)."""
@@ -3210,6 +3222,15 @@ class Assignment(Optimizer):
         out.rules = [(applies, optimizer.with_settings(moving, **settings), manifold)
                      for applies, optimizer, manifold in self.rules]
         return out
+
+    def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Assignment:
+        for i, (applies, optimizer, manifold) in enumerate(self.rules):
+            if applies(param, geometry):
+                out = copy.copy(self)
+                out.rules = list(self.rules)
+                out.rules[i] = (applies, optimizer.with_settings_for(param, geometry, moving, **settings), manifold)
+                return out
+        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)

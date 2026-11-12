@@ -175,6 +175,9 @@ class Linear(Primitive):
             return "columns" if not self.param_transposed(op) else None
         return "full"
 
+    def gradient_outer_product(self, op):
+        return self.gradient_support(op) in ("full", "columns")
+
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)
         if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
