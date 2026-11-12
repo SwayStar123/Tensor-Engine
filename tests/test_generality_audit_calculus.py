@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Sphere, TrainingScale, derive_for, parameterize, validate
+from tensor_engine import ADAM, Mono, Sphere, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal,
                                     executed_transforms)
@@ -149,6 +149,29 @@ def test_wrappers_keep_state_even_when_the_step_is_resized(optimizer):
     assert optimizer.transform_for(r.param, r.geometry).keeps_second_moment == ADAM.transform.keeps_second_moment
     assert optimizer.second_moment_sized(r.param, r.geometry) == (
         optimizer.records_for(r.param, r.geometry)[0].grade == ADAM.transform.output.grade)
+
+
+def test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound():
+    """Grafted(Identity(), Elementwise()) steps direction * ||norm||_F / ||direction||_F, each entry's share
+    m_i / (sqrt(v_i) + eps). With b1^2 >= b2 an entry whose gradient stopped keeps a share growing like
+    (b1 / sqrt(b2))^k, so it takes almost all of ||norm||_F: sqrt(fan) above the entry scale (executed below, against
+    the same run without the stopped entry). The direction's v sizes the entries: MOVING_BETA_STEP_BOUND is stated."""
+    graft = Grafted(Identity(), Elementwise())
+    assert graft.second_moment_sized
+    assert MOVING_BETA_STEP_BOUND in schedule(graft, TrainingScale(Mono.of(tokens=-1))).assumes
+    betas, n = (0.99, 0.9), 32 * 32          # b1^2 = 0.98 >= b2
+
+    def peak(stopped: bool) -> float:
+        state = {}
+        for t in range(1, 202):
+            g = torch.ones(32, 32, dtype=torch.float64)
+            if stopped and t > 1:
+                g[0, 0] = 0.0
+            u = graft.execute(g, state, t, betas, 1e-12)
+        return (u.abs().max() / u.square().mean().sqrt()).item()     # largest entry over the entry RMS
+
+    assert peak(stopped=True) > n ** 0.5 / 2
+    assert peak(stopped=False) < 1 + 1e-9
 
 
 def test_graft_executes_both_parts_state_but_its_schedule_is_the_norms():

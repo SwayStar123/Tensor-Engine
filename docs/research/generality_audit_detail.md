@@ -59,8 +59,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
   moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times
   radius, and a tangent step uses the unit-ball LMO, so neither size is set by v; normalised Relative similarly
-  divides out RMS(Q). The fixed-radius comment now distinguishes raw steps.
-- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`.
+  divides out RMS(Q). A graft is sized by v when either part is: its direction's v sets each entry's share of the
+  norm part's Frobenius size. The fixed-radius comment now distinguishes raw steps.
+- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`,
+  `test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound` (executed: one stopped entry takes ~sqrt(fan)
+  times the entry scale at b1^2 >= b2).
 - **files**: `sde.py`, `calculus.py`.
 ## O-3
 - **fixed:** Orthogonal's `lag_response` is None unless its executed filter is fixed: slow memory runs the emitted

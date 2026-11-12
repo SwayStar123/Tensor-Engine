@@ -6,6 +6,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
 from tensor_engine.calculus import Assignment, Manifold
+from tensor_engine.compounding import exponents
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS
 from tensor_engine.param_geometry import ParamGeometry, both_fans_grow, is_matrix, param_geometry
 
@@ -109,7 +110,20 @@ def test_full_gradient_support_states_its_dense_premise(head, zero):
     assert DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes
     rows, stated = stored_tensors(d, ADAM)
     assert DENSE_GRADIENT_SUPPORT in stated
-    assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in rows if t.param == name and t.kind is Kind.GRADIENT)
+    read = [t for t in rows if t.param == name and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
+    assert {t.kind for t in read} == {Kind.GRADIENT, Kind.SECOND_MOMENT}         # Adam keeps v
+    assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in read)
+    assert DENSE_GRADIENT_SUPPORT in exponents(d, ADAM)[name].assumes          # compounding's flush and eps onsets
+
+
+def test_a_lookups_column_support_states_the_dense_premise():
+    """A lookup's declared support is its read columns: its readers rest on every read coordinate receiving signal."""
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+
+    d = derive_for(M.lookup_mlp(vocab_grows=True), ADAM)
+    assert d.params["embed"].geometry.gradient_support == "columns"
+    assert DENSE_GRADIENT_SUPPORT in d.param_stated["embed"]
+    assert DENSE_GRADIENT_SUPPORT in exponents(d, ADAM)["embed"].assumes
 
 
 def test_per_entry_maps_declare_full_support_unless_sliced():

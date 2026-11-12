@@ -26,10 +26,10 @@ class Bias(Primitive):
     affine = True
 
     def gradient_support(self, op):
-        # An unsliced bias receives the backward signal at every stored coordinate.
-        # input_reads_weight: dead once #179 removes the annotation; whichever of #175 / #179 merges second drops it
+        # an unsliced, ungrouped bias receives the backward signal at every stored coordinate
         declared = {"uses", "param_slice", "parameter_detached", "input_reads_weight"}
-        return "full" if set(op.attrs) <= declared and op.attrs.get("param_slice") is None else None
+        whole = set(op.attrs) <= declared and op.attrs.get("param_slice") is None and not op.param.group_dims
+        return "full" if whole else None
 
     def axis_links(self, op):
         links = same_axes(op, [0])

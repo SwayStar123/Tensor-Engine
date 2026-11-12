@@ -123,7 +123,7 @@ class SinkSoftmax(Primitive):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
 
     def gradient_support(self, op):
-        return per_entry_support(op)
+        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

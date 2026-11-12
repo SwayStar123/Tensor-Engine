@@ -374,12 +374,13 @@ class _DepthReading:
         self.required.append(expr)
 
 
-def per_entry_support(op: Op) -> str | None:
+def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
     """`Primitive.gradient_support` of a per-entry parameter map (every stored coordinate multiplies or offsets its own
-    entries, so each meets the backward signal): "full", unless it is a slice of a larger stored parameter, a grouped
-    one or a routed member's (their other coordinates or tokens are another use's)."""
-    sliced = op.attrs.get("param_slice") is not None or "support_over" in op.attrs
-    return None if sliced or op.param.group_dims else "full"
+    entries, so each meets the backward signal): "full" for an ungrouped parameter whose attributes are all known, the
+    primitive's ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored
+    parameter, a routed member's, a silent op's, an attribute not yet read)."""
+    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
 class Primitive:

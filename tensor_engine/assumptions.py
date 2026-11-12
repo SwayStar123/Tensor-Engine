@@ -783,13 +783,15 @@ PATH_CURVATURE = Stated(
     "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
     "most the cross block.")
 
-# Batch-law and range rows of a parameter whose primitives declare full gradient support (`param_geometry`).
+# What reads a parameter's declared gradient support (full, or a lookup's columns) rests on (`param_geometry`).
 DENSE_GRADIENT_SUPPORT = Stated(
     "dense gradient support",
-    "Every coordinate of the parameter's gradient receives signal: none of the coordinates its declared applications "
-    "multiply is structurally zero, and its outputs' downstream reads cover every coordinate. Not derived: that needs "
-    "per-coordinate structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads "
-    "neither); the entrywise batch law and whole-tensor range rows read it.")
+    "Every coordinate of the parameter's gradient (of a column lookup's: of its read columns) receives signal: no "
+    "coordinate of what its declared applications pair it with is structurally zero (the input a weight or gain "
+    "multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it is added to), "
+    "and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate structural "
+    "zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by the "
+    "entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
@@ -910,9 +912,10 @@ def bounded_data(name: str) -> Stated:
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under the separate "
-    "representable second moment premise), for the gradients training produces. Proved over every gradient "
+    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
+    "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
+    "the separate representable second moment premise), for the gradients training produces. Proved over every "
+    "gradient "
     "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
     "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
     "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "

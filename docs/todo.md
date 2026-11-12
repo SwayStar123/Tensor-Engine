@@ -104,9 +104,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).
-  Open (gradient support): "full" is a per-op declaration (Linear, Bias, and the per-entry maps Norm, Gain, Lerp,
-  nGPT Residual, SinkSoftmax) that reads no structural zeros, so every parameter it covers states
-  `DENSE_GRADIENT_SUPPORT` (a Linear behind a concat with a zero part gets a gradient on its live columns only).
+  Open (gradient support): "full" (Linear, Bias, and the per-entry maps Norm, Gain, Lerp, nGPT Residual,
+  SinkSoftmax, each an attribute allow-list) and a lookup's "columns" are per-op declarations that read no structural
+  zeros, so every parameter they cover states `DENSE_GRADIENT_SUPPORT` (a Linear behind a concat with a zero part
+  gets a gradient on its live columns only).
   Deriving it needs per-coordinate structural zeros of the inputs and of the downstream reads (`liveness` works per
   entry, but needs executable sizes and misses Gain's input constants). Pool, ShortConv, DepthRead and conv kernels
   declare none; a lookup beside a dense use (tied embedding / head) mixes two entry laws on the read columns.

@@ -2713,7 +2713,8 @@ class Grafted(Transform):
 
     @property
     def second_moment_sized(self):
-        return self.norm.second_moment_sized
+        # the norm part's v sets the Frobenius size; the direction's sets each entry's share of it
+        return self.norm.second_moment_sized or self.direction.second_moment_sized
 
     @property
     def second_moment_bias_corrected(self):

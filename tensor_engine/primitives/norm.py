@@ -217,7 +217,7 @@ class Norm(Primitive):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
 
     def gradient_support(self, op):
-        return per_entry_support(op)
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
 
     def carried(self, op):
         return op.inputs
