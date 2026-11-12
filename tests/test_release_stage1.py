@@ -1994,13 +1994,14 @@ def _sequential(mean_square, mix, rng):
 @pytest.mark.slow
 @pytest.mark.parametrize("mix", [None, TIE_MIX], ids=["exact law", "tie"])
 def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay(mix):
-    """The sequential rule's controls on synthetic rows through the shipped tests (`_sequential`, 100 runs each),
-    rates within four binomial standard errors. Positive: the law 0.05 + 0.15 / r is failed by a certified
-    lack-of-fit rejection at most at the looks' summed fail levels, and every other run passes by the cap. Negative:
-    the law times n^-δ passes at most at the looks' summed pass levels, for δ = DECAY (H_dec itself, the bound
-    `claims.SPENT_LEVEL` proves) and for the faster δ = 0.6 and 0.9, which lie outside H_dec (its null is the n^-DECAY
-    family alone), so nothing proved bounds their pass: they rest on the lack-of-fit and t-tests (PROTOCOL change log
-    2026-11-11, design)."""
+    """The sequential rule's controls on synthetic rows through the shipped tests (`_sequential`), rates within four
+    binomial standard errors. Positive (100 runs): the law 0.05 + 0.15 / r is failed by a certified lack-of-fit
+    rejection at most at the looks' summed fail levels, and every other run passes by the cap. Negative (50 runs
+    each): a law in K times n^-δ passes at most at the looks' summed pass levels, for a large and a small crossover
+    weight (0.05 + 0.15 / r, 1 + 0.1 / r) and δ = DECAY (H_dec itself, the bound `claims.SPENT_LEVEL` proves), δ
+    between DECAY and the law's gap ½ (0.4, 0.45: nearly inside K, where the fitted a is positive), δ = 0.6, 0.9 and
+    1.05. Only δ = DECAY lies in H_dec (its null is the n^-DECAY family alone): nothing proved bounds the others'
+    pass (PROTOCOL change log 2026-11-11, design)."""
     draws = 100
     rng = np.random.default_rng(11)
     fail = sum(coord.test_level(2, look) for look in range(len(SEQUENTIAL_LOOKS)))
@@ -2011,9 +2012,11 @@ def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_de
 
     held = Counter(_sequential(lambda r: 0.05 + 0.15 / r, mix, rng) for _ in range(draws))
     assert held["FAIL"] / draws <= allowed(fail) and held["continue"] == 0, held
-    for decay in (float(coord.DECAY), 0.6, 0.9):
-        found = Counter(_sequential(lambda r: (0.05 + 0.15 / r) * r ** (-2 * decay), mix, rng) for _ in range(draws))
-        assert found["PASS"] / draws <= allowed(passing), (decay, found)
+    draws = 50
+    for law, decay in product((lambda r: 0.05 + 0.15 / r, lambda r: 1 + 0.1 / r),
+                              (float(coord.DECAY), 0.4, 0.45, 0.6, 0.9, 1.05)):
+        found = Counter(_sequential(lambda r: law(r) * r ** (-2 * decay), mix, rng) for _ in range(draws))
+        assert found["PASS"] / draws <= allowed(passing), (law(1.0), decay, found)
 
 
 def _look_row(mean_square, seeds, rng, noise=NOISE):
@@ -2113,7 +2116,7 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, coord.WIDTHS[arch][0], 1, list(coord.WIDTHS[arch]))
-        traced, derivation = predicted(cfg)
+        traced, derivation = coord.reading(cfg)     # as the gate reads it: selections held
         reach = derivation.crossover_reach("width")
         on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
@@ -2646,7 +2649,7 @@ def test_coord_output_killed_while_published_is_not_taken_as_done(tmp_path, monk
 def test_load_checkpoint_starts_over_from_a_file_without_a_complete_run_line(tmp_path, header):
     path, run = tmp_path / "out.partial.jsonl", {"arch": "llama", "commit": "c", "edits": "e"}
     path.write_text(header)
-    assert coord.load_checkpoint(path, run, None) == {}
+    assert coord.load_checkpoint(path, run, None) == ({}, {})
     assert path.read_text() == json.dumps(run) + "\n" and not list(tmp_path.glob("*.tmp"))
 
 
@@ -2655,11 +2658,11 @@ def test_load_checkpoint_writes_through_the_durable_writer_and_replaces_a_cut_ta
     written, real = [], coord._write_durable
     monkeypatch.setattr(coord, "_write_durable", lambda target, text: (written.append(target), real(target, text)))
     tmp = path.with_name(path.name + ".tmp")
-    assert coord.load_checkpoint(path, run, None) == {} and written == [tmp]      # the header, fsynced, then replaced
+    assert coord.load_checkpoint(path, run, None) == ({}, {}) and written == [tmp]      # the header, fsynced, then replaced
     sample = json.dumps(["sp", 128, 1, [["forward", "x", 0.5]]])
     path.write_text(json.dumps(run) + "\n" + sample + "\n" + sample[:9])
     written.clear()
-    assert coord.load_checkpoint(path, run, None) == {("sp", 128, 1): {("forward", "x"): 0.5}} and written == [tmp]
+    assert coord.load_checkpoint(path, run, None) == ({("sp", 128, 1): {("forward", "x"): 0.5}}, {}) and written == [tmp]
     assert path.read_text() == json.dumps(run) + "\n" + sample + "\n" and not tmp.exists()
 
 

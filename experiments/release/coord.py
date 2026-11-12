@@ -1342,6 +1342,9 @@ def main():
         published = json.loads(output.read_text())
         return _exit_code(published["verdict"], published["skip_conformance"])
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
+    if args.gate and args.arch in LOOKS_PENDING:
+        parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
+                     "selector pilot)")
     derived = design.trace_arms(args, args.arch, widths)
     if reason := design.refusal(derived, widths, args.steps):
         parser.error(f"the measurement design is refused: {reason}")    # before any seed runs, whatever the run
@@ -1352,9 +1355,6 @@ def main():
         parser.error("the gate runs module_conformance: --skip-conformance is for a check only")
     selector = selector_seeds(len(widths))
     if args.gate:
-        if args.arch in LOOKS_PENDING:
-            parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL "
-                         "1a.1, selector pilot)")
         n0, cap = LOOKS[args.arch]
         if cap >= selector.start:
             parser.error(f"the registered cap {cap} reaches the selector's seeds, from {selector.start}: the gate's "

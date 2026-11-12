@@ -752,7 +752,7 @@ def main():
     checkpoint = output.with_name(output.name + ".partial.jsonl")
     identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "seeds": list(seeds), "designs": designs,
                 "device": args.device, "commit": git_commit(), "edits": git_edits()}
-    done = load_checkpoint(checkpoint, identity, parser)
+    done, _ = load_checkpoint(checkpoint, identity, parser)
     rows = measure_designs(args, widths, seeds, designs, checkpoint, done)
     record = {key: identity[key] for key in ("arch", "widths", "steps", "seeds", "device")}
     record["designs"] = {design: {"criteria": rows[design]} for design in designs}
