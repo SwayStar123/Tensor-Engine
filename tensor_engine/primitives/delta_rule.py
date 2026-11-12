@@ -474,19 +474,11 @@ class DeltaRule(Primitive):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
-        pq, pk = (provenance.summed_parity(s[slot], sweep.out, q.dims[-1:]) for slot in ("q", "k"))
-        copied = bool(provenance.copied_terms((q, k), ((len(q.dims) - 1,), (len(k.dims) - 1,)), sweep.out))
-        coherent = q is k or not provenance.odd_product(pq, pk) or copied
-        if q is k:
-            reason = "an operand with itself"
-        elif copied:
-            reason = "q and k terms of copies along their features"
-        elif coherent:
-            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
-        else:
-            reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
+        coherent, reason, partial, unproved = provenance.summed_verdict(
+            "q and k", q, k, (len(q.dims) - 1,), s["q"], s["k"], sweep.out)
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
-                                                             q is k, of_output=False))
+                                                             q is k, of_output=False, copied=partial,
+                                                             unproved=unproved))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):

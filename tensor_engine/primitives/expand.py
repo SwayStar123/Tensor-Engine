@@ -6,7 +6,7 @@ output dim larger than its source repeats each feature, as torch.repeat_interlea
 read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import lineage, rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -85,6 +85,13 @@ class Expand(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def lineage(self, op, ins, sweep):
+        # each copy reads its input's entries (a repeat into a larger axis is spread over it)
+        linked = {out: i for (_, out), (_, _, i) in self.axis_links(op)}
+        if any(i is not None and j not in linked for j, i in enumerate(op.attrs["sources"])):
+            return lineage.spread(ins[0], op.output.dims)
+        return lineage.copied(ins[0], tuple(linked.get(j) for j in range(len(op.output.dims))))
 
     def dependence(self, op):
         return Dependence()     # its input's entries copied

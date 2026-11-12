@@ -322,9 +322,21 @@ class Reshape(Gather, Primitive):
                                                        if a not in (kept or {}))
         if kept is not None and same_axes:
             return cut
-        if kept is not None and _drops_leading_index(x, y, kept):   # one entry of a fixed leading axis: the rest of its
-            return lineage.regrouped(cut, x.dims, y.dims)            # row-major block, regrouped (an unbind)
+        if kept is not None and (indexed := self._indexed(op, kept)) is not None:
+            return lineage.dropped(cut, indexed)     # an index into fixed axes, the others kept in place
         return lineage.spread(cut, y.dims)
+
+    def _indexed(self, op, kept: dict) -> tuple | None:
+        """The input axes an index removes (each kept at one entry of a fixed dim), where the output's axes are the
+        others in order, linked to them (`axis_links`); None: not such a slice."""
+        x, y = op.inputs[0], op.output
+        links = sorted((out, i) for (_, out), (_, _, i) in self.axis_links(op))
+        indexed = tuple(a for a in range(len(x.dims)) if a not in {i for _, i in links})
+        one = all(a in kept and x.dims[a].size == ONE and x.dims[a].base_size is not None
+                  and (kept[a][1] - kept[a][0]) * x.dims[a].base_size == 1 for a in indexed)
+        rest = tuple(a for a in range(len(x.dims)) if a not in indexed)
+        same = links == list(enumerate(rest)) and all(y.dims[o] == x.dims[i] for o, i in links)
+        return indexed if indexed and one and same else None
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -481,16 +493,6 @@ def _base_count(dims) -> int | None:
     """The number of feature entries at the traced base shape (None: a dim without a base size)."""
     sizes = [d.base_size for d in dims]
     return None if None in sizes else math.prod(sizes)
-
-
-def _drops_leading_index(x: Tensor, y: Tensor, kept: dict) -> bool:
-    """Whether a slice keeps one entry of x's fixed leading feature axis, all of the others, and lays them out as y."""
-    lead = x.dims[0] if x.dims else None
-    if lead is None or set(kept) != {0} or lead.base_size is None or lead.size != ONE:
-        return False
-    k0, k1 = kept[0]
-    rest = x.dims[1:]
-    return (k1 - k0) * lead.base_size == 1 and y.size == total_size(rest) and _base_count(y.dims) == _base_count(rest)
 
 
 def _kept(op) -> dict | None:

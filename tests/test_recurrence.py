@@ -21,7 +21,7 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
@@ -29,6 +29,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
+from tensor_engine.provenance import init_coherence
 from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -1401,3 +1402,37 @@ def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, s
     # first-order one (ratio 4) and a constant gap (ratio 1)
     assert all(abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
     assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
+
+
+def _gated_scores(gated: bool) -> Graph:
+    """A delta rule whose q, k over (e, n) (both along width) are q = a_e relu(b_en), k = c_e relu(d_en) (``gated``:
+    a, c looked up over e and copied along n) or, the control, independent lookups over (e, n)."""
+    g = Graph()
+    e, n = g.dim("e", width=1), g.dim("n", width=1)
+    tokens = g.input("tokens", g.dim("vocab"))
+
+    def operand(left: str, right: str):
+        if not gated:
+            return g.linear(tokens, (e, n), left)
+        lead = g.expand(g.linear(tokens, e, left), (e, n), "copies_" + left, new=(1,))
+        return g.mul(lead, g.act(g.linear(tokens, (e, n), right), "relu", "relu_" + right), left + right)
+    out = g.delta_rule(operand("A", "B"), operand("C", "D"), g.linear(tokens, (e, n), "V"), None, None, "out")
+    g.loss(g.linear(out, g.dim("classes"), "head"))
+    return g
+
+
+def test_scores_of_gated_operands_are_no_proved_clt_sum():
+    """q . k = a_e c_e sum_n relu(b) relu(d): odd in a and c, but they are read alike along n and the gates have a mean,
+    so the sum is coherent (Theta(n), not n^1/2). No source odd in the terms is read at distinct entries along n
+    (`provenance.summed_verdict`), so derive refuses; read coherent, the output keeps its scale (exponent 0, the CLT
+    reading's n^-1/2 off). The control's q, k read their lookups' entries at distinct coordinates: a CLT sum."""
+    g = _gated_scores(gated=True)
+    [record] = [c for c in init_coherence(g) if c.op == "out"]
+    assert (record.coherent, record.unproved) == (False, ("n",))
+    with pytest.raises(DerivationError, match=r"^out: no source odd in its terms is read at distinct entries along n "
+                                              r"\(odd under A, A \(own values\), C, C \(own values\)\): "):
+        derive_for(g, ADAM)
+    assert derive_for(g, ADAM, Assumptions(init_coherent=(g.tensors["out"],))).forward["out"] == ONE
+    control = _gated_scores(gated=False)
+    assert [(c.coherent, c.unproved) for c in init_coherence(control) if c.op == "out"] == [(False, ())]
+    assert derive_for(control, ADAM).forward["out"] == Mono.of(width=Fraction(-1, 2))

@@ -26,6 +26,7 @@ from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_d
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
+from tests.product_excess import product_excess
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -1322,37 +1323,6 @@ def _norm_carrier(left: str, e_axes: dict | None = None, copied: bool = False) -
     return g
 
 
-def _product_excess(graph: Graph, left: str, right: str, shape, seeds: int = 32,
-                    positions: int = 4096) -> tuple[float, float]:
-    """Executed E[left^2 right^2] / (E[left^2] E[right^2]) over the ensemble (1 for independent operands): each moment
-    pooled over ``positions`` (each its own token; dense inputs N(0, 1)) of ``seeds`` inits before the ratio, so a
-    dependence drawn once per init (a shared gain) counts; and the half-width of its two-sided band at
-    `validate.ERROR_RATE` (jackknife over the inits)."""
-    import torch
-    from scipy import stats
-    from tensor_engine.torch_model import GraphModel
-    d = derive_for(graph, ADAM)
-    dense = [t for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"]
-    moments = []
-    for seed in range(seeds):
-        torch.manual_seed(seed)
-        model = GraphModel(graph, d, parameterize(d, ADAM), shape)
-        inputs = {t.name: torch.randn(positions // 64, 64, *(shape.size(graph, dim.name) for dim in t.dims))
-                  for t in dense}
-        with torch.no_grad():
-            _, rec = model(torch.randperm(positions).view(-1, 64), record=True, inputs=inputs)
-        x, z = (rec[name][0].double().pow(2) for name in (left, right))
-        moments.append(torch.stack([(x * z).mean(), x.mean(), z.mean()]))
-    m = torch.stack(moments)
-
-    def ratio(rows):
-        xz, x, z = rows.mean(0)
-        return (xz / (x * z)).item()
-    leave_out = torch.tensor([ratio(torch.cat([m[:i], m[i + 1:]])) for i in range(seeds)], dtype=torch.float64)
-    se = ((seeds - 1) * (leave_out - leave_out.mean()).pow(2).mean()).sqrt().item()
-    return ratio(m), stats.t.ppf(1 - validate.ERROR_RATE / 2, seeds - 1) * se
-
-
 def test_the_product_excess_counts_a_dependence_drawn_once_per_init():
     """y = g Y, z = g Z with one Gaussian scalar gain g shared (drawn per init) and Y, Z independent lookups: within an
     init g cancels from the normalised ratio, over the ensemble E[g^4] / E[g^2]^2 = 3 is the excess. The engine reads
@@ -1365,7 +1335,7 @@ def test_the_product_excess_counts_a_dependence_drawn_once_per_init():
     g.loss(g.linear(g.mul(y, z, "p"), g.dim("classes"), "head"))
     assert [(c.op, c.sources) for c in provenance.correlated_operands(g)[0]] == [("p", ("g",))]
     shape = Shape({"vocab": 4096, "m": 64, "classes": 4}, {"width": 1.0}, {})
-    excess, band = _product_excess(g, "gY", "gZ", shape, seeds=256)
+    excess, band = product_excess(g, "gY", "gZ", shape, seeds=256)
     assert abs(excess - 3) < band and excess - 1 > band, (excess, band)
 
 
@@ -1388,7 +1358,7 @@ def test_a_norm_over_a_dim_growing_on_another_axis_is_kept_where_it_does_not_con
     model = GraphModel(g, d, parameterize(d, ADAM), _carrier_shape(width))
     with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init, but both read 'A' "):
         model.predicted_rms(64)
-    excess, band = _product_excess(g, "A", "V", _carrier_shape(width))
+    excess, band = product_excess(g, "A", "V", _carrier_shape(width))
     assert abs(excess - 3) < band and excess - 1 > band, (excess, band)
 
 
@@ -1401,7 +1371,7 @@ def test_independent_operands_through_a_dim_growing_on_another_axis_are_read_ind
     d = derive_for(g, ADAM)
     rms = GraphModel(g, d, parameterize(d, ADAM), _carrier_shape(4.0)).predicted_rms(64)
     assert rms["p"][0] == pytest.approx(rms["B"][0] * rms["V"][0])
-    excess, band = _product_excess(g, "B", "V", _carrier_shape(4.0))
+    excess, band = product_excess(g, "B", "V", _carrier_shape(4.0))
     assert abs(excess - 1) < band, (excess, band)
 
 
@@ -1426,7 +1396,7 @@ def test_a_norm_is_read_concentrated_only_on_rays_where_its_sum_grows(left, copi
         assert [(c.op, c.sources) for c in found] == [("p", ("A",))]
         with pytest.raises(NotImplementedError, match=r"^p: mul reads A and V as independent at init"):
             model.predicted_rms(64)
-    measured, band = _product_excess(g, left, "V", shape)
+    measured, band = product_excess(g, left, "V", shape)
     assert abs(measured - excess) < band and (excess == 1 or measured - 1 > band), (measured, band)
 
 
@@ -1464,7 +1434,7 @@ def test_a_fixed_bottleneck_keeps_its_input_s_norm_where_the_sum_is_fixed(left):
         else:
             assert model.predicted_rms(64)["p"][0] > 0
         # at e = 1 a within-init moment's noise (E[a^4 b^4] / E[a^2 b^2]^2 = 9 per entry) needs every entry of A
-        measured, band = _product_excess(g, left, "V", shape, seeds=64, positions=16384)
+        measured, band = product_excess(g, left, "V", shape, seeds=64, positions=16384)
         excess = 1 + 2 / experts if left == "A" else 1
         assert abs(measured - excess) < band and (excess == 1 or measured - 1 > band), (width, experts, measured, band)
 
@@ -1494,7 +1464,7 @@ def test_maps_of_a_renormalised_input_share_no_norm(normed):
     found = provenance.correlated_operands(g)[0]
     assert [(c.op, c.sources) for c in found] == ([] if normed else [("p", ("E",))])
     shape = Shape({"vocab": 4096, "d": 2, "f": 256, "classes": 4}, {"width": 1.0, "experts": 1.0}, {})
-    excess, band = _product_excess(g, "W1", "W2", shape)
+    excess, band = product_excess(g, "W1", "W2", shape)
     assert abs(excess - (1 if normed else 2)) < band, (excess, band)
 
 
@@ -1524,7 +1494,7 @@ def test_a_drawn_norm_gain_is_shared_by_the_maps_of_its_output(law):
                 model.predicted_rms(64)
         else:
             assert model.predicted_rms(64)["p"][0] > 0
-        excess, band = _product_excess(g, "W1", "W2", shape, seeds=256)
+        excess, band = product_excess(g, "W1", "W2", shape, seeds=256)
         expected = 2.5 if law else 1
         assert abs(excess - expected) < band and (expected == 1 or excess - 1 > band), (width, excess, band)
 
@@ -1560,7 +1530,7 @@ def test_a_source_shared_along_a_growing_summed_dim_keeps_the_input_s_norm(share
             model.predicted_rms(64)
     else:
         assert model.predicted_rms(64)["p"][0] > 0
-    excess, band = _product_excess(g, "W1", "W2", shape)
+    excess, band = product_excess(g, "W1", "W2", shape)
     expected = 3 * (1 + 2 / 64) if shared else 1 + 8 / 64
     assert abs(excess - expected) < band, (excess, band)
     assert excess > 2 if shared else excess < 1.5, (excess, band)
@@ -1696,13 +1666,14 @@ def test_a_sum_over_gated_operands_is_refused():
     """q k = (a c)_hj (relu(b) relu(d))_hk: each operand is mean-zero (odd in a or c), with no exact copy axis and
     disjoint sources, but the odd factors are read alike along n and the gates have a mean: exactly out_h =
     mean_j(a c) mean_k(relu(b) relu(d)), E[out_h^2] = (1 / e) (1 / (4 pi^2) + (1 / 4 - 1 / (4 pi^2)) / n), RMS e^-1/2.
-    No source odd in the terms is read at distinct entries along e or n, so no CLT reading is proved and derive
-    refuses; the CLT reading's ((e n)^-1/2) gate fires along width, executed as it plus n's half."""
+    Along e the terms read A and C at distinct entries (their copies are along n: `lineage.copied`), but no source odd
+    in the terms is read at distinct entries along n, so no CLT reading is proved there and derive refuses; the CLT
+    reading's ((e n)^-1/2) gate fires along width, executed as it plus n's half."""
     g = _gated(gated=True)
     [record] = [c for c in init_coherence(g) if c.op == "out"]
-    assert (record.coherent, record.copied, record.unproved) == (False, (), ("e", "n"))
-    with pytest.raises(DerivationError, match=r"^out: no source odd in its terms is read at distinct entries along e, "
-                                              r"n \(odd under A, A \(own values\), C, C \(own values\)\): "):
+    assert (record.coherent, record.copied, record.unproved) == (False, (), ("n",))
+    with pytest.raises(DerivationError, match=r"^out: no source odd in its terms is read at distinct entries along n "
+                                              r"\(odd under A, A \(own values\), C, C \(own values\)\): "):
         derive_for(g, ADAM)
     clt = derive_for(g, ADAM, Assumptions(init_coherent=()))
     for ray in ({"width": 1}, {"experts": 1}, {"width": 1, "experts": 1}):

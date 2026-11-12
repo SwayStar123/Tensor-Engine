@@ -570,6 +570,37 @@ def unwitnessed(operands, positions, pa: Mapping, pb: Mapping, out: InitProvenan
     return [j for j, position in enumerate(positions) if not witnessed(position)]
 
 
+def summed_verdict(subject: str, a: Tensor, b: Tensor, positions: tuple[int, ...], pa: Mapping, pb: Mapping,
+                   out: InitProvenance) -> tuple[bool, str, tuple[str, ...], tuple[str, ...]]:
+    """The init verdict on sum_x a_x b_x over the growing dims at ``positions`` of both operands (parities ``pa``,
+    ``pb``; ``pb`` renamed by `apart` where the caller reads it so): (coherent, reason, the copied dims beside a CLT rest,
+    the dims not proved a CLT sum). Along dims whose terms are copies (`copied_terms`) it is coherent; along the rest
+    read by the parities, a CLT sum only where a source odd in its terms is read at distinct entries along every one of
+    them (`unwitnessed`); a copied part beside a CLT rest, or an unwitnessed dim, has no reading (refused)."""
+    copied = copied_terms((a, b), (positions, positions), out)
+    rest = [j for j, position in enumerate(positions) if j not in copied and grows((a.dims[position],))]
+    over = tuple(a.dims[positions[j]] for j in rest)
+    sa, sb = summed_parity(pa, out, over), summed_parity(pb, out, over)
+    coherent = a is b or not rest or not odd_product(sa, sb)
+    partial = tuple(a.dims[positions[j]].name for j in copied) if copied and not coherent else ()
+    unproved = () if coherent or partial else tuple(over[i].name for i in unwitnessed(
+        (a, b), [positions[j] for j in rest], sa, sb, out))
+    odd = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(OWN) else k for k in odd_sources(sa, sb))
+    if a is b:
+        reason = "an operand with itself"
+    elif not rest:
+        reason = "terms of copies along the summed dims"
+    elif coherent:
+        reason = coherent_reason(subject, pa, pb, out.pretrained)
+    elif partial:
+        reason = f"terms of copies along {', '.join(partial)} only, {odd} along the rest"
+    elif unproved:
+        reason = f"no source odd in its terms is read at distinct entries along {', '.join(unproved)} ({odd})"
+    else:
+        reason = odd
+    return coherent, reason, partial, unproved
+
+
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:
     """Parity of a Z-dot term of W x (x passed through W^T): sum_f f E[dZ^x / dZ-hat^{W^T f}], a fed vector f times a
     coefficient that flips with x and with the Gaussian Z-hat^{W^T f} (parity ``fed_leaf``). Under an exact flip this is

@@ -167,33 +167,10 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law. Along
-        # dims whose terms are copies the sum is coherent; the rest read by their parities, a CLT sum only where a source
-        # odd in its terms is read at distinct entries along every one of them (`provenance.unwitnessed`)
-        apart = provenance.apart(a, b, xs[1], sweep.out)
-        summed = tuple(range(len(op.output.dims), len(a.dims)))
-        copied = provenance.copied_terms((a, b), (summed, summed), sweep.out)
-        over = op.attrs["over"]
-        rest = [(j, d) for j, d in enumerate(over) if j not in copied and provenance.grows((d,))]
-        pa, pb = (provenance.summed_parity(p, sweep.out, tuple(d for _, d in rest)) for p in (xs[0], apart))
-        coherent = a is b or not rest or not provenance.odd_product(pa, pb)
-        partial = tuple(over[j].name for j in copied) if copied and not coherent else ()
-        unproved = () if coherent or partial else tuple(rest[i][1].name for i in provenance.unwitnessed(
-            (a, b), [summed[j] for j, _ in rest], pa, pb, sweep.out))
-        odd = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                       for k in provenance.odd_sources(pa, pb))
-        if a is b:
-            reason = "an operand with itself"
-        elif not rest:
-            reason = "terms of copies along the summed dims"
-        elif coherent:
-            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
-        elif partial:
-            reason = f"terms of copies along {', '.join(partial)} only, {odd} along the rest"
-        elif unproved:
-            reason = f"no source odd in its terms is read at distinct entries along {', '.join(unproved)} ({odd})"
-        else:
-            reason = odd
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        coherent, reason, partial, unproved = provenance.summed_verdict(
+            "operands", a, b, tuple(range(len(op.output.dims), len(a.dims))), xs[0],
+            provenance.apart(a, b, xs[1], sweep.out), sweep.out)
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
                                                              reason, a is b, lineage=True, copied=partial,
                                                              unproved=unproved))

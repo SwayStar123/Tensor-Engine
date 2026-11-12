@@ -4032,6 +4032,9 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
 
 
 PIECE_STEP = Fraction(1, 8)
+# the ray grids a coupled component's pieces are read on (`_rays` levels), each next one only where the pieces read so
+# far miss a solved point (a piece binding in a wedge no ray of the coarser grid lies strictly inside)
+PIECE_LEVELS = ((1, 2, 4), (2, 3, 4, 6, 8))
 PARAMETRIC_REGION_BUDGET = 256
 
 
@@ -4324,45 +4327,57 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     component_maps.setdefault(v, []).append((comp, rendered_maps[v], True, checks))
             continue
         pieces = {v: set() for v in candidates}
-        samples = {}
+        samples, checked = {}, {}       # the rays' solves (pieces read there); their steps' (checked, not read)
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
         # mix pieces from both sides of a kink. V is homogeneous of degree 1 (the LP's bounds are
         # linear in the rates), so pieces are linear and a true one satisfies piece . w = V(w).
         component_failed = False
-        for ray in _rays(len(comp), (1, 2, 4)):
-            w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
-            base = samples[ray] = solve(w, hold)
-            steps = [(solve({**w, ax: w[ax] + h}, hold), solve({**w, ax: w[ax] - h}, hold)) for ax in comp]
-            if base is None or None in itertools.chain(*steps):
+        for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
+            if 0 in ray:
+                checked[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
+        for levels in PIECE_LEVELS:
+            for ray in _rays(len(comp), levels):
+                if ray in samples:
+                    continue
+                w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
+                base = samples[ray] = solve(w, hold)
+                steps = [(solve({**w, ax: w[ax] + h}, hold), solve({**w, ax: w[ax] - h}, hold)) for ax in comp]
+                if base is None or None in itertools.chain(*steps):
+                    component_failed = True
+                    break
+                for k, (fwd, bwd) in enumerate(steps):
+                    checked[ray[:k] + (ray[k] + h,) + ray[k + 1:]] = fwd
+                    checked[ray[:k] + (ray[k] - h,) + ray[k + 1:]] = bwd
+                for v in candidates:
+                    slope = []
+                    for fwd, bwd in steps:
+                        forward = (fwd[v] - base[v]) / h
+                        if (base[v] - bwd[v]) / h != forward:
+                            break                             # on a kink
+                        slope.append(forward)
+                    else:
+                        if sum(p * x for p, x in zip(slope, ray)) == base[v]:
+                            pieces[v].add(tuple(slope))
+            if component_failed or None in checked.values():
                 component_failed = True
                 break
-            for v in candidates:
-                slope = []
-                for fwd, bwd in steps:
-                    forward = (fwd[v] - base[v]) / h
-                    if (base[v] - bwd[v]) / h != forward:
-                        break                             # on a kink
-                    slope.append(forward)
-                else:
-                    if sum(p * x for p, x in zip(slope, ray)) == base[v]:
-                        pieces[v].add(tuple(slope))
+            points = {**checked, **samples}
+            envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in points.items()}) for v in candidates
+                    if any(s[v] != product(v, dict(zip(comp, ray))) for ray, s in points.items())}   # else exact
+            if None not in envs.values():
+                break
         if component_failed:
             discarded.append((frozenset(comp), hold))
             unsolved = [why for along, why in failed.items() if along <= set(comp)]
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): "
                                                          f"{unsolved[0]}"))
             continue
-        for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
-            if ray not in samples and None not in samples.values():
-                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
         if unsolved:
             discarded.append((frozenset(comp), hold))
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): "
                                                          f"{unsolved[0]}"))
             continue
-        envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()}) for v in candidates
-                if any(samples[ray][v] != product(v, dict(zip(comp, ray))) for ray in samples)}   # else exact
         unidentified = [str(v) for v, env in envs.items() if env is None]
         if unidentified:          # the rest alone, with these at the product, is a rule vector no sample certifies
             discarded.append((frozenset(comp), hold))

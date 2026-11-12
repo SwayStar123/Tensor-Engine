@@ -1047,28 +1047,47 @@ def test_each_depth_instance_carries_its_own_score_classes():
     assert {("W_q", 0), ("W_q", 1)} <= result.params.keys()
 
 
+def _two_softmax_reads(slot=False, normalised=True):
+    """Two softmaxes reading one score tensor, each attended read projected and summed; ``normalised``: each read
+    RMS-normalised before its projection; ``slot``: a zero key slot."""
+    g = Graph()
+    width, head, classes = g.dim("width", width=1), g.dim("head", width=1), g.dim("classes")
+    x = g.input("x", width, encoding="dense")
+    count = ("add", None, 1) if slot else None
+    k, v = (g.linear(x, head, f"W_{label}") for label in "kv")
+    if slot:
+        k, v = (_with_zero_slot(g, t, label, "", count) for t, label in ((k, "k"), (v, "v")))
+    scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
+    reads = [g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}", key_count=count)
+             for i in range(2)]
+    if normalised:
+        reads = [g.norm(a, f"n{i}", gain=False) for i, a in enumerate(reads)]
+    g.loss(g.add(*(g.linear(a, classes, f"W_out{i}") for i, a in enumerate(reads)), "summed"))
+    return g
+
+
 def test_scores_read_by_two_softmaxes_merge_without_row_moments():
     """Two softmaxes reading one score tensor: their merged gradient carries no row moments, so dense operands take the
-    stated independent rows and a zero slot's classes reject, naming the merge. (Growing widths and a projection per
-    read: the two reads share their scores and values, so summed directly they are correlated operands.)"""
+    stated independent rows and a zero slot's classes reject, naming the merge. (Each read renormalised before its
+    projection: summed directly they are correlated operands, `test_two_softmax_reads_summed_directly_refuse`.)"""
     from tensor_engine.primitives.contract import INDEPENDENT_ROWS
-
-    def graph(slot):
-        g = Graph()
-        width, head, classes = g.dim("width", width=1), g.dim("head", width=1), g.dim("classes")
-        x = g.input("x", width, encoding="dense")
-        count = ("add", None, 1) if slot else None
-        k, v = (g.linear(x, head, f"W_{label}") for label in "kv")
-        if slot:
-            k, v = (_with_zero_slot(g, t, label, "", count) for t, label in ((k, "k"), (v, "v")))
-        scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
-        read = [g.linear(g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}",
-                                  key_count=count), classes, f"W_out{i}") for i in range(2)]
-        g.loss(g.add(*read, "summed"))
-        return g
-    assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
+    assert INDEPENDENT_ROWS in predict(_two_softmax_reads(), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
     with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
-        predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+        predict(_two_softmax_reads(slot=True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+
+
+def test_two_softmax_reads_summed_directly_refuse():
+    """Without the norms each projection's output is, given its read, Gaussian of variance |a_i|^2 / n, and both reads
+    are one random average of the values (the softmax weights of one score tensor, Theta(1) at a fixed width): the
+    projections share their reads' norm, so their sum's first-step constant refuses. Executed at the operating point
+    (width 8, 4 positions) E[y0^2 y1^2] / (E[y0^2] E[y1^2]) is 1.9, not 1 (it decays as the scores vanish with width)."""
+    from tests.product_excess import product_excess
+    with pytest.raises(NotImplementedError, match=r"^summed: add reads W_out0 and W_out1 as independent at init, but "
+                                                  r"both read 'W_k', 'W_q', 'W_v'"):
+        predict(_two_softmax_reads(normalised=False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+    excess, band = product_excess(_two_softmax_reads(normalised=False), "W_out0", "W_out1",
+                                  Shape(ATTENTION_BASE, _ratios_of({"width": 1}), {}), seeds=256, positions=256, seq=4)
+    assert excess - 1 > band, (excess, band)
 
 
 def test_attention_first_step_states_its_score_row_law():
@@ -1199,29 +1218,36 @@ def _plain_sum_zero(t):
     return equicorrelated(t, -1.0 / (t - 1))
 
 
+def _attends_sharing_weights(second, normalised=True):
+    """Softmax weights over a 4-token lookup's values, read out by W_out; ``second``: also read by an attend over a dense
+    input's values (independent), read out by W_out2 over a growing side (``normalised``: after an RMS norm) and added."""
+    g = Graph()
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
+    q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
+    logits = g.linear(g.attend(probs, v, "attended"), classes, "W_out")
+    if second:
+        values = g.dim("values", width=1)
+        dense = g.attend(probs, g.linear(g.input("y", width, encoding="dense"), values, "W_v2"), "attended2")
+        dense = g.norm(dense, "n2", gain=False) if normalised else dense
+        logits = g.add(logits, g.linear(dense, classes, "W_out2"), "sum")
+    g.loss(logits)
+    return g
+
+
+ATTENDS_BASE = {**ATTENTION_BASE, "vocab": 4, "values": 8}
+
+
 def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatch):
     """Softmax weights read by two attends, one over a 4-token lookup's values (key covariance 0.25 off the diagonal) and
     one over a dense input's (independent): the merged weight gradient's key covariance lies strictly between the two (the
     key side's rows read it, not either path's alone); `_total` weights each path's by its energy, like ``uses``, and refuses
-    a merge where only some paths carry one."""
+    a merge where only some paths carry one. (The second read renormalised: added directly the two readouts share the
+    weights' draw, `test_two_attends_sharing_weights_added_directly_refuse`.)"""
     from tensor_engine.step_constants import Stat, _total
     from tensor_engine.use_kernels import equicorrelated
 
-    def graph(second):
-        g = Graph()
-        width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
-        x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
-        q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
-        probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
-        out = g.attend(probs, v, "attended")
-        logits = g.linear(out, classes, "W_out")
-        if second:            # read out apart (a sum of the two attends, sharing their weights, has no first-step rule),
-            # by a readout over a growing side, whose output reads none of its input's sources (`Linear.lineage`)
-            values = g.dim("values", width=1)
-            dense = g.linear(g.input("y", width, encoding="dense"), values, "W_v2")
-            logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
-        g.loss(logits)
-        return g
     seen = []
 
     def spy(rows, weights):
@@ -1229,7 +1255,7 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         return SCORE_ROWS_SOURCE(rows, weights)
     monkeypatch.setattr(ScoreRows, "source", spy)
     for second in (False, True):
-        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4, "values": 8}, {}, 4, 4)
+        predict(_attends_sharing_weights(second), ADAM, ATTENDS_BASE, {}, 4, 4)
     alone, merged = seen[0][0, 1], seen[-1][0, 1]
     assert alone == pytest.approx(0.25) and 0 < merged < alone, (alone, merged)
 
@@ -1239,6 +1265,22 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
     with pytest.raises(ValueError, match="some carry a key_uses"):
         _total([Stat(1.0, key_uses=dense), Stat(1.0)])
 
+
+@pytest.mark.slow
+def test_two_attends_sharing_weights_added_directly_refuse():
+    """Without the norm W_out2's output is, given its read, Gaussian of variance |attended2|^2 / n, a random average of
+    the dense values by the weights W_out's read also averages by (fixed-size scores: Theta(1) random weights), so the
+    two readouts are dependent and their sum's first-step constant refuses. Executed (4 positions, values at 16x and
+    64x base) E[y^2 y2^2] / (E[y^2] E[y2^2]) is 1.07 at both, not 1."""
+    from tests.product_excess import product_excess
+    with pytest.raises(NotImplementedError, match=r"^sum: add reads W_out and W_out2 as independent at init, but both "
+                                                  r"read 'W_k', 'W_q', 'emb'"):
+        predict(_attends_sharing_weights(True, normalised=False), ADAM, ATTENDS_BASE, {}, 4, 4)
+    for ratio in (16, 64):
+        excess, band = product_excess(_attends_sharing_weights(True, normalised=False), "W_out", "W_out2",
+                                      Shape(ATTENDS_BASE, _ratios_of({"width": ratio}), {}), seeds=1024, positions=256,
+                                      seq=4, vocab=4)
+        assert excess - 1 > band, (ratio, excess, band)
 
 def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
     """A soft-cap (tanh) between the score contraction and the softmax: the gradient reaching the contraction is

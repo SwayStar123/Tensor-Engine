@@ -1607,7 +1607,8 @@ def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():
     """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
-    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""
+    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, the copy dim and sources (along
+    half each reads its own rows of W_q, W_k: `lineage.copied`)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
@@ -1617,8 +1618,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
-                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     torch.manual_seed(0)
