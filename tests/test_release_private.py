@@ -23,7 +23,8 @@ def test_the_export_names_no_private_line():
     ("private line", "few-run scaling laws"),
     ("internal process", "see docs/cloud_leads/1.md"), ("internal process", "a Codex review"),
     ("internal process", "codex_errors.log"), ("internal process", "pro_answers/p8.txt"),
-    ("internal process", "D:/MyStuff/x"), ("internal process", "astra round"),
+    ("internal process", "D:/MyStuff/x"), ("internal process", "astra round"), ("internal process", "a Claude review"),
+    ("internal process", "in .claude/worktrees/"),
 ])
 def test_each_private_term_fires(kind, text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == [f"x.md:1: {kind}"]

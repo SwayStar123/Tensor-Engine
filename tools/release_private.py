@@ -8,7 +8,7 @@ EXCLUDE = ("CLAUDE.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", 
 TERMS = {
     "internal process": tuple(re.compile(term, re.I) for term in (
         "cloud_leads", "cloud_tasks", "ccpool", "codex", r"CTO\.md", "pro_prompts", "pro_answers", "pro-answers",
-        "staged/results", r"\bastra\b", r"\.claude/", "/tmp/claude", "MyStuff")),
+        "staged/results", r"\bastra\b", r"\bclaude\b(?!\.md)", "MyStuff")),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

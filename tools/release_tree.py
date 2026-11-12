@@ -18,25 +18,31 @@ DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/"
 PRIVATE = Path(__file__).with_name("release_private.py")
 LICENCES = "docs/papers/licences.md"
 AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # AWS's documented example pair
-VALUE = r"['\"]?\s*[:=]\s*['\"]?(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}"  # letters and digits, 16+
+# a literal of letters and digits, 16+: quoted, or unquoted and not code (a call, an attribute, a hex number)
+VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}(?P=q)|"
+         r"(?!0x)(?=[A-Za-z0-9/+=-]*[0-9])(?=[A-Za-z0-9/+=-]*[A-Za-z])[A-Za-z0-9/+=-]{16,}(?![\w(.]))")
+TEX = r"(?!(?:Omega|Theta|Delta|Gamma|Lambda|Sigma|Phi|Psi|Pi|Xi|Upsilon|[RNZQC])\b)"  # capitalised TeX commands
 # kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
 GENERIC = {
-    # a Windows drive path (a capitalised directory or a system root: TeX's `f:\mathbb` is neither), a POSIX home, an
-    # MSYS drive (`/d/...`)
+    # a Windows drive path (a capitalised directory or a system root, not a TeX command) or UNC share, a POSIX home,
+    # an MSYS drive (`/<drive letter>/<Dir>/`)
     "local path": tuple(map(re.compile, (
-        r":\\(?<=(?<![\w\\$,{(|])[A-Za-z]:\\)(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|program files|windows|temp)\b)",
+        r":\\(?<=(?<![\w\\$,{(|])[A-Za-z]:\\)" + TEX +
+        r"(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|projects|data|program files|windows|temp)\b)",
         r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
-        r"/(?:home|[Uu]sers)/[^/\s\"'`]+",
+        r"\\\\(?<=(?<![\w\\]\\\\))[A-Za-z][\w.-]*\\[\w$.-]+",
+        r"/(?<![\w.]/)(?:home|[Uu]sers)/[^/\s\"'`]+",
         r"/root(?<![\w.]/root)(?=/)",
-        r"/(?<![\w./-]/)[a-z]/[A-Za-z][\w.-]*/"))),
+        r"/(?<![\w./-]/)[a-z]/(?:Users|[A-Z][\w.-]*)/"))),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (
         r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
         r"sk-(?<!\wsk-)(?=[\w-]*\d)[\w-]{32,}", r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_\w{50,}",
         r"hf_[A-Za-z]{30,}", r"AIza[\w-]{35}", r"xox[abpr]-[A-Za-z0-9-]{10,}",
         r"\.r2\.cloudflarestorage(?<=[0-9a-f]{32}\.r2\.cloudflarestorage)", r"(?i)bearer\s+[\w.~+/-]{20,}",
-        *(f"(?i){key}{VALUE}" for key in (r"secret\w*", r"passw(?:or)?d\w*", r"api[-_]?key\w*", r"private[-_]?key\w*",
-                                           r"access[-_]?key\w*", r"token(?<![a-z]token)\b"))))),
+        *(f"(?i:{key})['\"]?{VALUE}" for key in (r"secret\w*", r"passw(?:or)?d\w*", r"api[-_]?key\w*",
+                                                  r"private[-_]?key\w*", r"access[-_]?key\w*",
+                                                  r"token(?<![a-z]token)\b"))))),
 }
 
 
@@ -66,19 +72,20 @@ def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]
              names: frozenset[str] = frozenset()) -> list[str]:
     """`path:line: kind`, once per line and kind, for each pattern match in a text file and each mention of one of
     ``names`` (dropped files, which a shipped file must not point at)."""
+    lowered = {name.lower() for name in names}
     if names:
         patterns = patterns | {"names a dropped file": (re.compile(r"(?<![\w/])(?:" + "|".join(
-            map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![\w/])"),)}
+            map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![\w/])", re.I),)}
     found = {}
     for path, data in sorted(texts.items()):
         if b"\0" in data:
             continue
         text = data.decode("utf-8", errors="replace")
         for kind, group in patterns.items():
-            if kind == "names a dropped file" and not any(name in text for name in names):
+            if kind == "names a dropped file" and not any(name in text.lower() for name in lowered):
                 continue
             for match in (match for pattern in group for match in pattern.finditer(text)):
-                if not (kind == "secret" and any(example in match.group() for example in AWS_EXAMPLES)):
+                if not (kind == "secret" and set(re.findall(r"[\w/+=-]+", match.group())) & set(AWS_EXAMPLES)):
                     found[f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {kind}"] = None
     return list(found)
 

@@ -57,7 +57,10 @@ def test_the_export_has_no_secret_or_local_path(export):
     ("secret", "github_pat_" + "A1" * 30),
     ("secret", "hf_" + "Ab" * 17),
     ("secret", "endpoint https://" + "0f" * 16 + ".r2.cloudflarestorage.com"),
+    ("secret", 'secret = "' + release_tree.AWS_EXAMPLES[1] + 'x9"'),  # not the documented example
     ("local path", "see D:" + "\\Data\\project"),
+    ("local path", "see E:" + "\\projects\\x"),
+    ("local path", "share \\" + "\\server\\data"),
     ("local path", "c:/us" + "ers/someone/file"),
     ("local path", "/home/" + "john.doe/repo"),
     ("local path", "/Users/" + "someone"),
@@ -73,7 +76,9 @@ def test_each_generic_detector_fires(kind, text):
     "access, secret = " + ", ".join(f'"{key}"' for key in release_tree.AWS_EXAMPLES),
     '{"R2_ACCESS_KEY_ID": "ACCESSKEYPLACEHOLDER"}',  # a placeholder: letters only
     "token_budget = 2e9; max_tokens = 4096; token_ids = torch.arange(16)",
-    r"$X:\Omega\to\mathbb R$, the map f:\R^n\to\R, https://arxiv.org/abs/2203.03466, a/b/c, docs/papers/tp5.md",
+    "secret_sauce = compute_value_v2(x); password_hash = sha256_of_input_v2; seed_token=0x1234abcd5678ef90",
+    r"$X:\Omega\to\mathbb R$, the map f:\R^n\to\R, a map F:\Omega\to\R, T:\Theta\to\Theta, a \\ b \\ c",
+    "https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/papers/tp5.md",
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []
