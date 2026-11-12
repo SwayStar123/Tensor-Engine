@@ -10,7 +10,6 @@ import TensorEngine.Proofs.TrainedRules.WitnessNet6
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -29,7 +28,7 @@ theorem upper_lr (c q : ℝ) (e : Exp) (hq : val A r e = q) : Upper A r (fun N =
     _ = c ^ 2 * C * N ^ (2 * val A r e) := by ring
 
 theorem upper_lr_const (c : ℝ) : Upper A r (fun _ => |c| ^ 2) Exp.one :=
-  ⟨c ^ 2, fun N hN => by simp [val_one]⟩
+  ⟨c ^ 2, fun _ _ => by simp [val_one]⟩
 
 /-- The witness network after t Adam steps with the engine's learning-rate scales (W_in: c, W_h1 and W_out: c/N). -/
 noncomputable def histAdamE (b1 b2 ε : ℝ) (t : ℕ) (c : ℝ) : Mlp2Net Om d0 n1 n2 n3 :=
@@ -48,15 +47,15 @@ include hb1 hb hb2 hε ht
 theorem histAdamE_adam : Mlp2Adam (histAdamE b1 b2 ε t c) A r := by
   refine ⟨?_, ?_, ?_⟩
   · exact History.adamStep_adamLayer lay1 hb1 hb hb2 hε (fun N ω i j _ => grad1 N ω i j)
-      (fun N i j s => measurable_grad1 N i j) t ht (fun _ N => c) (fun N => |c|) (fun _ _ _ N => le_rfl)
+      (fun N i j _ => measurable_grad1 N i j) t ht (fun _ _ => c) (fun _ => |c|) (fun _ _ _ _ => le_rfl)
       (upper_lr_const c) (upper_lr_const c)
   · exact History.adamStep_adamLayer lay2 hb1 hb hb2 hε (fun N ω i j _ => grad2 N ω i j)
-      (fun N i j s => measurable_grad2 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
-      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ N => le_rfl)
+      (fun N i j _ => measurable_grad2 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
+      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ _ => le_rfl)
       (upper_lr c (-1) _ (by rw [val_width]; norm_num)) (upper_lr c (-1) _ (by rw [val_width]; norm_num))
   · exact History.adamStep_adamLayer lay3 hb1 hb hb2 hε (fun N ω i j _ => grad3 N ω i j)
-      (fun N i j s => measurable_grad3 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
-      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ N => le_rfl)
+      (fun N i j _ => measurable_grad3 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
+      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ _ => le_rfl)
       (upper_lr c (-1) _ (by rw [val_width]; norm_num)) (upper_lr c (-1) _ (by rw [val_width]; norm_num))
 
 end Hyp
