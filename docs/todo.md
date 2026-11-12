@@ -89,6 +89,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
+  (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
+  rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
+  indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
+- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement: needs (i) the
+  training-scale recurrence proved an upper bound at every step and (ii) a per-primitive Θ(1) lower bound on alignment
+  built k steps after a path's first update, carried by a third recurrence that must reach the aligned fixed point at a
+  width-independent step. Negative controls: fuzz 25 / 34, the log-onset deficits.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
