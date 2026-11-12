@@ -3163,6 +3163,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
+        ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
