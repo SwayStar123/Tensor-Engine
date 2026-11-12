@@ -141,9 +141,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   zero-shot value A's global optimum.
 - **Preconditions** per pair: both variants' engine arms run; a matched non-gated group has κ_g ≠ κ_h, both determined
   (else d0 = b on every group the arm converts); and a per-group lr multiplier in the run config (`RunConfig.role_lr`
-  scales roles, not groups), which is not built. On qk_norm the init κ ratio of the query and key projections is
-  contradicted by the measured first step (findings 2026-11-12, `tests/test_demos_dryrun.py`): those groups are in U
-  until it is explained.
+  scales roles, not groups), which is not built.
 - **Cost** (`architecture_part.arm_runs`, `sweep.config_gpu_hours` at the proxy config): 5 scan runs per stepped group
   on A and B (before edge extensions), and on B (stepped groups + 4) × 3 + 7 more. qk_norm 60 + 115 runs, 5.3 GPU-h;
   decay 95 + 179, 8.3; granularity 65 + 123, 5.7; 19.3 GPU-h in all, 22.2 with 15% contingency, against the plan's 1551.

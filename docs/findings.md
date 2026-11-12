@@ -578,6 +578,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it](findings_log.md#2026-11-12--the-demo-qk-pairs-κ-ratios-match-the-measured-first-step-the-final-norm-gains-κ-is-041-of-it)
 - [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)

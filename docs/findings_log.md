@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it
+
+Task 134 (demo arm (d), `experiments/demos/architecture_part.py`). On the demo's qk / noqk Llama at CPU sizes (width 32,
+one block, head dim 8, 4 × 32 tokens, 16 paired seeds), every group's κ_qk / κ_noqk is within 2.4 SE of the measured
+paired first-step ratio, W_q 1.080 vs 1.072 ± 0.024 and W_k 1.080 vs 1.044 ± 0.029 (pinned with W_v and W_1 in
+`tests/test_demos_dryrun.py`). Before the norm row law they pointed the other way (0.935): the cause and the fix are
+[QK-norm's κ sign flip](#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m). The absolute κ is
+within 0.88–1.03 of the measurement except the final norm gain's, 0.41 on both variants (the MLP norm gain's 0.88–0.90):
+the stream sum that norm reads is at its mean (that entry's open item). Ratios across one structure cancel it; a
+conversion between architectures that differ before a norm would not, unpinned.
+
 ## 2026-11-12 — QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m
 
 Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ

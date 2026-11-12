@@ -178,10 +178,8 @@ def test_qk_norm_pair_matches_every_group_at_its_exact_key():
     assert {group.agreement for group in part.groups.values()} == {"exact key"} and not part.unmatched_sources
 
 
-_QK_CONTRADICTED = pytest.mark.xfail(strict=True, reason=(
-    "findings 2026-11-12 'The engine's init κ under QK-norm moves the opposite way to the measured first step'"))
-QK_GROUPS = ["blocks.0.mixer.wv.weight", "blocks.0.mlp.w1.weight",
-             *(pytest.param(f"blocks.0.mixer.{w}.weight", marks=_QK_CONTRADICTED) for w in ("wq", "wk"))]
+# the query and key projections (whose κ QK-norm moves) and two controls it leaves
+QK_GROUPS = [f"blocks.0.{group}.weight" for group in ("mixer.wq", "mixer.wk", "mixer.wv", "mlp.w1")]
 
 
 @pytest.mark.parametrize("group", QK_GROUPS)
