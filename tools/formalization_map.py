@@ -171,6 +171,9 @@ ASSUMPTION_DISPOSITIONS = {
     "moving-beta step bound": "conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 "
                               "moves; proved (adam_clock_bound) for Adam's step on one clock from base betas "
                               "0 <= b1 < b2 < 1 given to schedule(betas=), unbounded in the worst case at b1^2 >= b2",
+    "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
+                                    "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
+                                    "not underflow)",
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
                                               "(`primitives.base.entry_tail`): "
                                               "an on-range activation's input lies a.s. in an O(1) range; its "
