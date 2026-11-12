@@ -1,7 +1,8 @@
 """Item 7: Llama with QK-norm vs without."""
 from common import *
 
-vocab, seq = 50304, 128
+import os
+vocab, seq = int(os.environ.get("VOCAB", "256")), 128
 results = {}
 for qk in (True, False):
     builder = lambda width, depth, qk=qk: VLlama(width, depth, vocab, seq, 64, qk)

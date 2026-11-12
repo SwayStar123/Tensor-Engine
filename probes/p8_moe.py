@@ -4,7 +4,8 @@ width ∝ 1/g. Each derived at its fixed N on width/depth axes; derive_for.unres
 import sys
 from common import *
 
-vocab, seq = 50304, 128
+import os
+vocab, seq = int(os.environ.get("VOCAB", "256")), 128
 cases = {"N8k2": dict(experts=8, granularity=1, k=2), "N32k2": dict(experts=32, granularity=1, k=2),
          "g1": dict(experts=8, granularity=1, k=2), "g2": dict(experts=8, granularity=2, k=2),
          "g4": dict(experts=8, granularity=4, k=2)}

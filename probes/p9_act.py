@@ -1,7 +1,8 @@
 """Item 9: SiLU vs GELU vs ReLU in Llama's gated FFN (act(w1 z) * w3 z), MultiplierFree and unit gauge."""
 from common import *
 
-vocab, seq = 50304, 128
+import os
+vocab, seq = int(os.environ.get("VOCAB", "256")), 128
 res = {}
 for act in ("silu", "gelu", "relu"):
     builder = lambda width, depth, act=act: VLlama(width, depth, vocab, seq, 64, True, act)

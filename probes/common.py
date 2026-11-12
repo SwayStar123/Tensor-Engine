@@ -32,6 +32,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from experiments.models.llama import Llama, LlamaBlock
+from tensor_engine.primitives.rope import rotary
 from tensor_engine import ADAM, MultiplierFree, UnitInit, derive_for, parameterize, trace
 from tensor_engine.exponents import Mono
 from experiments.release import arms
@@ -115,7 +116,6 @@ class VBlock(LlamaBlock):
         if self.qk_norm:
             q = F.rms_norm(q, (self.head_dim,))
             k = F.rms_norm(k, (self.head_dim,))
-        from tensor_engine.primitives.rope import rotary
         q, k = rotary(q), rotary(k)
         y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
                                            is_causal=True, enable_gqa=True)

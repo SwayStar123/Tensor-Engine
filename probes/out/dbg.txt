@@ -1,0 +1,23 @@
+Thread 0x00007f5ef3fff6c0 (most recent call first):
+  File "/usr/local/lib/python3.13/threading.py", line 363 in wait
+  File "/usr/local/lib/python3.13/threading.py", line 660 in wait
+  File "/usr/local/lib/python3.13/site-packages/tqdm/_monitor.py", line 69 in run
+  File "/usr/local/lib/python3.13/threading.py", line 1044 in _bootstrap_inner
+  File "/usr/local/lib/python3.13/threading.py", line 1015 in _bootstrap
+
+Current thread 0x00007f600016a6c0 (most recent call first):
+  File "/tmp/claude-0/-home-user-Tensor-Engine/3fbfb925-039c-57ba-b061-dce2c0211271/scratchpad/memwatch.py", line 6 in watch
+  File "/usr/local/lib/python3.13/threading.py", line 995 in run
+  File "/usr/local/lib/python3.13/threading.py", line 1044 in _bootstrap_inner
+  File "/usr/local/lib/python3.13/threading.py", line 1015 in _bootstrap
+
+Thread 0x00007f6000879740 (most recent call first):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1747 in _compare_check_tensor
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1508 in _compare_check_outputs
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1722 in _check_graph
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1174 in trace
+  File "/usr/local/lib/python3.13/contextlib.py", line 85 in inner
+  File "/home/user/Tensor-Engine/probes/common.py", line 46 in derive_rules
+  File "/tmp/claude-0/-home-user-Tensor-Engine/3fbfb925-039c-57ba-b061-dce2c0211271/scratchpad/dbg.py", line 7 in <module>
+  File "/tmp/claude-0/-home-user-Tensor-Engine/3fbfb925-039c-57ba-b061-dce2c0211271/scratchpad/memwatch.py", line 10 in <module>
+RSS 8.6GB
