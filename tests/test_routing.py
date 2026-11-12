@@ -2230,6 +2230,20 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
 
 
+def test_aligned_routed_product_is_stated_where_the_product_is_read():
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below k ~ D / c) is in
+    `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a normalised
+    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen."""
+    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
+        graph = moe_block(shared_act=None, normalize=normalize)
+        graph.freeze(*frozen)
+        return "aligned routed product" in {s.name for s in derive_for(graph, ADAM).stated}
+    assert stated(False)
+    assert not stated(True)
+    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
+    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+
+
 def _route_reading(monkeypatch, held) -> None:
     """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
     from tensor_engine import rulelang

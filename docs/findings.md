@@ -606,6 +606,8 @@ before they are relied on.
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)
 - [A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain](findings_log.md#2026-11-12--a-feature-slices-zero-padding-is-a-per-row-law-the-diluted-mean-square-alone-doubles-adams-gain)
+- [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
+- [One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases](findings_log.md#2026-11-12--one-weight-along-a-prefix-axis-is-a-copy-where-its-input-correlates-the-binary-coherence-verdict-leaves-open-cases)
 - [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
 - [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)

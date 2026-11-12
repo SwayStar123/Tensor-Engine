@@ -127,10 +127,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md` "The limit as the reference"
 - **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The routed-change row at the
   training reading measures -0.32 against the engine's 0 (unexplained; init reading -0.48, covered by the k ~ D
-  crossover). The weights-times-values product (`route.PRODUCT`) is read aligned, an upper bound: its count rises as
-  1 + c k / D with c open (fitted ≈ 1/16), sqrt(k) below k ~ D / c, so on unnormalised routes at k << D it over-states
-  the term and under-reads W_down's lr; derive c or state it on those derivations (a new `Stated` changes the
-  derivation golden, `Stated.lean` and the formalization map).
+  crossover). Derive the constant c of `ALIGNED_ROUTED_PRODUCT`: the weights-times-values product (`route.PRODUCT`) is
+  read aligned, an upper bound; its count rises as 1 + c k / D (fitted c ≈ 1/16), sqrt(k) below k ~ D / c, so on
+  unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative, not maximal.
 - **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
   evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep
   exact shares); the experts' inputs keep init g^-½ n^-½. A jumping built share's least fixed point jumps, so it has no
@@ -189,6 +188,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **Copy-axis coherence: open cases (findings 2026-11-12 'One weight along a prefix axis is a copy...').** Under-stated:
+  `contract` over a copy axis, an rms norm over a fixed head of copies, a broadcast random bias. Over-stated: a
+  partly correlated prefix axis, expand as a spread piece, copy times centred factor, cancelling means. A sum over
+  a copy axis and an own axis needs a mixed (coherent x CLT) verdict.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
