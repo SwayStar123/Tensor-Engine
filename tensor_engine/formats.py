@@ -71,6 +71,7 @@ def _ieee(name: str, t: int, exponent_bits: int) -> Format:
                   Fraction(2) ** (2 - emax - t))
 
 
+FP64 = _ieee("fp64", 53, 11)       # the working format of declared float64 quantities (`grades.Formed`)
 FP32 = _ieee("fp32", 24, 8)
 BF16 = _ieee("bf16", 8, 8)
 FP16 = _ieee("fp16", 11, 5)

@@ -7,8 +7,8 @@ three rules are the whole proof, by substitution and induction over steps). A tr
 quantities its damping is added to as `Expression`s over its `State`s (`calculus.Transform.output`, ``damping``);
 `sde.schedule` reads them split by moment, tests/test_grades.py checks each against the executed step. Guards against
 division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` is read off its records where
-its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped quantity also records the
-`Precision` it and its eps are formed in.
+its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped quantity is declared with
+where it and its eps are formed (`Formed`, `calculus.Transform.damped_quantities`).
 """
 from __future__ import annotations
 
@@ -19,14 +19,12 @@ from enum import Enum
 from fractions import Fraction
 
 
-class Precision(Enum):
-    """The dtype a quantity is formed in, as a function of its optimizer state's dtype."""
-    STATE = "the state's"
-    FLOAT32 = "at least float32"     # half precision promoted
-
-    def dtype(self, state):
-        import torch
-        return state if self is Precision.STATE else torch.promote_types(state, torch.float32)
+class Formed(Enum):
+    """Where a damped quantity and its eps are formed, from its optimizer state's dtype: the state's own, or at least
+    float32 / float64 (narrower states promoted; `working_precision.working_dtype` maps it to a torch dtype)."""
+    STATE = "the state's dtype"
+    FLOAT32 = "at least float32"
+    FLOAT64 = "at least float64"
 
 
 class GradeError(ValueError):
@@ -66,7 +64,6 @@ class Expression:
     """A quantity over states. Its ``grades`` are those it scales with in some regime of its arguments' sizes: each
     polynomial picks one dominating power, the same pick wherever that node recurs, so x / |x| is grade 0 in every
     regime. `without` matches nodes by identity: equal states of two parts (a graft's) stay distinct."""
-    precision = Precision.STATE     # where it is damped: the dtype its eps is added in (`Norm` may declare another)
 
     def __mul__(self, other: Expression) -> Expression:
         return Product(((self, Fraction(1)), (other, Fraction(1))))
@@ -140,7 +137,6 @@ class Norm(Expression):
     """A size of ``of`` (a norm, an RMS, |x| entrywise, the root of a running mean of its square): its grade."""
     of: Expression
     name: str
-    precision: Precision = Precision.STATE
 
     def _nodes(self):
         yield self
@@ -153,7 +149,7 @@ class Norm(Expression):
         if _among(self, damped):
             return CONSTANT
         inner = self.of._without(damped)
-        return self if inner is self.of else Norm(inner, self.name, self.precision)
+        return self if inner is self.of else Norm(inner, self.name)
 
     def __str__(self):
         return self.name

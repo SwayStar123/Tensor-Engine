@@ -52,13 +52,14 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_min
-from .grades import Expression, Grade, Homogeneity, Norm, State
+from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
 from .unit_ball import UnitBall
+from .working_precision import working_dtype
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -282,7 +283,7 @@ def scaled_l2(u, dim=None, *, mean: bool = False):
     import torch
 
     dims = tuple(range(u.ndim)) if dim is None else dim
-    working = u.to(torch.promote_types(u.dtype, torch.float32))
+    working = u.to(working_dtype(Formed.FLOAT32, u.dtype))
     top = working.abs().amax(dim=dims, keepdim=True)
     scaled = working / top.masked_fill(top == 0, 1)
     square = scaled.square()
@@ -457,8 +458,9 @@ class Transform:
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
-    # the quantities its one eps is added to, nodes of its output (`grades`; None: undamped)
-    damping: tuple[Expression, ...] | None = None
+    # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
+    # in its execution (`grades.Formed`); None: undamped
+    damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -495,6 +497,11 @@ class Transform:
     def output(self) -> Expression:
         """Its executed step per unit lr over its states (`grades`)."""
         raise NotImplementedError(f"transform {self}: no grade record")
+
+    @property
+    def damping(self) -> tuple[Expression, ...] | None:
+        """The quantities of `damped_quantities`."""
+        return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
 
     @property
     def homogeneity(self) -> Homogeneity | None:
@@ -712,7 +719,7 @@ class Wrapper(Transform):
     weight_relative = _inner("weight_relative")
     second_moment_normalised = _inner("second_moment_normalised")
     output = _inner("output")
-    damping = _inner("damping")
+    damped_quantities = _inner("damped_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
     cap = _inner("cap")
@@ -1144,11 +1151,11 @@ class Elementwise(Transform):
         return MOMENTUM / self.divisor
 
     @property
-    def damping(self):
-        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics
+    def damped_quantities(self):
+        # eps on sqrt(V), or (power 2) on g^2 entering V's statistics, in the state's dtype
         if not self.damped:
             return None
-        return (self.divisor if self.power == 1 else self._estimate,)
+        return ((self.divisor if self.power == 1 else self._estimate, Formed.STATE),)
 
     @property
     def second_moment_normalised(self):
@@ -1920,12 +1927,12 @@ class Orthogonal(Transform):
 
     @functools.cached_property
     def _norm(self) -> Expression:
-        # `orthogonalise` divides by ||M||_F + eps in its working precision
-        return Norm(self.orthogonalised, "||M||_F", self.orthogonaliser.rules.precision)
+        return Norm(self.orthogonalised, "||M||_F")      # `orthogonalise` divides by ||M||_F + eps
 
     @property
-    def damping(self):
-        return None if self.orthogonaliser.rules.eps_inert else (self._norm,)
+    def damped_quantities(self):
+        rules = self.orthogonaliser.rules
+        return None if rules.eps_inert else ((self._norm, rules.formed),)
 
     @functools.cached_property
     def output(self):
@@ -2139,6 +2146,7 @@ class Kronecker(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
     covariant = True        # eps enters L + eps I and its clamp alike: both the damped Grams' grade
+    formed = Formed.FLOAT32     # where its damped Grams, their inverse roots and its step are formed (`execute`)
 
     spectral = True
     second_moment_normalised = True
@@ -2158,8 +2166,8 @@ class Kronecker(Transform):
         return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
-    def damping(self):
-        return self._grams      # (L + eps I), (R + eps I)
+    def damped_quantities(self):
+        return tuple((gram, self.formed) for gram in self._grams)      # (L + eps I), (R + eps I)
 
     @functools.cached_property
     def output(self):
@@ -2266,10 +2274,11 @@ class Kronecker(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
+        working = working_dtype(self.formed, g.dtype)
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root(state["L"] / stat_correction, self.e_left, eps)
-            state["PR"] = self.inverse_root(state["R"] / stat_correction, self.e_right, eps)
-        return state["PL"] @ (state["m"] / m_correction) @ state["PR"]
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), self.e_left, eps)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), self.e_right, eps)
+        return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
@@ -2338,6 +2347,7 @@ class Rotated(Transform):
     covariant = False
     second_moment_normalised = True
     second_moment_bias_corrected = True
+    eigenbasis_formed = Formed.FLOAT32      # where it decomposes L + eps I and R + eps I (`execute`)
 
     def __post_init__(self):
         try:
@@ -2364,9 +2374,10 @@ class Rotated(Transform):
         return State("v", Grade(second=2)) ** Fraction(1, 2)
 
     @property
-    def damping(self):
-        # sqrt(v) + eps; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no eigenvector
-        return (self._root,)
+    def damped_quantities(self):
+        # sqrt(v) + eps in the state's dtype; the eps in eigh(L + eps I) shifts every eigenvalue alike, so it moves no
+        # eigenvector
+        return ((self._root, Formed.STATE),)
 
     @functools.cached_property
     def output(self):
@@ -2494,8 +2505,9 @@ class Rotated(Transform):
         if (t - 1) % self.every == 0:
             left_eye = torch.eye(g.shape[0], device=g.device, dtype=g.dtype)
             right_eye = torch.eye(g.shape[1], device=g.device, dtype=g.dtype)
-            state["QL"] = torch.linalg.eigh(state["L"] + eps * left_eye)[1]
-            state["QR"] = torch.linalg.eigh(state["R"] + eps * right_eye)[1]
+            working = working_dtype(self.eigenbasis_formed, g.dtype)
+            state["QL"] = torch.linalg.eigh((state["L"] + eps * left_eye).to(working))[1].to(g.dtype)
+            state["QR"] = torch.linalg.eigh((state["R"] + eps * right_eye).to(working))[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
@@ -2563,8 +2575,8 @@ class Grafted(Transform):
                    if part.second_moment_normalised)
 
     @property
-    def damping(self):
-        parts = tuple(q for part in (self.norm, self.direction) if part.damping is not None for q in part.damping)
+    def damped_quantities(self):
+        parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
 
     @property
@@ -2682,7 +2694,7 @@ class Grafted(Transform):
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
-        dtype = torch.promote_types(torch.promote_types(norm.dtype, direction.dtype), torch.float32)
+        dtype = working_dtype(Formed.FLOAT32, torch.promote_types(norm.dtype, direction.dtype))
         requested_norm = scaled_l2(norm.to(dtype))[1]
         unit, direction_norm = scaled_l2(direction.to(dtype))
         if direction_norm == 0:

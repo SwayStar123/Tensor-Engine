@@ -26,10 +26,10 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
+from tensor_engine.working_precision import working_dtype
 from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
-EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
@@ -51,7 +51,7 @@ def test_products_with_an_exact_zero_are_exact_under_every_rounding(seed):
 
 
 @pytest.mark.parametrize("kind, mode", [(kind, mode) for kind in KINDS for mode in ("fp32", "bf16", "sr")
-                                        if not (mode == "bf16" and kind in EIGH) and kind not in RELATIVE])
+                                        if kind not in RELATIVE])
 def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     """`zero_gradient_fixed_point` executed in low precision: y = W2 relu(W1 x), W1 = W2 = 0, weight decay on, the
     shipped `EngineOptimizer`; native fp32 / bf16, or fp32 with gradients and weights stochastically rounded to bf16
@@ -89,23 +89,23 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
 
 
 def eps_vanishes(kind, dtype, eps) -> bool:
-    """Whether ``eps`` rounds away where it is added to some damped quantity of ``kind`` (0 at a zero gradient), formed
-    in that quantity's declared `grades.Precision` of the state ``dtype``: the step is then 0/0."""
-    return any(vanishes(eps, FORMAT_OF[q.precision.dtype(dtype)].min_subnormal)
-               for q in transform_named(kind).damping or ())
+    """Whether ``eps`` rounds away where it is added to some damped quantity of ``kind`` (0 at a zero gradient), in the
+    dtype its declaration names for state ``dtype`` (`Transform.damped_quantities`): the step is then 0/0."""
+    return any(vanishes(eps, FORMAT_OF[working_dtype(formed, dtype)].min_subnormal)
+               for _, formed in transform_named(kind).damped_quantities or ())
 
 
-ZERO_INIT_KINDS = [kind for kind in KINDS if kind not in EIGH + RELATIVE]
+ZERO_INIT_KINDS = [kind for kind in KINDS if kind not in RELATIVE]
 
 
 @pytest.mark.parametrize("kind", ZERO_INIT_KINDS)
 def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     """The deadlock's exact zero needs eps > 0 where it is added (`compounding.vanishes`): fp16 states with eps = 1e-8
     <= tiny / 2 give 0/0 = NaN for every direction that adds it to a quantity formed in fp16, not a silent escape; one
-    formed in float32 (Newton-Schulz's ||M||_F + eps) keeps it, and in fp32 states it survives everywhere: the zero
-    stays."""
+    formed in at least float32 (Newton-Schulz's ||M||_F + eps, Shampoo's damped Grams) keeps it, and in bf16, fp32 and
+    fp64 states it survives everywhere: the zero stays."""
     assert vanishes(1e-8, FORMAT_OF[torch.float16].min_subnormal) and not vanishes(1e-8, FORMAT_OF[torch.float32].min_subnormal)
-    for dtype in (torch.float16, torch.float32):
+    for dtype in FORMAT_OF:
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()

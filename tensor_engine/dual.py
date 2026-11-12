@@ -28,7 +28,7 @@ from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, El
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
-from .grades import Norm
+from .grades import Formed, Norm
 from .param_geometry import ParamGeometry, ParamNorm
 from .unit_ball import UnitBall
 
@@ -95,11 +95,12 @@ class Dual(Transform):
                           orthogonaliser=self.orthogonaliser)
 
     @property
-    def damping(self):
-        # the orthogonaliser's (Newton-Schulz's ||M||_F + eps), or each line's norm + eps; the sign is undamped
+    def damped_quantities(self):
+        # the orthogonaliser's (Newton-Schulz's ||M||_F + eps), or each line's norm + eps in the state's dtype (`lmo`);
+        # the sign is undamped
         if self.kind == "sign":
             return None
-        return self._orthogonal.damping if self._matrix else (self._lines,)
+        return self._orthogonal.damped_quantities if self._matrix else ((self._lines, Formed.STATE),)
 
     @functools.cached_property
     def output(self):
@@ -238,7 +239,7 @@ class Dual(Transform):
         solve where C > 1."""
         if self.uses:
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
-                                 self.gap)
+                                 self.gap, lambda use: next((f for _, f in self._of(use).damped_quantities or ()), None))
         ball = UnitBall.of(self.kind, self.flipped)
         return self.orthogonaliser(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
 

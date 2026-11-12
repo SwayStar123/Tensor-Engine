@@ -36,12 +36,12 @@ import numpy as np
 
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
-from .grades import Expression, Polynomial, Precision
+from .grades import Expression, Formed, Polynomial
+from .working_precision import working_dtype
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
 NEWTON_SCHULZ_EPS = 1e-7
-WORKING = Precision.FLOAT32     # spectral normalisation's dtype: half precision runs in float32
 NEWTON_SCHULZ_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS     # p_K'(0) = a^K: the map's slope at zero
 
 
@@ -76,7 +76,7 @@ def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHUL
     """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic) of a 2-d torch
     tensor. ``eps`` damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
     a, b, c = NEWTON_SCHULZ
-    working = _working(g)
+    working = _working(g, Orthogonaliser.NEWTON_SCHULZ)
     x = (working / (working.norm() + eps)).to(g.dtype)
     transposed = x.shape[0] > x.shape[1]
     if transposed:
@@ -97,21 +97,21 @@ def newton_schulz_polynomial(s):
 
 def polar(g):
     """The polar factor U V^T of a 2-d torch tensor over its singular values above tau = max(m, n) u s_max
-    (`torch.linalg.matrix_rank`'s tolerance: the rounding of exact zeros); 0 at G = 0. Half precision runs in float32;
+    (`torch.linalg.matrix_rank`'s tolerance: the rounding of exact zeros); 0 at G = 0, in its declared working dtype;
     a non-finite input gives NaN, as the quintic's."""
     import torch
     if not g.numel():
         return g.clone()
-    x = _working(g)
+    x = _working(g, Orthogonaliser.EXACT_POLAR)
     finite = x.isfinite().all()
     u, s, vh = torch.linalg.svd(torch.where(finite, x, torch.zeros_like(x)), full_matrices=False)
     keep = s > _rank_tolerance(x, s)
     return torch.where(finite, (u * keep) @ vh, torch.full_like(x, math.nan)).to(g.dtype)
 
 
-def _working(g):
-    """``g`` in `WORKING` precision."""
-    return g.to(WORKING.dtype(g.dtype))
+def _working(g, orthogonaliser: Orthogonaliser):
+    """``g`` in the dtype ``orthogonaliser`` declares it runs in (`OrthogonaliserRules.formed`)."""
+    return g.to(working_dtype(orthogonaliser.rules.formed, g.dtype))
 
 
 def _rank_tolerance(x, s):
@@ -123,7 +123,7 @@ def _rank_tolerance(x, s):
 def _rank_cut_violation(a, b) -> float:
     """2 min(m, n) |tau_A - tau_B|, each tau `polar`'s own (`POLAR_MONOTONICITY`)."""
     import torch
-    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in map(_working, (a, b))]
+    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in (_working(a, Orthogonaliser.EXACT_POLAR), _working(b, Orthogonaliser.EXACT_POLAR))]
     return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
@@ -237,7 +237,7 @@ class OrthogonaliserRules:
     proved_op: bool
     linear_branch: bool             # below a^-K its map is linear (`ORTHOGONAL_LINEAR_BRANCH`)
     eps_inert: bool                 # invariant to a positive scale of its input: the damping eps sets nothing
-    precision: Precision            # where its input is normalised (by ||G||_F + eps) and orthogonalised (`_working`)
+    formed: Formed                  # where it normalises (||G||_F + eps) and orthogonalises: what it executes in
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
 
@@ -262,13 +262,13 @@ RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
-        precision=WORKING,
+        formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
-        precision=WORKING,
+        formed=Formed.FLOAT32,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
 }
 

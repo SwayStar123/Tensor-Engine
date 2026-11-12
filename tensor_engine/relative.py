@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
 from .exponents import ONE
-from .grades import Grade, Norm, State
+from .grades import Formed, Grade, Norm, State
+from .working_precision import working_dtype
 
 RELATIVE_WEIGHT_SCALE = Stated(
     "relative step weight scale",
@@ -134,7 +135,7 @@ class Relative(Wrapper):
 
         if weight is None:
             raise ValueError(f"transform {self.name}: a weight-relative step needs the weight it updates")
-        rms = scaled_l2(weight.to(torch.promote_types(weight.dtype, torch.float32)), mean=True)[1].reshape(())
+        rms = scaled_l2(weight.to(working_dtype(Formed.FLOAT32, weight.dtype)), mean=True)[1].reshape(())
         if "weight_rms" not in state:
             if rms == 0:
                 raise ValueError(f"transform {self.name}: zero weight at its first step has no scale to step relative to")

@@ -42,7 +42,8 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
-from .grades import Expression, Norm
+from .grades import Expression, Formed, Norm
+from .working_precision import working_dtype
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -392,7 +393,7 @@ class Balanced(Transform):
         if side == "out":
             return Balanced.balance(g.T, tau, iterations, "in").T
         # Row RMS removes the common sqrt(row length); scale the mean reduction to avoid overflow too.
-        comparison = g.to(torch.promote_types(g.dtype, torch.float32))
+        comparison = g.to(working_dtype(Formed.FLOAT32, g.dtype))
         rho = scaled_l2(comparison, 1, mean=True)[1]
         top = rho.amax()
         mean = (rho / top.masked_fill(top == 0, 1)).mean() * top
@@ -650,9 +651,9 @@ class PostSecondMoment(Wrapper):
         return self.inner.output / self._root
 
     @property
-    def damping(self):
-        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`)
-        return (*(self.inner.damping or ()), self._root)
+    def damped_quantities(self):
+        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`), V in the state's dtype
+        return (*(self.inner.damped_quantities or ()), (self._root, Formed.STATE))
 
     def needs_attained_step(self, capture_kept=True):
         return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner
