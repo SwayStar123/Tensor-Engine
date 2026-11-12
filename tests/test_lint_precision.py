@@ -197,12 +197,12 @@ def test_piecewise_range_reads_each_axis():
     middle one (depth_mid), so its init gradient sums two branches, max(depth_mid^(-1/2), depth_outer^(-1/2)) n^-1.
     Along one axis alone a max takes its largest power: width -1, either depth max(-1/2, 0) = 0. Both depths growing
     together give max(-1/2, -1/2) = -1/2, not 0 + 0: that ray drifts too (width with both: -3/2 = -1 + -1/2, a sum of
-    parts, not listed). So the eight mapping parameters' init gradients drift toward underflow along width (fp16
+    parts, not listed). The four declared matrix applications' init gradients drift toward underflow along width (fp16
     W = 30: 2^30) and along both depths together (2^(30 / (1/2)) = 2^60), flagged as piecewise, with no crossing-size
     pointer."""
     found = [f for f in of_kind(lint(hdit_graph(), SGD, precision=Precision(FP16, FP16)), "range")
              if f.reason.startswith("stored gradient entries (init)")]
-    mapping = ("time_in", "map_in", "map.norm", "map.up", "map.norm2", "map.gate", "map.down", "map_out")
+    mapping = ("time_in", "map.up", "map.gate", "map.down")
     (piecewise,) = [f for f in found if f.params == tuple(sorted(mapping))]
     assert piecewise.scaling == ("entries like max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1): toward underflow "
                                  "along width; along depth_mid and depth_outer together (power -1/2); out of any fixed "
@@ -323,11 +323,8 @@ def normed_graph() -> Graph:
 
 
 def test_loss_scale_per_regime():
-    """Init and trained gradients never meet in one step, so each regime's window is its own. SGD on `normed_graph`:
-    trained, ln has backward and gradient n^-1, W_r, ln_r and unembed Theta(1) (ln off; spread 1, 2^30 in fp16). At
-    init ln's gradient is n^-1/2 and W_r's n^(1/2) (each spreads against its n^-1 or Theta(1) backward tensor): ln_r
-    and unembed hold 0, the rest are off; spread 3/2, 2^20. The lookup embed has no whole-tensor entry law, so it is
-    unchecked in both."""
+    """Only declared full-support groups participate. W_r's init gradient n^1/2 spreads against its flat backward
+    tensor; trained, both it and unembed are flat. Lookups and undeclared norm gains have no checked windows."""
     d = derive_for(normed_graph(), SGD)
     tensors, _ = stored_tensors(d, SGD)
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
@@ -335,19 +332,13 @@ def test_loss_scale_per_regime():
                     "W_r": Mono.of(width=Fraction(1, 2))}
     found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
                                                         "range") if f.reason.startswith("one loss scale")}
-    trained, at_init = found["one loss scale shared by checked groups (trained)"], found[
-        "one loss scale shared by checked groups (init)"]
-    assert set(found) == {"one loss scale shared by checked groups (trained)",
-                          "one loss scale shared by checked groups (init)"}
-    assert trained.params == ("ln",)
-    assert trained.scaling == "their powers along width span -1 to 0: closed within a size ratio of 2^30.0"
-    assert trained.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_r, ln, ln_r, "
-                           "unembed open; embed unchecked (entry law not derived)")
-    assert at_init.params == ("W_r", "ln")
-    assert at_init.scaling == "their powers along width span -1 to 1/2: closed within a size ratio of 2^20.0"
-    assert at_init.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep ln_r, unembed open, "
-                           "not W_r, ln (their own powers spread: per-tensor scales); embed unchecked (entry law not "
-                           "derived)")
+    assert set(found) == {"one loss scale shared by checked groups (init)"}
+    at_init = found["one loss scale shared by checked groups (init)"]
+    assert at_init.params == ("W_r",)
+    assert at_init.scaling == "their powers along width span 0 to 1/2: closed within a size ratio of 2^60.0"
+    assert at_init.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep unembed open, "
+                           "not W_r (their own powers spread: per-tensor scales); "
+                           "embed, ln, ln_r unchecked (entry law not derived)")
 
 
 def test_loss_scale_blames_groups_not_rows():

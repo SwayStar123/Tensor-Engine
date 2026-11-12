@@ -68,21 +68,40 @@ def test_detached_applications_do_not_enlarge_gradient_support(detach_lookup):
     assert geometry.read_fan_in == (geometry.fan_in if detach_lookup else ONE)
 
 
-def test_per_entry_parameters_have_full_gradient_support():
-    """Norm gains, gains, lerp weights, nGPT steps and sink logits map each stored coordinate to its own entries, so
-    every coordinate meets the backward signal (`primitives.base.per_entry_support`): full, also where two such
-    applications share one (HDiT's q / k scale). A slice of a larger stored parameter is not, nor is a lookup beside a
-    dense use (a tied embedding: two entry laws on the read columns)."""
-    from tensor_engine.primitives import sink_softmax
+def _concat_with_zero(head) -> Graph:
+    """[tanh(W_a x) (16 entries), zero (n entries)] into ``head``'s parameter, then a readout: the zero part's
+    coordinates of that parameter get no gradient (a structural zero)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=64)
+    x = g.input("x", n, encoding="dense")
+    cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), g.zero(x, "z")],
+                   (g.dim("cat", width=1, base_size=80),), "cat")
+    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"))
+    return g
 
-    hdit = M.hdit_graph()
-    assert {name: param_geometry(hdit)[name].gradient_support for name in ("map_in", "fac", "enc.scale")} == {
-        "map_in": "full", "fac": "full", "enc.scale": "full"}
-    assert param_geometry(M.prenorm_mlp_stack(stream="normalized"))["step"].gradient_support == "full"
-    assert param_geometry(sink_softmax.conformance_graph())["sink"].gradient_support == "full"
-    assert param_geometry(M.lookup_mlp(vocab_grows=True, tied=True))["embed"].gradient_support is None
-    next(op for op in hdit.ops if op.param is not None and op.param.name == "map_in").attrs["param_slice"] = (0, 1)
-    assert param_geometry(hdit)["map_in"].gradient_support is None
+
+HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambda g, h: g.norm(h, "ln"), "ln"),
+         "linear": (lambda g, h: g.linear(h, g.dim("m", width=1, base_size=32), "W"), "W")}
+
+
+@pytest.mark.parametrize("head", ["gain", "norm",
+                                  pytest.param("linear", marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+                                      "Linear declares full support without reading structural zeros of its input "
+                                      "(docs/todo.md, gradient support)")))])
+def test_structural_zeros_leave_no_full_gradient_support(head):
+    """Behind a concat with a zero part, the executed backward reaches the parameter's cat coordinates only through the
+    16 tanh entries: its support is not full, and no whole-tensor dense law may be read."""
+    from tensor_engine.liveness import executed
+
+    build, name = HEADS[head]
+    graph = _concat_with_zero(build)
+    model, inputs = executed(graph, {dim: d.base_size for dim, d in graph.dims.items()})
+    (out,) = model(None, inputs=inputs)[0]
+    out.square().sum().backward()
+    gradient = model.params[f"{name}__0"].grad
+    reached = (gradient != 0).reshape(-1, 80).any(0) if gradient.dim() > 1 else gradient != 0    # per cat coordinate
+    assert reached.tolist() == [True] * 16 + [False] * 64
+    assert param_geometry(graph)[name].gradient_support is None
 
 
 def test_adapters_and_routers_by_their_fans():

@@ -112,10 +112,9 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
     return reached
 
 
-def rank_one_lifts(d, axis: str, optimizer, executed=None) -> dict[str, Fraction]:
-    """Per matrix with one primitive-declared outer-product use (`_one_use`) at the derivation's counts, else at those
-    of ``executed`` (a graph with the run's counts, `validate.at_measurement`), the signed difference of total
-    first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
+def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
+    """Per matrix with one primitive-declared outer-product use at the derivation's counts (`_one_use`), the signed
+    difference of total first-step update gain under the executed ``optimizer`` at rank one and at its resolved rank.
     A matrix with several uses has no lift and is never refused. Where one use is possible (counted one, or unknown)
     and the rank-one reading differs from the resolved one, a step the transform's gains do not describe (no
     `Constraint.rank_one_gain_from` the transform: a tangent step whose rules do not read its LMO) refuses; an unknown
@@ -134,8 +133,6 @@ def rank_one_lifts(d, axis: str, optimizer, executed=None) -> dict[str, Fraction
         if r.mu is None or not r.param.is_matrix:
             continue
         one, unknown = _one_use_at(d.graph, name, axis)
-        if one is None and executed is not None:
-            one, unknown = _one_use_at(executed, name, axis)
         if one is False:
             continue        # several outer products: no rank-one first step
         if one is None:

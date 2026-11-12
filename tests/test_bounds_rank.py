@@ -94,12 +94,13 @@ def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
 
 
 @pytest.mark.parametrize("branch, batch, full_rank_rules, refused", [
-    ("linear", 1, True, True), ("linear", 4, False, False), ("polar", 1, True, False)])
+    ("linear", 1, True, True), ("linear", 4, True, True), ("linear", 4, False, False), ("polar", 1, True, False)])
 def test_a_tangent_step_is_refused_only_where_it_needs_an_underived_lift(branch, batch, full_rank_rules, refused):
-    """At batch = sequence = 1 a tangent-step matrix has one use. Rules read at full rank (a derivation without the
-    fans' base sizes, `_one_use`) then need a lift: a linear-branch Muon's is not derived for the LMO a tangent step
-    executes, so it is refused (the negative control); polar Muon's rules read that LMO (lift 0): measured. At batch 4
-    every matrix sums four outer products: no lift, measured."""
+    """A supplied derivation declaring one use per step with rules read at full rank (`_one_use`: no fans' base sizes)
+    needs a lift: a linear-branch Muon's is not derived for the LMO a tangent step executes, so it is refused (the
+    negative control), at batch 4 too: the lift is read at the derivation's counts, as `conformance` reads them, never
+    at the run's (a rank-4 step lifts the full-rank rules as a rank-one step does). Polar Muon's rules read that LMO
+    (lift 0): measured. Derived at the run's counts (batch 4: four outer products, rank read there) nothing lifts."""
     from tensor_engine.calculus import Assignment, Manifold
     from tensor_engine.param_geometry import is_matrix, is_vector
     from tensor_engine.validate import measure

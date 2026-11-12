@@ -639,9 +639,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
-    # a count the supplied derivation leaves unknown is read at the run's (a declared one is checked against it below)
-    counted = None if derivation is None else at_measurement(graph, base, base_depth, batch=batch, seq=seq)
-    lifted = rank_one_lifts(d, axis, first, counted) if first is not None else {}
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
