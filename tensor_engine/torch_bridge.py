@@ -12,7 +12,8 @@ import torch
 
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
-from .sde import Undetermined
+from .assumptions import MOVING_BETA_STEP_BOUND
+from .sde import Undetermined, clock_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 
@@ -61,6 +62,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
+        clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
+        if clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
+            raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
+                             f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
@@ -79,6 +84,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
+            declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
+            if declared is not None and declared != (base_weight_decay or 0.0):
+                raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
+                                 f"base_weight_decay {base_weight_decay}")
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no

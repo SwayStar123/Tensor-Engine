@@ -50,7 +50,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
 - lr grids are half-octave (×√2).
-- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.issues` is non-empty or
+- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.unresolved` is non-empty or
   any rule it uses is `Undetermined`.
 
 ## Stages of evidence
@@ -198,8 +198,15 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed row: Hotelling's
     T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0, bounded below on an
     enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone statistic T± against the
-    exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar directions (the count's
-    recorded ones first, re-certified at the gate). Its a must be significantly positive (one-sided t, seeds − 1 df).
+    exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`: every atom ∏ₖ (1 + βₖu)^{sₖκₖ/p} over the
+    reaching crossovers k, sₖ = 0..2, each 0 ≤ βₖ ≤ β̄ₖ, products included), along certified polar directions (the
+    count's recorded ones first, re-certified at the gate); its float screen measures T± against a certified outer
+    wedge K⁺ ⊇ K (`coord.outer_section`), so a failure, a run-out certificate included, needs K's T± past the
+    threshold: level ≤ α at any count and covariance, up to the screen's rounding and the probability that an
+    ill-conditioned covariance skips the screen (bounded below 10⁻⁶ α at the calibration rows; change log 2026-11-11).
+    Undetermined, so failing: more reaches than
+    `coord.MAX_FACTORS` (the certificate cannot halve each β once within its split budget), a family whose grid columns pass `coord.FAMILY_BYTES` (counted before any is built; seven distinct reaches), a certificate whose
+    support search runs out undecided, an exact law whose covariance enclosure stays singular. Its a must be significantly positive (one-sided t, seeds − 1 df).
     Every test of a model run is at 0.05 / 2 over its slope checks, low-side fits and module-conformance checks
     (Bonferroni): 0.05 bounds wrongful rejections; a missed one is bounded by the power. A fit is refused only on
     certified degeneracy (too few widths or seeds, an exactly singular covariance), never on a numerical rank threshold.
@@ -210,7 +217,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     binding test's, fixed by the truth; the derived count falls short only if that test's interval misses (γ), a mix's
     own interval misses (its functional is chosen from the pilot; γ each of M), or the binding conformance check's does
     (γ): γ = 0.05 / (1 + M + 1) bounds that by 0.05. It is a bound on the maximum count, not a joint region over every
-    test. A mix confidently inside an inner wedge of K sets no decay power; a region straddling K gives no count.
+    test. A mix confidently inside an inner wedge of K sets no decay power: the gate cannot detect its decay, so its
+    row is undetermined and fails, listed with its reason by coord.py's report, its result and collect (change log
+    2026-11-11); a region straddling K gives no count.
   - **Pilots.** The selector (`coord.py --selector`, seeds 10⁶ on) registers `coord.PILOT_SIZES` (`seeds.pilot_size`,
     planned for a correct engine: every region resolved with probability ≥ 0.95, then the least pilot + count); the
     confidence pilot (`coord.py --pilot`, seeds 2·10⁶ on; module_conformance at p_max + 3) gives the count; the gate
@@ -1274,3 +1283,18 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   A mix is declared unpowered only when its decayed mean is confidently inside an inner wedge of K (two atoms'
   certified slopes; the shifted polar rays bound a slightly larger cone, whose strip outside K an independent review
   showed a large pilot would exempt), seven one-sided bounds per mix.
+- 2026-11-11, before any release stage ran (user decision, decay power; task 125 will replace it): a row whose decay
+  the count finds undetectable (`decay_unpowered`: its decayed mean confidently inside an inner wedge of K) is
+  undetermined and fails the gate (`coord.undetectable`; collect fails a result listing any), replacing the count
+  bound's exemption (2026-11-07, count bound: "keeps its tests but sets no decay power"). Reason: a row whose test
+  cannot detect a vanishing update must not pass. Consequence: Llama's multi-reach rows, whose product families hold
+  their decayed means, fail gate 1a.1 until task 125's direct decay test replaces this rule.
+- 2026-11-11, before any release stage ran (lack-of-fit screen; an independent review of #170): the mixed test's float
+  screen measured T± against the numerical inner cone, so a null row past it whose certificate ran out failed outside
+  Theorem 9's event (the cycle's five paths: 3 of 100 at 0.05 on Llama's low edge). The screen now uses a certified
+  outer wedge K⁺ ⊇ K (`coord.outer_section`: the numerical cross-section widened by `polar_support`'s certified excess
+  per side, data-free, cached), whose T± is at most K's: any failure needs K's T± past the threshold, so the level is
+  ≤ α at every count, rejections and exhaustion together, beside the skipped screen's probability (a Wishart
+  eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
+  tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
+  power rests on the recorded functionals, tried before the screen.

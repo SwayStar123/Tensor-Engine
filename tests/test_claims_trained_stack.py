@@ -35,7 +35,7 @@ def _rules(alpha: str, opt_name: str):
     scale, iio = ALPHAS[alpha]
     opt = {"adam": ADAM, "muon": MUON}[opt_name]
     d = derive_for(prenorm_mlp_stack(scale), opt, Assumptions(), init_independent_of=iio)
-    assert d.issues == []
+    assert d.unresolved == []
     return parameterize(d, opt)
 
 
@@ -198,7 +198,7 @@ def test_muon_trained_stream_change_is_order_one_in_width_and_depth(alpha):
 def _gain_rules(alpha: str):
     scale, iio = ALPHAS[alpha]
     d = derive_for(prenorm_mlp_stack(scale, gain=True, final_gain=True), ADAM, Assumptions(), init_independent_of=iio)
-    assert d.issues == []
+    assert d.unresolved == []
     return parameterize(d, ADAM)
 
 

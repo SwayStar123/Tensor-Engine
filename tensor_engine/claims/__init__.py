@@ -39,6 +39,7 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+from . import gate_level
 from . import recurrence
 from . import depthmix
 # round 4
@@ -58,6 +59,7 @@ from . import step_constants
 from . import position_pairing
 # frontier architectures
 from . import compression, routing, streammix, update_norms
+from . import decay
 # input capture
 from . import capture
 from . import post_filter
@@ -92,6 +94,10 @@ from . import hyper_depth
 from . import sinkhorn_sensitivity
 from . import readouts
 from . import route_flips
+from . import filter_kernels
+from . import filter_witnesses
+from . import filter_states
+from . import grown_map
 from . import spread_attention
 from . import head_scores
 from . import sign_stein
@@ -186,6 +192,12 @@ from .hyper_depth import *  # noqa: F401,F403
 from .sinkhorn_sensitivity import *  # noqa: F401,F403
 from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
+from .gate_level import *  # noqa: F401,F403
+from .decay import *  # noqa: F401,F403
+from .filter_kernels import *  # noqa: F401,F403
+from .filter_witnesses import *  # noqa: F401,F403
+from .filter_states import *  # noqa: F401,F403
+from .grown_map import *  # noqa: F401,F403
 from .spread_attention import *  # noqa: F401,F403
 from .head_scores import *  # noqa: F401,F403
 from .sign_stein import *  # noqa: F401,F403
@@ -205,8 +217,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
-                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts,
-                             route_flips, spread_attention, head_scores, step_share, sign_stein)}
+                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
+                             route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
+                             step_share, sign_stein, grown_map, gate_level)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

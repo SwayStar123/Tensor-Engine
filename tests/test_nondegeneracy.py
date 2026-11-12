@@ -8,13 +8,15 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, para
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+                                       NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
                                            dropout_stack, mlp, prenorm_mlp_stack)
+
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -495,7 +497,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     rules = parameterize(d, ADAM)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
-    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)) is invariant
+    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant
     assert all(c is not None for c in coefficients) is not invariant
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
@@ -625,12 +627,13 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
 
 
 def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
-    """The freeze holds only while the norm's moment dominates its eps (a large eps makes the gain's gradient nonzero):
-    the frozen gain's rule states the norm's own eps-dominance, derived from the norm's `Rescaling.stated`."""
+    """The freeze is exact without an eps; with one it holds only while the norm's moment dominates it (a large eps makes
+    the gain's gradient nonzero): the frozen gain's rule then states the norm's own eps-dominance, derived from the
+    norm's `Rescaling.stated`."""
 
-    for eps in (0.0, 100.0):
+    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE))):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
-        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)
+        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER,) + stated
 
 
 def distinct_start_mhc(consensus: bool) -> Graph:
