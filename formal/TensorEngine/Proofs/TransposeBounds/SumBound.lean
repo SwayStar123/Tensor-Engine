@@ -336,7 +336,7 @@ private lemma site_coeff_norm (S : Finset (Fin K)) (c : Fin K → Fin K → ℝ)
 private lemma site_enum_sum (T : Finset (Fin K)) (c f : Fin K → ℝ)
     (hc : ∀ s, s ∉ T → c s = 0) :
     ∑ l, f (enum T l) * c (enum T l) = ∑ s, f s * c s := by
-  rw [sum_enum]
+  rw [sum_enum T (fun s => f s * c s)]
   apply sum_subset
   · intro s hs
     exact mem_univ s
