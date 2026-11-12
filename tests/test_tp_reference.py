@@ -158,7 +158,7 @@ def test_verdicts_set_each_rows_kind():
         "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
     # flagged: uncalibrated particle-noise diagnostic; seen at a larger order by a replica: real above the engine's order, unresolved at it,
     # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
-    noisy = ParticleNoise(seeds=2, family=1, virtual=128, flagged={("update", "larger", 1)},
+    noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
                           larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
                                   ("update", "tied", 1): 0})
     judged = {r.name: r for r in verdicts(raw, engine, noisy)}

@@ -6,6 +6,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-12)
 
+TP selector errors need joint moments, coordinate covariance, and an error law. Unsupported products and LLN
+contractions report unknown noise; nonzero noise at or above a deciding order remains unresolved at every gap size
+([log](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)).
+
 Two particle counts cannot bound the particle-noise diagnostic's remainder or establish its seed law. Its flags
 remain unresolved at every count; 128 particles per unit is no supported boundary
 ([log](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)).
@@ -559,6 +563,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [TP selector uncertainty needs more than first-order errors](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)
 - [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)
 - [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
 - [Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping](findings_log.md#2026-11-09--step-damping-and-sgds-lr-sizing-read-a-state-at-no-one-time-a-true-init-step-1-gradient-alone-does-not-fix-damping)

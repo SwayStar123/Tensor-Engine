@@ -722,15 +722,16 @@ class Tape:
 
     def _bilinear_noise(self, fn, a: Node, b: Node, shift, moment: tuple, axes: tuple, shape: tuple, name: str,
                         same_sign: bool) -> Series | Unknown:
-        """The noise of ``fn(a, b)``: its own sampled means' (`_sampled`), plus each input's noise times the other's
-        magnitude through fn (summed as a mean where fn sums over ``moment``), |fn(n, |b|)| for coefficients of one
-        sign; `Unknown` if an input's is, or if an input has noise and fn's coefficients are not known to share a sign."""
+        """Carry noise through the exact operand's linear map; two uncertain operands need a product-error law.
+        Sampled contractions additionally require coordinate covariance (`_sampled`)."""
         ns = noises((a, b))
         if isinstance(ns, Unknown):
             return ns
+        if all(not n.is_zero for n in ns):
+            return Unknown(f"{name}: bilinear_noise_product_unproved: joint error moments are not tracked")
         if not same_sign and not all(n.is_zero for n in ns):
             return Unknown(name)
-        sampled = self._sampled(fn, a.value, b.value, shift, moment, axes) if moment else Series()
+        sampled = self._sampled(a.value, b.value, moment, axes) if moment else Series()
         if isinstance(sampled, Unknown):
             return Unknown(f"{name}: {sampled.where}")
         parts = [sampled]
@@ -743,24 +744,21 @@ class Tape:
                     parts.append(Series.of(pushed * coef, en + eo + Fraction(shift) + power))
         return bound(parts, shape)
 
-    def _sampled(self, fn, a: Series, b: Series, shift, moment: tuple, axes: tuple) -> Series | Unknown:
-        """The standard errors of the law-of-large-numbers parts of ``fn(a, b)`` summed over ``moment`` (`bilinear`):
-        a sampled mean coef * sum_v x_v has sqrt(coef^2 sum_v x_v^2) about a zero mean. The parts of one order share
-        their particles (h . h of h = (1 + r^-1/2) u holds mean u^2 twice), so their errors add linearly (`bound`).
-        Multiple growing axes can share coordinate draws; their within-contraction covariance is not tracked."""
-        errors: dict = {}
-        for ea, ta in a.terms.items():
-            for eb, tb in b.terms.items():
-                for ca, pa, _ in ta.parts():
-                    for cb, pb, _ in tb.parts():
-                        coef, power, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
+    def _sampled(self, a: Series, b: Series, moment: tuple, axes: tuple) -> Series | Unknown:
+        """Parity-proved CLT terms sample no LLN coefficient. Other contractions need a covariance certificate:
+        axis counts and sign parity cannot identify repeated coordinates, even within a single growing axis.
+        An empty sampled operand carries no proof of an exactly zero population coefficient."""
+        unproved = Unknown("sampled_contraction_covariance: independent coordinate samples are not certified")
+        if a.is_zero or b.is_zero:
+            return unproved
+        for ta in a.terms.values():
+            for tb in b.terms.values():
+                for _, pa, _ in ta.parts():
+                    for _, pb, _ in tb.parts():
+                        coef, _, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
                         if not clt and coef != 0:
-                            if len(self.layout._names(moment)) > 1:
-                                return Unknown("sampled_contraction_covariance: covariance across growing axes is not tracked")
-                            e = ea + eb + Fraction(shift) + power
-                            error = fn(ca * ca, cb * cb).clamp_min(0).sqrt() * abs(coef)
-                            errors[e] = error + errors[e] if e in errors else error
-        return Series({e: Term(v, {}) for e, v in errors.items()})
+                            return unproved
+        return Series()
 
     def _weighted(self, fn, out: Node, operands: tuple, k: int, pull) -> Pull | None:
         """The gradient of the weights w (operand k) of out = sum_c w_c v_c when out carries a covered part G with its

@@ -61,21 +61,19 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
     assert calls >= bound, (calls, bound)
 
 
-@pytest.mark.parametrize("virtual", [64, 128, 512, 4096])
-def test_particle_noise_summary_states_unestablished_calibration_at_every_count(virtual):
+def test_particle_noise_summary_states_unestablished_calibration():
     from tensor_engine.tp.compare import ParticleNoise
     tested = {("delta", "x", 1): 0.0}
-    summary = ParticleNoise(seeds=16, family=1, virtual=virtual, t=tested).summary()
+    summary = ParticleNoise(seeds=16, family=1, t=tested).summary()
     assert PARTICLE_UNCALIBRATED in summary.note
-    assert PARTICLE_UNCALIBRATED not in ParticleNoise(seeds=16, family=1, virtual=virtual).summary().note
+    assert PARTICLE_UNCALIBRATED not in ParticleNoise(seeds=16, family=1).summary().note
 
 
-@pytest.mark.parametrize("virtual", [64, 128, 512, 4096])
-def test_particle_noise_calls_remain_unresolved_without_a_remainder_bound(virtual):
-    """A larger particle count cannot bound the two-count bias or establish the seed law."""
+def test_particle_noise_calls_remain_unresolved_without_a_remainder_bound():
+    """The two-count diagnostic cannot bound the bias or establish the seed law."""
     from tensor_engine.tp.compare import ParticleNoise, verdicts
     key = ("delta", "x", 1)
-    diagnostic = ParticleNoise(seeds=16, family=1, virtual=virtual, flagged={key}, t={key: -10.0})
+    diagnostic = ParticleNoise(seeds=16, family=1, flagged={key}, t={key: -10.0})
     (row,) = verdicts([(*key, Fraction(0), 1.0)], {key[:2]: Fraction(-1, 2)}, diagnostic)
     assert row.kind == "unresolved"
     assert row.verdict == f"unresolved ({PARTICLE_UNCALIBRATED}): TP LARGER"
@@ -89,7 +87,7 @@ def test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise():
     full, fewer = [2.1 ** 0.5] * 16, [6.6 ** 0.5] * 32
     assert particle_dominated(full, fewer, 4, 1)
     key = ("delta", "x", 1)
-    diagnostic = ParticleNoise(seeds=16, family=1, virtual=128, flagged={key},
+    diagnostic = ParticleNoise(seeds=16, family=1, flagged={key},
                                t={key: particle_t(full, fewer, 4)})
     (row,) = verdicts([(*key, Fraction(0), 1.0)], {key[:2]: Fraction(-1, 2)}, diagnostic)
     assert row.kind == "unresolved" and PARTICLE_UNCALIBRATED in row.verdict
@@ -130,7 +128,7 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
                           virtual=PARTICLES // fewer, sample=512 // fewer, seed=seed)[2]
     for seed in range(3):
         own = run(seed, 1)
-        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None}, PARTICLES)
+        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None})
         assert len(noise.t) >= 50, len(noise.t)          # not vacuous: the family covers the run's rows
         assert not [(k, t) for k, t in noise.t.items() if t < -threshold], seed
 
@@ -167,7 +165,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
                     ("delta", "both", 1, half if seed == full_seed else Fraction(0), 1.0)])]
     own = rows(0, 1)
     family = {("delta", name, 1) for name in ("real", "residue", "above", "below", "fewer", "lacking", "both")}
-    noise = particle_noise(own, rows, 0, seeds, family, PARTICLES)
+    noise = particle_noise(own, rows, 0, seeds, family)
     assert seen[1:] == [(replica_seed(0, k), 1 if k <= seeds else C.FEWER)
                         for k in range(1, (1 + FEWER_SEEDS) * seeds + 1)]
     assert noise.family == 7 and families == [7, 7]        # the t test ran on the real term and the residue only
@@ -194,7 +192,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row")
     assert judged["outside"].verdict.startswith("TP LARGER: seeds disagree") and not judged["outside"].note
     with pytest.raises(ValueError, match="without an order"):
-        particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)}, PARTICLES)
+        particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)})
 
 
 def test_compare_refuses_a_replica_seed_count_that_is_not_one(monkeypatch):

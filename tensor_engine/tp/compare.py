@@ -257,7 +257,6 @@ class ParticleNoise:
     agreement, a residue at the engine's order over a smaller true term, is not tested)."""
     seeds: int
     family: int
-    virtual: int                                    # particles per unit of the runs
     flagged: set = field(default_factory=set)       # keys the t test calls particle-error dominated
     t: dict = field(default_factory=dict)           # key -> its `particle_t`, for every row the t test ran on
     larger: dict = field(default_factory=dict)      # key -> the largest order a full-count replica leads it at
@@ -276,10 +275,10 @@ class ParticleNoise:
                    tested=len(self.t), family=self.family)
 
 
-def particle_noise(rows, run, seed: int, seeds: int, family: set, virtual: int) -> ParticleNoise:
+def particle_noise(rows, run, seed: int, seeds: int, family: set) -> ParticleNoise:
     """Diagnostic flags for the ``family`` rows (keys of ``rows``, `tp_orders` of the run at ``seed``):
     ``run(s, fewer)`` the rows at seed s and 1 / ``fewer`` of the particles; replicas `replica_seed` (seed, 1 ..
-    ``seeds``) at the full count (``virtual`` particles per unit) and the next `FEWER_SEEDS` * ``seeds`` at 1 / `FEWER`. The t test reads the replicas
+    ``seeds``) at the full count and the next `FEWER_SEEDS` * ``seeds`` at 1 / `FEWER`. The t test reads the replicas
     only, so a family chosen on this run's rows does not bias it. A seed's coefficient at the row's order is 0 where
     its leading order is smaller, and the row is tested by `nulltest.particle_dominated` at ALPHA over the family. Any
     row a full-count replica leads at a larger order is unresolved (`larger`: the limit has one order per row, so in
@@ -292,7 +291,7 @@ def particle_noise(rows, run, seed: int, seeds: int, family: set, virtual: int) 
     ordered = [row for row in rows if row[3] is not None]
     if not family <= {row[:3] for row in ordered}:
         raise ValueError(f"particle_noise: family rows without an order: {family - {row[:3] for row in ordered}}")
-    out = ParticleNoise(seeds, len(family), virtual)
+    out = ParticleNoise(seeds, len(family))
     for quantity, name, step, e, _ in ordered:
         key = (quantity, name, step)
         higher = [other[key][0] for other in full_runs if key in other and other[key][0] is not None
@@ -627,7 +626,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
             return limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})[2]
         family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
                   if r.kind != "convention" and r.verdict.startswith(("TP LARGER", "TP larger"))}
-        flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family, model.layout.virtual)
+        flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
     out, init_rows = judged(flagged)
     out += _conventions_marked([r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios)],
                                lambda r: r.verdict != "unavailable" and is_convention(r))

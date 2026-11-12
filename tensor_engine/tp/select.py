@@ -7,9 +7,8 @@ scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation b
 the next order kept in the series. This is the limit of the executed selection for any series that carries every order
 that matters, each exactly. Three approximations remain, stated where they bite:
 * an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
-  (falling like V^-1/2) that can outrank the next order: given the sums' standard errors (`tape.Node.noise`),
-  `topk_mask` counts the rows where some selected and some excluded entry are not told apart from that noise
-  (`nulltest.threshold`), and the model reports them, or reports that the noise is not tracked (`selector_noise`);
+  that can outrank the next order: without a certified error law, `topk_mask` leaves every pair with noise at or
+  above its deciding order unresolved, whatever the sampled gap; unknown covariance is reported by `selector_noise`;
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
   the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);
@@ -20,11 +19,10 @@ from __future__ import annotations
 
 import torch
 
-from .nulltest import ALPHA, threshold
 from .series import ROUNDING, Series
 from .tape import Unknown
 
-NOISY_GAP = "the selection's deciding gap is within the Monte Carlo noise of the sums it rests on"     # `topk_mask`
+NOISY_GAP = "selector_noise_law_unproved: no certified error law for the selection's deciding coefficients"
 UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
 
 
@@ -45,11 +43,9 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
     every kept order, or whose sort was decided by rounding (an order where they tie but differ exactly, above the
     first they differ in);
     ``unresolved``: of the others, the rows where some selected entry and some excluded one (any pair could cross, not
-    only the boundary's) are not told apart by the noise (``noise``, per order; none: not tested): their gap at the first
-    order they differ in is within z standard errors of zero, or either has noise at an order above it, where they tie
-    (a noisy tie may break either way, and a smooth map's noise bounds only an entry's highest noisy order,
-    `Tape._smooth_noise`); z is the threshold of the family of tested pairs. A gap's error is bounded by the sum of the
-    two entries' (they may share draws: s and -s have twice s's)."""
+    only the boundary's) carry noise (``noise``, per order; none: not tested) at or above the first order they differ
+    in. Standard errors alone give no bound on an observed gap's error without a law or a population bound. Noise
+    strictly below an exact deciding coefficient cannot change the lexicographic selection."""
     n = shape[dim]
     orders = sorted(value.terms.keys() | (noise.terms.keys() if noise is not None else set()), reverse=True)
     keys = [(value.terms[e].coef.expand(shape) if e in value.terms else torch.zeros(shape, dtype=torch.float64))
@@ -71,19 +67,16 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         ties = int((~decided & both[..., None]).sum())
         if noise is not None and orders:
             selected, excluded = index[..., :k], index[..., k:]
-            gaps, first, decided = _compare(keys[1:], selected, excluded)
+            _, first, decided = _compare(keys[1:], selected, excluded)
             errors = []
             for e in orders:
                 t = noise.terms.get(e)
-                se = (torch.zeros(shape, dtype=gaps.dtype) if t is None else t.coef.expand(shape)).movedim(dim, -1)
+                se = (torch.zeros(shape, dtype=keys[0].dtype) if t is None else t.coef.expand(shape)).movedim(dim, -1)
                 errors.append(se.gather(-1, selected)[..., :, None] + se.gather(-1, excluded)[..., None, :])
             errors = torch.stack(errors, -1)
-            at = first.clamp(max=len(orders) - 1)[..., None]
-            gap, error = (x.gather(-1, at).squeeze(-1) for x in (gaps, errors))
-            above = (errors * (torch.arange(len(orders)) < first[..., None])).amax(-1) > 0
+            uncertain = ((errors > 0) & (torch.arange(len(orders)) <= first[..., None])).any(-1)
             tested = ok.gather(-1, selected)[..., :, None] & ok.gather(-1, excluded)[..., None, :] & decided
-            z = threshold(max(int(tested.sum()), 1), ALPHA)
-            unresolved = int((tested & ((gap.abs() <= z * error) | above)).flatten(-2).any(-1).sum())
+            unresolved = int((tested & uncertain).flatten(-2).any(-1).sum())
     return chosen.movedim(-1, dim), ties, unresolved
 
 

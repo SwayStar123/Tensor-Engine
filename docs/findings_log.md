@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — TP selector uncertainty needs more than first-order errors
+
+Source review of PR #173 found three unsupported readings: squaring a sampled zero erased its uncertainty;
+expand's repetitions within one growing axis were counted as independent samples; asymmetric dropout means
+were judged with the independent, sign-symmetric null threshold. The tape now refuses product errors without
+joint moments (`bilinear_noise_product_unproved`) and LLN contraction errors without a coordinate covariance
+certificate (`sampled_contraction_covariance`). This includes ordinary independent LLN contractions: the tape
+does not encode their certificate. Selectors leave every nonzero error at or above a deciding order unresolved
+(`selector_noise_law_unproved`), whatever the gap. Exact deciding orders above all noise remain usable.
+Deterministic regressions are in `tests/test_tp_selector_uncertainty.py`; no tests or measurements ran locally.
+
 ## 2026-11-12 — Particle-noise flags have no established calibration boundary
 
 PR #173 review: 11/120 boundary calls at 128 particles per unit has upper-tail probability 0.038 under nominal 0.05;

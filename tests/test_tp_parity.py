@@ -640,38 +640,31 @@ def _self_scores(via: str) -> Graph:
 
 @pytest.mark.parametrize("via", ["direct", "add", "offset", "softmax"])
 def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
-    """h_p = W x_p, scores h_i . h_j: per row the LLN means x_i . x_j (one W slice per input feature, `_slices`, each
-    an even sampled mean |W_a|^2 of per-particle spread sqrt 2). With the rows below the 2nd and 3rd largest differ by
-    0.07 to 0.4, within z = 3.2 times the sum of the two scores' standard errors at 64 particles (sqrt(2 / 64) per unit
-    overlap) but not at 16384 (at 4096 the closest row, 0.07 against 2 x 3.2 x sqrt(2 / 4096) x 0.4, is still
-    within): the gap is reported at 64 only, its noise carried through an add (`tape.bound`). A softmax mixes the keys,
-    so its noise is not tracked: reported in every case (`select.UNTRACKED`). Orthogonal inputs give exact zeros off
-    the diagonal (cross-slice moments): no gap issue."""
+    """Self scores sample even LLN moments without a coordinate covariance certificate. A larger particle count or
+    orthogonal inputs do not supply one; every selector reports unknown noise, including through add and offset."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
-    from tensor_engine.tp.select import NOISY_GAP, UNTRACKED
+    from tensor_engine.tp.select import UNTRACKED
     g = _self_scores(via)
     der = derive_for(g, SGD)
     overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     orthogonal = torch.eye(4, dtype=torch.float64)[None]
-    expected = f"kept: {UNTRACKED} p@0" if via == "softmax" else f"kept: {NOISY_GAP}"
-    cases = {"overlapping, 64 particles": (overlapping, 64, True),
-             "overlapping, 16384 particles": (overlapping, 16384, via == "softmax"),
-             "orthogonal, 64 particles": (orthogonal, 64, via == "softmax")}
-    for case, (x, virtual, reported) in cases.items():
+    expected = f"kept: {UNTRACKED} " + ("p@0" if via == "softmax" else "s@0: sampled_contraction_covariance")
+    cases = {"overlapping, 64 particles": (overlapping, 64),
+             "overlapping, 16384 particles": (overlapping, 16384),
+             "orthogonal, 64 particles": (orthogonal, 64)}
+    for case, (x, virtual) in cases.items():
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
         model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
-        assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (case, model.issues)
+        assert [i.startswith(expected) for i in model.issues] == [True], (case, model.issues)
 
 
-@pytest.mark.parametrize("virtual, reported", [(64, True), pytest.param(16384, False, marks=pytest.mark.slow)])
-def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selector_is_tracked(virtual, reported):
-    """The same top-2 over h_i . h_j after one SGD step of a readout of h, W frozen: the selector's ancestors are not
-    updated, so its noise is tracked (an updated parameter's is not: its gradient's sampled moments) and the step-1
-    selection's gap is reported at 64 particles, not at 16384 (as at init, `test_a_selection_decided_by_...`)."""
+@pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
+def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
+    """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
-    from tensor_engine.tp.select import NOISY_GAP
+    from tensor_engine.tp.select import UNTRACKED
     g = Graph()
     feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
@@ -687,7 +680,7 @@ def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selecto
     assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
     model.issues = []
     model.forward(tokens, step=1, inputs={"x": x})
-    assert [i.startswith(f"kept: {NOISY_GAP}") for i in model.issues] == ([True] if reported else [])
+    assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.issues] == [True]
 
 
 def test_noise_crosses_only_maps_whose_coefficients_share_a_sign():
@@ -748,10 +741,9 @@ def test_an_entrywise_maps_noise_is_bounded_by_its_lipschitz_constant(fn, degree
     assert topk_mask(y.value, 1, -1, (1, 2), noise=noise)[1:] == (0, 1)
 
 
-def test_identical_sampled_contributions_add_their_errors_linearly():
-    """h = (1 + r^-1/2 + r^-1) u, h . h over a growing d: its order -1 (+1 for the sum) holds the one sampled mean
-    Q = mean u^2 three times (pairs (0, -1), (-1/2, -1/2), (-1, 0)), standard deviation 3 sqrt(2 / V), not the
-    sqrt 3 sqrt(2 / V) of independent samples: the per-pair errors add linearly (3 sqrt(sum u^4) / V >= the truth)."""
+def test_identical_sampled_contributions_require_a_coordinate_covariance_certificate():
+    """Repeated moments of h = (1 + r^-1/2 + r^-1) u cannot claim independent samples from axis counts."""
+    from tensor_engine.tp.tape import Unknown
     graph = Graph()
     d = graph.dim("d", width=1)
     virtual = 4096
@@ -761,9 +753,9 @@ def test_identical_sampled_contributions_add_their_errors_linearly():
     h = Node(value, (d,), (virtual,), "h")
     h.set_noise(Series)
     dot = tape.bilinear(lambda a, b: (a * b).sum(0, keepdim=True), h, h, ("B",), moment=(d,), name="dot", same_sign=True)
-    error = dot.noise().coef(Fraction(0))
-    torch.testing.assert_close(error, 3 * u.pow(4).sum().sqrt()[None] / virtual)
-    assert float(error) >= 3 * math.sqrt(2 / virtual)
+    error = dot.noise()
+    assert isinstance(error, Unknown)
+    assert "sampled_contraction_covariance" in error.where
 
 
 def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():

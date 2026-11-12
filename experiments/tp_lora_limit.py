@@ -113,7 +113,7 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
             traced = replica(seed)
             family = {(r.quantity, r.name, r.step) for r in verdicts(traced, engine_orders(d))
                       if r.verdict.startswith(("TP LARGER", "TP larger")) and not is_convention(r)}
-            noise = particle_noise(traced, replica, seed, pairs, family, LimitModel.VIRTUAL)
+            noise = particle_noise(traced, replica, seed, pairs, family)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
