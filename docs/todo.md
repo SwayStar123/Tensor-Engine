@@ -105,12 +105,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** A part relative to its whole past the cap
-  (`through - grad`, a share) is read at a sound upper bound (`provenance._relative`: the whole's groups exact, at a
-  monomial below, or dropped). Not run on moe1 / moe4 yet (written on the local PC): the earlier leading-groups bound
-  got past the cap, then `_verify_sampled_rules` failed (mu[w2] rendered −5/32, certified −1/8 at granularity 9/8)
-  and the share iteration did not settle (476 s). Open theory: the least fixed point's certificate and the best
-  bound under a budget (`results/pro_prompts/P65_*`).
+- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** A ratio past the cap (`through - grad`, a share)
+  is read at a sound upper bound (`provenance._relative`), and a built sweep that outgrows the cap is rerun at coarser
+  ratios (`_coarsened`). moe1 / moe4 at 6bb97bc still cap in the share's own evaluation (router 33, w1 / w3 37
+  monomials, ~118 s); the coarser ratios are not run on them yet. Not reached by any budget: the gradient's part
+  through the use (`_backward` with seeds) and the forward built part; a bound there needs rounding inside
+  `exponents.normal` (unsound under a later negation, and not a monotone sweep map) or an exact compact form
+  (`results/pro_prompts/P65_*` B3, the dual min-of-max). The router's held init there: the coupled rules' evaluation
+  has a stream-gradient loop (`solve._backward`) growing by a constant per sweep, with the shares pinned.
 - **Bounded built shares' owners.** A `Checked.BOUNDED` verdict names the use's own parameter
   (`solve._output_param`); the rules that rest on the bound are those of the trained parameters upstream of the use's
   input (their updates' changes take its coherent gain) and the use's init. Name those.

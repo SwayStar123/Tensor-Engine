@@ -49,7 +49,7 @@ from collections.abc import Mapping
 from fractions import Fraction
 from itertools import product
 
-from . import fixpoint, lineage, rule_memo
+from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
@@ -1231,7 +1231,9 @@ def built_parts(d) -> list[BuiltPart]:
     read at a pre-fixed point above it (a threshold, or the derivation's own streams: every update scaled by a share <= 0,
     the sweep at them returns at most them), so the built part is an upper bound there (`BuiltPart.bounded`). A
     trained parameter's built part of its gradient, and the share, are ratios: one that outgrows the scale cap is read
-    above its value (`_relative`, `BuiltPart.truncated`)."""
+    above its value (`_relative`, `BuiltPart.truncated`), and where the built sweep itself outgrows the cap the
+    ratios are read coarser until it fits (`_coarsened`). A use is `capped` where no reading below the whole change
+    fits, or the gradient's part through it or its forward built part (which have no such reading) outgrow the cap."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1262,23 +1264,34 @@ def built_parts(d) -> list[BuiltPart]:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-            scaled, truncated = dict(scales), []
-            for name, s in scales.items():
-                if s.mu is None:        # not trained: no update to scale
-                    continue
-                built = mono_max(_relative(through[o.output], grad[o.output], truncated) for o in graph.ops
-                                 if o.param is graph.params[name] and through[o.output] is not None
-                                 and grad[o.output] is not None)
-                scaled[name] = replace(s, mu=None if built is None else s.mu + built)
-            key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
-            if key in swept and not regimes_active():   # (a replay would skip the regimes read inside `regimes_read`)
-                swept[key][3].replay()
-            else:
-                with fixpoint.bounded() as raised:
-                    (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                        lambda: solve._sweep(graph, scaled, a, factors, like=ctx, ceiling=streams))
-                swept[key] = built_ctx.settled, built_change, tuple(raised), logs
-            built_settled, built_change, bounds, _ = swept[key]
+
+            def scaled_updates(budget: int):
+                """(a key of the scales, (the scales, every trained update scaled by its built part of the gradient,
+                each ratio within ``budget`` monomials; the ratios' notes))."""
+                scaled, truncated = dict(scales), []
+                for name, s in scales.items():
+                    if s.mu is None:        # not trained: no update to scale
+                        continue
+                    built = mono_max(_relative(through[o.output], grad[o.output], truncated, budget)
+                                     for o in graph.ops if o.param is graph.params[name]
+                                     and through[o.output] is not None and grad[o.output] is not None)
+                    scaled[name] = replace(s, mu=None if built is None else s.mu + built)
+                return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+
+            def built_sweep(key, scaled):
+                if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
+                    swept[key][3].replay()
+                else:
+                    with fixpoint.bounded() as raised:
+                        (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                            lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
+                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs
+                return swept[key][:3], scaled[1]
+
+            unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
+            ((built_settled, built_change, bounds), truncated), coarsened = _coarsened(scaled_updates, built_sweep,
+                                                                                       unscaled)
+            truncated += [coarsened] * (coarsened is not None)
             built = _size(built_change[x])
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
         except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
@@ -1291,28 +1304,53 @@ def built_parts(d) -> list[BuiltPart]:
     return parts
 
 
-def _relative(part: Scale, whole: Scale, truncated: list[str]) -> Scale:
-    """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
-    fits the scale cap. Past it each group that does not fit is read at a monomial below it (`solve._floor`) or, where
-    that does not fit either, dropped, the groups leading ``whole`` on an axis first: lowering or dropping a group
-    raises the min, so an upper bound (sound: every size is monotone in a share), noted in ``truncated``."""
-    from . import solve
-    try:
-        return (part - whole).min(ONE)
-    except ScaleTooComplex as error:
-        why = error
-    groups = [g[0] if len(g) == 1 else Envelope((g,)) for g in _groups(whole)]
-    axes = sorted(part.axes | whole.axes)
-    leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
-    bound, loosened = ONE, 0
-    for g in leading + [g for g in groups if g not in leading]:
-        for below in (g, solve._floor(g)):
+def _coarsened(read, run, whole):
+    """(``run(*read(budget))``, a note or None) at the largest monomial budget, the scale cap halved down to 1, at
+    which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value) read no lower as the budget
+    falls (`_relative`), so each is an upper bound where ``run`` is monotone, noted. A key that outgrew the cap is not
+    run again. The first `ScaleTooComplex` is raised where none is left, or the reading left has the key ``whole``
+    (nothing read below the whole: no bound)."""
+    budget, failed, error = exponents.MAX_MONOMIALS, set(), None
+    while True:
+        key, value = read(budget)
+        if error is not None and (budget < 1 or key == whole):
+            raise error
+        if key not in failed:
             try:
-                bound = (part - below).min(bound)
-                break
-            except ScaleTooComplex:
-                continue
-        loosened += below is not g
+                result = run(key, value)
+            except ScaleTooComplex as outgrown:
+                failed.add(key)
+                error = error or outgrown
+            else:
+                return result, None if error is None else (f"its evaluation outgrew the scale cap ({error}): each "
+                                                           f"ratio read within {budget} monomials")
+        budget //= 2
+
+
+def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | None = None) -> Scale:
+    """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
+    fits the scale cap (``budget`` monomials, if given). Past it each group that does not fit is read at a monomial
+    below it (`solve._floor`) or, where that does not fit either, dropped, the groups leading ``whole`` on an axis
+    first: lowering or dropping a group raises the min, so an upper bound (sound: every size is monotone in a share),
+    noted in ``truncated``."""
+    from . import solve
+    with exponents.budget(budget):
+        try:
+            return (part - whole).min(ONE)
+        except ScaleTooComplex as error:
+            why = error
+        groups = [g[0] if len(g) == 1 else Envelope((g,)) for g in _groups(whole)]
+        axes = sorted(part.axes | whole.axes)
+        leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
+        bound, loosened = ONE, 0
+        for g in leading + [g for g in groups if g not in leading]:
+            for below in (g, solve._floor(g)):
+                try:
+                    bound = (part - below).min(bound)
+                    break
+                except ScaleTooComplex:
+                    continue
+            loosened += below is not g
     if loosened:
         with message():
             truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: {loosened} of the "

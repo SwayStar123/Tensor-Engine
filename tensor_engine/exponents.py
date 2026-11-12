@@ -113,6 +113,20 @@ def free_budget():
         _FREE_BUDGET.reset(token)
 
 
+_BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
+
+
+@contextmanager
+def budget(monomials: int):
+    """Scales formed inside hold at most ``monomials`` monomials (and at most the cap): a reader that can lower its
+    reading to fit (`provenance._relative`) is refused earlier."""
+    token = _BUDGET.set(monomials)
+    try:
+        yield
+    finally:
+        _BUDGET.reset(token)
+
+
 _HOOK_LOCK = threading.Lock()
 _HOOKED = [0]       # `free` blocks open, in every thread
 
@@ -602,6 +616,8 @@ def normal(groups) -> Scale:
     groups = _sorted(groups)
     result, size = _reduced(groups)
     limit = MAX_MONOMIALS * (4 if _FREE.get() or _FREE_BUDGET.get() else 1)
+    if _BUDGET.get() is not None:
+        limit = min(limit, _BUDGET.get())
     if size > limit:
         raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):

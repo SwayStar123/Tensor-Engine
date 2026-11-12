@@ -637,16 +637,54 @@ def test_relative_part_with_a_group_read_from_above_under_states(cap, monkeypatc
     assert witness(exact, relative_under(cap, monkeypatch)[0]) is None
 
 
+def test_an_evaluation_outgrowing_the_cap_is_run_at_coarser_ratios():
+    """`_coarsened`: the ratios' budget halves from the cap until the run fits; a reading already refused is not run
+    again; the result is noted with the first refusal and the budget. That refusal is raised where no reading fits,
+    and where the only one left reads nothing below the whole (the pin, not a bound). A run that fits at the cap has
+    no note."""
+    cap, runs = exponents.MAX_MONOMIALS, []
+
+    def read(budget):
+        return min(budget, cap // 4), budget        # the same reading at the cap, a half and a quarter of it
+
+    def run(fits):
+        def at(key, budget):
+            runs.append((key, budget))
+            if key > fits:
+                raise ScaleTooComplex(f"{key} monomials")
+            return key
+        return at
+    result, note = provenance._coarsened(read, run(cap // 8), 0)
+    assert result == cap // 8 and runs == [(cap // 4, cap), (cap // 8, cap // 8)]
+    assert note == (f"its evaluation outgrew the scale cap ({cap // 4} monomials): each ratio read within {cap // 8} "
+                    f"monomials")
+    assert provenance._coarsened(read, run(cap), 0) == (cap // 4, None)
+    assert provenance._coarsened(read, run(cap), cap // 4) == (cap // 4, None)      # the whole itself fits: exact
+    for fits, whole in ((0, 0), (cap // 8, cap // 8)):
+        with pytest.raises(ScaleTooComplex, match=f"^{cap // 4} monomials$"):
+            provenance._coarsened(read, run(fits), whole)
+
+
+def test_a_ratio_within_a_budget_is_at_least_the_ratio_within_a_larger_one(monkeypatch):
+    """`_relative` at the budgets `_coarsened` steps through: each reading holds at most its budget of monomials and
+    is at least the exact ratio; at a budget of 1 it is a monomial."""
+    part, whole, exact = relative_case()
+    budget = exponents.MAX_MONOMIALS
+    while budget:
+        bound = provenance._relative(part, whole, [], budget)
+        assert exact.le(bound) and sum(map(len, exponents._groups(bound))) <= budget
+        budget //= 2
+    assert isinstance(provenance._relative(part, whole, [], 1), Mono)
+
+
 def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
     """Every ratio `built_parts` takes outgrowing the cap (a cap of 0 inside `_relative` only): each share is read at
     1 with its own note (`RATIO_READ`, not the streams' `BOUND_READ`), and the derivation states `built shares
     bounded`."""
     real = provenance._relative
 
-    def outgrown(part, whole, notes):
-        with monkeypatch.context() as m:
-            m.setattr(exponents, "MAX_MONOMIALS", 0)
-            return real(part, whole, notes)
+    def outgrown(part, whole, notes, budget=None):
+        return real(part, whole, notes, 0)
     monkeypatch.setattr(provenance, "_relative", outgrown)
     d = derive_for(M.two_heads(), ADAM)
     notes = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of ")]
