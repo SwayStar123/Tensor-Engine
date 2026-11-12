@@ -37,6 +37,7 @@ GRANULARITY_TRACE = [1, 2]             # the routed variants' traced granularity
 POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 PROXY_SEEDS = (1, 2, 3)
 COMPARED = sweep.w_compared_seeds()    # gate 2.1's compared seeds 2..17, on seed 1's finite block
+ARM_D_SEEDS = COMPARED[:3]             # arm (d)'s repeats, paired with phase X's B runs (PROTOCOL "Arm (d)")
 TAU = verdicts.drift_tolerance(math.log2(WIDTHS[-1] / PROXY))    # ±τ octaves per doubling over the 3 doublings
 SMOKE_STEPS = 40
 PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X")

@@ -2,6 +2,8 @@
 graph check, derives without unresolved issues, builds every arm's groups with its training executors checked against
 the traced paths, and takes two AdamW steps; the plan's phases follow the finished runs."""
 from dataclasses import replace
+from fractions import Fraction
+from functools import lru_cache
 import math
 import random
 from types import SimpleNamespace
@@ -11,11 +13,16 @@ import torch
 import torch.nn.functional as F
 
 from experiments import verdicts
-from experiments.demos import analyze, plan, predictions
+from experiments.demos import analyze, architecture_part, plan, predictions
 from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import ADAM
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.exponents import ONE
+from tensor_engine.sde import Exposure, Undetermined
+from tensor_engine.step_constants import step_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -72,6 +79,71 @@ def test_variant_derives_builds_and_steps(variant):
             assert math.isfinite(loss.item()), (variant, arm)
         moved = [not torch.equal(a, b) for a, b in zip(before, model.parameters())]
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
+
+
+# what each variant's first-step constants refuse today, verbatim (the first refusal in graph order; the arm (d) blockers)
+KAPPA_REFUSALS = {**dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm"),
+                  **dict.fromkeys(("moe1", "moe4"), "first-step coefficients of blocks.0.mlp.w1: a transposed (tied), "
+                                                    "convolutional or grouped use")}
+
+
+@lru_cache(maxsize=None)
+def _pair_part(name):
+    return architecture_part.pair_part(name, tiny)
+
+
+def _routed_fractions(variant):
+    """{engine group: k / N} of the variant's routed experts' parameters (router included: a row's score enters the loss
+    only where it is selected), by construction of `llama.RoutedSwiGLU`."""
+    cfg = tiny(variant)
+    traced, _, _ = arms.derived(cfg)
+    return {traced.engine_name(f"{prefix}.{name}"): Fraction(module.k, module.router.out_features)
+            for prefix, module in arms.construct(cfg).named_modules() if isinstance(module, llama.RoutedSwiGLU)
+            for name, _ in module.named_parameters()}
+
+
+@pytest.mark.parametrize("name", list(plan.PAIRS))
+def test_architecture_part_reports_every_group_once_kappa_as_step_constants_and_exact_exposures(name):
+    """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why; every A
+    group matched or listed unmatched; κ the step constants' aligned step per unit lr, or their refusal (pinned in
+    KAPPA_REFUSALS); exposure ratios the rules' at the targets, k / N of each routed variant's construction."""
+    part = _pair_part(name)
+    cfgs = {variant: tiny(variant) for variant in plan.PAIRS[name]}
+    models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
+    (a, source), (b, target) = ((variant, model.graph.params) for variant, model in models.items())
+    assert list(part.groups) == list(target)
+    for group in part.groups.values():
+        assert bool(group.matches) != bool(group.unmatched), group.name
+        names = [m.name for m in group.matches]
+        if group.name in source:
+            assert names == [group.name]
+        else:
+            assert set(names) <= source.keys() - target.keys(), group.name
+    taken = {m.name for group in part.groups.values() for m in group.matches}
+    assert taken | part.unmatched_sources.keys() == source.keys() and not taken & part.unmatched_sources.keys()
+    kappas = {a: {m.name: m.kappa for group in part.groups.values() for m in group.matches},
+              b: {group.name: group.kappa for group in part.groups.values()}}
+    for variant, cfg in cfgs.items():
+        try:
+            constants = step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs,
+                                       seq_len=cfg.seq)
+        except FirstStepRefused as refused:
+            assert str(refused) == KAPPA_REFUSALS.get(variant), variant
+            assert set(kappas[variant].values()) == {Undetermined(f"first-step constants refused: {refused}")}
+            continue
+        assert variant not in KAPPA_REFUSALS
+        assert kappas[variant].keys() <= {n for n, _ in constants.params}, variant
+        for group, kappa in kappas[variant].items():
+            assert kappa == constants.function_space({group})["aligned"] > 0, (variant, group)
+    fractions = {variant: _routed_fractions(variant) for variant in cfgs}
+    for variant, model in models.items():
+        for group, rule in model.rules.items():
+            exposure = rule.exposure.constant * Fraction(rule.exposure.scale.value(model.shape.ratios))
+            assert exposure == fractions[variant].get(group, 1), (variant, group)
+    for group in part.groups.values():
+        for match in group.matches:
+            ratio = fractions[b].get(group.name, Fraction(1)) / fractions[a].get(match.name, Fraction(1))
+            assert match.exposure == Exposure(ONE, ratio), (group.name, match.name)
 
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])
