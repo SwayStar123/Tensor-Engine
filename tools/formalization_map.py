@@ -559,9 +559,10 @@ ASSUMPTION_DISPOSITIONS = {
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue)",
-    "eps-damped onset": "conditional modelling assumption — stated where a damped step's init-scale gradient is below "
-                        "the gradient its eps is sized at: the derived update is reached only once training grows the "
-                        "gradient, which is not derived (a closed loop of damped steps never reaches it at a fixed step)",
+    "eps-damped onset": "conditional modelling assumption — stated where a damped step's gradient at the run's other "
+                        "gradient scale (any row slice's) is below the gradient its eps is sized at: the derived "
+                        "update is reached only where the gradient grows back, which is not derived (a closed loop of "
+                        "damped steps never reaches it at a fixed step)",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",

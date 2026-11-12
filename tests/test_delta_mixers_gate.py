@@ -14,7 +14,8 @@ from functools import cache
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, parameterize
+from tensor_engine import (ADAM, MUON, SGD, SHAMPOO, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference,
+                           parameterize)
 from tensor_engine.assumptions import EPS_DAMPED_ONSET
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.onset import orders
@@ -100,16 +101,41 @@ def test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit():
     assert [r for r in real(engine_rows(True, ADAM)) if r[1] not in DECAY_PATH] == []
 
 
+def owner(graph: Graph, name: str) -> str:
+    """The parameter a limit row is read on: its own, else the nearest one upstream of its tensor (decay: f_up)."""
+    op = graph.tensors[name].producer
+    while op.param is None:
+        op = op.inputs[0].producer
+    return op.param.name
+
+
+def onset_gaps(d) -> dict:
+    """Each parameter's trained gradient over the smallest of the undamped onset recurrence (`onset.orders`)."""
+    onset = orders(d, ADAM, damping=False)
+    return {n: onset.steady["grad"][n] - mono_min([s[n] for s in onset.grad]) for n in onset.steady["grad"]}
+
+
 def test_the_kda_decay_stays_damped_at_every_step_in_the_limit():
     """The miss `EPS_DAMPED_ONSET` states: the bottleneck's init gradients are n^-1/2 below its trained ones (f_down's a
     CLT sum through the random f_up; f_up's input c = f_down h is n^-1/2 at init), Adam's eps at the trained ones damps
     the first steps by that much, and the deficit sustains itself (f_up never aligns with the decay's gradient at a
-    fixed step). The limit's real rows are exactly these, each n^1/2 below the engine."""
-    rows = real(engine_rows(True, ADAM))
+    fixed step). Each real row of the limit is short of the engine by its parameter's derived onset gap; the set of
+    rows is a pinned observation of the limit, not derived."""
+    d = derived(True, ADAM)
+    rows, gaps = real(engine_rows(True, ADAM)), onset_gaps(d)
     assert {(quantity, name, step) for quantity, name, step, _, _ in rows} == (
         {("delta", name, step) for name in DECAY_PATH for step in range(1, STEPS + 1)}
         | {("grad", "f_down", 2), ("update", "f_up", 2), ("update", "f_up", 3), ("update", "f_down", 3)})
-    assert {engine - tp for _, _, _, engine, tp in rows} == {F(1, 2)}
+    assert all(W * (engine - tp) == gaps[owner(d.graph, name)] for _, name, _, engine, tp in rows)
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON, SHAMPOO], ids=lambda o: o.name)
+def test_every_damped_optimizer_states_the_bottlenecks_onset(opt):
+    """Adam's eps, Muon's orthogonal and Shampoo's Kronecker damping are all eps-dominated below the gradient they are
+    sized at: each states exactly KDA's f_down and f_up, and nothing on GDN's gate."""
+    for channel, expected in ((True, ["f_down", "f_up"]), (False, [])):
+        d = derive_for(mixer(channel), opt)
+        assert [n for n, items in d.param_stated.items() if EPS_DAMPED_ONSET in items] == expected
 
 
 def test_eps_at_the_onset_gradients_closes_the_kda_decay_deficit():
@@ -117,10 +143,8 @@ def test_eps_at_the_onset_gradients_closes_the_kda_decay_deficit():
     onset recurrence (`onset.orders`, damping off: f_down n^-1/2, f_up n^-3/2 at step 1, n^1/2 below the trained
     ones), every row of the limit agrees over three steps."""
     d = derived(True, ADAM)
-    onset = orders(d, ADAM, damping=False)
-    rules = parameterize(d, ADAM)
-    lowered = {n: replace(r, eps=r.eps + mono_min([s[n] for s in onset.grad]) - onset.steady["grad"][n])
-               for n, r in rules.items() if n in onset.steady["grad"]}
+    gaps, rules = onset_gaps(d), parameterize(d, ADAM)
+    lowered = {n: replace(r, eps=r.eps - gaps[n]) for n, r in rules.items() if n in gaps}
     assert {n for n in lowered if lowered[n].eps != rules[n].eps} == {"f_down", "f_up"}
     assert real(limit(d, ADAM, rules | lowered)) == []
 

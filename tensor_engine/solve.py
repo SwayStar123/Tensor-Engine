@@ -2889,24 +2889,24 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
-def eps_damped_at_init(graph: Graph, d: Derivation, optimizer) -> list[str]:
-    """The trained parameters with a damped step whose init-scale gradient is below the gradient its eps is sized at on
-    some ray (`EPS_DAMPED_ONSET`); every one with a damped step where the init-scale evaluation does not settle or is
-    refused."""
-    eps = {name: r.eps_gradient or r.grad for name, r in d.params.items() if r.mu is not None and r.grad is not None
-           and optimizer.transform_for(r.param, r.geometry).eps(ONE, ONE, ONE) is not None}
-    if not eps:
-        return []
+def eps_damped(d: Derivation, damped: list[str], other: Derivation | DerivationError | None,
+               scale: GradientScale) -> list[str]:
+    """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
+    ``scale``; a fused parameter's every row slice, `parts.slice_gradients`) is below the gradient their eps is sized at
+    on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of them where that reading is refused or does not settle."""
+    if not damped or isinstance(other, DerivationError) or other.unsettled:
+        return damped
     try:
-        at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
-                                    d.evaluated_factors, unsettled=True)
-    except DerivationError:     # no init-scale gradient read (over the cap, or undetermined): stated on every one
-        return list(eps)
-    if at_init.unsettled:
-        return list(eps)
-    # an exactly zero init gradient (None) is the structural onset's (`onset`), not a damping
-    return [name for name, g in eps.items() if name in at_init.params and at_init.params[name].grad is not None
-            and above_somewhere(g, at_init.params[name].grad)]
+        sliced = parts.slice_gradients(d, scale)
+    except DerivationError:
+        return damped
+    found = []
+    for name in damped:
+        r = d.params[name]
+        at = sliced.get(name) or [other.params[name].grad if name in other.params else None]
+        if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
+            found.append(name)
+    return found
 
 
 def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
@@ -2939,15 +2939,29 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
-    if d.assumptions.gradient_scale == GradientScale.TRAINING and steps_grow_with_gradient(graph, optimizer, geometry):
+    # the run's other gradient scale, read once: by the steps that grow with the gradient and by the damped ones
+    training = d.assumptions.gradient_scale == GradientScale.TRAINING
+    other_scale = GradientScale.INIT if training else GradientScale.TRAINING
+    grows = steps_grow_with_gradient(graph, optimizer, geometry)
+    damped = [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
+              and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+    other = None
+    if grows or damped:
+        try:
+            other = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=other_scale),
+                                      d.evaluated_factors, unsettled=True)
+        except DerivationError as error:
+            other = error
+    if training and grows:
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        try:
-            at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors, unsettled=True)
-            unsettled = at_init.unsettled
-        except ScaleTooComplex as error:    # no gradient is read: ``d`` is unsettled below, so no rule is rendered
-            at_init, unsettled = None, (f"outgrew the scale cap ({error})",)
+        if isinstance(other, ScaleTooComplex):     # no gradient is read: ``d`` is unsettled below, no rule rendered
+            at_init, unsettled = None, (f"outgrew the scale cap ({other})",)
+        elif isinstance(other, DerivationError):
+            raise other
+        else:
+            at_init, unsettled = other, other.unsettled
         if unsettled:     # its gradients size the steps: the rules rest on no fixed point
             why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(unsettled)
             d.unsettled += (why,)
@@ -2974,19 +2988,20 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                                + (" (the NotMaximal gap at init)" if gap else ", equal on every ray"))
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
                     d.param_stated[name] = tuple(dict.fromkeys(read))
-    elif d.assumptions.gradient_scale == GradientScale.INIT and steps_grow_with_gradient(graph, optimizer, geometry):
+    elif grows:
         # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
         # same lr over-steps by their ratio
-        training = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING),
-                                     d.evaluated_factors, unsettled=True)
+        if isinstance(other, DerivationError):
+            raise other
+        trained = other
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
-            grown = training.params[name].grad if name in training.params else None
-            if not training.settled or grown is None or above_somewhere(grown, r.grad) or name in premised:
+            grown = trained.params[name].grad if name in trained.params else None
+            if not trained.settled or grown is None or above_somewhere(grown, r.grad) or name in premised:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
             elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
                 degree = optimizer.noise_powers(r.param, r.geometry)[0]
@@ -2998,9 +3013,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    if d.assumptions.gradient_scale == GradientScale.TRAINING:
-        for name in eps_damped_at_init(graph, d, optimizer):
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
+    for name in eps_damped(d, damped, other, other_scale):
+        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
