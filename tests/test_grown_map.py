@@ -14,8 +14,8 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules, torch_ops
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
-                                       INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR, SIGN_UPDATE_OPERATOR,
-                                       ExactRank, Structure)
+                                       GROWN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR,
+                                       SIGN_UPDATE_OPERATOR, Decision, ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
                                    Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
                                    SpectralBall, Stiefel, read_rank, with_rank_premise)
@@ -97,6 +97,12 @@ def _branch(act: str = "tanh", wide: str = "1", positions: Mono = Mono(),
     return graph
 
 
+def _decided(d, obligation, outcome: Decision) -> dict[str, str]:
+    """Use -> reason of the ``obligation`` records `Derivation.decided` holds with ``outcome`` (reasons "use: why")."""
+    return {use: why for o in d.decided if o.name == obligation.name and o.outcome is outcome
+            for use, why in (part.split(": ", 1) for part in o.reason.split("; "))}
+
+
 def _executed_step(optimizer, d, name: str, w: torch.Tensor, x: torch.Tensor, delta: torch.Tensor,
                    lr: float, **group) -> torch.Tensor:
     """One step of the update ``optimizer`` runs on parameter ``name`` of derivation ``d`` (`update_config`), at weight
@@ -122,6 +128,8 @@ def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_d
     gates (identity) the step changes nothing: its row is the direction rms(x) removes."""
     d = derive_for(_branch(), SGD)
     assert d.grown_operators == {"W_a": (), "W_b": ()} and not d.issues
+    assert set(_decided(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED)) == {"W_a", "W_b"}
+    assert "Frobenius ceiling" in _decided(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED)["W_a"]
     assert GROWN_MAP_NEAR_IDENTITY in d.stated
     n, kappa = depth, Mono.of(depth="-1/2").value({"depth": depth})
     gen = torch.Generator().manual_seed(depth)
@@ -255,6 +263,8 @@ def test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale():
     assert d.grown_operators == {"W_a": (INDEPENDENT_UPDATE_OPERATOR,), "W_b": None}
     refuted = [i for i in d.issues if "outgrows its tested gain" in i]
     assert len(refuted) == 1 and refuted[0].startswith("W_b:") and INDEPENDENT_UPDATE_OPERATOR in d.stated
+    assert set(_decided(d, GROWN_UPDATE_OPERATOR, Decision.FAILED)) == {"W_b"}
+    assert not _decided(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED)          # W_a is stated, not decided
     aligned = derive(_contraction_branch(), Assumptions(update_alignment=Structure.ALIGNED))
     assert aligned.grown_operators == {"W_a": (), "W_b": ()}
     assert not [i for i in aligned.issues if "outgrows its tested gain" in i]
@@ -454,6 +464,8 @@ def test_exact_square_polar_operator_bound_needs_no_rank_premise(transform):
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators == {"W_a": (), "W_b": ()}
+    derived = _decided(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED)
+    assert set(derived) == {"W_a", "W_b"} and all("operator bound" in why for why in derived.values())
     assert GROWN_MAP_NEAR_IDENTITY in d.stated
     # The operator bound discharges only the operator reading: the coefficients keep the transform's own premises.
     assert (FULL_RANK_GRADIENT in d.stated) == (FULL_RANK_GRADIENT in d.param_stated["W_a"]) == (
@@ -843,6 +855,8 @@ def test_only_the_raw_spectral_ball_discharges_retraction_at_the_ceiling():
         for use in ("W_a", "W_b"):
             assert derivation.grown_operators[use] == ()
             assert (RETRACTED_UPDATE_OPERATOR not in derivation.param_stated[use]) == manifold.nonexpansive_retraction
+        assert set(_decided(derivation, RETRACTED_UPDATE_OPERATOR, Decision.DERIVED)) == (
+            {"W_a", "W_b"} if manifold.nonexpansive_retraction else set())
 
 
 def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():

@@ -298,7 +298,7 @@ def _stack_rows(opt, steps, lr):
     """Limit rows paired with their step-specific engine predictions."""
     g = lora_stack()
     d = derive_for(g, opt)
-    assert d.issues == [] and d.params["W_up_A"].sigma.get("width") == -1
+    assert d.unresolved == [] and d.params["W_up_A"].sigma.get("width") == -1
     ahead = orders(d, opt, damping=False)
     rows = compare(g, d, parameterize(d, opt), opt, {"vocab": 8, "d_model": 16, "rank": 2}, TOKENS[:4], TARGETS[:4],
                    steps, base_depth={"stream": 2}, base_lr=lr, base_eps=None, virtual=64, sample=256)

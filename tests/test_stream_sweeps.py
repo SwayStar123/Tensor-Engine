@@ -473,6 +473,9 @@ UNGUARDED_FORM_READS = {
     ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
     ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
     ("primitives/spatial_transform.py", "type(amount) is not int"): "torch execution's pad amounts (`run`), not a scale",
+    ("assumptions.py", "type(self.irreducible) is not Irreducible"): "an anti-forgery check, not a scale",
+    ("assumptions.py", "type(law) is tuple"): "a declared data law, not a scale",
+    ("assumptions.py", "type(p) is float"): "a declared data law's entry, not a scale",
 }
 
 
