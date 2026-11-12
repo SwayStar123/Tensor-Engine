@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30164 of 336707 lines); **claim-count share: 20%** (215 of 1080 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46464 of 336707 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38427 lines, of which 20223 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (30786 of 338192 lines); **claim-count share: 20%** (216 of 1081 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47218 of 338192 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38489 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -69,9 +69,9 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 48777 | 14.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100667 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 107267 | 31.9% | none (research) |
+| cited | 48777 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 100776 | 29.8% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 107267 | 31.7% | none (research) |
 | unreached | 3038 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -239,13 +239,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-477 of 3289 theorem roots.
+480 of 3305 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (34):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (35):
 
 - Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only); consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
 - Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only); consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
@@ -291,7 +291,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - balanced_flat_spectrum — conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient; special case proved: `UpdateNorms.balanced_rank_one_sign` (rule). At `update_norms.BALANCED_FLAT_SPECTRUM`
 - decay equilibrium — conditional modelling assumption — the update's decay-weighted coherence K_a = Theta(1); proved for a one-pole linear step on an exactly scale-invariant weight (`claims.DECAY_TANGENT_MOMENTUM`, the linked special case), refuted for unbiased noise, sign and Adam updates (`claims.DECAY_COHERENCE_CERTIFICATE`, `claims.DECAY_ADAM_TANGENT_ORBIT`); special case proved: `Decay.decay_tangent_momentum` (cited). At `assumptions.DECAY_EQUILIBRIUM`, `parameterization.DECAY_EQUILIBRIUM`
 - depth coherence policy — conditional modelling assumption — the init-map prefix bound is proved only in expectation under a last-matrix sign symmetry that gradient histories break; `claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with bounded own-channel sums and an O(1/L) remainder, which fails under the engine's alpha = 1/2 weight decay; special case proved: `TrainedDeep.prenorm_hdepth_from_symmetry` (rule model), `TrainedStack.prenorm_transformer_alpha_half_sym_prefix` (research). At `assumptions.DEPTH_COHERENCE`, `solve.DEPTH_COHERENCE`
-- moving-beta step bound — conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), unbounded in the worst case at b1^2 >= b2; special case proved: `UpdateActions.adam_clock_bound` (rule). At `assumptions.MOVING_BETA_STEP_BOUND`, `sde.MOVING_BETA_STEP_BOUND`
+- moving-beta step bound — conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), unbounded in the worst case at b1^2 >= b2; special case proved: `UpdateActions.adam_clock_bound` (rule). At `assumptions.MOVING_BETA_STEP_BOUND`, `sde.MOVING_BETA_STEP_BOUND`, `torch_bridge.MOVING_BETA_STEP_BOUND`
 - normalised-stream transport — conditional pathwise hypothesis — the engine's clause is stated, not proved. For the additive pre-norm stream the MLP and attention sublayer bounds and the stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, `claims.ATTENTION_SUBLAYER_BOUNDS`, `claims.SUBSTACK_STREAM_BOUND`). For the normalised stream the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small eps > 0 with high probability) and is width-uniform up to n^o(1) for n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean StreamTransport theorems are research steps (Doob over intervals, moving frame on an abstract equivariant block model, a nontrivial Householder instance), not tied to the shipped block; at alpha = 1 the trained transport bound on the executed block is proved given the K_l Lambda_l average clause (the linked special case), which is open; its retraction, attention bounds, the branch-RMS lower bound and depth-uniform envelopes are open; special case proved: `DepthRay.ngpt_transport_local` (research). At `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
 - random backward independence — conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init; special case proved: `Programs.netsor_transpose_master_theorem` (research), `Programs.netsor_transpose_zdot` (research), `TrainedRules.propagation_zdot` (research). At `assumptions.RANDOM_BACKWARD_INDEPENDENCE`
 - readout coherence — conditional modelling assumption — a readout's coherent init gain is attained only while its coherence coefficient stays away from zero; for one sample, one use per matrix and sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, `calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; batches, reused matrices and later steps are not covered; special case proved: `Soundness.soundness_stage1` (research). At `assumptions.readout_coherence`
