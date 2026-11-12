@@ -9,7 +9,7 @@ model alone scales (heads and experts are told apart by axis name only). Among c
 decides (`AGREEMENTS`): a component with one candidate each matches; units identical in geometry and paths pair in
 graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`) then match a group of the other model the
 single matching left over (or gave to a chain member) through their composite, under `FACTORISED_RATE_SPLIT`; its
-exponents are not compared. Competing factorisations sharing a factor are ambiguous.
+exponents are not compared. Chains share no factor (`roles.factor_chains`).
 """
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import factor_chains, parameter_roles, shares, split_path
 from .sde import Exposure, Undetermined
-from .primitives.base import UnsupportedFirstStepError
-from .step_constants import FirstStepRefused, step_constants
+from .errors import FirstStepRefused
+from .step_constants import step_constants
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
 FORWARD_COEFFICIENTS = ("init_std", "multiplier")
@@ -205,38 +205,27 @@ class _Matcher:
                 self.matched[t] = (s,)
                 self.agreement[t] = level
             for sources, targets in ambiguous:
-                self._ambiguous("t", targets, f"several candidates sharing its {AGREEMENTS[level]}: {sorted(sources)}")
-                self._ambiguous("s", sources, f"several candidates sharing its {AGREEMENTS[level]}: {sorted(targets)}")
+                why = f"ambiguous at its {AGREEMENTS[level]}: sources {sorted(sources)} <-> targets {sorted(targets)}"
+                self._ambiguous("t", targets, why)
+                self._ambiguous("s", sources, why)
 
     def _chains(self, chains: list[_Unit], singles: dict[str, _Unit], factorised_target: bool) -> None:
         """Match the chains of one model to single groups of the other, as `_singles` does, where the group's partners
-        (if any) are the chain's members and the members' partners at most that group. Chains sharing a member
-        (competing factorisations) and ambiguous components leave their groups as they were, the unmatched ones
-        with why."""
+        (if any) are the chain's members and the members' partners at most that group; an ambiguous component
+        leaves its groups as they were, the unmatched ones with why."""
         member_side, single_side = ("t", "s") if factorised_target else ("s", "t")
         units = {chain.names: chain for chain in chains}
-        order = list(units)
         for level in (3, 2, 1):
             edges = {(name, chain.names) for chain in chains if not self.bound & set(chain.names)
                      for name, unit in singles.items()
                      if _compatible(unit, chain) and _agreement(unit, chain) == level
                      and self._partners(name, single_side) <= set(chain.names)
                      and all(self._partners(member, member_side) <= {name} for member in chain.names)}
-            candidates: dict[tuple[str, ...], list[str]] = {}
-            for name, chain in sorted(edges, key=lambda edge: (order.index(edge[1]), edge[0])):
-                candidates.setdefault(chain, []).append(name)
-            competing = [chain for chain in candidates
-                         if any(set(chain) & set(other) for other in candidates if other != chain)]
-            for chain in competing:
-                rivals = "; ".join(f"{other} <-> {candidates[other]}" for other in competing if set(chain) & set(other))
-                why = f"competing factorisations at its {AGREEMENTS[level]}: {rivals}"
-                self._ambiguous(member_side, chain, why)
-                self._ambiguous(single_side, candidates[chain], why)
-            pairs, ambiguous = _paired({edge for edge in edges if edge[1] not in competing}, singles, units)
+            pairs, ambiguous = _paired(edges, singles, units)
             for single, chain in pairs:
                 self._bind(single, chain, level, factorised_target)
             for names, chain_set in ambiguous:
-                why = f"several candidates sharing its {AGREEMENTS[level]}: {sorted(names)} <-> {sorted(chain_set)}"
+                why = f"ambiguous at its {AGREEMENTS[level]}: groups {sorted(names)} <-> chains {sorted(chain_set)}"
                 self._ambiguous(single_side, names, why)
                 self._ambiguous(member_side, [member for chain in chain_set for member in chain], why)
 
@@ -292,7 +281,7 @@ def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, fl
     """Each group's kappa (`GroupPart`), or why it is undetermined, and what the step constants state."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
-    except (UnsupportedFirstStepError, FirstStepRefused) as error:
+    except FirstStepRefused as error:
         refused = Undetermined(f"first-step constants refused: {error}")
         return {name: refused for name in model.graph.params}, ()
     stepped = {name for name, _ in constants.params}

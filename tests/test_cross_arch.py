@@ -139,6 +139,25 @@ def test_a_parameter_multiplying_a_stream_write_excludes_what_it_multiplies():
     assert found["W_post0"] == ("S_post0", "embed")
 
 
+def test_a_lerp_on_a_later_block_multiplies_every_write_before_it():
+    """A stream read by a multiplier is every write accumulated in it: the lerp's weight multiplies the embedding and
+    both earlier blocks alike, and shares the stream with the block after it."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d", width=1), g.dim("ff", width=1)
+
+    def block(h, i):
+        return g.linear(g.act(g.linear(g.norm(h, f"n{i}"), ff, f"W_up{i}"), "relu"), d, f"W_down{i}")
+    h = g.linear(g.input("tok", vocab), d, "embed")
+    h = g.add(h, block(h, 0), "r0")
+    h = g.lerp(h, g.add(h, block(h, 1), "r1"), "lp", "mix_w", (d,))
+    h = g.add(h, block(h, 2), "r2")
+    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"))
+    found = shares(g)
+    assert found["mix_w"] == ("W_down2",)
+    for name in ("embed", "W_down0", "W_down1"):
+        assert "mix_w" not in found[name] and "W_down2" in found[name], name
+
+
 def test_factor_chains_are_maps_composed_through_transparent_ops():
     assert factor_chains(_gpt(2, latent=True)) == [("W_qa0", "W_qb0"), ("W_qa1", "W_qb1")]
     assert factor_chains(_gpt(2)) == []
@@ -241,15 +260,46 @@ def test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order()
         assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "embedded path")
 
 
-def test_competing_factorisations_sharing_a_factor_are_ambiguous():
-    """K and V read one latent: two chains share W_kva, so neither split is chosen."""
+def test_a_latent_read_by_several_maps_is_no_factorisation():
+    """K and V read one latent: W_kva feeds two maps, so it starts no chain, and nothing is split."""
     latent = _attention(latent_kv=True)
-    assert factor_chains(latent) == [("W_kva", "W_kb"), ("W_kva", "W_vb")]
+    assert factor_chains(latent) == []
     part = _part(_attention(), latent, ATTENTION_BASE)
-    for name in ("W_kva", "W_kb", "W_vb"):
-        why = part.groups[name].unmatched
-        assert why.startswith("competing factorisations") and "['W_k']" in why and "['W_v']" in why, name
-    assert {name for name, why in part.unmatched_sources.items() if why.startswith("competing")} == {"W_k", "W_v"}
+    assert {name: part.groups[name].unmatched for name in ("W_kva", "W_kb", "W_vb")} == dict.fromkeys(
+        ("W_kva", "W_kb", "W_vb"), "no candidate")
+    assert {name: part.unmatched_sources[name] for name in ("W_k", "W_v")} == dict.fromkeys(("W_k", "W_v"),
+                                                                                           "no candidate")
+
+
+def _projections(output: bool, tanh_values: bool = False) -> Graph:
+    """Embedding, norm and q / k / v read straight off it, attention, an optional output map, a head; no stream."""
+    g = Graph()
+    vocab, d, heads, head_dim = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tok", vocab), d, "embed"), "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    v = g.act(v, "tanh") if tanh_values else v
+    o = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="s", scale=None), "p"), v, "at"), (d,), "m")
+    g.loss(g.linear(g.linear(o, d, "W_o") if output else o, vocab, "head"))
+    return g
+
+
+def test_an_embedding_feeding_several_projections_is_no_factor():
+    """The embedding reaches q, k and v through a norm: no chain, so no group is matched to it as a factor; the
+    values behind a tanh, with the output map dropped, are ambiguous between their candidates, named."""
+    target = _projections(output=False, tanh_values=True)
+    assert factor_chains(target) == []
+    assert factor_chains(_projections(output=True)) == [("W_o", "head")]
+    part = _part(_projections(output=True), target, {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16})
+    values = part.groups["W_v"]
+    assert (values.matches, values.factors) == ((), ())
+    assert values.unmatched == "ambiguous at its embedded path: sources ['W_o', 'W_v'] <-> targets ['W_v']"
+    assert [m.name for m in part.groups["head"].matches] == ["W_o", "head"]      # the dropped map composes in
+
+
+def test_a_chain_without_candidates_leaves_its_factors_unmatched():
+    part = _part(_readout(), _gpt(1, latent=True), {"in": 8, "out": 8, "hidden": 32, **GPT_BASE}, batch=2,
+                 seq_len=8)
+    assert {part.groups[name].unmatched for name in ("W_qa0", "W_qb0")} == {"no candidate"}
 
 
 def test_an_activation_before_the_loss_is_a_difference():

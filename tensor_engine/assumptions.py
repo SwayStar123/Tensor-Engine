@@ -539,7 +539,8 @@ FACTORISED_RATE_SPLIT = Stated(
     "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
     "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
     "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
-    "the factors is a flat direction to first order only.",
+    "the factors is a flat direction to first order only. A gain or norm weight between the factors is a separate "
+    "multiplier, matched on its own, outside the conserved sum.",
 )
 
 KAPPA_AT_INIT = Stated(

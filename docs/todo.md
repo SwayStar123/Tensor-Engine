@@ -12,7 +12,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
 - **R2 Cross-architecture transfer, the architecture part (task 134).** First-step rules for the seven excluded
-  primitives (κ on every shipped graph); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+  primitives (κ on every shipped graph); PROTOCOL's vacuous unit-gauge arm fixed. Open: `architecture_part` cannot
+  check its optimizer against the one the models' rules were rendered for (rules record none). →
+  `research/cross_arch_conversion.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
 - **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
