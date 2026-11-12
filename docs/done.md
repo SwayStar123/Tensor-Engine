@@ -1,4 +1,9 @@
 # Done
+- **Route's first step (task 134, 2026-11-12).** `Route.first_step` and the grouped linear's: kappa, `group_constants`
+  and `architecture_part` now cover routed MoE graphs (Adam, SGD; rank-reading steps on a routed gradient refused).
+  The weights' law and the selection's derivatives are read on a fixed-seed draw through the executed route; a routed
+  gradient carries its member factor where `carried_selections` says, else the step refuses
+  (tests/test_first_step_route.py).
 - **MoE granularity, route part (task 132, 2026-11-12).** The routed sum's coherence moves no coefficient along g
   (test_routed_sum_coherence_moves_no_coefficient_along_granularity); a sqrt(k) reading of dw·dv was refuted (slope 0.15
   against 0, null 0 on random signs; `route.PRODUCT`, mutation-checked) and reverted. `tools/axis_rule_diff.py` diffs

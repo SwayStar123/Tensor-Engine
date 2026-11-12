@@ -600,14 +600,16 @@ def two_stage_stack() -> Graph:
     return g
 
 
-def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, normalize: bool = False, top: int = 1):
-    """The same top-k MoE with independently fixed or growing expert and active counts (both ``top`` at the reference);
-    the sigmoid gates weight the selected experts as they are (MSSP's, `docs/papers/moe_mss.md`) or renormalised over
-    them (``normalize``, Complete-μE's)."""
+def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, normalize: bool = False, top: int = 1,
+             members: int | None = None):
+    """The same top-k MoE with independently fixed or growing expert and active counts (``members``, default ``top``,
+    and ``top`` at the reference); the sigmoid gates weight the selected experts as they are (MSSP's,
+    `docs/papers/moe_mss.md`) or renormalised over them (``normalize``, Complete-μE's)."""
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
+    members = members or top
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", base_size=top, width=1) if growing_experts else g.dim("experts", base_size=top)
+    experts = g.dim("experts", base_size=members, width=1) if growing_experts else g.dim("experts", base_size=members)
     ff = g.dim("ff", width=1)
     topk = g.dim("topk", base_size=top, width=1) if growing_topk else g.dim("topk", base_size=top)
     h = g.linear(g.input("tokens", vocab), d, names["embed"])

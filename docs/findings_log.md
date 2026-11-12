@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — A routed expert's first-step kappa carries Theorem S's exposure; the router reads g independent of its member's output
+
+Task 134 (`Route.first_step`, the grouped linear's). On `topk_moe` (batch 4 x seq 8, 64 hashed seeds) predicted over
+measured gains: experts 1.06 / 1.06 (Adam) and 0.96 / 0.97 (SGD) at k / N = 2 / 8 normalised and 1 / 4 unnormalised;
+the router 0.98 / 1.11 (Adam), 0.90 / 1.13 (SGD), se 0.02-0.05; a softmax router (`moe_block`) 0.93-1.03. The experts'
++6% is the Gamma-matched root of a masked, relu-sparse energy sum (a toy reads +13% at K = 32, p = 1/4). On a dense
+MLP against its k = 1 of 4 normalised twin (each member's Jacobian the dense layer's), kappa_h / (N kappa_g) is the
+exposure e = 1/4 at every batch under SGD and rises to sqrt(e) as K e grows under Adam (0.467, 0.492, 0.497 at K e =
+8, 32, 128, vocabulary 4096), Theorem S's sqrt(B_g); at vocabulary 64 and K = 512 repeated tokens' shared part adds
+coherently over K / V pairs for the dense layer and K e / V for a member (0.445, 0.200). The predicted kappa ratio is
+the measured aligned steps' within 2-5%. The router's <g, v_e> reads g independent of v_e (module assumption 2): the
+final norm projects g off h, which holds s v_e (h's energy share 0.21 at 1 / 4 unnormalised: 1.09 predicted over
+measured against sqrt(1 - 0.21) = 0.89); without the norm the population gradient adds <E g, v_e> ∝ c^2 s |v_e|^2
+(0.88); both vanish at normalised k = 2, where v_e - u is orthogonal to u on average (0.98).
+
 ## 2026-11-12 — Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated
 
 Task 132. On the g-scaled MoE (N, k ∝ g, expert hidden ∝ 1/g; normalised sigmoid or softmax router, shared expert or

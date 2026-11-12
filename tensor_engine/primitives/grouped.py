@@ -13,6 +13,8 @@ across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G member
 routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
 members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
 nothing over the members (each member's input gradient is its own output gradient's): the linear map's rule.
+Its first step (`Linear.first_step`) is one member's law times the member count; a routed member's signal carries
+its selection (`step_constants.Stat.member`).
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
 
 class Grouped(Linear):
     kind = "grouped"
+    # `Stat.profile`: refused (the linear map's flattening reads its outputs as one member's rows)
+    first_step_profile = None
 
     builders = ("grouped", "grouped_conv")
 

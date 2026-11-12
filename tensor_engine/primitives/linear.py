@@ -556,13 +556,20 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
-        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                   "grouped use")
+        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile, within_member
+        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied) or convolutional "
+                                   "use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
+        if p.group_dims and (selects or ctx.init_law != InitLaw.GAUSSIAN):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a grouped lookup, or a grouped "
+                                   f"weight with the {ctx.init_law.value} init law (its stacked backward is not "
+                                   "derived)")
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
+        members = ctx.numel(p.group_dims)                       # a grouped weight's independent matrices (1: none)
+        # a broadcast group's input gradient sums every member's (fan-out members x rows); a batched member's is its own
+        stacked = rows * (members if p.group_dims and not op.attrs["batched"] else 1)
         stored = stored_std(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
 
@@ -572,7 +579,9 @@ class Linear(Primitive):
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             if selects:
                 return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None),)
-            mixed = mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows)
+            mixed = mixed_gaussian(g, factor ** 2 * sigma ** 2 * stacked * g.rms ** 2, fan_in, orthogonal_rows)
+            if g.member is not None and g.member.over in op.inputs[0].dims:     # a sum over a member's own coordinates
+                mixed = within_member(mixed, g.member)
             if g.profile is None:
                 return (mixed,)
             # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs
@@ -585,7 +594,7 @@ class Linear(Primitive):
                 g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(op, x, g, None if selects else fan_in))
+                               sc.coherence(op, x, g, None if selects else fan_in), members=members)
         return StepRule(backward, gradient=gradient, inherit=True)
 
     def _row_profile(self, op, profile, copies, rows):

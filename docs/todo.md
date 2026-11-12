@@ -14,7 +14,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
   Open: `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules
-  record none). Open in its κ: sink attention over keys or values correlated across positions (token inputs) and a drawn sink.
+  record none). Open in its κ: sink attention over keys or values correlated across positions (token inputs) and a drawn sink;
+  a route under a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks), a route with a
+  selection bias or a ranking tensor that is not a random map's own rows (refused); the router's score gradient reads g
+  independent of the selected member's output (±13% at init, findings 2026-11-12).
   First-step gaps left by concat / slice: a law per feature column (feature concat of parts of unequal mean square,
   refused), the joint law of several signal parts along positions (refused), a gradient profile through expand / mix /
   contract (undeclared: refused) or into a weight shared by prefix coordinates of unequal profile (refused); `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).

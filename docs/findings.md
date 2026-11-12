@@ -316,6 +316,9 @@ before they are relied on.
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
   add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
   over-states them at k << D (conservative, not maximal) (2026-11-12).
+- A routed expert's first-step kappa against its dense layer's is Theorem S's sqrt(exposure) (Adam) and exposure (SGD)
+  once its K e uses are many and incoherent; the router's score gradient is within ±13% at init, off by the share of
+  the selected member's output in what a downstream norm or the loss reads (2026-11-12).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
@@ -578,6 +581,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A routed expert's first-step kappa carries Theorem S's exposure; the router reads g independent of its member's output](findings_log.md#2026-11-12--a-routed-experts-first-step-kappa-carries-theorem-ss-exposure-the-router-reads-g-independent-of-its-members-output)
 - [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
 - [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
