@@ -236,8 +236,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Credit: engine-read claims with undeclared `bounds` receive no exact credit; sidedness outside the Lean verdict's
     predicates is declared by hand; the AbsInt certificates' stated sets are per kind (`statedTable`, from
     `Primitive.assumes`), so op-dependent `stated()` (linear and contraction forward premises, scale's multiplier
-    bounds, loaded tables) is missing from Lean (the Lean `Node` needs the op's attributes); the duration rule names the AdamSde / AdEMAMix response claims but computes
-    nothing from them; `min_width` re-implements four window claims; scaling left sides are hand-typed (#20).
+    bounds, loaded tables) is missing from Lean (the Lean `Node` needs the op's attributes); the duration rule
+    names the AdamSde / AdEMAMix response claims but computes nothing from them; `min_width` re-implements four window claims; scaling left sides are hand-typed (#20).
   - Lean: a test that every `Ops.*` has a primcheck arm or a proof from ones that do; `linter.unusedVariables false` in 43
     files; copy-paste proofs (`CoreC`, `Programs/General/X`); `lp.verify` vs `Solver.check` differential; a cache-free
     build per train; Lean-in-Python claim strings; `BOUNDED_INPUT` prose in claims (needs a Lean regen).
