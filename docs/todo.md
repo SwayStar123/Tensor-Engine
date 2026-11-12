@@ -16,7 +16,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     limit (`test_delta_mixers_gate.py`); stated per parameter (`eps-damped onset`), not fixed. Fix ε sizing at its
     root (ε at the smaller of the init-time and trained gradient orders): its own task.
   - `DeltaRule.predict` reads one E[α²] over channels: a per-channel decay with unequal laws (KDA) is stated, not
-    computed (P54: no rank law; executed 2.12 vs 1.60).
+    computed (P54: no rank law).
   - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
