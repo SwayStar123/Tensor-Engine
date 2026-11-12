@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — A feature sum over a shared source reads coherent and states it; lineage follows the executed axes
+
+A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
+gives n + n² (coherent, attained), a shared b times an independent zero-mean V gives 2n (CLT). The coherent reading
+is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only); only
+sharing along some of several reduced axes is refused. Refusing every shared source (a P39 review round) dropped 52
+suite tests, most through false sharing: lineage now carries a broadcast (`expand`, a bias) along its own axes, a
+table read at fixed rows as a gathered axis, a position selection unchanged, and an order or physical shape as the
+feature bijection its executed links give.
+
 ## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions
 
 P39 gated `rms_norm_backward_lower_init` / `l2_norm_backward_lower_init` per norm by a flip certificate (u x odd under a
