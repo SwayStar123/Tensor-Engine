@@ -113,7 +113,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   sums them (batch, positions, shared or depth-tied uses), so nothing is discharged until the sum lemma (task 129,
   P51 4.5 / 1B, under global consumer ordering). The per-use guard that would read it is on `cl-208-chronology`
   (source identity, order, caps, whole views, per-vector reads); the bridge "the pass in a topological order is a
-  GenX program" is not in Lean. Stated, not derived: `uncorrelated copy gradients` (every copy sum: expand, bias, gain, norm, lerp, nGPT step, sink, depth read),
+  GenX program" is not in Lean. Stated, not derived: `uncorrelated copy gradients` (every copy sum: expand, bias,
+  gain, norm, lerp, nGPT step, sink, depth read),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
   Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
   step-constant Stateds.
