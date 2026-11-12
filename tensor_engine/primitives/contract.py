@@ -12,6 +12,7 @@ from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
+from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
@@ -138,6 +139,10 @@ class Contract(Primitive):
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
+
+    def overlap_carry(self, op, i):
+        free = len(op.output.dims)
+        return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
 
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a

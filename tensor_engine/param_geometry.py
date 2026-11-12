@@ -38,14 +38,16 @@ from .unit_ball import UnitBall
 @dataclass(frozen=True)
 class LookupLaw:
     """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
-    input's size, the uses per example); ``stated``: what it rests on."""
+    input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
+    uses hold one id, None: never; ``stated``: what they rest on."""
     share: Callable[[Mono, Mono], Mono]
+    collision: Callable[[Mono], Mono] | None = None
     stated: tuple[Stated, ...] = ()
 
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses, a position index one
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+# id holds 1 / size of the uses (two share it with chance 1 / size), a position index one
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, (UNIFORM_IDS,)),
                     POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
