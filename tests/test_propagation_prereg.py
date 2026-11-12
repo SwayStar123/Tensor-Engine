@@ -12,6 +12,8 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
 
+import re
+
 import pytest
 
 from tensor_engine import Assumptions
@@ -88,6 +90,41 @@ class _Capped:
 
     def __repr__(self):
         return f"_Capped({self.use!r})"
+
+
+# #169 (ed320f8): a linear-in-gradient step sized at one gradient scale is reported not maximal where the other
+# is larger
+STEP_SIZED_ISSUE = re.compile(r"(\S+)'s step, linear in its gradient, is sized at the larger of its training-scale "
+                              r"gradient .+ and init-scale one .+ \(`ParamResult\.grad_peak`\), so it is below its "
+                              r"derived update (?:at init|in training) by .+ on the rays where that ratio is below 1")
+STEP_SIZED = ("#169 reports an SGD step sized at the larger of its training- and init-scale gradients as not maximal "
+              "where the other is larger (`solve`, `ParamResult.grad_peak`): a new issue, no exponent changes")
+# the uses #169 reports, in issue order
+STEP_SIZED_USES = {
+    "gqa_fixed_kv/sgd": ("ln_attn", "W_q", "W_k", "W_v", "q_norm", "k_norm", "W_o"),
+    "gqa_head_dim/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
+    "shared_qk_head_dim/sgd": ("W_q",),
+    "tied_unit_logits/sgd": ("q_norm", "k_norm"),
+    "transformer_head_dim_unembed/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
+    "transformer_tied_blocks/sgd": ("q_norm", "k_norm"),
+    "transformer_tied_head/sgd": ("q_norm", "k_norm"),
+    "transformer_unembed/sgd": ("q_norm", "k_norm"),
+}
+
+
+class _StepSized:
+    """Equal to the `STEP_SIZED_ISSUE` of ``use``."""
+    __hash__ = None
+
+    def __init__(self, use):
+        self.use = use
+
+    def __eq__(self, issue):
+        match = STEP_SIZED_ISSUE.fullmatch(issue) if isinstance(issue, str) else None
+        return match is not None and match[1] == self.use
+
+    def __repr__(self):
+        return f"_StepSized({self.use!r})"
 
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
@@ -233,6 +270,8 @@ CHANGED = {
        for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
     **{f"{model}/{opt}": _kimi_changes(opt)
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
+    **{key: {("issues",): ([], [_StepSized(use) for use in uses], STEP_SIZED)}
+       for key, uses in STEP_SIZED_USES.items()},
 }
 
 
@@ -274,8 +313,9 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
     "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
 def test_readouts_keep_the_spectral_reading(key):
     """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
-    so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not."""
-    assert changed_paths(key) == set()
+    so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not. Its only
+    other changes are ledgered issues (`CHANGED`)."""
+    assert changed_paths(key) == set(CHANGED.get(key, {})) <= {("issues",)}
     assert DERIVED[key]["engine"]["uses"] == OLD[key]["readings"]["spectral"]["engine"]["uses"]
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 

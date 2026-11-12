@@ -607,7 +607,8 @@ def refresh_routed_support(graph: Graph) -> None:
     (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure, what its weights'
     spread rests on (``support_spreads``: `spreads`) and ``private_input`` (`member_private`), and each route with
     ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
-    route counts)."""
+    route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
+    declared."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
@@ -629,6 +630,9 @@ def refresh_routed_support(graph: Graph) -> None:
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)
+        elif op.attrs.get("support_over") not in (None, *groups):
+            # a support declared on the use with no route carrying it: nothing decides its spread
+            op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
 
 
 def selects_every_member(op: Op) -> bool:
