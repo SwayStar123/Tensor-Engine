@@ -307,7 +307,11 @@ class Reshape(Gather, Primitive):
     def _feature_order(self, op) -> tuple[int, ...] | None:
         """A complete feature permutation declared by the executed axis links, or no exact map."""
         moved = {}
-        for group in self.axis_links(op):
+        try:
+            links = self.axis_links(op)
+        except NotImplementedError:
+            return None                     # an executed layout the links cannot read (`axis_links`'s reason)
+        for group in links:
             outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
             if len(outs) == 1 and len(ins) == 1:
                 moved[outs[0]] = ins[0]
@@ -319,16 +323,18 @@ class Reshape(Gather, Primitive):
 
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
-        if "order" in op.attrs:
-            # Only a declared feature bijection with positions fixed retains an own coordinate map.
-            order = self._feature_order(op) if _keeps_positions(op) else None
-            return lineage.permuted(ins[0], order) if order is not None else lineage.spread(ins[0], y.dims)
-        if not _keeps_positions(op):
-            return lineage.spread(ins[0], y.dims)
+        if {"order", "physical_shape"} & set(op.attrs):
+            # a feature bijection read from the executed links keeps an own coordinate map (`_linked`: no feature from
+            # or onto a position axis; unrecorded, repeated dims are refused); otherwise it is spread
+            order = self._feature_order(op)
+            if order is not None:
+                return lineage.permuted(ins[0], order)
+            if "order" in op.attrs or not _keeps_positions(op):
+                return lineage.spread(ins[0], y.dims)
         if self.keeps_entries(op):
             if y.dims == x.dims:
-                return ins[0]
-            # The same features regrouped row-major, with positions fixed.
+                return ins[0]       # features kept (a position selection: positions are not tracked)
+            # the same features regrouped row-major
             regroup = y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
             return lineage.regrouped(ins[0], x.dims, y.dims) if regroup else lineage.spread(ins[0], y.dims)
         kept = _kept(op)

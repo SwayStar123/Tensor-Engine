@@ -1385,11 +1385,24 @@ def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
         assert abs(total / draws - second) <= half < second, (n, total / draws, second, half)
 
 
+def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
+    """A sum whose entries read one source at several coordinates: read coherent with the upper bound stated; returns its
+    width exponent over the CLT reading's (`Assumptions(init_coherent=())`)."""
+    from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
+    (record,) = [c for c in init_provenance(g).contractions if c.op == name]
+    assert record.coherent and "at several coordinates" in record.reason, record
+    d = derive_for(g, SGD)
+    assert INIT_MEAN_READING in d.stated
+    clt = derive_for(g, SGD, Assumptions(init_coherent=()))
+    return d.forward[name].get("width") - clt.forward[name].get("width")
+
+
 def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
     """S_j=sum_i(W_ij+b_j)V_ij has E[S_j^2]=2n and E[S_j^4]=18n^2+18n.
 
     Conditional on W,b, S is Gaussian with variance Q=sum_i(W_i+b)^2; E[Q^2]=6n^2+6n.
-    Different summands have zero covariance (independent centred V entries), even though they share b.
+    Different summands have zero covariance (independent centred V entries), even though they share b: the engine's
+    coherent reading (stated) is an upper bound n^1/2 above the executed CLT size.
     Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
     """
     from types import SimpleNamespace
@@ -1406,10 +1419,7 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
     assert "b" in lineage.repeated_along(prov.lineage[p.name], 0, n.base_size)
     total = g.feature_reduce(p, (n,), (k,), "s", "sum", (2,), False)
     g.loss(total)
-    for read in (init_provenance, lambda graph: derive_for(graph, SGD),
-                 lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
-        with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
-            read(g)
+    assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)
 
     draws, columns, generator = 4096, 2, torch.Generator().manual_seed(23)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
@@ -1438,24 +1448,24 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
 
 
 @pytest.mark.parametrize("square", [False, True])
-def test_repeated_lineage_requires_covariance_without_a_bias_or_an_odd_parity(square):
+def test_repeated_lineage_reads_a_stated_coherent_sum(square):
+    """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
+    E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
     g = Graph()
     copies, channel = g.dim("copies", width=1), g.dim("channel", base_size=2)
     vector = g.linear(g.input("unit", g.dim("unit_dim", base_size=1)), channel, "draw")
     repeated = g.expand(vector, (copies, channel), "repeated", new=(0,))
     value = g.mul(repeated, repeated, "squared") if square else repeated
     g.loss(g.feature_reduce(value, copies, channel, "total", "mean", (2,), False))
-    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
-        with pytest.raises(DerivationError, match="unproved_sum_covariance: total"):
-            read(g)
+    assert _stated_coherent_over_clt(g, "total") == Fraction(1, 2)
 
 
 @pytest.mark.parametrize("base_size", [None, 1])
 @pytest.mark.parametrize("broadcast", [True, False])
 def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_size):
     """s = sum_i (W x)_i + b over n: a drawn bias constant along n adds n b, E[S^2] = n + n^2 (unit draws); one per
-    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. Shared lineage alone no longer certifies the
-    broadcast case; the coordinate case retains its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
+    coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. The broadcast case reads coherent (stated, attained:
+    n + n^2); the coordinate case keeps its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
     S^2 lies in the Chebyshev band of variance 2 E[S^2]^2. A reference size of 1 still grows asymptotically."""
     from types import SimpleNamespace
     from tensor_engine.primitives import of
@@ -1470,10 +1480,7 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
     total = g.feature_reduce(x, (n,), (k,), "s", "sum", (2,), False)
     g.loss(total)
     if broadcast:
-        for read in (init_provenance, lambda graph: derive_for(graph, SGD),
-                     lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
-            with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
-                read(g)
+        assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)
     else:
         assert not next(c for c in init_provenance(g).contractions if c.op == "s").coherent
         d = derive_for(g, SGD)
@@ -1515,8 +1522,7 @@ def test_joint_reduction_requires_uniform_source_sharing(bias_rank, uniform):
         with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
             init_provenance(g)
     elif bias_rank == 1 or uniform:
-        with pytest.raises(DerivationError, match="unproved_sum_covariance: joint"):
-            init_provenance(g)
+        assert _stated_coherent_over_clt(g, "joint") == 1      # shared along both summed axes
     else:
         (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
         assert not reading.coherent
@@ -1524,8 +1530,9 @@ def test_joint_reduction_requires_uniform_source_sharing(bias_rank, uniform):
 
 @pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
 def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(axes):
-    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer
-    sum refuses its shared entries. A joint sum refuses its mixed-axis sharing before reading an exponent.
+    """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer sum reads its shared
+    entries coherent (stated), n^(3/2) overall, attained. A joint sum refuses its mixed-axis sharing before reading an
+    exponent.
     Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
     from copy import deepcopy
     from types import SimpleNamespace
@@ -1540,9 +1547,9 @@ def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(ax
     joint_graph = deepcopy(g)
     serial = g.feature_reduce(inner, (k,), (), "serial", "sum", (2,), False)
     g.loss(serial)
-    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
-        with pytest.raises(DerivationError, match="unproved_sum_covariance: serial"):
-            read(g)
+    assert _stated_coherent_over_clt(g, "serial") == Fraction(1, 2)
+    d = derive_for(g, SGD)
+    assert d.forward["serial"].get("width") - d.params["W"].sigma.get("width") == Fraction(3, 2)
 
     joint_y = joint_graph.tensors[y.name]
     joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
@@ -1619,10 +1626,7 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
     total = g.feature_reduce(t, (n,), (n,), "s", "sum", (axis,), False)
     g.loss(total)
     if axis == 3:
-        for reader in (init_provenance, lambda graph: derive_for(graph, SGD),
-                       lambda graph: derive_for(graph, SGD, Assumptions(init_coherent=()))):
-            with pytest.raises(DerivationError, match="unproved_sum_covariance: s"):
-                reader(g)
+        assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)       # n + n^2: attained
     else:
         (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
         assert not record.coherent
@@ -1661,11 +1665,19 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
             assert lo > 2 * width  # the false CLT reading is outside the band
 
 
-def test_reshape_lineage_refuses_coordinate_identity_when_positions_move():
+def test_reshape_lineage_follows_the_executed_feature_links_when_positions_move():
+    """An order moving the position axis between two recorded layouts keeps each feature entry (own, b repeated along
+    the first axis only); without a recorded layout, two equal dims cannot be told apart (`axis_links`): spread."""
     g = Graph()
     one, n = g.dim("one", base_size=1), g.dim("n", width=1)
     h = g.linear(g.input("x", one), (n, n), "W")
     y = g.bias(h, "b", dims=(n,), zero_init=False)
     moved = g.reshape(y, (n, n), "moved", order=(0, 2, 1, 3))
+    assert y.physical_layout is not None and moved.physical_layout is not None
+    read = init_provenance(g)
+    assert all(p.own for pieces in read.lineage[moved.name].values() for p in pieces)
+    assert lineage.repeated_along(read.lineage[moved.name], 0, None) == ["b"]
+    assert lineage.repeated_along(read.lineage[moved.name], 1, None) == []
+    y.layout = None
     read = init_provenance(g)
     assert all(not p.own for pieces in read.lineage[moved.name].values() for p in pieces)

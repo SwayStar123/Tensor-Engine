@@ -284,8 +284,8 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "feature-reduction trained-change coherence": (
         "conditional modelling assumption, not proved: trained changes add fully coherently (count); "
-        "init coherence is not derived: shared reduced coordinates refuse an exponent, and the coherent init "
-        "reading requires the separately stated feature-reduction init mean"),
+        "init coherence is not derived: a sum whose entries share a source or may share a mean reads coherent, "
+        "an upper bound stated as the feature-reduction init mean"),
     "feature-reduction init mean": (
         "conditional modelling assumption, not derived: the coherent init reading is a Cauchy-Schwarz upper bound; "
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; absence of odd sign parity "

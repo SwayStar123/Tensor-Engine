@@ -157,7 +157,8 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
-        # a drawn b keeps its coordinates on parameter axes and repeats only along its broadcast axes
+        # a drawn b's entries: each stored axis at the axis it is added along (`axis_links`), repeated along the
+        # others; a stored axis no output axis indexes (a table's rows read at fixed indices) is gathered
         read = super().lineage(op, ins, sweep)
         p = op.param
         if p.name in sweep.out.zero or _shifts(op, sweep):
@@ -165,8 +166,13 @@ class Bias(Primitive):
         bias = lineage.source(p.name, p.shape)
         if op.attrs.get("param_slice") is not None:
             bias = lineage.sliced(bias, {0: op.attrs["param_slice"]})
-        dims = op.attrs.get("bias_dims", p.shape)
-        return lineage.merged([read, lineage.broadcasted(bias, dims, op.output.dims)])
+        to = [None] * len(p.shape)
+        for group in self.axis_links(op):
+            outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]
+            for slot in group:
+                if slot[0] in ("param", "attr") and len(outs) == 1:
+                    to[len(p.group_dims) + slot[2]] = outs[0]
+        return lineage.merged([read, lineage.moved(bias, tuple(to), len(op.output.dims))])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector

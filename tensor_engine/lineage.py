@@ -5,8 +5,9 @@ The sources are `provenance`'s (graph inputs and random matrices, named by their
 by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
-piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a broadcast); a spread
-piece lets every entry of its box read any entry of a box of the source (a contraction). Positions are not
+piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a broadcast), or reads its
+whole image along a gathered axis (a table row at a fixed index); a spread piece lets every entry of its box read any
+entry of a box of the source (a contraction). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
 """
 from __future__ import annotations
@@ -34,7 +35,7 @@ class Piece:
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
                                 # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
-    axes: tuple[int, ...] | None = None  # own: tensor axis for each frame axis; None is the identity map
+    axes: tuple[int | None, ...] | None = None  # own: tensor axis per frame axis (None: gathered); None: identity
 
 
 def whole(dims) -> tuple:
@@ -93,22 +94,26 @@ def onto(lineage: dict, dims, out_dims) -> dict:
     return lineage if tuple(dims) == tuple(out_dims) else spread(lineage, out_dims)
 
 
-def _axes(p: Piece) -> tuple[int, ...]:
+def _axes(p: Piece) -> tuple[int | None, ...]:
     return tuple(range(len(p.image))) if p.axes is None else p.axes
 
 
-def broadcasted(lineage: dict, dims, out_dims) -> dict:
-    """Copy a suffix-shaped tensor over new leading axes, keeping each retained source coordinate."""
-    offset = len(out_dims) - len(dims)
-    if offset < 0 or tuple(out_dims[offset:]) != tuple(dims):
-        raise ValueError(f"lineage broadcast requires a suffix: {dims} -> {out_dims}")
-    if offset == 0:
-        return lineage
+def moved(lineage: dict, to: tuple[int | None, ...], rank: int) -> dict:
+    """Each old feature axis ``a`` carried to new axis ``to[a]`` of a tensor of ``rank`` axes (a permutation, a
+    broadcast over the new axes no old one reaches), or gathered (None: every entry may read any entry of its image
+    along it, e.g. a table row read at a fixed index)."""
+    targets = [t for t in to if t is not None]
+    if len(set(targets)) != len(targets) or any(not 0 <= t < rank for t in targets):
+        raise ValueError(f"lineage move requires distinct axes below {rank}: {to}")
 
-    def lift(p):
-        return replace(p, region=(WHOLE,) * offset + p.region,
-                       axes=tuple(a + offset for a in _axes(p)) if p.own else None)
-    return {name: frozenset(map(lift, pieces)) for name, pieces in lineage.items()}
+    def move(p):
+        region = [WHOLE] * rank
+        for a, t in enumerate(to):
+            if t is not None:
+                region[t] = p.region[a]
+        axes = tuple(None if a is None else to[a] for a in _axes(p)) if p.own else None
+        return replace(p, region=tuple(region), axes=None if axes == tuple(range(rank)) else axes)
+    return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
 
 
 def permuted(lineage: dict, order: tuple[int, ...]) -> dict:
@@ -116,11 +121,7 @@ def permuted(lineage: dict, order: tuple[int, ...]) -> dict:
     if sorted(order) != list(range(len(order))):
         raise ValueError(f"lineage permutation requires a bijection: {order}")
     inverse = {p: q for q, p in enumerate(order)}
-
-    def move(p):
-        return replace(p, region=tuple(p.region[a] for a in order),
-                       axes=tuple(inverse[a] for a in _axes(p)) if p.own else None)
-    return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
+    return moved(lineage, tuple(inverse[a] for a in range(len(order))), len(order))
 
 
 def regrouped(lineage: dict, before, after) -> dict:
@@ -215,20 +216,28 @@ def _axis_meets(p: Piece, q: Piece, axis: int, common: list) -> bool:
     """Whether the pieces can read a common entry along one source axis within their common tensor region."""
     def line(piece):
         tensor_axis = _axes(piece)[axis]
+        if tensor_axis is None:             # gathered: its whole image interval at every entry
+            return None, None, None
         (r0, r1), (i0, i1) = piece.region[tensor_axis], piece.image[axis]
         slope = (i1 - i0) / (r1 - r0)
         return tensor_axis, slope, i0 - r0 * slope
 
+    def span(piece):
+        if not piece.own:
+            return piece.image[axis]
+        tensor_axis, slope, offset = line(piece)
+        if tensor_axis is None:
+            return piece.image[axis]
+        lo, hi = common[tensor_axis]
+        return lo * slope + offset, hi * slope + offset
+
     pa, slope, offset = line(p)
-    lo, hi = common[pa]
-    image = (lo * slope + offset, hi * slope + offset)
-    if not q.own:
-        j0, j1 = q.image[axis]
-        return max(image[0], j0) < min(image[1], j1)
-    qa, q_slope, q_offset = line(q)
-    if pa != qa:
-        qlo, qhi = common[qa]
-        return max(image[0], qlo * q_slope + q_offset) < min(image[1], qhi * q_slope + q_offset)
-    if slope == q_slope:
-        return offset == q_offset
-    return lo <= (q_offset - offset) / (slope - q_slope) < hi
+    if q.own and pa is not None:
+        qa, q_slope, q_offset = line(q)
+        if qa == pa:
+            lo, hi = common[pa]
+            if slope == q_slope:
+                return offset == q_offset
+            return lo <= (q_offset - offset) / (slope - q_slope) < hi
+    (a0, a1), (b0, b1) = span(p), span(q)
+    return max(a0, b0) < min(a1, b1)

@@ -1205,9 +1205,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained via term 1 when both terms have size sqrt(n). Missing odd parity does not prove a coherent mean;
-    # init_parity refuses repeated sources whose pair covariance is unproved, including mixed-axis sharing
+    # init_parity reads shared sources coherent too (stated) and refuses sharing along only some reduced axes
     ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'):
-        'upper_only: a coordinate mean of nonvanishing relative RMS is not proved by missing odd parity',
+        'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
+        'missing odd parity',
     ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',

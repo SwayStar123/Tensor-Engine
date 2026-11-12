@@ -27,8 +27,9 @@ ALIGNED_CHANGES = Stated(
 
 INIT_MEAN_READING = Stated(
     "feature-reduction init mean",
-    "the coherent init reading is a Cauchy-Schwarz upper bound; attaining it requires the coordinate mean's RMS "
-    "to remain comparable to an entry's RMS, which absence of an odd sign parity does not prove",
+    "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
+    "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
     consequence=("equicorrelated_sum",))
 
 
@@ -55,7 +56,7 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
-    # `init_parity` selects a mean reading only without unresolved coordinate dependence
+    # `init_parity` reads a sum coherent (an upper bound) where its entries may share a source or a mean
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
 
     def stated(self, op, assumptions=None):
@@ -215,19 +216,17 @@ class FeatureReduce(Primitive):
                 raise DerivationError(
                     f"mixed_axis_coherence: {op.output.name} reduces axes with different source sharing; "
                     "the joint init exponent requires per-axis covariance readings")
+            # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
+            # bound (`INIT_MEAN_READING`); independent odd entries are a CLT sum
             repeated = sorted(set().union(*sharing))
-            if repeated:
-                raise DerivationError(
-                    f"unproved_sum_covariance: {op.output.name} reads {', '.join(repeated)} at several reduced "
-                    "coordinates; shared lineage gives only a coherent upper bound, not its attainment "
-                    "or a CLT reading")
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
-            reason = (f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
+                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(even),
-                                                                 bool(even), reason, lineage=True,
-                                                                 operands=(0,)))
+            coherent = bool(repeated or even)
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
+                                                                 reason, lineage=True, operands=(0,)))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
