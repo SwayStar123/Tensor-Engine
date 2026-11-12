@@ -31,7 +31,7 @@ try:
         print(f"crossover_reach('width'): {t.seconds:.1f}s; rows {len(reach)}", flush=True)
     print(f"TOTAL reading {t0.seconds:.1f}s; issues: {[str(i) for i in derivation.issues]}")
 except Unsettled as e:
-    print("RAISED Unsettled:", list(e.unsettled))
+    print(f"RAISED Unsettled after {t0.seconds:.1f}s total (predicted phase {t.seconds:.1f}s):", list(e.unsettled))
 except Exception:
     print("CRASH"); traceback.print_exc()
 import resource
