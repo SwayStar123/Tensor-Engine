@@ -172,6 +172,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Uncoupled axes rest on their diagonal.** `solve._components` groups two axes apart when the solve on their
   diagonal (1, 1) is the per-axis product, unstated: a bump off the diagonal (as `_sampled_envelopes`' premise allows)
   goes unseen. State it (`SAMPLED_COUPLED_RULES`) or check the pair's cell rays.
+- **Copy-axis coherence: open cases (findings 2026-11-12 'One weight along a prefix axis is a copy...').** Under-stated:
+  an rms norm over a fixed head of copies, a broadcast random bias. Over-stated: a partly correlated prefix axis, copy
+  times centred factor, cancelling means. A sum over a copy axis and an own axis is refused (`Contraction.copied`,
+  #161): it needs a mixed (coherent x CLT) verdict.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is

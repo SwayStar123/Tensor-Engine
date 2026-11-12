@@ -5,7 +5,8 @@ The sources are `provenance`'s (graph inputs and random matrices, named by their
 by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
-piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation); a spread
+piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation; the same
+entry along an axis it copies, `Piece.axes`: one weight applied along an axis of its input); a spread
 piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
 """
@@ -43,9 +44,14 @@ def whole(dims) -> tuple:
     return (WHOLE,) * len(dims)
 
 
-def source(name: str, dims, via: frozenset | None = None) -> dict:
-    """The lineage of a source's output: each entry reads itself."""
-    return {name: frozenset({Piece(Frame(tuple(dims)), whole(dims), whole(dims), True, via)})}
+def source(name: str, dims, via: frozenset | None = None, along: tuple | None = None) -> dict:
+    """The lineage of a source's output: each entry reads itself. ``along``: the output axes the source's entries are
+    laid out on (None: all), the others copies of them."""
+    dims = tuple(dims)
+    along = tuple(range(len(dims))) if along is None else tuple(along)
+    frame = tuple(dims[k] for k in along)
+    axes = None if len(along) == len(dims) else along
+    return {name: frozenset({Piece(Frame(frame), whole(dims), whole(frame), True, via, axes=axes)})}
 
 
 def merged(lineages) -> dict:
@@ -58,11 +64,9 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(_spread(p, dims) for p in pieces) for name, pieces in lineage.items()}
-
-
-def _spread(p: Piece, dims) -> Piece:
-    return replace(p, region=whole(dims), own=False, axes=None, coupled=p.coupled if p.coupled == "centred" else None)
+    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, coupled=p.coupled
+                                    if p.coupled == "centred" else None) for p in pieces)
+            for name, pieces in lineage.items()}
 
 
 def normed(lineage: dict, dims) -> dict:
@@ -101,8 +105,12 @@ def onto(lineage: dict, dims, out_dims) -> dict:
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial or pinned on the leading frame axis only, the others laid out as ``before``)
-    reads each entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is
-    spread."""
+    reads each entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with
+    copy axes keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing
+    axes regrouped alike); any other piece is spread."""
+    kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    moved = tuple(range(kept, len(before)))
+
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
         read = _read(p)
@@ -112,7 +120,12 @@ def regrouped(lineage: dict, before, after) -> dict:
                 and p.frame.dims[1:] == tuple(before[start:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
             return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after), axes=None)
-        return _spread(p, after)
+        if (p.own and p.axes is not None and moved and p.axes[-len(moved):] == moved and p.region == whole(before)
+                and p.image == whole(p.frame.dims)):
+            frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
+            return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
+                           axes=_axes(p.axes[:-len(moved)] + tuple(range(kept, len(after))), len(after)))
+        return replace(p, region=whole(after), own=False, axes=None)    # moved entries: a read through a norm stays one
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
