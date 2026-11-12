@@ -1,11 +1,12 @@
 """Gate 1a.1's measurement design (sequences, positions, vocabulary) and its data-free certificate: every crossover
 reaching a gated row lies below the smallest measured width, and on every low-side row the decay test's alternative is
-separable from its null family in the coordinates the test reads (`_mixed`, `_linear`). The certificate is about the
-population means only: it says the decay test can gain power with seeds, not how many it needs (`seeds.plan`). The
-search derives the design from the crossovers."""
+separable from its null family in the coordinates the test reads (`_mixed`, `_linear`) and the decay bound has power
+on the whole family (`_bounded`). The certificate is about the population means only: it says the decay tests can
+gain power with seeds, not how many they need (`seeds.plan`). The search derives the design from the crossovers."""
 
 import argparse
 from fractions import Fraction
+from itertools import product
 import json
 import math
 from typing import NamedTuple
@@ -42,20 +43,19 @@ DESIGN = {"llama": Design(1, 64, 64), "deepseek": Design(1, 32, 64)}    # regist
 def trace_arms(args, arch, widths, layout=None):
     """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered), as
     `coord.main` measures them (`coord.reading`); an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP,
-    task 102) maps to its reasons, which the certificate reports."""
+    task 102) holds the refusal in the derivation's place, which the certificate reports."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
         traced, derivation = coord.reading(cfg)
-        derived[arm] = ("; ".join(coord.refusal_reasons(derivation)) if isinstance(derivation, coord.REFUSALS) else
-                        (traced, derivation, coord.gated_positions(cfg, traced)))
+        derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced))
     return derived
 
 
 def _derivations(derived):
-    """(arm, derivation, gated positions) of the arms of ``derived`` (`trace_arms`) that settled."""
-    return [(arm, *found[1:]) for arm, found in derived.items() if not isinstance(found, str)]
+    """(arm, derivation, gated positions) of the arms of ``derived`` (`trace_arms`) whose evaluation is not refused."""
+    return [(arm, *found[1:]) for arm, found in derived.items() if not isinstance(found[1], coord.REFUSALS)]
 
 
 def _reaches(derivation, key, steps):
@@ -118,6 +118,43 @@ def _linear(power, e, shift, drops, ratios):
     return None
 
 
+MAX_VERTICES = 4096    # `_bounded`'s box vertices for an unmixed row (2 per reach)
+
+
+def _bounded(direction, power, e, reached, mix, ratios):
+    """(why not certified or None) that the row's decay bound (`coord.decay_contrast`) has power on its whole family:
+    every law in it has E x > 0, its end ratio f_W / f_1 strictly on the undecayed side of the bound's constant c
+    (`coord.contrast_constant`). A mix: one `coord.polar_support` bound, on (c e_1 − e_W)·f / f_W over its atoms
+    (negated where the decay raises y), decided and negative. An unmixed row: y = a r^(q e) (1 + Σ_k β_k r^−rate_k),
+    one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k (the mix's one-factor atom, rate_k = p (leading − dropped)); f_W /
+    f_1 is linear-fractional in β, so its least value over the box is at a vertex, each bounded below in interval
+    arithmetic."""
+    q, c, lowers = coord.contrast_constant(direction, power, e, ratios)
+    if mix is not None:
+        fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(q * e)}}
+        sign = 1 if lowers else -1
+        vector = [sign * Fraction(c), *[Fraction(0)] * (len(ratios) - 2), Fraction(-sign)]
+        bound, decided = coord.polar_support(vector, fit, 0, 0)
+        if not decided:
+            return "the polar search on the family's end ratio did not decide"
+        return None if bound < 0 else f"some law of the family has its end ratio within the bound ({float(bound):.3g})"
+    if any(_ratio(r) is None for r in reached):
+        return "a reaching crossover's ratio is unknown, so its term has no bound"
+    if 2 ** len(reached) > MAX_VERTICES:
+        return f"{len(reached)} reaches: more than {MAX_VERTICES} box vertices"
+    first, last = (coord.iv.log(coord._interval(Fraction(r))) for r in (ratios[0], ratios[-1]))
+    terms = []
+    for r in reached:
+        rate = coord._interval(Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped))
+        beta = coord.iv.exp(rate * coord.iv.log(coord._interval(Fraction(_ratio(r)))))
+        terms.append((beta * coord.iv.exp(-rate * last), beta * coord.iv.exp(-rate * first)))
+    lead = coord.iv.exp(coord._interval(q * e) * (last - first))
+    least = min(coord._endpoint(lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked)), 0)
+                for picked in (tuple(t for t, on in zip(terms, vertex) if on)
+                               for vertex in product((False, True), repeat=len(terms))))
+    return None if least > c else f"at its box's corner the law's end ratio {float(least):.4g} is within the bound {c:.4g}"
+
+
 def _row(arm, derivation, key, reached, widths, cache):
     """The certificate record of one gated row ``key`` that ``reached`` crossovers reach."""
     direction, _, gaps, _, mixed = coord.row_law(reached)
@@ -148,6 +185,8 @@ def _row(arm, derivation, key, reached, widths, cache):
         failed = _linear(power, exponent, shift, drops, ratios)
     if failed:
         record["reasons"].append(f"d ⊙ K meets K: {failed}")
+    if unpowered := _bounded(direction, power, exponent, reached, mix, ratios):
+        record["reasons"].append(f"the decay bound has no power on K: {unpowered}")
     return record
 
 
@@ -156,8 +195,9 @@ def certificate(derived, widths, steps):
     (`trace_arms`): its crossovers, law and sections, with ``reasons`` why it does not certify (empty: it does). A row
     the derivation leaves undetermined (no Mono exponent, or resting on violated requirements) is the gate's, not the
     design's."""
-    records = [{"arm": arm, "quantity": "-", "tensor": "-", "derived": False, "reasons": [f"not derived: {found}"]}
-               for arm, found in derived.items() if isinstance(found, str)]
+    records = [{"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
+                "reasons": ["not derived: " + "; ".join(coord.refusal_reasons(found[1]))]}
+               for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
     cache = {}
     for arm, derivation, positions in _derivations(derived):
         unsound = derivation.unsound_along({"width": Fraction(1)})
@@ -171,10 +211,12 @@ def certificate(derived, widths, steps):
     return records
 
 
-def refusal(derived, widths, steps):
-    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies."""
+def refusal(derived, widths, steps, refused_arms=True):
+    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies;
+    an arm whose evaluation is refused refuses it unless ``refused_arms`` is False (a diagnostic, which has no
+    verdict, measures the other arms beside it)."""
     for record in certificate(derived, widths, steps):
-        if record["reasons"]:
+        if record["reasons"] and (refused_arms or record["derived"]):
             return f"{record['arm']} {record['quantity']} {record['tensor']}: {record['reasons'][0]}"
     return None
 

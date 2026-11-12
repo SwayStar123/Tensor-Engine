@@ -217,12 +217,24 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     `coord.decay_exclusion` rejects H_dec: E y ∈ d⊙K by the same certified test on the law with its leading exponent
     lowered by 0.3 (d⊙K's image in the shifted coordinates is K's; the statistic is unchanged by the normaliser). A
     fit is refused only on certified degeneracy, never on a numerical rank threshold.
+  - **Decay bound** (`coord.decay_contrast`; every row with a derived exponent, reached by a crossover or not). Per
+    seed, x = y_W / c − y_1, y = RMS^q at the last and first widths (q the row's law power; 1 on a row no crossover
+    reaches), c = r^{q(e−0.3)}, r the last width over the first (e + 0.3 where crossovers raise the row; x negated
+    for a raised mix, whose decay grows y). A row passes only if a one-sided t rejects H_slow: E x ≤ 0. Coverage
+    (`claims.DECAY_CONTRAST_NULL`, Lean): a law f ≥ 0 whose end ratio is at most the derived power law's, f_W ≤
+    r^{qe} f_1 (lowering crossovers, or none), decayed like n^−δ with δ ≥ 0.3, has mean (f_1, τ f_W) with τ ≤
+    r^{−0.3q}, so E x ≤ 0: H_slow holds every such law, whatever its terms and constants, inside K's box or not. x is
+    linear in y, so under Gaussian seeds its t is exactly Student's on the boundary and smaller inside: level ≤ the
+    look's pass level on all of H_slow, and ≤ α_B over the nested looks by the union bound (`spent_level`; a
+    pass-class test takes no Bonferroni divisor, so the data-dependent test count does not enter). Not in H_slow: a
+    law past the derived end ratio on the closed side, which the slope check and the lack of fit test.
   - **Levels.** Two shares (`claims.SPENT_LEVEL`): α_A = 0.025 for tests whose rejection fails the engine (slope
     checks, lack of fit, module_conformance), Bonferroni over a run's such tests and the two models; α_B = 0.025 for
-    tests whose rejection is needed to pass (a > 0, decay exclusion), each at the full share: passing needs every one
-    to reject, so one true null bounds the pass (intersection-union). α_A bounds failing a correct engine by a
-    rejection; α_B passing an engine with a ≤ 0, or whose RMS on some low-side row is its law times n^−0.3. Gaussian
-    seeds (`assumptions.GAUSSIAN_GATE_SEEDS`) are the one approximation.
+    tests whose rejection is needed to pass (the decay bound, a > 0, the decay exclusion), each at the full share:
+    passing needs every one to reject, so one true null bounds the pass (intersection-union). α_A bounds failing a
+    correct engine by a rejection; α_B passing an engine some row of which is a law on its open side decayed like
+    n^−δ, δ ≥ 0.3 (the decay bound's null), or whose law's fitted leading coefficient has mean ≤ 0. Gaussian seeds
+    (`assumptions.GAUSSIAN_GATE_SEEDS`) are the one approximation.
   - **Looks** (`coord.LOOKS`, `coord.look_schedule`): n_k = ⌈n₀·2^{k/2}⌉ ≤ cap, seeds 1..n_k; look k spends
     2^−(k+1) of each share (`coord.look_level`; Lean `spent_level`, `sequential_rejection_level`,
     `sequential_exact_level`), so all looks together stay within each share. At look k (`coord.decide`) the gate fails
@@ -233,7 +245,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     the selector's seeds are refused.
   - **Planner** (`seeds.plan`; cost only, validity never rests on it). The selector pilot (`coord.py --selector`,
     p_max + 3 seeds from 10⁶) gives point estimates; P_k is a union lower bound on every pass-class test rejecting and
-    every slope margin being within 0.15 at look k (noncentral t; an exact law's decay exclusion noncentral F; a mix's
+    every slope margin being within 0.15 at look k (noncentral t, the decay bound's too; an exact law's decay exclusion
+    noncentral F; a mix's
     directional noncentral t at its two-cone distance from ±d⊙K). n₀ is the least identifiable n with P₀ ≥ ½; the cap
     four √2-steps past the first look with P_k ≥ 0.95.
   - **Selector pilot** (the registered procedure; it sets the looks and nothing else). Once per model, before any gate
@@ -253,8 +266,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     measurement (it predates the change log's 2026-10-29 entry); rows without a crossover have no derived finite-width
     term to set it. DECAY = 0.3 (user decision, 2026-11-06): the slowest vanishing the gate must exclude, twice
     SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered,
-    and faster ones are outside the exclusion's null (the n^−0.3 family alone): they are left to the lack-of-fit and
-    t-tests, with no bound on passing them (an open hole; change log 2026-11-11, design).
+    and faster ones are in the decay bound's null.
     TOLERANCE = 0.4 (module_conformance's allowance, registered with it before any stage ran): the rule mutations
     conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
     which 0.4 fails with 0.1 left for finite width. Derived finite-width terms for the uncrossed rows and for
@@ -1327,7 +1339,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - Design (`design.py`): Llama 1 × 64 positions, vocabulary 64; DeepSeek 1 × 32, vocabulary 64 (`design.search`:
     the largest powers of two with every reaching crossover below width 128). `design.certificate` certifies per
     low-side row, before any seed, that d⊙K meets K only at 0 in the coordinates the decay test reads; a failing
-    design, or an arm whose evaluation is refused, refuses every run. The certificate is about power only: no level
+    design refuses every run; an arm whose evaluation is refused refuses every run but a diagnostic, which
+    measures the other arms. The certificate is about power only: no level
     rests on it. The gate now tests n ≫ uses; the release regime, uses ≫ n, is not tested.
   - Decay test (`coord.decay_exclusion`): a row passes only if H_dec: E y ∈ d⊙K (its law times n^−0.3) is rejected
     by the certified lack-of-fit test on the shifted law, beside a > 0 and no lack-of-fit failure.
@@ -1345,20 +1358,17 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     n^−0.3: ≤ α_B = 0.025, with no pilot, plan or power calculation in the bound (was a miss ≤ 0.05 conditional on the
     count's coverage, another 0.05, with rows the count found undetectable failed outright since the entry above).
     A row whose decay cannot be excluded still never passes: it fails as underpowered at the cap.
-  - Open, a hole in the pass decision (break-it review, 2026-11-12; float simulations of the shipped statistics on
-    the tests' synthetic laws, not a run of the certified code): H_dec is the n^−0.3 family in K's box alone, and
-    rejecting it is no evidence against a wrong engine outside it. (a) A decay n^−δ with δ between ≈ 0.37 and the
-    law's gap (½ on the synthetic laws; 1 to ≈ 1.1 on a mix as well) lies almost inside K, so the lack-of-fit test at
-    its Bonferroni level does not reject, the fitted a is positive although the true leading coefficient is 0, and
-    the decay exclusion rejects from the far side: simulated pass rates near 1 at a small crossover weight. (b) A law
-    decayed by exactly n^−0.3 whose crossover constant lies outside K's box passes alike. (c) A row no crossover
-    reaches is held by the two-sided band alone, which a decay of 0.3 misses only in expectation. The count's power,
-    read off the lack-of-fit test against K, did not have (a) and (b) in this form; the planner sharpens them (it
-    sizes the looks on the pass-class tests of the engine under test). Controls on a grid of δ are tests
-    (`test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay`,
-    `test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay`) and are expected to fail until a
-    pass-class test whose null holds every lowering law decayed by δ ≥ 0.3 replaces or joins the exclusion (candidate:
-    a one-sided t on y_W − r_W^{q(e−0.3)}·y_1 per seed, linear in y, certified on K by one polar bound). No gate run
-    should be registered before that.
-  - Not yet run on this branch: the selector pilots, the calibrations and the controls above, the Lean build of
-    `Proofs/GateLevel/Looks.lean`.
+  - Decay bound (added 2026-11-12, before any seed; a break-it review of the above). H_dec is the n^−0.3 family in
+    K's box alone, and rejecting it is no evidence against a wrong engine outside it: in float simulations of the
+    shipped statistics (the tests' synthetic laws, not the certified code) a decay n^−δ with δ between ≈ 0.37 and the
+    law's gap, or a law decayed by n^−0.3 with its constant outside the box, passed with probability near 1 (the
+    lack-of-fit test saw a law almost inside K, the fitted a was positive, the exclusion rejected from the far
+    side), and a row no crossover reaches was held by its two-sided band alone. Every row with a derived exponent
+    now also needs its decay bound to reject ("Decay bound" above; `coord.decay_contrast`,
+    `claims.DECAY_CONTRAST_NULL`): its null holds every law on the row's open side decayed by δ ≥ 0.3, whatever its
+    constants, at level α_B over the looks. The planner sizes the looks on it too, and `design.certificate`
+    certifies its power on K (`design._bounded`). The decay exclusion stays a pass-class test: for a lowering family
+    it is now implied in coverage, and it may be dropped once the bound's power is measured. Not covered: a law past
+    the derived end ratio on the closed side, decayed (the slope check and the lack of fit are its tests).
+  - Not yet run on this branch: the selector pilots, the calibrations and the controls, the Lean build of
+    `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`.

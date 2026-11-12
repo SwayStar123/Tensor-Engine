@@ -387,7 +387,7 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
     with pytest.MonkeyPatch.context() as patch:
         for name, value in {"LOOKS_PENDING": (), **patches}.items():    # looks registered unless a test says otherwise
             patch.setattr(coord, name, value)
-        patch.setattr(coord.design, "refusal", lambda *refused: None)    # these runs' widths and seeds are not the design's
+        patch.setattr(coord.design, "refusal", lambda *refused, **options: None)    # these runs' widths and seeds are not the design's
         patch.setattr("sys.argv", ["coord", *args])
         return coord.main(), out
 
@@ -523,9 +523,8 @@ def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_deca
 @pytest.mark.parametrize("power", [0.6, 0.9])
 def test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay(tmp_path, power):
     """The negative control beyond H_dec: the engine arm with lr ~ width^-power, power above DECAY, at
-    VANISHING_LOOKS. Its change rows lie outside K and outside d⊙K, where no level bounds a pass (the decay
-    exclusion's null is the n^-DECAY family alone; PROTOCOL change log 2026-11-11, design): no look passes and the
-    check fails."""
+    VANISHING_LOOKS. Its change rows lie outside K and outside d⊙K but inside the decay bound's null
+    (`coord.decay_contrast`): no look passes and the check fails."""
     code, mutant = _vanishing_gate(tmp_path, power)
     assert [look["verdict"] for look in mutant["looks"]].count("PASS") == 0
     assert mutant["verdict"] == "FAIL" and code == 1
@@ -578,7 +577,7 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 
 # A row measured on its derived exponent, seeds agreeing exactly: the slope check holds (`coord.judge`).
 _ON_THE_EXPONENT = {"direction": None, "measured": 0.0, "predicted": 0.0,
-                    "slope": {"se": 0.0, "seeds": 3}}
+                    "slope": {"se": 0.0, "seeds": 3}, "decay_bound": {"mean": 1.0, "se": 0.0, "df": 2}}
 
 
 def _judged(arm, derivation, widths, rms):
@@ -1966,6 +1965,50 @@ def test_decay_exclusion_rejects_an_undecayed_law_and_not_one_inside_the_decayed
     assert not held["D2_rejects"] and not held["D2_undetermined"]
 
 
+@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2)])
+def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row(direction, power):
+    """`coord.decay_contrast` on a pure power law RMS ~ n^(e + shift) at Llama's widths (0.5 % noise, 8 seeds, the
+    first look's pass level), for a row no crossover reaches (RMS itself, read as vanishing), a lowered row (RMS^2)
+    and a raised one (RMS^-2, growing): at the registered rate, the null's boundary, it rejects at its level within
+    four binomial standard errors; twice as fast it rejects no more; undecayed it rejects every time."""
+    rng = np.random.default_rng(5)
+    ratios = np.asarray(_ratios("llama"))
+    e, level, draws = Fraction(1, 2), coord.pass_level(0), 4000
+    away = float(coord.DECAY) * (1 if direction == crossover.RAISES else -1)
+
+    def rate(shift, draws):
+        rms = ratios ** (float(e) + shift) * (1 + NOISE * rng.standard_normal((draws, 8, len(ratios))))
+        return np.mean([coord.decay_bound_rejects(coord.decay_contrast(direction, power, e, ratios.tolist(), seeds),
+                                                  level) for seeds in rms])
+
+    assert abs(rate(away, draws) - level) <= 4 * math.sqrt(level * (1 - level) / draws)
+    assert rate(2 * away, 400) <= level + 4 * math.sqrt(level * (1 - level) / 400)
+    assert rate(0.0, 400) == 1.0
+
+
+def test_an_uncrossed_row_vanishing_like_the_decay_does_not_pass_inside_its_band():
+    """A row no crossover reaches (the mup stream at init) carries a decay bound (`coord.criteria`): measured 0.3
+    below its derived exponent (three seeds, 20 % noise; the bound's null boundary) the bound rejects at most at its
+    level and the row never passes; on its exponent the bound rejects and the row passes."""
+    derivation = _derivation("mup")[1]
+    key = ("forward", "blocks.stream")
+    assert key not in derivation.crossover_reach("width")
+    widths = LLAMA_WIDTHS
+    exponent = float(derivation.forward["blocks.stream"].at({"width": Fraction(1)}))
+
+    def row(shift, noise, rng):
+        rms = {width: {k: [(width / widths[0]) ** ((exponent + shift) if k == key else 1.0)
+                           * (1 + noise * rng.standard_normal()) for _ in range(3)] for k in KEYS} for width in widths}
+        return _judged("mup", derivation, widths, rms)[key]
+
+    decayed = [row(-float(coord.DECAY), 0.2, np.random.default_rng(seed)) for seed in range(40)]
+    assert all(r["direction"] is None and r["decay_bound"] is not None for r in decayed)
+    assert not any(r["passed"] for r in decayed)
+    assert sum(r["decay_bound"]["rejects"] for r in decayed) <= 3      # level 0.0125 at the first look, 40 draws
+    held = row(0.0, NOISE, np.random.default_rng(0))
+    assert held["decay_bound"]["rejects"] and held["passed"]
+
+
 SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
 
 
@@ -1973,8 +2016,9 @@ def _sequential(mean_square, mix, rng):
     """One run of the sequential rule on a low-side row RMS^2 = ``mean_square`` at Llama's widths (0.5 % noise, the
     seeds nested across SEQUENTIAL_LOOKS, each look's levels for one fit beside its slope check): "FAIL" at the first
     certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with its decay
-    excluded (`coord.decay_exclusion`), else "continue" (underpowered at the cap). The row's one-sided slope check is
-    not read: it is open on the side these laws fall."""
+    bound rejecting (`coord.decay_bound_rejects`) and its decay excluded (`coord.decay_exclusion`), else "continue"
+    (underpowered at the cap). The row's one-sided slope check is not read: it is open on the side these laws
+    fall."""
     ratios = _ratios("llama")
     drops = [0.5] if mix is None else [float(x) for x in _drops("llama")]
     scale = np.sqrt(mean_square(np.asarray(ratios)))
@@ -1986,7 +2030,9 @@ def _sequential(mean_square, mix, rng):
         passed = coord.fit_passes(fit, coord.test_level(2, look), coord.pass_level(look))
         if fit["D2_rejects"]:
             return "FAIL"
-        if passed and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]:
+        bound = coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios, rms[:n])
+        if (passed and coord.decay_bound_rejects(bound, coord.pass_level(look))
+                and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]):
             return "PASS"
     return "continue"
 
@@ -1997,11 +2043,11 @@ def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_de
     """The sequential rule's controls on synthetic rows through the shipped tests (`_sequential`), rates within four
     binomial standard errors. Positive (100 runs): the law 0.05 + 0.15 / r is failed by a certified lack-of-fit
     rejection at most at the looks' summed fail levels, and every other run passes by the cap. Negative (50 runs
-    each): a law in K times n^-δ passes at most at the looks' summed pass levels, for a large and a small crossover
-    weight (0.05 + 0.15 / r, 1 + 0.1 / r) and δ = DECAY (H_dec itself, the bound `claims.SPENT_LEVEL` proves), δ
-    between DECAY and the law's gap ½ (0.4, 0.45: nearly inside K, where the fitted a is positive), δ = 0.6, 0.9 and
-    1.05. Only δ = DECAY lies in H_dec (its null is the n^-DECAY family alone): nothing proved bounds the others'
-    pass (PROTOCOL change log 2026-11-11, design)."""
+    each): a lowering law times n^-δ, δ ≥ DECAY, lies in the decay bound's null H_slow whatever its constants
+    (`claims.DECAY_CONTRAST_NULL`), so it passes at most at the looks' summed pass levels: laws in K at a large and a
+    small crossover weight (0.05 + 0.15 / r, 1 + 0.1 / r) and laws outside K's box (1 + 64 / r and its root), at δ =
+    DECAY, between DECAY and the law's gap ½ (0.4, 0.45: nearly inside K, where the fitted a is positive and the
+    decay exclusion alone passed them), 0.6, 0.9 and 1.05."""
     draws = 100
     rng = np.random.default_rng(11)
     fail = sum(coord.test_level(2, look) for look in range(len(SEQUENTIAL_LOOKS)))
@@ -2013,8 +2059,8 @@ def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_de
     held = Counter(_sequential(lambda r: 0.05 + 0.15 / r, mix, rng) for _ in range(draws))
     assert held["FAIL"] / draws <= allowed(fail) and held["continue"] == 0, held
     draws = 50
-    for law, decay in product((lambda r: 0.05 + 0.15 / r, lambda r: 1 + 0.1 / r),
-                              (float(coord.DECAY), 0.4, 0.45, 0.6, 0.9, 1.05)):
+    laws = (lambda r: 0.05 + 0.15 / r, lambda r: 1 + 0.1 / r, lambda r: 1 + 64 / r, lambda r: np.sqrt(1 + 64 / r))
+    for law, decay in product(laws, (float(coord.DECAY), 0.4, 0.45, 0.6, 0.9, 1.05)):
         found = Counter(_sequential(lambda r: law(r) * r ** (-2 * decay), mix, rng) for _ in range(draws))
         assert found["PASS"] / draws <= allowed(passing), (law(1.0), decay, found)
 
@@ -2158,8 +2204,9 @@ def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_und
 
 def test_a_design_with_an_arm_whose_evaluation_outgrows_the_scale_cap_is_refused(monkeypatch):
     """An arm whose evaluation outgrows the scale cap (`ScaleTooComplex`) is refused as one that does not settle
-    (`coord.REFUSALS`): `design.trace_arms` records the cap's reason for it and derives the other arms, and the
-    certificate has no rows for it, so `coord.main` refuses the run before any seed (`design.refusal`)."""
+    (`coord.REFUSALS`): `design.trace_arms` holds the refusal for it and derives the other arms, and the certificate
+    has no rows for it, so `coord.main` refuses the gate, a check and the selector before any seed (`design.refusal`);
+    a diagnostic reads the derived rows' certificate only."""
     cap = ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
 
     def capped(cfg):
@@ -2170,8 +2217,33 @@ def test_a_design_with_an_arm_whose_evaluation_outgrows_the_scale_cap_is_refused
     monkeypatch.setattr(coord, "predicted", capped)
     widths = [128, 256]
     derived = coord.design.trace_arms(_coord_args(steps=1), "llama", widths)
-    assert derived["sp"] == str(cap) and all(not isinstance(derived[arm], str) for arm in ("mup", "engine"))
+    assert derived["sp"][1] is cap and all(not isinstance(derived[arm][1], coord.REFUSALS) for arm in ("mup", "engine"))
     assert coord.design.refusal(derived, widths, 1) == f"sp - -: not derived: {cap}"
+    kept = coord.design.refusal(derived, widths, 1, refused_arms=False)      # a diagnostic: only the derived rows
+    assert kept is None or not kept.startswith("sp ")
+
+
+def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_path):
+    """A diagnostic (`--seeds`, no verdict) proceeds past an arm whose evaluation is refused (`ScaleTooComplex`): that
+    arm's rows are undetermined with the refusal's reason, which is its issue, and the other arms are read as
+    derived."""
+    cap = ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+
+    def capped(cfg):
+        if cfg.arm == "sp":
+            raise cap
+        return predicted(cfg)
+
+    code, result = _run_coord(tmp_path, "128,256", 1, 3, predicted=capped,
+                              engine_conformance=lambda cfg, **options: _CHECKS)
+    rows = [row for row in result["criteria"] if row["arm"] == "sp"]
+    assert rows and all(row["undetermined"] == str(cap) and row["predicted"] is None and row["passed"] is False
+                        and row["decay_bound"] is None for row in rows)
+    assert result["issues"]["sp"] == [str(cap)]
+    assert all(row["predicted"] is not None for row in result["criteria"] if row["arm"] != "sp" and
+               row["quantity"] == "forward")
+    assert all(str(cap) not in result["issues"][arm] for arm in ("mup", "engine"))
+    assert result["kind"] == "diagnostic" and result["verdict"] is None and code == 0
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
@@ -2428,7 +2500,7 @@ def test_coord_runs_its_models_registered_widths_by_default(tmp_path):
         patch.setattr("sys.argv", ["coord", "--arch", "llama", "--seeds", "2", "--skip-conformance", "--steps", "1",
                                    "--out", str(out), "--device", "cpu"])
         patch.setattr(coord, "ARMS", ("engine",))
-        patch.setattr(coord.design, "refusal", lambda *refused: None)    # two widths certify no law
+        patch.setattr(coord.design, "refusal", lambda *refused, **options: None)    # two widths certify no law
         coord.main()
     assert json.loads(out.read_text())["widths"] == [128, 256]
 
@@ -2562,7 +2634,7 @@ def test_the_slope_checks_err_at_their_share_of_the_fail_share():
             for sample in samples:
                 (row,) = coord.judge([{
                     "quantity": "forward", "tensor": "x", "direction": direction, "predicted": 0.0,
-                    "measured": float(sample.mean()), "low_side": [],
+                    "measured": float(sample.mean()), "low_side": [], "decay_bound": None,
                     "slope": {"se": float(sample.std(ddof=1) / math.sqrt(seeds)), "seeds": seeds}}], 0, 0)
                 failed += not _slope_holds(row)
             assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws), direction

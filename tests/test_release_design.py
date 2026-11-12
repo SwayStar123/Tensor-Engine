@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from experiments.release import arms, coord, design
-from tensor_engine import crossover
+from tensor_engine import crossover, solve
 
 WIDTHS = list(coord.WIDTHS["llama"])
 ARGS = argparse.Namespace(steps=coord.STEPS)
@@ -113,13 +113,56 @@ def test_a_raising_rows_certificate_shifts_to_growth():
 def test_the_search_does_not_certify_while_an_arm_is_not_derived(registered, monkeypatch):
     """An arm whose evaluation does not settle (`solve.Unsettled`) makes `coord.main` refuse (`design.refusal`), so the
     search reports no certified design, though every derived row certifies."""
-    derived = {**registered, "sp": "Unsettled: the arm's evaluation does not settle"}
+    refused = solve.Unsettled(("the arm's evaluation does not settle",))
+    derived = {**registered, "sp": (registered["sp"][0], refused, registered["sp"][2])}
     monkeypatch.setattr(design, "trace_arms", lambda *args, **kwargs: derived)
     found, records, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.DESIGN["llama"],
                                           report=lambda line: None)
     assert found is None and design.refusal(derived, WIDTHS, coord.STEPS).startswith("sp - -: not derived")
-    assert tried[0] == (design.DESIGN["llama"], "not derived: Unsettled: the arm's evaluation does not settle")
+    assert tried[0] == (design.DESIGN["llama"], "not derived: the arm's evaluation does not settle")
     assert not [r for r in records if r["derived"] and r["reasons"]]
+    assert design.refusal(derived, WIDTHS, coord.STEPS, refused_arms=False) is None      # a diagnostic's reading
+
+
+def _reach(ratio, power=2, leading=Fraction(1), dropped=Fraction(1, 2)):
+    """An unmixed lowering reach of crossover ``ratio``: its law term β r^-rate, rate = power (leading − dropped)."""
+    return crossover.Reach(crossover.Crossover("x", "delta", "width", "claim", "identity", leading, dropped, (), ratio,
+                                               power, None, (), True), crossover.LOWERS, Fraction(1))
+
+
+def test_the_decay_bounds_power_is_certified_on_the_whole_family():
+    """`design._bounded`: the decay bound has power where every law of the row's family keeps its end ratio past the
+    bound's constant. An unmixed row RMS^2 = a (1 + β / r), 0 ≤ β ≤ ratio, at Llama's widths: its least end ratio is
+    (1 + β̄ / 32) / (1 + β̄) at the box's corner, against c = 32^-0.6 ≈ 0.125: certified at ratio 0.5 (0.677) and 4
+    (0.225), not at 16 (0.088) or an unknown ratio. A mix: certified for the registered design's rows; a tie whose
+    crossover sits far above the base width is not."""
+    ratios = [2.0 ** k for k in range(6)]
+    for ratio, certified in ((0.5, True), (4.0, True), (16.0, False), (None, False)):
+        why = design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(ratio),), None, ratios)
+        assert (why is None) is certified, (ratio, why)
+    two, three = (design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(4.0),) * count, None, ratios)
+                  for count in (2, 3))
+    assert two is None and three is not None      # the corners: (1 + 8 / 32) / 9 = 0.139, (1 + 12 / 32) / 13 = 0.106
+    far = {"rate": "1", "atoms": [[], [["1", 64.0]]]}
+    assert design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), far, ratios) is not None
+    near = {"rate": "1", "atoms": [[], [["1", 0.5]]]}
+    assert design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), near, ratios) is None
+
+
+def test_the_registered_llama_rows_decay_bounds_have_power(registered):
+    for arm, derivation, positions in design._derivations(registered):
+        for name in positions:
+            for quantity in coord.QUANTITIES:
+                reached = design._reaches(derivation, (quantity, name), coord.STEPS)
+                if not reached:
+                    continue
+                direction = coord.row_law(reached)[0]
+                why, power, _, _, mix = coord.law_terms(reached, len(WIDTHS))
+                assert why is None
+                exponent = (derivation.forward if quantity == "forward" else derivation.delta)[name]
+                ratios = tuple(width / WIDTHS[0] for width in WIDTHS)
+                assert design._bounded(direction, power, exponent.at({"width": Fraction(1)}), reached, mix,
+                                       ratios) is None, (arm, quantity, name)
 
 
 def test_the_unmixed_rule_certifies_exactly_disjoint_exponents_at_enough_widths():

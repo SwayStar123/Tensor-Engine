@@ -1,15 +1,15 @@
 """Gate 1a.1's planner: per model, the registered looks' n0 and cap (`coord.LOOKS`) and the expected seeds, from its
 selector pilot (`coord.py --selector`). Cost only: no level of the gate depends on it.
 
-The rule, at the pilot's point estimates. P_k = max(0, 1 − Σ_i (1 − p_i)), the union bound on the probability that,
-at look k's size and levels, every pass-class test rejects and every margin is within its allowance, from each test's
-p_i: each fit's t-test, a noncentral t (`power`); its decay exclusion, for an exact law the noncentral F(p, n − p, nλ)
-at λ = μᵀΣ⁻¹μ of its decayed coordinates, for a mix P(t_{n−1}(√n g) > √q) with g² the numerical two-cone distance of
-their mean per seed and q the p = 1 threshold (`fit_powers`: the power along the best fixed direction, an
-approximation of the shipped certified test's); each slope's and module_conformance check's margin (`margin_power`;
-conformance not planned where the pilot skipped it). n0 is the least n, from the least
-identifiable count, with P_0 ≥ ½. The cap is the look CAP_STEPS √2-steps past the first look with P_k ≥ POWER. The
-expected seeds are Σ_k n_k (Q_k − Q_{k−1}) + n_K (1 − Q_K), Q_k = max_{j ≤ k} P_j read as the probability of having
+The rule, at the pilot's point estimates. P_k = max(0, 1 − Σ_i (1 − p_i)), the union bound on the probability that, at
+look k's size and levels, every pass-class test rejects and every margin is within its allowance, from each test's
+p_i: each row's decay bound and each fit's t-test, a noncentral t (`power`); a fit's decay exclusion, for an exact law
+the noncentral F(p, n − p, nλ) at λ = μᵀΣ⁻¹μ of its decayed coordinates, for a mix P(t_{n−1}(√n g) > √q) with g² the
+numerical two-cone distance of their mean per seed and q the p = 1 threshold (`fit_powers`: the power along the best
+fixed direction, an approximation of the shipped certified test's); each slope's and module_conformance check's margin
+(`margin_power`; conformance not planned where the pilot skipped it). n0 is the least n, from the least identifiable
+count, with P_0 ≥ ½. The cap is the look CAP_STEPS √2-steps past the first look with P_k ≥ POWER. The expected seeds
+are Σ_k n_k (Q_k − Q_{k−1}) + n_K (1 − Q_K), Q_k = max_{j ≤ k} P_j read as the probability of having
 passed by look k (a correct engine: no fail stops)."""
 
 import argparse
@@ -61,8 +61,9 @@ def ncf_sf(f, p, m, nc):
 
 
 def power(a, spread, seeds, level):
-    """The probability that the low-side t-test rejects a ≤ 0: the noncentral t's tail at the standardized effect a /
-    ``spread`` (exact for Gaussian seeds: each seed's a is a fixed linear map of its y, `coord.low_side`)."""
+    """The probability that a one-sided t-test rejects a ≤ 0 (a fit's leading coefficient, a row's decay bound): the
+    noncentral t's tail at the standardized effect a / ``spread`` (exact for Gaussian seeds: each seed's a is a fixed
+    linear map of its y, `coord.low_side`, `coord.decay_contrast`)."""
     df = seeds - 1
     return 1 - nct_cdf(t_isf(level, df), df, math.sqrt(seeds) * a / spread)
 
@@ -119,6 +120,8 @@ def look_power(rows, record, n, look):
     ``n`` seeds and look ``look``'s levels."""
     fail = test_level(n_row_tests(rows) + (0 if record is None else record["tests"]), look)
     misses = [1 - p for row in rows for fit in row["low_side"] for p in fit_powers(fit, n, pass_level(look))]
+    misses += [1 - power(bound["mean"], bound["se"] * math.sqrt(bound["df"] + 1), n, pass_level(look))
+               for bound in (row["decay_bound"] for row in rows)]
     misses += [1 - margin_power(row["slope"]["se"] * math.sqrt(row["slope"]["seeds"]), n, fail,
                                 row["direction"] is not None, SLOPE_TOLERANCE) for row in rows]
     misses += [1 - margin_power(c["se"] * math.sqrt(c["seeds"]), n, fail, c["one_sided"], TOLERANCE)

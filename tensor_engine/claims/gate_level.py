@@ -233,7 +233,7 @@ SIGN_REACH_LEVEL = Claim(
 
 SPENT_LEVEL = Claim(
     name="spent_level",
-    used_by=("gate 1a.1's registered looks, `look_level` in experiments/release/coord.py: look k spends "
+    used_by=("gate 1a.1's registered looks, `look_level` in experiments/looks.py: look k spends "
              "share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose "
              "rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py "
              "(each `drift_level` share)"),
@@ -251,7 +251,7 @@ SPENT_LEVEL = Claim(
 
 SEQUENTIAL_REJECTION_LEVEL = Claim(
     name="sequential_rejection_level",
-    used_by=("gate 1a.1's decay-exclusion test over its registered looks: `look_level` spends each look's level and "
+    used_by=("gate 1a.1's decay-exclusion test over its registered looks: `looks.look_level` spends each look's level and "
              "`decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject \"E y lies in the decayed "
              "family d (.) K\", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies "
              "with G'"),
@@ -287,7 +287,7 @@ SEQUENTIAL_REJECTION_LEVEL = Claim(
 
 SEQUENTIAL_EXACT_LEVEL = Claim(
     name="sequential_exact_level",
-    used_by=("gate 1a.1's exact-law rejection over its registered looks, `look_level` and `lack_of_fit` in "
+    used_by=("gate 1a.1's exact-law rejection over its registered looks, `looks.look_level` and `lack_of_fit` in "
              "experiments/release/coord.py"),
     statement=("`exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above "
                "thr_k >= q_k) has probability at most alpha when each look's Hotelling tail above q_k is at most "
@@ -301,9 +301,29 @@ SEQUENTIAL_EXACT_LEVEL = Claim(
 """,
 )
 
+DECAY_CONTRAST_NULL = Claim(
+    name="decay_contrast_null",
+    used_by=("gate 1a.1's decay bound, `decay_contrast` and `contrast_constant` in experiments/release/coord.py (its "
+             "null H_slow; the one-sided t's level over the looks is `spent_level` given the Student-t law under "
+             "`assumptions.GAUSSIAN_GATE_SEEDS`, a hypothesis)"),
+    statement=("The decay bound's null holds every law on the row's open side decayed at least as fast as the "
+               "registered rate. f_1, f_W: a law's means at the first and last width (f_1 >= 0); rho: the derived "
+               "power law's end ratio r^(q e); kappa: the registered decay's factor at the last width, r^(q s); tau: "
+               "the truth's; c: the shipped constant. A law not above the derived end ratio (f_W <= rho f_1) decayed "
+               "at least as fast (0 <= tau <= kappa) has tau f_W - c f_1 <= 0 whenever c >= rho kappa (the constant "
+               "moved outward), so the contrast's mean is in H_slow; the mirror (f_W >= rho f_1, tau >= kappa, c <= "
+               "rho kappa) is the row whose decay raises y. No constant of the law enters: K's box is not used."),
+    terms=(),
+    lean_identity="""
+∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ →
+  (0 ≤ τ → τ ≤ κ → fW ≤ ρ * f1 → ρ * κ ≤ c → τ * fW - c * f1 ≤ 0) ∧
+  (κ ≤ τ → ρ * f1 ≤ fW → c ≤ ρ * κ → c * f1 - τ * fW ≤ 0)
+""",
+)
+
 CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SEQUENTIAL_DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,
           CERTIFIED_REJECTION_LEVEL, EXACT_LAW_LEVEL, SIGN_REACH_LEVEL, SPENT_LEVEL,
-          SEQUENTIAL_REJECTION_LEVEL, SEQUENTIAL_EXACT_LEVEL)
+          SEQUENTIAL_REJECTION_LEVEL, SEQUENTIAL_EXACT_LEVEL, DECAY_CONTRAST_NULL)
 
 EXTRA_THEOREMS: tuple[str, ...] = ("GateLevel.two_cone_level_witness", "GateLevel.drift_level_witness",
                                    "GateLevel.sign_tail_domination_witness",

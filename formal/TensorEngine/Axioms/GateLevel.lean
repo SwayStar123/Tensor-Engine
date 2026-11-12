@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms spent_level_identity_holds
 #print axioms sequential_rejection_level_identity_holds
 #print axioms sequential_exact_level_identity_holds
+#print axioms decay_contrast_null_identity_holds
 #print axioms GateLevel.two_cone_level_witness
 #print axioms GateLevel.drift_level_witness
 #print axioms GateLevel.sign_tail_domination_witness

@@ -126,7 +126,7 @@ def sign_reach_level_identity : Prop :=
     volume {ω | ∃ j, kk j ≤ count j ω} ≤ ENNReal.ofReal (∑ j, ℓ j)
 
 /-- Spending share / 2^(k+1) at look k bounds a wrong decision over any number of looks by the share: events E_k (look k's wrong rejection), each of probability at most alpha / 2^(k+1) (alpha >= 0), have union at most alpha. The gate's two shares fail and pass sum to its registered 0.05.
-    Used by: gate 1a.1's registered looks, `look_level` in experiments/release/coord.py: look k spends share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py (each `drift_level` share). -/
+    Used by: gate 1a.1's registered looks, `look_level` in experiments/looks.py: look k spends share / 2^(k+1) of each share (fail: the tests whose rejection fails the engine; pass: those whose rejection is needed to pass); gate 2.1's registered looks, `drift_levels` in experiments/verdicts.py (each `drift_level` share). -/
 def spent_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (looks : ℕ) (α : ℝ) (E : ℕ → Set Ω), 0 ≤ α →
@@ -134,7 +134,7 @@ def spent_level_identity : Prop :=
     volume (⋃ k < looks, E k) ≤ ENNReal.ofReal α ∧ (((1 : ℝ) / 40) : ℝ) + ((1 : ℝ) / 40) = 1 / 20
 
 /-- The coded rejection, run at looks k < looks on the first n_k seeds of one seed stream (n_k >= 2, thresholds thr_k >= q_k), has probability at most alpha of rejecting at some look when at each look p37 (28)'s statistic exceeds q_k with probability at most alpha / 2^(k+1) (the hypothesis of `certified_rejection_level` at eta = alpha / 2^(k+1)); the looks' events need no independence (union bound, `spent_level`).
-    Used by: gate 1a.1's decay-exclusion test over its registered looks: `look_level` spends each look's level and `decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject "E y lies in the decayed family d (.) K", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies with G'. -/
+    Used by: gate 1a.1's decay-exclusion test over its registered looks: `looks.look_level` spends each look's level and `decay_exclusion` / `lack_of_fit` in experiments/release/coord.py reject "E y lies in the decayed family d (.) K", the cone hull(G') of the decayed atoms G', so `certified_rejection_level` applies with G'. -/
 def sequential_rejection_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (W d : ℕ) (looks : ℕ) (n : ℕ → ℕ) (thr q : ℕ → ℝ) (α v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W)
@@ -159,12 +159,19 @@ def sequential_rejection_level_identity : Prop :=
       ≤ ENNReal.ofReal α
 
 /-- `exact_law_level` at every look: rejecting at some look k < looks (n_k zbar_k' S_k^-1 zbar_k above thr_k >= q_k) has probability at most alpha when each look's Hotelling tail above q_k is at most alpha / 2^(k+1) (`spent_level`).
-    Used by: gate 1a.1's exact-law rejection over its registered looks, `look_level` and `lack_of_fit` in experiments/release/coord.py. -/
+    Used by: gate 1a.1's exact-law rejection over its registered looks, `looks.look_level` and `lack_of_fit` in experiments/release/coord.py. -/
 def sequential_exact_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (d looks : ℕ) (n thr q : ℕ → ℝ) (α : ℝ) (z : ℕ → Ω → Fin d → ℝ) (Sinv : ℕ → Ω → Matrix (Fin d) (Fin d) ℝ),
     0 ≤ α → (∀ k < looks, q k ≤ thr k) →
     (∀ k < looks, volume {ω | q k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal (α / 2 ^ (k + 1))) →
     volume {ω | ∃ k < looks, thr k < n k * (z k ω ⬝ᵥ (Sinv k ω *ᵥ z k ω))} ≤ ENNReal.ofReal α
+
+/-- The decay bound's null holds every law on the row's open side decayed at least as fast as the registered rate. f_1, f_W: a law's means at the first and last width (f_1 >= 0); rho: the derived power law's end ratio r^(q e); kappa: the registered decay's factor at the last width, r^(q s); tau: the truth's; c: the shipped constant. A law not above the derived end ratio (f_W <= rho f_1) decayed at least as fast (0 <= tau <= kappa) has tau f_W - c f_1 <= 0 whenever c >= rho kappa (the constant moved outward), so the contrast's mean is in H_slow; the mirror (f_W >= rho f_1, tau >= kappa, c <= rho kappa) is the row whose decay raises y. No constant of the law enters: K's box is not used.
+    Used by: gate 1a.1's decay bound, `decay_contrast` and `contrast_constant` in experiments/release/coord.py (its null H_slow; the one-sided t's level over the looks is `spent_level` given the Student-t law under `assumptions.GAUSSIAN_GATE_SEEDS`, a hypothesis). -/
+def decay_contrast_null_identity : Prop :=
+  ∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ →
+    (0 ≤ τ → τ ≤ κ → fW ≤ ρ * f1 → ρ * κ ≤ c → τ * fW - c * f1 ≤ 0) ∧
+    (κ ≤ τ → ρ * f1 ≤ fW → c ≤ ρ * κ → c * f1 - τ * fW ≤ 0)
 
 end TensorEngine

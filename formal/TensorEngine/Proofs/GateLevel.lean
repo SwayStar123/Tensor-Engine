@@ -2,6 +2,7 @@
    `tensor_engine/claims/gate_level.py`): the release gates' finite-sample levels; the proofs and witnesses are in
    `Proofs/GateLevel/*.lean`. -/
 import TensorEngine.Proofs.GateLevel.Compose
+import TensorEngine.Proofs.GateLevel.DecayBound
 import TensorEngine.Proofs.GateLevel.Drift
 import TensorEngine.Proofs.GateLevel.Looks
 import TensorEngine.Proofs.GateLevel.SignReach
@@ -36,5 +37,7 @@ theorem sequential_rejection_level_identity_holds : sequential_rejection_level_i
   GateLevel.sequential_rejection_level
 
 theorem sequential_exact_level_identity_holds : sequential_exact_level_identity := GateLevel.sequential_exact_level
+
+theorem decay_contrast_null_identity_holds : decay_contrast_null_identity := GateLevel.decay_contrast_null
 
 end TensorEngine

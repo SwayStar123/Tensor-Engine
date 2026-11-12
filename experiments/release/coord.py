@@ -46,8 +46,8 @@ TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15
 # PROTOCOL 1a.1: the level's two shares (`claims.SPENT_LEVEL`, summing to 0.05). fail: the tests whose rejection fails
 # the engine (slope checks, lack-of-fit tests, module_conformance checks, floors included), Bonferroni over a model
-# run's tests and both models (`test_level`); pass: the tests whose rejection is needed to pass (each fit's a > 0
-# t-test and its `decay_exclusion`), each at the look's whole share (`pass_level`; intersection-union). Each look k
+# run's tests and both models (`test_level`); pass: the tests whose rejection is needed to pass (each row's decay
+# bound, each fit's a > 0 t-test and its `decay_exclusion`), each at the look's whole share (`pass_level`; intersection-union). Each look k
 # spends `look_level` of each share.
 FAIL_SHARE, PASS_SHARE = SPENT_LEVEL.value("fail"), SPENT_LEVEL.value("pass")
 # PROTOCOL 1a.1, per model: a mixed row of one gap reads to the highest order its widths leave one lack-of-fit df
@@ -975,6 +975,52 @@ def decay_exclusion(fit, level):
     return lack_of_fit(fit["decayed"], level)
 
 
+def contrast_constant(direction, power, e, ratios):
+    """(q, c, whether the decay lowers y's end ratio) of a row's decay bound (`decay_contrast`): y = RMS^q, q the
+    row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None, read as vanishing); c
+    = r^(q (e + s)), the end ratio of the derived power law decayed at the registered rate (s `decay_shift`, −DECAY
+    for a row no crossover reaches; r the last width over the first), moved outward by a relative 1e-12 so the null
+    holds its own boundary whatever the float power's rounding."""
+    q = Fraction(1) if direction is None else Fraction(power)
+    shift = -DECAY if direction is None else decay_shift(direction)
+    lowers = q * shift < 0
+    c = (ratios[-1] / ratios[0]) ** float(q * (Fraction(e) + shift))
+    return q, c * (1 + 1e-12 if lowers else 1 - 1e-12), lowers
+
+
+def decay_contrast(direction, power, e, ratios, seeds):
+    """PROTOCOL 1a.1's decay bound of a row of derived exponent ``e``: {"mean", "se", "df"} of the per-seed contrast
+    x = y_W / c − y_1 (its negative where the decay raises y's end ratio: a mix its crossovers raise), y = RMS^q at the
+    last and first widths (`contrast_constant`; ``seeds``: per seed, the RMS at each of ``ratios``), or None (fewer
+    than two seeds, an RMS zero or not finite). `decay_bound_rejects` rejects H_slow: E x ≤ 0 by a one-sided t.
+    Coverage (`claims.DECAY_CONTRAST_NULL`): write ρ = r^(q e) and κ = r^(q s), so c = ρ κ. A law f ≥ 0 on the side
+    the row's crossovers leave open has f_W ≤ ρ f_1 (its RMS end ratio is at most the derived power law's; lowering
+    crossovers, or none), whatever its terms and constants; decayed like n^−δ, δ ≥ DECAY, its mean is (f_1, τ f_W)
+    at the two widths with τ ≤ κ, so E x = τ f_W / c − f_1 ≤ 0: H_slow holds every such law, inside K's box or not.
+    The mirror (f_W ≥ ρ f_1, τ ≥ κ) is the raising mix. x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS`
+    its t is exactly Student's at E x = 0 and smaller below: level ≤ the look's pass level on all of H_slow. Not
+    covered: a law whose end ratio lies beyond ρ on the closed side (it fails the slope check or the lack of fit)."""
+    q, c, lowers = contrast_constant(direction, power, e, ratios)
+    ys = np.asarray(seeds, dtype=float) ** float(q)
+    if len(ys) < 2 or not (np.isfinite(ys).all() and (ys > 0).all()):
+        return None
+    x = (ys[:, -1] / c - ys[:, 0]) * (1 if lowers else -1)
+    return {"power": str(q), "constant": c, "mean": float(x.mean()), "se": float(x.std(ddof=1) / math.sqrt(len(x))),
+            "df": len(x) - 1}
+
+
+def decay_bound_rejects(bound, level):
+    """Whether a row's decay bound (`decay_contrast`; None: no) rejects H_slow at ``level``: mean / se reaches the
+    one-sided Student-t quantile (outward certified, `quantiles.t_isf`, rounded up); recorded on ``bound``."""
+    if bound is None:
+        return False
+    bound["level"], bound["threshold"] = level, _float_above(t_isf(level, bound["df"]))
+    spread_free = math.inf if bound["mean"] > 0 else -math.inf      # seeds all alike: the mean's sign decides
+    bound["t"] = bound["mean"] / bound["se"] if bound["se"] > 0 else spread_free
+    bound["rejects"] = bound["t"] >= bound["threshold"]
+    return bound["rejects"]
+
+
 def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
@@ -997,7 +1043,8 @@ def criteria(arm, derivation, widths, rms, steps):
     without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. ``derivation``:
+    are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
+    carries its decay bound (``decay_bound``, `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
     `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
     it."""
     ratios = tuple(width / widths[0] for width in widths)
@@ -1058,11 +1105,12 @@ def criteria(arm, derivation, widths, rms, steps):
         direction, mixed = laws[key][0], laws[key][4]
         reached = reach.get(key, ())
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
-        if reason is None and direction is not None:
-            exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]]
-            reason, fits, seed_limited = law_fit(reached, exponent.at({"width": Fraction(1)}), ratios, seeds)
-        else:
-            fits = []
+        fits, bound = [], None
+        if reason is None:
+            engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+            bound = decay_contrast(direction, laws[key][1], engine, ratios, seeds)
+            if direction is not None:
+                reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -1081,6 +1129,7 @@ def criteria(arm, derivation, widths, rms, steps):
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
                                  for c in below.get(key, ())],
             "low_side": [] if reason else fits,
+            "decay_bound": None if reason else bound,
             "violations": violations.get(key, []),
             "undetermined": reason,
             "seed_limited": seed_limited,
@@ -1098,8 +1147,9 @@ def test_level(tests, look):
 
 
 def pass_level(look):
-    """Each pass-class test's level at ``look`` (a fit's t-test, its `decay_exclusion`): the look's whole `look_level`
-    of PASS_SHARE (passing needs every one to reject, so one true null bounds the pass), rounded down to a float."""
+    """Each pass-class test's level at ``look`` (a row's decay bound, a fit's t-test, its `decay_exclusion`): the
+    look's whole `look_level` of PASS_SHARE (passing needs every one to reject, so one true null bounds the pass),
+    rounded down to a float."""
     return _float_below(look_level(PASS_SHARE, look))
 
 
@@ -1154,8 +1204,9 @@ def judge(rows, check_tests, look):
 def judge_at(rows, fail_level, pass_level):
     """Set each row's ``passed``: its slope is within SLOPE_TOLERANCE plus its margin at ``fail_level`` of the derived
     exponent (``slope_failure``: why not, `Check.failure`) and powered (`Check.seeds_needed`: a margin above
-    SLOPE_TOLERANCE hides a deviation the allowance admits), and every low-side fit's law holds (`fit_passes`) and its
-    decay is excluded at ``pass_level`` (``decay``, `decay_exclusion`)."""
+    SLOPE_TOLERANCE hides a deviation the allowance admits), its decay bound rejects at ``pass_level``
+    (`decay_bound_rejects`), and every low-side fit's law holds (`fit_passes`) and its decay is excluded at
+    ``pass_level`` (``decay``, `decay_exclusion`)."""
     for row in rows:
         for fit in row["low_side"]:
             fit_passes(fit, fail_level, pass_level)
@@ -1167,7 +1218,8 @@ def judge_at(rows, fail_level, pass_level):
             row["slope_failure"] = check.failure(SLOPE_TOLERANCE, fail_level)
             row["slope_seeds_needed"] = check.seeds_needed(SLOPE_TOLERANCE, fail_level)
         row["slope_powered"] = row["slope"] is not None and row["slope_seeds_needed"] is None
-        row["passed"] = (row["slope_powered"] and row["slope_failure"] is None
+        bounded = decay_bound_rejects(row["decay_bound"], pass_level)
+        row["passed"] = (row["slope_powered"] and row["slope_failure"] is None and bounded
                          and all(f["passed"] and f["decay"]["D2_rejects"] for f in row["low_side"]))
     return rows
 
@@ -1299,6 +1351,10 @@ def report(rows, tag):
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
         print(f"{tag}{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")
+        if (bound := row["decay_bound"]) is not None:
+            print(f"{tag}       decay bound (RMS^{float(Fraction(bound['power'])):g} end contrast, n^∓{float(DECAY)} or "
+                  f"faster): t = {bound['t']:.2f} vs ≥ {bound['threshold']:.2f} (df {bound['df']}, level "
+                  f"{bound['level']:.2g}): {'excluded' if bound['rejects'] else 'not excluded'}")
         for fit in row["low_side"]:
             decay = fit["decay"]
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
@@ -1346,8 +1402,9 @@ def main():
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
     derived = design.trace_arms(args, args.arch, widths)
-    if reason := design.refusal(derived, widths, args.steps):
-        parser.error(f"the measurement design is refused: {reason}")    # before any seed runs, whatever the run
+    # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
+    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
+        parser.error(f"the measurement design is refused: {reason}")
     kind = ("selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "check")
@@ -1375,8 +1432,10 @@ def main():
                 "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
                 "edits": git_edits()}
     done, recorded = load_checkpoint(checkpoint, identity, parser)
-    prepared = {arm: (traced, derivation, [str(issue) for issue in derivation.issues], positions)
-                for arm, (traced, derivation, positions) in derived.items()}    # an arm's issues are reported
+    # an arm's issues are reported (a refused evaluation's: its reasons)
+    prepared = {arm: (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
+                      [str(issue) for issue in derivation.issues], positions)
+                for arm, (traced, derivation, positions) in derived.items()}
     gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
