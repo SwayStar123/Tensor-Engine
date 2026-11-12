@@ -273,9 +273,10 @@ class Attend(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
             between = attend_between_sequence_covariance(law, gu.across_matrix)
             values = Uses(raw / scale, between / scale)
+            # the values' features are the output's: a mix over positions keeps their profile
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
+                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):
