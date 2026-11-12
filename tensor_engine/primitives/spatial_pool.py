@@ -86,6 +86,8 @@ def _windows(op, shape, out_shape):
 
 class SpatialPool(Reshape):
     kind = "spatial_pool"
+    first_step_excluded = "spatial pooling requires first-step gradient statistics"
+    first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     tp_layout_transform = True
     builders = ("spatial_pool",)
 
@@ -170,9 +172,6 @@ class SpatialPool(Reshape):
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
-
-    def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]

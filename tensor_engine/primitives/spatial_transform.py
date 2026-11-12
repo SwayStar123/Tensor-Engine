@@ -19,6 +19,7 @@ def inserts_constant(transform) -> bool:
 
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
+    first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
@@ -120,9 +121,6 @@ class SpatialTransform(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
-
-    def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]

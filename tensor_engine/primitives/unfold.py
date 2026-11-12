@@ -13,6 +13,8 @@ EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 class Unfold(Reshape):
     kind = "unfold"
+    first_step_excluded = "unfold requires first-step gradient statistics"
+    first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     builders = ("unfold",)
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
@@ -106,9 +108,6 @@ class Unfold(Reshape):
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: unfold moment statistics are not implemented")
-
-    def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         raise NotImplementedError(f"{name}: unfold TP requires sliding-window position covariance statistics")
