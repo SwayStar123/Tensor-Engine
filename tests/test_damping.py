@@ -1,21 +1,26 @@
 """`damping`: the per-step damped regime from the derivation's gradient series (retained init-scale term, built term)."""
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for)
-from tensor_engine.step_damping import Estimate, _built_deficit, damping
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
+from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.onset import untrained
+from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
+from tensor_engine.onset import orders, untrained
+from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
+from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from tensor_engine.model_zoo.models import deep_transformer, gpt
+from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
 from .tp_models import attention_graph, mlp_zero_readout
-from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 
 HALF = Mono.of(width=Fraction(1, 2))
 
@@ -249,6 +254,97 @@ def test_uncertain_updates_do_not_taint_an_independent_branch():
     assert result.change[1]["independent_W"].status == "exact"
 
 
+@pytest.mark.parametrize("init", [None, {"W_o": "zero"}])
+def test_damping_reads_the_init_provenance_once_at_its_derivation_s_zero_set(init, monkeypatch):
+    """Damping evaluates under its derivation's zero set (`provenance.memoized`): the init provenance the stream updates'
+    write means read is computed once, for that zero set."""
+    graph = deep_transformer()
+    d = derive_for(graph, ADAM, init=init)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    damping(d, ADAM)
+    assert calls == [provenance.zero_params(graph, init or {})]
+
+
+def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monkeypatch):
+    """`solve.evaluate_resolved` outside any `provenance.memoized` scope opens one at no zero set: one computation."""
+    graph = deep_transformer()
+    d = derive_for(graph, ADAM)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert calls == [provenance.zero_params(graph, {})]
+
+
+def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
+    """`onset.orders` at another reading, outside any scope, evaluates at the derivation's zero set
+    (`provenance.zero_set`), not at none."""
+    graph, init = deep_transformer(), {"W_o": "zero"}
+    d = derive_for(graph, ADAM, init=init)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
+    orders(d, ADAM, reading=d.assumptions)
+    assert calls == [provenance.zero_params(graph, init)]
+
+
+def _attention_qk():
+    graph = attention_graph(scale_heads=False)
+    for name, p in graph.params.items():
+        p.trainable = name in ("W_q", "W_k")
+    return graph
+
+
+@pytest.mark.parametrize("build, note, status", [(two_heads, PER_AXIS_KEPT, "undetermined"),
+                                                 (_attention_qk, WHOLE_CHANGE_READ, "upper_bound")],
+                         ids=["axes settle: per-axis product", "an axis does not settle: whole change"])
+def test_a_step_read_at_per_axis_built_shares_keeps_its_reason_and_status(build, note, status, monkeypatch):
+    """Damping's evaluations whose built shares do not settle jointly (`provenance.derive_propagation`): where each axis
+    settles, the per-axis product is kept, checking neither joint stability nor optimality, so the step's changes are
+    undetermined; where an axis does not, the share is the whole change built, a bound. The reason is an issue."""
+    d = derive_for(build(), ADAM)
+    real = provenance.built_parts
+
+    def unsettled(derivation):
+        found = real(derivation)
+        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
+
+    monkeypatch.setattr(provenance, "built_parts", unsettled)
+    r = damping(d, ADAM)
+    reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
+    assert reasons and all(i.endswith(note) for i in reasons)
+    assert {c.status for change in r.change for c in change.values() if c is not None} == {status}
+
+
+def test_a_built_term_leading_on_some_ray_carries_its_bound():
+    """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
+    the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
+    retained, bounded = Mono.of(width=-1), Estimate(Mono.of(depth=-1), "upper_bound")
+    g, leads = _gradient(retained, bounded)
+    assert g == Estimate(retained.max(bounded.value), "upper_bound") and leads
+    assert g.value not in (retained, bounded.value)
+    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert _gradient(None, bounded) == (bounded, True)
+
+
+def test_an_undetermined_term_leaves_its_gradient_and_peak_undetermined_wherever_it_is():
+    """An undetermined built term below the retained one, or an undetermined gradient below an exact peak, may truly
+    lead: the gradient or peak is undetermined, not exact."""
+    retained, low = Mono.of(width=-1), Mono.of(width=-2)
+    assert _gradient(retained, Estimate(low, "undetermined")) == (Estimate(retained, "undetermined"), False)
+    assert _peak(Estimate(retained, "exact"), Estimate(low, "undetermined")) == Estimate(retained, "undetermined")
+    assert _peak(Estimate(low, "undetermined"), Estimate(retained, "exact")) == Estimate(retained, "undetermined")
+
+
+def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
+    """A later exact gradient below a peak an upper-bound step set takes the peak's status; one above it, its own."""
+    bounded = Estimate(Mono.of(width=Fraction(1, 2)), "upper_bound")
+    assert _peak(bounded, Estimate(ONE, "exact")) == bounded
+    assert _peak(bounded, Estimate(Mono.of(width=1), "exact")) == Estimate(Mono.of(width=1), "exact")
+    assert _peak(None, Estimate(ONE, "exact")) == Estimate(ONE, "exact")
+
+
 def test_undamped_steps_reproduce_the_derivation():
     """gpt's key biases are untrained (`onset.untrained`): unstepped, they take no damped steps."""
     d = derive_for(gpt(), ADAM)
@@ -257,3 +353,42 @@ def test_undamped_steps_reproduce_the_derivation():
     assert set(r.steps) == {name for name, p in d.params.items() if p.mu is not None}
     assert "b_q0" in r.steps and "b_k0" in untrained(d.source) and "b_k0" not in r.steps
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, MUON_HIDDEN_ADAM_EDGES], ids=lambda o: o.name)
+def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reason(optimizer):
+    """The init-scale reading damping sizes its steps at does not settle here: refused, saying why."""
+    d = derive_for(readout_into_stack(final_norm=True), optimizer)
+    assert d.settled
+    with pytest.raises(DerivationError, match="a state at no one time.*residual stream gradients change by"):
+        damping(d, optimizer)
+
+
+def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
+    """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
+    change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
+    retained one (it is at most that), so its update stays exact."""
+    real, calls = step_damping.evaluate_with_shares, []
+
+    def capped(*args):
+        result = real(*args)
+        calls.append(result)
+        if len(calls) != 2:
+            return result
+        # `solve._derived_propagation`'s pin issue
+        pin = (f"{UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more than 32)): "
+               "read as the whole change built (the operator-norm bound)")
+        return replace(result, issues=result.issues + [pin], capped_shares={"W_k": pin})
+
+    monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
+    graph = attention_graph(scale_heads=False)
+    for name, p in graph.params.items():
+        p.trainable = name in ("W_q", "W_k")
+    r = _report(graph, ADAM)
+    assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
+        f"step damping at step 2: {UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more "
+        "than 32)): read as the whole change built (the operator-norm bound)"]
+    assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
+    assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
+    step = r.steps["W_q"][2]
+    assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"

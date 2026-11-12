@@ -19,7 +19,6 @@ import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -39,7 +38,7 @@ noncomputable def EQL (n Lb : ℝ → ℕ) (B : ∀ N, Fin (Lb N) → Ω N → F
   fun N => (∑ l, ∫ ω, Ops.meanSquare (n N) (B N l ω)) / Lb N
 
 theorem EQL_nonneg (n Lb : ℝ → ℕ) (B : ∀ N, Fin (Lb N) → Ω N → Fin (n N) → ℝ) : Nonneg (EQL Ω n Lb B) :=
-  fun N _ => div_nonneg (Finset.sum_nonneg fun l _ => integral_nonneg fun ω => Ops.meanSquare_nonneg _ _)
+  fun _ _ => div_nonneg (Finset.sum_nonneg fun _ _ => integral_nonneg fun _ => Ops.meanSquare_nonneg _ _)
     (Nat.cast_nonneg _)
 
 /-- A real residual stack: the start X, the L branches B_l, their channel changes, the branch multiplier. -/
