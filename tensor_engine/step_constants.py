@@ -1017,6 +1017,10 @@ class ParamStep:
         (a, _), (b, b_sm) = self.template, other.template
         if a is None or b is None:
             return 1.0
+        if a.e.shape != b.e.shape:          # e.g. a parameter before a pool and one after it, or the pool's bias
+            raise NotImplementedError(f"{self.name} and {other.name} are used at {len(a.e)} and {len(b.e)} positions: "
+                                      "the overlap of their coherent logit changes needs both templates on the "
+                                      "loss's positions, not derived")
         return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
 
     @property
@@ -1051,7 +1055,7 @@ class ParamStep:
 class StepConstants:
     """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
     ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch and
-    positions), ``classes`` the logits V."""
+    positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
@@ -1065,6 +1069,7 @@ class StepConstants:
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
     betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
+    loss_rows: int = field(kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
@@ -1101,7 +1106,7 @@ class StepConstants:
 
     @property
     def uses(self) -> float:
-        return float(self.batch * self.seq_len)
+        return float(self.loss_rows)
 
     def _selected(self, names):
         return [p for key, p in self.params.items() if names is None or key[0] in names]
@@ -1153,7 +1158,7 @@ class StepConstants:
         ``gain``): m_g = gain_ref / gain_g, so a group with twice the gain gets half the lr."""
         if self.theory is not None:
             return self.theory.group_constants(groups, reference)
-        gains = {g: self.function_space(set(names))["gain"] for g, names in groups.items()}
+        gains = {g: self.gain(set(names)) for g, names in groups.items()}
         return {g: gains[reference] / gains[g] for g in gains}
 
 
@@ -1314,7 +1319,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas))
+                         betas=tuple(betas), loss_rows=sc.loss_rows)
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,

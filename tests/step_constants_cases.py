@@ -1409,17 +1409,6 @@ def test_softmax_exclusions_name_only_what_is_not_derived():
     assert "groups of a position axis" in PRIMITIVES["feature_softmax"].first_step_excluded
 
 
-def test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_moments():
-    primitive = PRIMITIVES["pool"]
-    reason = primitive.first_step_excluded
-    assert "T / ratio positions" in reason
-    assert "batch * seq_len" in reason
-    assert "logits and positional bias laws" in reason
-    assert "boundary block" in reason
-    with pytest.raises(NotImplementedError, match="pool"):
-        primitive.first_step(None, [], None, None)
-
-
 def test_an_excluded_primitive_raises_with_its_reason():
     from tensor_engine.primitives.base import UnsupportedFirstStepError
     excluded = [p for p in PRIMITIVES.values() if p.first_step_excluded is not None]

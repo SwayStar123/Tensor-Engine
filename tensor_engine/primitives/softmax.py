@@ -572,6 +572,12 @@ class ScoreRows:
         v = np.eye(self.visible.shape[1]) if self.values is None else self.values
         return self._across(v, [(weights, "tu")], "ij") + self._within(v, [(weights, "tu")], "ij")
 
+    def between(self, weights: np.ndarray, values: np.ndarray) -> np.ndarray:
+        """Sum_tu weights_tu E[A_t] V E[A_u] on the key axis: two sequences' rows, drawn independently, at the values'
+        between-sequence covariance V = ``values``."""
+        return sum(sign * self.law.expect((("t", a), ("u", b)), [(values, s), (weights, "tu")], "ij")
+                   for sign, a, b, s in _SANDWICH)
+
 
 def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None,
                      sink: float | None = None) -> ScoreRows | None:

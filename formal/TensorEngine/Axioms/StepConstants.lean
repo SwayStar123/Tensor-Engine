@@ -13,6 +13,7 @@ namespace TensorEngine
 #print axioms step_norm_mean_identity_holds
 #print axioms softmax_backward_second_moment_identity_holds
 #print axioms sink_softmax_backward_second_moment_identity_holds
+#print axioms weighted_sum_fourth_moment_identity_holds
 #print axioms step_function_space_coherent_identity_holds
 #print axioms readout_coherence_identity_holds
 #print axioms quintic_divided_difference_identity_holds
