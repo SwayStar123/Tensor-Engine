@@ -766,6 +766,36 @@ def test_identical_sampled_contributions_add_their_errors_linearly():
     assert float(error) >= 3 * math.sqrt(2 / virtual)
 
 
+def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
+    """h_de = u_d: mean_de h^2 is mean_d u^2, with sd sqrt(2/V), rather than O(1/V)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import selector_noise
+    from tensor_engine.tp.tape import Unknown
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    h = graph.linear(graph.input("x", scalar, encoding="dense"), d, "W")
+    graph.loss(h)
+    derivation = derive_for(graph, SGD)
+    virtual = 64
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"scalar": 1, "d": 1, "e": 1}, virtual=virtual)
+    values = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    u = values[("W", 0)]
+    copies = model.tape.linear_map(u, lambda c: c.unsqueeze(-1).expand(1, 1, virtual, virtual),
+                                   (*u.axes, e), "copies", sums=(e,), same_sign=True)
+    q = model.tape.bilinear(lambda a, b: (a * b).sum((-1, -2)), copies, copies, u.axes[:2],
+                            moment=(d, e), shift=-2, name="Q", same_sign=True)
+    torch.testing.assert_close(q.value.coef(2 * u.value.lead), u.value.coef(u.value.lead).square().mean(-1))
+    noise = q.noise()
+    assert isinstance(noise, Unknown)
+    assert "sampled_contraction_covariance" in noise.where
+    issues = []
+    assert selector_noise(q, issues.append, "Q") is None
+    assert len(issues) == 1 and "sampled_contraction_covariance" in issues[0]
+
+
 def test_a_gap_between_anticorrelated_scores_counts_both_errors():
     """Scores s and -s (one sampled mean, error 1 each) at order -1/2 under a tied order 0: their gap 2 s has error 2,
     not sqrt 2 (independence), so s = 2.2 is not resolved at z = `nulltest.threshold`(1) ~ 2.7 (2.7 sqrt 2 < 4.4 <
@@ -800,6 +830,32 @@ def test_a_noisy_tie_above_the_deciding_order_is_unresolved():
     q.set_noise(lambda: Series.of(torch.full((1, 2), 0.2, dtype=torch.float64)))
     y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin", lipschitz=ACTIVATIONS["sin"].lipschitz)
     assert topk_mask(y.value, 1, -1, (1, 2), noise=y.noise())[1:] == (0, 1)
+
+
+def test_cancelled_common_coefficients_keep_noise_only_orders_in_selection():
+    """sin(q + r^-1/2 [1,-1]) - sin(q): a noisy q can reverse the remaining cos(q) gap."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.tp.select import topk_mask
+    from tensor_engine.tp.series import Scalar
+    half = Fraction(-1, 2)
+    tape = Tape(Layout(Graph(), {}, 1))
+
+    def scores(mean, error):
+        q = Node(Series.of(torch.full((1, 2), mean, dtype=torch.float64)), ("B", "F"), (1, 2), "q")
+        q.set_noise(lambda: Series.of(torch.full((1, 2), error, dtype=torch.float64)))
+        delta = Node.leaf(Series.of(torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), q.axes, q.shape)
+
+        def sine(x):
+            return tape.smooth(torch.sin, [x], [None], q.axes, lipschitz=ACTIVATIONS["sin"].lipschitz)
+
+        return tape.add(sine(tape.add(q, delta)), tape.scale(sine(q), Scalar(-1.0)))
+
+    sampled, true = scores(1.5, 0.2), scores(1.7, 0.0)
+    assert Fraction(0) not in sampled.value.terms and Fraction(0) in sampled.noise().terms
+    picked, ties, unresolved = topk_mask(sampled.value, 1, -1, (1, 2), noise=sampled.noise())
+    true_picked, true_ties, true_unresolved = topk_mask(true.value, 1, -1, (1, 2), noise=true.noise())
+    assert picked.tolist() == [[True, False]] and (ties, unresolved) == (0, 1)
+    assert true_picked.tolist() == [[False, True]] and (true_ties, true_unresolved) == (0, 0)
 
 
 def test_entries_equal_up_to_rounding_tie_in_a_selection():

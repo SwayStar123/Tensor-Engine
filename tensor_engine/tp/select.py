@@ -51,8 +51,9 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
     `Tape._smooth_noise`); z is the threshold of the family of tested pairs. A gap's error is bounded by the sum of the
     two entries' (they may share draws: s and -s have twice s's)."""
     n = shape[dim]
-    orders = sorted(value.terms, reverse=True)
-    keys = [value.terms[e].coef.expand(shape).movedim(dim, -1) for e in orders]
+    orders = sorted(value.terms.keys() | (noise.terms.keys() if noise is not None else set()), reverse=True)
+    keys = [(value.terms[e].coef.expand(shape) if e in value.terms else torch.zeros(shape, dtype=torch.float64))
+            .movedim(dim, -1) for e in orders]
     if not keys:
         keys = [torch.zeros(shape, dtype=torch.float64).movedim(dim, -1)]
     ok = torch.ones(shape, dtype=torch.bool).movedim(dim, -1) if allowed is None else allowed.movedim(dim, -1)

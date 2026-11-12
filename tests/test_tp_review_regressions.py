@@ -599,7 +599,7 @@ def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():
 
 
 def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_next():
-    """Two rows with opposite leading output factors and one input: sum_rows D X^T cancels at r^0 (to rounding), so the
+    """Two rows with opposite leading output factors and one input: sum_rows D X^T cancels exactly at r^0, so the
     update's factors are the r^-1/2 ones (`updates.leading_common`), never the cancelled pair. Rows cancelling in every
     order kept (each factor holds orders down to its lead - `WINDOW`, so lower product orders are incomplete) are
     refused, not read as no gradient; exactly zero factors are none."""
@@ -620,20 +620,76 @@ def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_n
     assert leading_common([(Series.of(torch.zeros(8, 1, dtype=torch.float64)), Series.of(x0))]) is None
 
 
-def test_a_cancellation_a_hidden_residue_would_overtake_within_reach_is_refused():
-    """Rows cancelling at r^0 to rounding over a next order 1e-5 smaller at r^-1: a residue the rounding test cannot tell
-    from zero (up to `ROUNDING` of the terms) would lead from r ~ 1e-5 / 1e-10 = 1e5, within `REACH`: refused, not
-    read as an exact cancellation. With the next order O(1) at r^-1/2 the bound is r ~ 1e20, beyond reach: read (a
-    balance 0.5 +- 1e-12 is then that regime, its own crossover ~1e24)."""
+def test_a_near_cancellation_is_refused_even_when_its_crossover_is_beyond_reach():
+    """A fixed nonzero imbalance eventually dominates every lower width order."""
     from tensor_engine.tp.updates import leading_common
     gen = torch.Generator().manual_seed(0)
     d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
     small = [(Series.of(d0) + Series.of(1e-5 * d1, Fraction(-1)), Series.of(x0)), (Series.of(-d0), Series.of(x0))]
-    with pytest.raises(NotImplementedError, match="within reach"):
-        leading_common(small)
+    assert leading_common(small)[2] == Fraction(-1)     # exact cancellation, however small the next order
     imbalanced = [(Series.of((0.5 + 1e-12) * d0) + Series.of(d1, Fraction(-1, 2)), Series.of(x0)),
                   (Series.of(-(0.5 - 1e-12) * d0), Series.of(x0))]
-    assert leading_common(imbalanced)[2] == Fraction(-1, 2)
+    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+        leading_common(imbalanced)
+
+
+def test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss():
+    graph = Graph()
+    vocab, d, classes = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("classes")
+    h = graph.linear(graph.input("tok", vocab), d, "E")
+    graph.loss(graph.linear(graph.linear(h, d, "W"), classes, "head"))
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"vocab": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    model.forward(torch.zeros(2, 1, dtype=torch.long))
+    model.backward(torch.tensor([[0], [1]]),
+                   weights=torch.tensor([[0.5 + 1e-12], [0.5 - 1e-12]], dtype=torch.float64))
+    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+        model.step(1)
+
+
+def test_disjoint_outer_product_columns_skip_an_exactly_zero_order():
+    """The leading D and X have disjoint support; the next order is a nonzero gradient."""
+    from tensor_engine.tp.updates import leading_common
+    d0 = torch.tensor([[1.0, 0.0], [-1.0, 0.0]], dtype=torch.float64)
+    x = torch.tensor([[0.0, 2.0], [0.0, -3.0]], dtype=torch.float64)
+    d1 = torch.tensor([[0.0, 0.25], [0.0, -0.25]], dtype=torch.float64)
+    half = Fraction(-1, 2)
+    ds, xs, order = leading_common([(Series.of(d0) + Series.of(d1, half), Series.of(x))])[:3]
+    assert order == half
+    torch.testing.assert_close(ds @ xs.T, d1 @ x.T)
+    assert leading_common([(Series.of(d0), Series.of(x))]) is None
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_disjoint_example_support_has_a_finite_fluctuation_driven_step(optimizer):
+    graph = Graph()
+    fixed, d, classes = graph.dim("in"), graph.dim("d", width=1), graph.dim("classes")
+    h = graph.linear(graph.input("x", fixed, encoding="dense"), d, "first")
+    graph.loss(graph.linear(graph.linear(h, d, "middle"), classes, "head"))
+    derivation = derive_for(graph, optimizer)
+    model = LimitModel(graph, derivation, parameterize(derivation, optimizer), optimizer,
+                       {"in": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    trace = model.train(torch.zeros(2, 1, dtype=torch.long),
+                        torch.tensor([[[1.0, 0.0]], [[0.5, 0.5]]], dtype=torch.float64), 1,
+                        inputs={"x": torch.tensor([[[0.0, 0.0]], [[1.0, -1.0]]], dtype=torch.float64)})
+    step = trace.values[1][("head", 0)] - trace.values[0][("head", 0)]
+    assert not step.is_zero
+    assert all(bool(torch.isfinite(t.coef).all()) for t in step.terms.values())
+
+
+def test_parameter_maps_dropping_growing_storage_axes_refuse_unproved_coordinate_provenance():
+    graph = Graph()
+    d, fixed, out = graph.dim("d", width=1), graph.dim("in"), graph.dim("out")
+    y = graph.linear(graph.input("x", fixed, encoding="dense"), out, "W")
+    y.producer.attrs["parameter_map"] = ParameterMap(
+        1.0, 1.0, lambda w: w[0], storage_shape=(d, out, fixed), axes=(1, 2))
+    graph.loss(y)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"d": 1, "in": 2, "out": 2}, virtual=16)
+    with pytest.raises(NotImplementedError, match="parameter_map_coordinate_provenance"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 2, dtype=torch.float64)})
 
 
 def test_adam_damped_coefficients_beyond_the_float_range_are_refused():

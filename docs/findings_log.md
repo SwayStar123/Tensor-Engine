@@ -3,14 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Particle-noise flags have no established calibration boundary
+
+PR #173 review: 11/120 boundary calls at 128 particles per unit has upper-tail probability 0.038 under nominal 0.05;
+neither that draw nor a larger particle count bounds the unidentified u/N^2 remainder or establishes the seed law.
+The former 128-per-unit cutoff is removed. `compare` retains the diagnostic statistics and flags, but every flag
+is `unresolved (particle_noise_uncalibrated: ...)`. Regressions: `test_particle_noise_calls_remain_unresolved_without_a_remainder_bound`
+and `test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise`. No new measurements were run locally.
+
 ## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
 
 With the loss seeded over the logits' full series (p33) the boundary dropout row's level is 14 of 120 calls at 64 per
 unit (nominal 0.05) and 11 of 120 at 128. `particle_t`'s E D carries (lam + 1 - 2 lam^2) u / N^2 = -27 u / N^2, not
 identifiable from two counts (at the boundary E D is that term). On 200 + 200 held-out seeds at 64 per unit
 u / N^2 = 4.9e-5 +- 2.7e-5 against w / N = 1.7e-3 (2.8%, against master's 0.6-1.8%): a t shift of about -0.9 residue-only
-standard errors, falling like 1 / N. The level is a property of the particle count: supported at 128 per unit
-(`test_tp_particle_level`); the 64-per-unit power test states the measured level there.
+standard errors, falling like 1 / N. These measurements do not establish a supported domain; the former
+128-per-unit cutoff was withdrawn on review (2026-11-12 entry above).
 
 ## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
 

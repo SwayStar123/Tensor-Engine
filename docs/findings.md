@@ -4,7 +4,11 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-10)
+## Current beliefs (summary; updated 2026-11-12)
+
+Two particle counts cannot bound the particle-noise diagnostic's remainder or establish its seed law. Its flags
+remain unresolved at every count; 128 particles per unit is no supported boundary
+([log](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)).
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
@@ -555,6 +559,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)
 - [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
 - [Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping](findings_log.md#2026-11-09--step-damping-and-sgds-lr-sizing-read-a-state-at-no-one-time-a-true-init-step-1-gradient-alone-does-not-fix-damping)
 - [A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned](findings_log.md#2026-11-09--a-built-gradient-stops-at-a-fixed-size-tensor-a-deepseek-use-whose-built-share-outgrows-the-cap-is-pinned)

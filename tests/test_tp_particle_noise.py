@@ -7,10 +7,12 @@ import pytest
 import torch
 
 from tensor_engine import parameterize
-from tensor_engine.tp.compare import below_domain, compare
-from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES
+from tensor_engine.tp.compare import compare
+from tensor_engine.tp.nulltest import PARTICLE_UNCALIBRATED
 
 from .tp_checks import dropout_case
+
+PARTICLES = 128     # measured operating point, not a supported-domain boundary
 
 
 def _dropout_compare(robust: int, seed: int = 0, virtual: int = 64):
@@ -40,8 +42,8 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
     held-out draws (inputs and seeds 200-259): called in 56 of 60 (mean t -3.94, sd 1.16). The bound is the count a
     detector of that power falls below with probability at most 0.01; one at the null's boundary reaches it with
     probability below 1e-4 at the 99.9% Clopper-Pearson upper limit of the level (14 of 120 on one draw; the level
-    test's 10 of 60 is a separate draw), 64 per unit being outside the level's supported domain (`nulltest`).
-    Below it a call is "unresolved", its detector firing still counted."""
+    test's 10 of 60 is a separate draw). The unbounded remainder leaves all calls "unresolved" (`nulltest`);
+    detector firings are still counted."""
     from scipy.stats import beta, binom
     draws, power, level = 16, 56 / 60, beta.ppf(0.999, 14 + 1, 120 - 14)
     bound = int(binom.ppf(0.01, draws, power))
@@ -52,42 +54,59 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
         assert not [str(r) for r in rows if r.verdict.startswith(("noise", "unresolved")) and r.name != "W_out"], seed
         (summary,) = [r for r in rows if r.name == "particle noise"]
         assert summary.tested == summary.family == 1, (seed, summary.note)
-        assert below_domain(64) in summary.note
+        assert PARTICLE_UNCALIBRATED in summary.note
         (logits,) = [r for r in rows if (r.quantity, r.name) == ("noise", "W_out")]
         assert logits.t is not None and logits.verdict.endswith("TP LARGER"), (seed, logits.verdict)
-        calls += below_domain(64) in logits.verdict     # the detector's call, held back below the domain
+        calls += PARTICLE_UNCALIBRATED in logits.verdict     # the diagnostic fires, but remains unresolved
     assert calls >= bound, (calls, bound)
 
 
-def test_a_particle_count_below_the_supported_domain_is_stated_in_the_summary():
-    """Below `SUPPORTED_PARTICLES` per unit the summary row says so; at it (and above), or with no row tested, not."""
+@pytest.mark.parametrize("virtual", [64, 128, 512, 4096])
+def test_particle_noise_summary_states_unestablished_calibration_at_every_count(virtual):
     from tensor_engine.tp.compare import ParticleNoise
-    below = SUPPORTED_PARTICLES // 2
     tested = {("delta", "x", 1): 0.0}
-    assert below_domain(below) in ParticleNoise(seeds=16, family=1, virtual=below, t=tested).summary().note
-    assert below_domain(below) not in ParticleNoise(seeds=16, family=1, virtual=below).summary().note
-    assert "particles per unit is below" not in ParticleNoise(
-        seeds=16, family=1, virtual=SUPPORTED_PARTICLES, t=tested).summary().note
+    summary = ParticleNoise(seeds=16, family=1, virtual=virtual, t=tested).summary()
+    assert PARTICLE_UNCALIBRATED in summary.note
+    assert PARTICLE_UNCALIBRATED not in ParticleNoise(seeds=16, family=1, virtual=virtual).summary().note
 
 
-@pytest.mark.parametrize("virtual", [SUPPORTED_PARTICLES // 2, SUPPORTED_PARTICLES])
-def test_the_particle_noise_call_is_decided_only_from_the_supported_domain(monkeypatch, virtual):
-    """A row the t test calls noise is "noise" at `SUPPORTED_PARTICLES` per unit and "unresolved" below it (the test's
-    false calls, a real term read as noise, are too frequent there). The detector is forced to fire (`particle_dominated`
-    patched, the narrowest seam: its calls are measured in `test_tp_particle_level`)."""
+@pytest.mark.parametrize("virtual", [64, 128, 512, 4096])
+def test_particle_noise_calls_remain_unresolved_without_a_remainder_bound(virtual):
+    """A larger particle count cannot bound the two-count bias or establish the seed law."""
+    from tensor_engine.tp.compare import ParticleNoise, verdicts
+    key = ("delta", "x", 1)
+    diagnostic = ParticleNoise(seeds=16, family=1, virtual=virtual, flagged={key}, t={key: -10.0})
+    (row,) = verdicts([(*key, Fraction(0), 1.0)], {key[:2]: Fraction(-1, 2)}, diagnostic)
+    assert row.kind == "unresolved"
+    assert row.verdict == f"unresolved ({PARTICLE_UNCALIBRATED}): TP LARGER"
+    assert row.t == -10.0
+
+
+def test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise():
+    """theta=w/N=1, u/N^2=0.1: q(N)=2.1, q(N/4)=6.6 gives D=-2.7 despite theta>0."""
+    from tensor_engine.tp.compare import ParticleNoise, verdicts
+    from tensor_engine.tp.nulltest import particle_dominated, particle_t
+    full, fewer = [2.1 ** 0.5] * 16, [6.6 ** 0.5] * 32
+    assert particle_dominated(full, fewer, 4, 1)
+    key = ("delta", "x", 1)
+    diagnostic = ParticleNoise(seeds=16, family=1, virtual=128, flagged={key},
+                               t={key: particle_t(full, fewer, 4)})
+    (row,) = verdicts([(*key, Fraction(0), 1.0)], {key[:2]: Fraction(-1, 2)}, diagnostic)
+    assert row.kind == "unresolved" and PARTICLE_UNCALIBRATED in row.verdict
+
+
+def test_compare_keeps_uncalibrated_detector_calls_unresolved(monkeypatch):
     from tensor_engine.tp import compare as C
-    monkeypatch.setattr(C, "particle_dominated", lambda *a: True)
-    (logits,) = [r for r in _dropout_compare(2, virtual=virtual) if (r.quantity, r.name) == ("noise", "W_out")]
-    if virtual < SUPPORTED_PARTICLES:
-        assert logits.kind == "unresolved" and logits.verdict.startswith(f"unresolved ({below_domain(virtual)}): TP LARGER")
-    else:
-        assert logits.kind == "noise" and logits.verdict.startswith(f"noise ({C.PARTICLE_DOMINATED}): TP LARGER")
+    monkeypatch.setattr(C, "particle_dominated", lambda *args: True)
+    (logits,) = [r for r in _dropout_compare(2, virtual=128) if (r.quantity, r.name) == ("noise", "W_out")]
+    assert logits.kind == "unresolved"
+    assert logits.verdict == f"unresolved ({PARTICLE_UNCALIBRATED}): TP LARGER"
 
 
 @pytest.mark.slow
 def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms():
     """A false-alarm smoke check, not a calibration: at the recorded operating point (`propagation_cases.tp_rows`: LoRA
-    under SGD, `SUPPORTED_PARTICLES` per unit, a 512-coordinate sample, 16 full-count seeds as `tools/propagation_prereg.py`)
+    under SGD, `PARTICLES` per unit, a 512-coordinate sample, 16 full-count seeds as `tools/propagation_prereg.py`)
     the adapters' changes are real terms whose law is random over seeds (A x's kept CLT fluctuation, `tp.program`),
     which the old single-pair 1.4x cutoff called noise. They agree with the engine, so `compare` does not test them;
     here every row with an order is a family (`particle_noise`), each row at the one-row threshold, stricter than
@@ -108,10 +127,10 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
 
     def run(seed: int, fewer: int) -> list:
         return limit_rows(*limit, tokens=tokens, targets=targets, steps=3, inputs=None, noise=False, base_lr=LR["sgd"],
-                          virtual=SUPPORTED_PARTICLES // fewer, sample=512 // fewer, seed=seed)[2]
+                          virtual=PARTICLES // fewer, sample=512 // fewer, seed=seed)[2]
     for seed in range(3):
         own = run(seed, 1)
-        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None}, SUPPORTED_PARTICLES)
+        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None}, PARTICLES)
         assert len(noise.t) >= 50, len(noise.t)          # not vacuous: the family covers the run's rows
         assert not [(k, t) for k, t in noise.t.items() if t < -threshold], seed
 
@@ -124,7 +143,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     family, the Bonferroni count, is the seven rows given, partitioned by the summary's counts; a row outside it is
     neither tested nor untested, but a full-count replica's larger order still leaves it unresolved."""
     from tensor_engine.tp import compare as C
-    from tensor_engine.tp.compare import FEWER_SEEDS, PARTICLE_DOMINATED, particle_noise, replica_seed, verdicts
+    from tensor_engine.tp.compare import FEWER_SEEDS, particle_noise, replica_seed, verdicts
     from tensor_engine.tp.nulltest import particle_dominated, particle_threshold
     families = []
     monkeypatch.setattr(C, "particle_dominated", lambda *a: families.append(a[3]) or particle_dominated(*a))
@@ -148,7 +167,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
                     ("delta", "both", 1, half if seed == full_seed else Fraction(0), 1.0)])]
     own = rows(0, 1)
     family = {("delta", name, 1) for name in ("real", "residue", "above", "below", "fewer", "lacking", "both")}
-    noise = particle_noise(own, rows, 0, seeds, family, SUPPORTED_PARTICLES)
+    noise = particle_noise(own, rows, 0, seeds, family, PARTICLES)
     assert seen[1:] == [(replica_seed(0, k), 1 if k <= seeds else C.FEWER)
                         for k in range(1, (1 + FEWER_SEEDS) * seeds + 1)]
     assert noise.family == 7 and families == [7, 7]        # the t test ran on the real term and the residue only
@@ -158,14 +177,14 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert noise.untested.keys() == {("delta", "fewer", 1), ("delta", "lacking", 1), ("delta", "both", 1)}
     summary = noise.summary()
     assert (summary.tested, summary.family) == (2, 7)
-    assert summary.note.startswith("1 of 2 rows tested are noise (family: the 7 rows larger than the engine's order; "
+    assert summary.note.startswith("1 of 2 rows flagged as possible noise (family: the 7 rows larger than the engine's order; "
                                    f"4 full-count and 8 1/4-count seeds, called at t < -"
                                    f"{particle_threshold(seeds, 8, 7):.3g}); 4 unresolved; 2 otherwise untested")
     engine = {("delta", name): Fraction(0)
               for name in ("real", "residue", "above", "fewer", "zero", "lacking", "both", "outside")}
     judged = {r.name: r for r in verdicts(own, {**engine, ("delta", "below"): Fraction(1)}, noise)}
     assert judged["real"].verdict == "agree" and not judged["real"].note and judged["real"].t > 0
-    assert judged["residue"].verdict == f"noise ({PARTICLE_DOMINATED}): agree" and judged["residue"].t < 0
+    assert judged["residue"].verdict == f"unresolved ({PARTICLE_UNCALIBRATED}): agree" and judged["residue"].t < 0
     assert judged["above"].verdict == "TP LARGER: seeds disagree on the order (r^0 here, r^1/2 at a full-count replica)"
     below = judged["below"]       # every seed below the engine's r^1: judged at the replica's r^1/2
     assert (below.verdict, below.tp, below.kind) == ("TP smaller", half, "real") and below.note.startswith("seeds disagree")
@@ -175,7 +194,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row")
     assert judged["outside"].verdict.startswith("TP LARGER: seeds disagree") and not judged["outside"].note
     with pytest.raises(ValueError, match="without an order"):
-        particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)}, SUPPORTED_PARTICLES)
+        particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)}, PARTICLES)
 
 
 def test_compare_refuses_a_replica_seed_count_that_is_not_one(monkeypatch):

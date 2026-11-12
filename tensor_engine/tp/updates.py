@@ -48,37 +48,29 @@ class Hyper:
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
-    """The outer-product factors (D, X) of the largest order of the gradient sum_pairs D X^T that does not cancel (its
-    norm within `ROUNDING` of its terms': balanced targets cancel the loss gradient's leading order over the rows), as
-    arrays. Returns arrays, exponents, parities and their shift origin, or None if every product is exactly zero. Only orders
-    within `WINDOW` of the top are complete (each factor keeps its own window): cancellation through all of them is
-    refused, as the order a scale-invariant update reads is then not kept. A cancellation is told from a true residue
-    only to `ROUNDING` of its terms (balance 0.5 +- 1e-12 reads as exact), so reading the next order r^b over a cancelled
-    r^a rests on the bound: a residue up to ROUNDING x its terms' scale leads only from r = (|next| / that)^(1 / (a - b)),
-    which must lie beyond `REACH` (no run sees that regime); within reach it is refused."""
+    """Factors of the largest nonzero gradient order, or None for identically zero products.
+
+    A small residue can hide a nonzero asymptotic leading term: descend only after an exact cancellation certificate
+    for the stored factors. Cancellation beyond the complete product window is refused."""
     orders: dict = {}
     for d, x in pairs:
         for ed, td in d.terms.items():
             for ex, tx in x.terms.items():
                 orders.setdefault(ed + ex, []).append((td, tx))
-    if not orders or not any(td.coef.any() and tx.coef.any() for products in orders.values() for td, tx in products):
+    if not orders or not any(bool((td.coef.any(dim=0) & tx.coef.any(dim=0)).any())
+                             for products in orders.values() for td, tx in products):
         return None         # every product exactly zero: no gradient (not a cancellation)
     top = max(orders)
-    cancelled = []
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
         norm, scale = _residue(orders[best])
         if norm > ROUNDING * scale:
             break
-        cancelled.append((best, scale))
+        if not _exact_cancellation(orders[best]):
+            raise NotImplementedError(f"gradient_cancellation_unproved: the gradient at r^{best} is within rounding "
+                                      "of zero, but exact cancellation is not established")
     else:
-        raise NotImplementedError(f"the gradient cancels (to rounding) in every order from r^{top} to r^{top - WINDOW}: "
+        raise NotImplementedError(f"the gradient cancels in every order from r^{top} to r^{top - WINDOW}: "
                                   "its leading order is below the kept window")
-    for e, scale in cancelled:
-        reach = crossover(norm / (ROUNDING * scale), 1 / float(e - best))
-        if reach <= REACH:
-            raise NotImplementedError(f"the gradient cancels at r^{e} only to rounding: a residue rounding hides would "
-                                      f"overtake its r^{best} order from r ~ {reach:.1e}, within reach: its leading "
-                                      "order is not established")
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for td, tx in orders[best]:
         ds.append(td.coef)
@@ -91,6 +83,23 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins)
+
+
+def _exact_cancellation(products: list) -> bool:
+    """Certify zero by grouping equal input columns and summing output columns as exact dyadic rationals.
+
+    This is a sufficient certificate; other linear dependencies are refused. Zero columns contribute no product,
+    including when the two factors have disjoint column support."""
+    groups: dict = {}
+    for td, tx in products:
+        for d, x in zip(td.coef.T.tolist(), tx.coef.T.tolist()):
+            if not any(d) or not any(x):
+                continue
+            key = tuple(x)
+            total = groups.setdefault(key, [Fraction(0)] * len(d))
+            for i, value in enumerate(d):
+                total[i] += Fraction(value)
+    return all(not any(total) for total in groups.values())
 
 
 def _residue(products: list) -> tuple[float, float]:

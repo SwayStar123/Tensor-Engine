@@ -24,7 +24,6 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.tp.nulltest import SUPPORTED_PARTICLES
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
@@ -157,14 +156,14 @@ def test_verdicts_set_each_rows_kind():
     raw = [("update", name, 1, None if e is None else Fraction(e), 1.0) for name, e in tp.items()]
     assert {r.name: r.kind for r in verdicts(raw, engine)} == {
         "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
-    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
+    # flagged: uncalibrated particle-noise diagnostic; seen at a larger order by a replica: real above the engine's order, unresolved at it,
     # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
-    noisy = ParticleNoise(seeds=2, family=1, virtual=SUPPORTED_PARTICLES, flagged={("update", "larger", 1)},
+    noisy = ParticleNoise(seeds=2, family=1, virtual=128, flagged={("update", "larger", 1)},
                           larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
                                   ("update", "tied", 1): 0})
     judged = {r.name: r for r in verdicts(raw, engine, noisy)}
     assert {name: r.kind for name, r in judged.items()} == {
-        "larger": "noise", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
+        "larger": "unresolved", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
     assert judged["smaller"].tp == Fraction(-1, 2) and judged["smaller"].verdict == "TP smaller"
 
     def first_steps(steps, tp=Fraction(-1), stated=()):

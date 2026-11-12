@@ -730,7 +730,10 @@ class Tape:
             return ns
         if not same_sign and not all(n.is_zero for n in ns):
             return Unknown(name)
-        parts = [self._sampled(fn, a.value, b.value, shift, moment, axes)] if moment else []
+        sampled = self._sampled(fn, a.value, b.value, shift, moment, axes) if moment else Series()
+        if isinstance(sampled, Unknown):
+            return Unknown(f"{name}: {sampled.where}")
+        parts = [sampled]
         coef, power = self.layout.sum_factor(moment)
         for i, (n, other) in enumerate(((ns[0], b.value), (ns[1], a.value))):
             for en, tn in n.terms.items():
@@ -740,10 +743,11 @@ class Tape:
                     parts.append(Series.of(pushed * coef, en + eo + Fraction(shift) + power))
         return bound(parts, shape)
 
-    def _sampled(self, fn, a: Series, b: Series, shift, moment: tuple, axes: tuple) -> Series:
+    def _sampled(self, fn, a: Series, b: Series, shift, moment: tuple, axes: tuple) -> Series | Unknown:
         """The standard errors of the law-of-large-numbers parts of ``fn(a, b)`` summed over ``moment`` (`bilinear`):
         a sampled mean coef * sum_v x_v has sqrt(coef^2 sum_v x_v^2) about a zero mean. The parts of one order share
-        their particles (h . h of h = (1 + r^-1/2) u holds mean u^2 twice), so their errors add linearly (`bound`)."""
+        their particles (h . h of h = (1 + r^-1/2) u holds mean u^2 twice), so their errors add linearly (`bound`).
+        Multiple growing axes can share coordinate draws; their within-contraction covariance is not tracked."""
         errors: dict = {}
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
@@ -751,6 +755,8 @@ class Tape:
                     for cb, pb, _ in tb.parts():
                         coef, power, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
                         if not clt and coef != 0:
+                            if len(self.layout._names(moment)) > 1:
+                                return Unknown("sampled_contraction_covariance: covariance across growing axes is not tracked")
                             e = ea + eb + Fraction(shift) + power
                             error = fn(ca * ca, cb * cb).clamp_min(0).sqrt() * abs(coef)
                             errors[e] = error + errors[e] if e in errors else error

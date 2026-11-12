@@ -28,13 +28,10 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
-A second test reads whole rows (`compare`'s ``robust``): is a mismatch's leading term the limit's, or particle error
-(`particle_t`)? Its level rests on Student's law for the seed means and on a negligible O(1 / N^2) term, which two
-particle counts cannot identify; its t shift falls like 1 / N. At a boundary dropout row it called 14 of 120 at 64
-particles per unit (anti-conservative at nominal 0.05) and 11 of 120 at 128 (P(X >= 11 | 120, 0.05) = 0.038;
-findings_log 2026-11-11): 128 is the smallest count tried with an observed rate not far from nominal, not a derived
-boundary. Below it `compare` leaves the test's noise calls unresolved. A family of several mismatches takes
-Bonferroni's ALPHA / m, a level measured only at one row.
+A second test reads whole rows (`compare`'s ``robust``) using `particle_t`. Its level requires Student's law for
+the seed means and a bounded O(1 / N^2) remainder, which two particle counts cannot identify. No particle count
+establishes these conditions for arbitrary graphs: `compare` retains the statistic but leaves its calls unresolved
+(`particle_noise_uncalibrated`). Boundary measurements are recorded in findings_log 2026-11-11.
 """
 from __future__ import annotations
 
@@ -44,7 +41,7 @@ from fractions import Fraction
 import torch
 from scipy.stats import t as student
 
-SUPPORTED_PARTICLES = 128   # least particles per unit of base size (`tape.Layout`) at which `compare` decides `particle_t`'s calls
+PARTICLE_UNCALIBRATED = "particle_noise_uncalibrated: no remainder bound or established seed law"
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
 GROWTH = 16             # each epoch's budget over the last's (the overshoot, at most GROWTH, costs sqrt(ln GROWTH) in z)
@@ -84,7 +81,7 @@ def particle_threshold(full: int, fewer: int, tests: int, alpha: float = ALPHA) 
 
 
 def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
-    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows of its family."""
+    """Uncalibrated diagnostic of particle dominance (`particle_t`), ``tests`` the rows of its family."""
     return particle_t(full, fewer, lam) < -particle_threshold(len(full), len(fewer), tests, alpha)
 
 

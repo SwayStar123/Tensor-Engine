@@ -556,9 +556,13 @@ class LimitModel:
             return value
         if self.is_grown(value):
             raise NotImplementedError(f"parameter map on grown parameter {op.param.name!r}")
+        axes = self._mapped_axes(op, value.axes)
+        if self.layout._names(value.axes) - self.layout._names(axes):
+            raise NotImplementedError(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
+                                      "axes without a certificate distinguishing selection from summation")
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], self._mapped_axes(op, value.axes), odd=odd,
+        return self.tape.smooth(fn, [value], [degree], axes, odd=odd,
                                 name=f"{key}.map")     # `compare._floor` reads the parameter off the key
 
     @staticmethod
