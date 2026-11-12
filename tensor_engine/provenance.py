@@ -1076,24 +1076,17 @@ def nonlinear_gradients(graph: Graph, assumptions, scales: dict) -> frozenset[st
     through such an op (a gain on a dead ReLU's output)."""
     from . import primitives
     flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales)
-    nonlinear: dict[str, bool] = {}
-
-    def computed_nonlinearly(name: str) -> bool:
-        if name not in nonlinear:
-            nonlinear[name] = False         # a repeated block reaches its own stream: the cycle adds nothing
-            op = graph.tensors[name].producer
-            linear = set(primitives.of(op).linear_inputs(op)) if op is not None else set()
-            nonlinear[name] = op is not None and any(i not in linear or computed_nonlinearly(t.name)
-                                                     for i, t in enumerate(op.inputs))
-        return nonlinear[name]
-
+    nonlinear: dict[str, bool] = {}     # tensors computed through an input some op is not linear in (ops in order)
+    for op in graph.ops:
+        linear = set(primitives.of(op).linear_inputs(op))
+        nonlinear[op.output.name] = any(i not in linear or nonlinear.get(t.name, False) for i, t in enumerate(op.inputs))
     out: set[str] = set()
     for op in (op for op in graph.ops if op.output.name in live):
         linear = set(primitives.of(op).linear_inputs(op))
         for i, t in enumerate(op.inputs):
             if i not in linear and any(name == t.name for name, _ in flows[op]):
                 out |= upstream[t.name]
-        if op in own and any(i not in linear or computed_nonlinearly(op.inputs[i].name) for i in reads[op][1]):
+        if op in own and any(i not in linear or nonlinear.get(op.inputs[i].name, False) for i in reads[op][1]):
             out.add(op.param.name)
     return frozenset(out)
 
