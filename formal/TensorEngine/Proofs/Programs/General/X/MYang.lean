@@ -220,14 +220,8 @@ theorem yangA_eq_deriv (hφd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (φ
       = ∫ ξ, fderiv ℝ (resStar mat tr σ φ ψ K k) ξ (yangDir mat tr σ φ ψ K k j) ∂(stdPi k) := by
   rw [yangA_eq_sum hpiv hj hjc]
   obtain ⟨L, p, hpl⟩ := locPL_resStar mat tr σ ψ hφ K k
-  have hint : ∀ t : Fin k, Integrable (fun ξ => fderiv ℝ (resStar mat tr σ φ ψ K k) ξ (Pi.single t 1)) (stdPi k) := by
-    intro t
-    refine integrable_stdPi_of_growth (measurable_fderiv_apply_const ℝ _ _).aestronglyMeasurable
-      (C := |L| * 2 ^ p) (r := p) fun ξ => ?_
-    have h1 := (fderiv ℝ (resStar mat tr σ φ ψ K k) ξ).le_opNorm (Pi.single t 1)
-    have h2 : ‖(Pi.single t (1 : ℝ) : Fin k → ℝ)‖ = 1 := by rw [Pi.norm_single, norm_one]
-    rw [h2, mul_one, Real.norm_eq_abs] at h1
-    exact h1.trans (norm_fderiv_le_of_pl hpl ξ)
+  have hint : ∀ t : Fin k, Integrable (fun ξ => fderiv ℝ (resStar mat tr σ φ ψ K k) ξ (Pi.single t 1)) (stdPi k) :=
+    fun t => integrable_fderiv_comp_clm hpl (ContinuousLinearMap.id ℝ (Fin k → ℝ)) (Pi.single t 1)
   have hexp : ∀ ξ, fderiv ℝ (resStar mat tr σ φ ψ K k) ξ (yangDir mat tr σ φ ψ K k j)
       = ∑ t, yangDir mat tr σ φ ψ K k j t * fderiv ℝ (resStar mat tr σ φ ψ K k) ξ (Pi.single t 1) := by
     intro ξ

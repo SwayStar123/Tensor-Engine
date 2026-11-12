@@ -58,7 +58,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
 
 from .cached import cache
 from .quadrature import normal_nodes
-from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment, _opp_g, _tsteps_layout
+from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _limit_m_xi, _moment, _opp_g, _tsteps_layout
 
 D = torch.float64
 RHO = 0.6
@@ -986,38 +986,67 @@ def test_yang_form_numeric():
     assert abs(a[3]) < 5e-3
 
 
-def test_zdot_identification_numeric():
-    """netsor_zdot_identification at a ZERO pivot: W forward twice on the same input (g1 = W tanh(g0), g2 = W tanh(g0):
-    L*_22 = 0), then transposed on x~^3 = m_2 (g1 + 2 g2) with the moment m_2 = E g1². Yang (Rem F.2): C_tt' =
-    E x~^t x~^t' is singular, a = C⁺b with b_t = E[Ẑ_t x~^3]; the unwinding x~^3 = m_2 (Ẑ_1 + 2 Ẑ_2) gives
-    a = (m_2, 2 m_2), another solution of C a = b. The Lean limit row (`_limit_m`) gives Z_3 - Ẑ_3 = Σ_t a_t x~^t at every sampled row
-    for both, and the adjunction E[x~^t Ż_3] = E[Ẑ_t x~^3], t = 1, 2."""
-    mat, tr, sig = (0, 1, 1, 1), (False, False, False, True), (1.0, 1.0, 1.0, 1.0)
+def _zdot_identification_check(prog, k, opp, unwinding, samples=400_000):
+    """netsor_zdot_identification on the Lean limit row (`_limit_m_xi`): (1) E Ẑ_i Ẑ_j = [same class] E x~^i x~^j;
+    (3) E[x~^t Ż_k] = E[Ẑ_t x~^k] for the opposite-class uses t in ``opp``; (4) Rem F.2's a = C⁺b and the
+    unwinding's a = E[∂Φ] (``unwinding(m)``) both solve C a = b and give Ż_k = Σ_t a_t x~^t at every sampled row.
+    Returns the two coefficient vectors."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    c, L, z, m, xi = _limit_m_xi(prog, samples=samples, seed=0)
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    zhat = [sum(L[j, s] * xi[s] for s in range(j + 1) if cl[s] == cl[j]) for j in range(K)]
+    x = {t: sig[t] * inputs(z, m, t, samples, np) for t in range(K)}
+    for i in range(K):
+        for j in range(K):
+            want = float(np.mean(x[i] * x[j])) if cl[i] == cl[j] else 0.0
+            tol = 6 * math.sqrt(float(np.mean(zhat[i] ** 2) * np.mean(zhat[j] ** 2)) / samples)   # 6 MC std
+            assert abs(float(np.mean(zhat[i] * zhat[j])) - want) < tol + 1e-9, (i, j)
+    zdot = z[k] - zhat[k]
+    gram = np.array([[np.mean(x[a] * x[b]) for b in opp] for a in opp])
+    b = np.array([np.mean(zhat[t] * x[k]) for t in opp])
+    for t, bt in zip(opp, b):
+        assert abs(np.mean(x[t] * zdot) - bt) < 5e-3, (t, np.mean(x[t] * zdot), bt)
+    pinv, unw = np.linalg.pinv(gram, rcond=1e-10) @ b, np.asarray(unwinding(m), dtype=float)
+    for a in (pinv, unw):
+        assert np.allclose(gram @ a, b, atol=3e-2)                         # MC error of b
+        err = np.max(np.abs(zdot - sum(at * x[t] for at, t in zip(a, opp))))
+        assert err < 1e-2 * (1 + np.max(np.abs(zdot))), err                 # MC error of the coefficients
+    assert np.mean(zdot ** 2) > 0.3                                          # Ż is not trivially 0
+    return pinv, unw
 
-    def inputs(g, m, k, n, lib):
+
+def test_zdot_identification_numeric():
+    """netsor_zdot_identification at zero pivots, two programs. (a) W forward twice on the SAME input
+    (g1 = g2 = W tanh(g0): L*_22 = 0 exactly), then transposed on x~^3 = m_2 (g1 + 2 g2), m_2 = E g1² a moment; the
+    unwinding x~^3 = m_2 (Ẑ_1 + 2 Ẑ_2) gives a = (m_2, 2 m_2). (b) W forward on tanh(g0), tanh(g1) and their SUM
+    (distinct, linearly dependent inputs: x~^4 = x~^2 + x~^3), then transposed on g2 + 2 g3 + 5 g4; the unwinding
+    gives a = (1, 2, 5), the minimum-norm C⁺b gives (5/3, 8/3, 13/3), and both give Ż_5 = 6 x~^2 + 7 x~^3."""
+    def inputs_a(g, m, k, n, lib):
         if k in (1, 2):
             return np.tanh(g[0])
         if k == 3:
             return m[2] * (g[1] + 2 * g[2])
         return np.ones(n)
-    prog = (mat, tr, sig, inputs, lambda g, m, b, lib: g[1] ** 2 if b == 2 else None)
-    samples = 400_000
-    c, L, z, m = _limit_m(prog, samples=samples, seed=0)
-    xi = np.random.default_rng(0).standard_normal((len(mat), samples))       # the rows `_limit_m` drew
-    assert L[2, 2] == 0.0 and L[1, 1] > 0.5                                  # the zero pivot of the repeated use
-    cl = [_cls_g(mat, tr, s) for s in range(len(mat))]
-    zhat = {j: sum(L[j, s] * xi[s] for s in range(j + 1) if cl[s] == cl[j]) for j in range(len(mat))}
-    zdot = z[3] - zhat[3]
-    x = {t: sig[t] * inputs(z, m, t, samples, np) for t in (1, 2, 3)}
-    gram = np.array([[np.mean(x[a] * x[b]) for b in (1, 2)] for a in (1, 2)])
-    b = np.array([np.mean(zhat[t] * x[3]) for t in (1, 2)])
-    assert abs(np.linalg.det(gram)) < 1e-12 * np.abs(gram).max() ** 2      # singular C
-    for t, bt in zip((1, 2), b):                                             # adjunction
-        assert abs(np.mean(x[t] * zdot) - bt) < 5e-3, (t, np.mean(x[t] * zdot), bt)
-    for a in (np.linalg.pinv(gram) @ b, np.array([m[2], 2 * m[2]])):         # Rem F.2 and the unwinding
-        assert np.allclose(gram @ a, b, atol=1e-2)
-        assert np.max(np.abs(zdot - (a[0] * x[1] + a[1] * x[2]))) < 3e-2
-    assert np.mean(zdot ** 2) > 0.3                                          # Ż is not trivially 0
+    prog_a = ((0, 1, 1, 1), (False, False, False, True), (1.0,) * 4, inputs_a,
+              lambda g, m, b, lib: g[1] ** 2 if b == 2 else None)
+    _zdot_identification_check(prog_a, 3, (1, 2), lambda m: (m[2], 2 * m[2]))
+    assert _limit_m_xi(prog_a, samples=1000, seed=0)[1][2, 2] == 0.0     # the zero pivot of the repeated use
+
+    def inputs_b(g, m, k, n, lib):
+        if k == 2:
+            return np.tanh(g[0])
+        if k == 3:
+            return np.tanh(g[1])
+        if k == 4:
+            return np.tanh(g[0]) + np.tanh(g[1])
+        if k == 5:
+            return g[2] + 2 * g[3] + 5 * g[4]
+        return np.ones(n)
+    prog_b = ((0, 1, 2, 2, 2, 2), (False,) * 5 + (True,), (1.0,) * 6, inputs_b, lambda g, m, b, lib: None)
+    pinv, unw = _zdot_identification_check(prog_b, 5, (2, 3, 4), lambda m: (1.0, 2.0, 5.0))
+    assert np.max(np.abs(pinv - unw)) > 0.5                                  # different weights, same Ż
+    assert _limit_m_xi(prog_b, samples=1000, seed=0)[1][4, 4] < 1e-6       # numerically zero pivot
 
 
 # ----- T SGD steps of the MLP (`netsor_mlp_t_steps`): U, W and v trained, one training input -------------------

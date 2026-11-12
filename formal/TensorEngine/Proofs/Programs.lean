@@ -28,7 +28,8 @@
    `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
    in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
    first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MZdotDefs` / `MZdotId`
-   (Lean's limit is Yang's Z at every program, zero pivots included), `MlpTExec` (the T-step program is T executed SGD steps));
+   (Lean's limit satisfies Yang's definition of Z at every program, zero pivots included), `MlpTExec` (the T-step
+   program is T executed SGD steps));
    `Degenerate/` (round 3: no nondegeneracy hypotheses: `Defs` (`empPivot`, `RankStableG`, `MomentFree`), `Chol`
    (continuity of `cholRec` with zero pivots), `Cvp` (convergence of the parameters and the NETSOR⊤+ master theorem
    under rank stability), `GS` (Gram-Schmidt for a positive semidefinite form, zero pivots allowed), `Exact` /

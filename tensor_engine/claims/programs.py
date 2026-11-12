@@ -885,14 +885,14 @@ NETSOR_ZDOT_IDENTIFICATION = Claim(
              "Def 7.3 / Remark F.2 at every program, zero pivots included (gap G3 of docs/formalization.md); "
              "`netsor_yang_zdot` is the nonzero-pivot special case"),
     statement=("Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot "
-               "hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar` (moments θ̊ = E ψ), "
-               "Ẑ_j = `zHat` = Σ_(s in j's class) L_js ξ_s, L = `cholK K K`. (1) ZHat: Cov(Ẑ_i, Ẑ_j) = [same class] "
-               "E x̃^i x̃^j (Ẑ linear in ξ, so Gaussian, independent across classes). For each k, Ż_k = Z_k − Ẑ_k: (2) "
-               "is a fixed combination of the x̃^t, t < k of the opposite class; (3) E[x̃^t Ż_k] = E[Ẑ_t x̃^k]; (4) "
-               "every a solving C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k = Σ a_t x̃^t at every row; "
-               "by (2), (3) b ∈ range C, so Rem F.2's a = C⁺b is one; (5) for every unwinding x̃^k = Φ(Ẑ_<k), Φ "
-               "differentiable pseudo-Lipschitz, Ż_k = Σ_t E[∂_t Φ] x̃^t (eqn:Zdot, σ_W² folded into x̃). Proof: "
-               "Gram-Schmidt across a class for a PSD form (`Programs.gs_bilin0_cross`), `zG_decomp`, Stein."),
+               "hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar`, Ẑ_j = `zHat` = "
+               "Σ_(s in j's class) L_js ξ_s (L = `cholK K K`; linear in ξ, so jointly Gaussian). (1) Cov(Ẑ_i, Ẑ_j) "
+               "= [same class] E x̃^i x̃^j; each class's Ẑ is independent of the rest. For each k, Ż_k = Z_k − Ẑ_k: "
+               "(2) is a combination of the x̃^t, t < k of the opposite class; (3) E[x̃^t Ż_k] = E[Ẑ_t x̃^k]; (4) "
+               "every a with C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k at every row, so Rem F.2's "
+               "C⁺b does; (5) every differentiable PL unwinding x̃^k = Φ(Ẑ_<k) gives Ż_k = Σ_t E[∂_tΦ] x̃^t "
+               "(eqn:Zdot); (6) one exists if φ is differentiable in the row. By induction over k, (1), (2), (4) are "
+               "Yang's recursive definition (σ_W² in x̃, θ̊ = E ψ); unused earlier uses get coefficient 0."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -901,6 +901,10 @@ NETSOR_ZDOT_IDENTIFICATION = Claim(
     ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
       = if Programs.cls mat tr i = Programs.cls mat tr j then
           Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j else 0) ∧
+  (∀ c : Fin (2 * M),
+    IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then Programs.GenX.zHat mat tr σ φ ψ K j ξ else 0)
+      (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then 0 else Programs.GenX.zHat mat tr σ φ ψ K j ξ)
+      (Programs.stdPi K)) ∧
   ∀ k (hk : k < K),
     (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
@@ -923,7 +927,10 @@ NETSOR_ZDOT_IDENTIFICATION = Claim(
       ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
         = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
             then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
-                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0)
+                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ φ ψ K t ξ else 0) ∧
+    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
+      ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
+        ∀ ξ, Programs.GenX.xStar mat tr σ φ ψ K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ))
 """,
 )
 

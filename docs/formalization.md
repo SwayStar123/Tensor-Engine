@@ -938,8 +938,8 @@ uses in any order, nonlinearities of earlier G-vars and (NETSOR⊤+) earlier mom
 scalars. ∪_d TP4's pseudo-Lipschitz degree d = ∪_p `Limits.PseudoLipschitz _ _ p`. a.s. results hold under every
 coupling of the widths (`as_coupling`). The limit is a PL map of a standard Gaussian with Ż coefficients
 c*_tk = E[ξ_t res_k] (Stein form `netsor_moment_zdot_stein`; Yang's form `netsor_yang_zdot` needs nonzero
-opposite-class pivots). It is Yang's Z of TP4 Def 7.3 / Rem F.2 at every program, zero pivots included
-(`netsor_zdot_identification`).
+opposite-class pivots). It satisfies Yang's recursive definition of Z (TP4 Def 7.3 / Rem F.2) at every k, zero
+pivots included (`netsor_zdot_identification`).
 
 ### Statements
 
@@ -1005,10 +1005,13 @@ opposite-class pivots). It is Yang's Z of TP4 Def 7.3 / Rem F.2 at every program
   necessity example uses θ = e^-n).
 - **G2 (L, after G1)** "BP-like ⇒ every c*_tk = 0", so the limit is N(μ, Σ) of `eqn:extendedMuSigma`: a joint sign flip
   of the readouts and every coordinate odd in them, invariant through the Cholesky / Ż recursion (0⁻¹ = 0 included).
-- **G3 (L)** Square programs COVERED (`netsor_zdot_identification`, moments and zero pivots allowed): Ẑ has Yang's
-  covariance; Ż_k is the combination of earlier opposite-class inputs with E[x̃^t Ż_k] = E[Ẑ_t x̃^k], equal to Rem
-  F.2's C⁺b and to Σ_t E[∂_tΦ] x̃^t for every differentiable PL unwinding Φ. No counterexample at a zero pivot. Open:
-  VarDim with moments at real ratios (ρ in Ż; `cdc_zdot_identification` is moment-free).
+- **G3 (L)** Square programs COVERED (`netsor_zdot_identification`, moments and zero pivots allowed): Ẑ is a linear
+  image of ξ with Yang's covariance, independent across classes; Ż_k is the combination of earlier opposite-class
+  inputs with E[x̃^t Ż_k] = E[Ẑ_t x̃^k], equal to Rem F.2's C⁺b and to Σ_t E[∂_tΦ] x̃^t for every differentiable PL
+  unwinding Φ (one exists for φ differentiable in the row). By induction over k these clauses are Yang's recursive
+  definition (the Yang reading of θ̊ = E ψ needs PL ψ, `momStar_eq`). Lean sums over all earlier opposite-class uses,
+  TP4 over those in Z^x's unwinding: equivalent, the others get coefficient 0. No counterexample at a zero pivot.
+  Open: VarDim with moments at real ratios (ρ in Ż; `cdc_zdot_identification` is moment-free).
 - **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's
   `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling.
 - **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
@@ -1113,9 +1116,10 @@ conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
-- [x] Lean's limit is Yang's Z (TP4 Def 7.3 / Rem F.2) at every NETSOR⊤+ program, zero pivots included: Ẑ covariance,
-  adjunction E[x̃^t Ż_k] = E[Ẑ_t x̃^k], every solution of C a = b (so C⁺b), every unwinding's E[∂Φ]
-  (`netsor_zdot_identification`; Gram-Schmidt across a class, `Programs.gs_bilin0_cross`)
+- [x] Lean's limit satisfies Yang's definition of Z (TP4 Def 7.3 / Rem F.2) at every NETSOR⊤+ program, zero pivots
+  included: Ẑ covariance and independence, adjunction E[x̃^t Ż_k] = E[Ẑ_t x̃^k], every solution of C a = b (so
+  C⁺b), every unwinding's E[∂Φ], an unwinding exists for differentiable φ (`netsor_zdot_identification`;
+  Gram-Schmidt across a class, `Programs.gs_bilin0_cross`)
 - [x] Task 40, NETSOR⊤+ without rank stability (`claims/no_rank.py`, `Proofs/Programs/NoRank/`): for jointly
   pseudo-Lipschitz φ, ψ (products g·g′ included) every degree converges iff the executed G-vars have bounded moments of
   every order (`MomBdd`), and then every moment and every average over G-vars and inputs converges
