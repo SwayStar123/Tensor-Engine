@@ -252,7 +252,7 @@ class Bias(Primitive):
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            structured=True, along=xs[0].along)
+                            structured=True, along=xs[0].along, vanishing=xs[0].vanishing)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted

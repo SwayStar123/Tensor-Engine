@@ -117,10 +117,6 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
                                             "normalisation's, through summands of underived means or per group) is "
                                             "not derived")
-        if g.radial < 1.0 and mw == 0.0:
-            raise UnsupportedFirstStepError(op.kind, op, "a normalised read by zero-mean weights: their sum has density "
-                                            "at 0, where the normalisation's eps keeps a radial part its statistic's "
-                                            "mean does not show")
         a = 1.0 - math.sqrt(g.radial)
         main = np.einsum("ts,op->otps", cg, x2)
         projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)

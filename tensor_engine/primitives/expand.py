@@ -190,7 +190,12 @@ class Expand(Gather, Primitive):
             else:
                 radial = 1.0
             return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along)
+        # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares; zero-mean
+        # independent ones (an odd law of a centred Gaussian) reach 0
+        gates = projects and xs[0].along is not None and xs[0].along.cov is None and xs[0].along.mean == 0.0
+        vanishing = size if gates else xs[0].vanishing
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        vanishing=vanishing)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

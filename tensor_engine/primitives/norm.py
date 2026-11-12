@@ -35,8 +35,8 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), "
     "its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); "
     "where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not "
-    "O(1/n): about 2x for tanh-gated writes over four streams, and unbounded for a sum of zero-mean gates (density at "
-    "0)")
+    "O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the "
+    "radial part at those uses is not carried (measured ~1e-6 of the gain)")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -481,6 +481,11 @@ class Norm(Primitive):
         # t = m/(m+eps) (claim `rms_norm_backward_lower_init`; LayerNorm also removes the constant direction:
         # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
         # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
+
+        if 1 <= x.vanishing <= 2:
+            raise UnsupportedFirstStepError(self.kind, op, f"its statistic scales with a sum of {x.vanishing} squares "
+                                            "of gates whose law reaches 0 (chi^2-like, <= 2 degrees of freedom): its "
+                                            "inverse moment E 1/m is infinite")
 
         def expected(f):
             if gaussian:

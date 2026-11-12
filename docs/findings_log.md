@@ -12,12 +12,14 @@ oblique); a positively homogeneous activation (relu, leaky relu, abs: (g o f'(x)
 by its squared cosine with the sum including the means' cross term; a sum over copies along growing axes, which loses
 its projection on the copied direction. It is not derived, and refused where a read uses it, for: another activation; a
 second split of a share whose first split had a cross term (the lost direction is not the summand's); a normalisation
-over some fixed axes only (orthogonal per group); a broadcast factor; a read by zero-mean gates (their sum has density
-at 0, where the norm's eps keeps a radial part: the tanh read's gate gains 1.6e-3 under Adam where the share predicts
-0). A normalisation reads its statistic m by its row law (`Stat.row`: chi^2 over Gaussian rows, exact over a fixed
-statistic), else at its mean (stated, `NORM_STATISTIC_AT_MEAN`); where m varies per use with a fixed count of gates
-(copies read or written by them, mixed streams) that reading's Jensen gap is not O(1/n): about 2x for tanh-gated writes
-over four streams (pinned by strict xfails), unbounded for a sum of zero-mean gates. A quadrature of E[1 / m] over the
+over some fixed axes only (orthogonal per group); a broadcast factor. A normalisation reads its statistic m by its row
+law (`Stat.row`: chi^2 over Gaussian rows, exact over a fixed statistic), else at its mean (stated,
+`NORM_STATISTIC_AT_MEAN`); where m varies per use with a fixed count of gates (copies read or written by them, mixed
+streams) that reading's Jensen gap is not O(1/n): about 2x for tanh-gated writes over four streams (strict xfails).
+Over at most two zero-mean gates copied along features (`Stat.vanishing`) E 1/m is infinite and the norm refuses (tanh
+over two streams had read W_post 0.16 SGD, 0.49 Adam). Where a gate sum reaches 0 the eps share of the radial part at
+those uses is not carried (stated; the tanh read's gates measure 4e-7 SGD, 1.6e-3 Adam where 0 is predicted, strict
+xfails); bare zero-mean gates' read stays within budget. A quadrature of E[1 / m] over the
 gates' law was tried and removed: the backward's factors downstream carry the same per-use draw (the read's S), so the
 mean of 1 / m read independently of them was off by up to ~10^4 where S has density at 0.
 Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian

@@ -595,7 +595,8 @@ class Linear(Primitive):
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
         gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT)
+                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        vanishing=x.vanishing)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

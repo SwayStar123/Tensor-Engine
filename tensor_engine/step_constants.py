@@ -139,6 +139,9 @@ class Stat:
     # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
     radial: float | None = 1.0
     oblique: bool = False
+    # its per-use mean square scales with a sum of this many squares of per-use gates whose law reaches 0 (zero-mean
+    # independent gates copied along growing axes); 0: none known
+    vanishing: int = 0
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -651,6 +654,7 @@ class StepRule:
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
     along: Along | None = None
+    vanishing: int = 0                  # its output's (`Stat.vanishing`)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1367,7 +1371,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             along = replace(along, mean=-along.mean)
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                                positions=positions, score_classes=classes, along=along,
+                                positions=positions, score_classes=classes, along=along, vanishing=rule.vanishing,
                                 row=rule.row))
         stats.append(stat)
         rules_.append(rule)

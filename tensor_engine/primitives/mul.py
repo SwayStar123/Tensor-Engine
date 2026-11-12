@@ -179,7 +179,8 @@ class Mul(Primitive):
                          for other in (b, a))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
+                        along=product(a.along, b.along, size),
+                        vanishing=min((c for c in (a.vanishing, b.vanishing) if c), default=0))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

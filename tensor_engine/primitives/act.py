@@ -409,7 +409,8 @@ class Act(Primitive):
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        mean = act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
+        # an odd activation of a centred Gaussian has mean zero exactly
+        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
                         structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
 
