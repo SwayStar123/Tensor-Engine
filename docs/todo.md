@@ -93,8 +93,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Lean: the overlap branch is sound given its claim (`forward_attend_overlap_sound`); the claim is derived on
     executed ops only for bounded scores (`attention_exact_moment_dominated`), not Gaussian ones.
   - Joint ray, shared vs own-values paired slopes (normed dense +0.12 ± 0.03, held-out +0.13; token ids -0.02 ±
-    0.02): uncalibrated measurements, finite-window null not derived (the shared read's extra λP term); the tests
-    assert separation from the coherent read only.
+    0.02): recorded, not gated (finite-window null not derived). The executed gate is exact instead
+    (`test_executed_growing_vocabulary_reads_its_score_value_covariance`): weight designs with the init's second
+    moments and a two-basis lookup give m, P = 1/d and λA on the executed ops; the Gaussian rows' own 1/d overlap
+    and the regime where the overlap term alone sets the read (vocab ≫ d) have no executed check.
   - Reach: exact head-split reshapes (row-major regroups with the maps' contracted coordinates tracked) would let real
     models certify; each needs its own exact carry, not a path patch.
   - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).

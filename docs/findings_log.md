@@ -18,6 +18,9 @@ stronger q_v / T base-point bound remains an explicit assumption, not a conseque
 All affected finite-window slope measurements are measurement-only: causal/window bias, the finite-window null
 and operating-point rejection rates remain underived. The inherited 0.15 separation gates are withdrawn;
 `Check` refuses gates on explicitly uncalibrated measurements. No coefficient agreement or separation is claimed.
+The changed branch is gated exactly instead: on vocab ~ d, T = d², weight designs with the init's second
+moments and a two-basis lookup (C² = 1/d across bases) give m = (1 + d^-½)/2d, P = 1/d and E|attend(back(z), v)|² =
+λA|v|² on the executed ops, read width^-½ as derived; P^½ = 1 fails it.
 
 ## 2026-11-11 — A lookup's overlap is max(vocab^-1/2, d^-1/2): a fixed vocabulary keeps the values' scale
 

@@ -1,4 +1,5 @@
 """Sequence-length axis: attention averaging over T key positions (the muS observation)."""
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
@@ -12,7 +13,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
 from tensor_engine.overlap import mean_collision
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.primitives.base import stored_std
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block
@@ -120,7 +122,7 @@ def test_executed_fixed_vocabulary_retains_its_table_mean_with_small_scores(widt
     d = derive_for(g, ADAM)
     assert d.forward["attn"] == d.forward["W_v"] and d.issues == []
     model = GraphModel(g, d, parameterize(d, ADAM),
-                       Shape(dict(vocab=8, d_model=width, heads=1, head_dim=width), {}, {})).double()
+                       Shape(dict(vocab=8, d_model=width, heads=1, head_dim=width), AxisRatios(), {})).double()
     signs = torch.ones(1, 1, dtype=torch.float64)
     for _ in range(3):
         signs = torch.cat((torch.cat((signs, signs), 1), torch.cat((signs, -signs), 1)), 0)
@@ -143,6 +145,103 @@ def test_executed_fixed_vocabulary_retains_its_table_mean_with_small_scores(widt
             error_bound += (2 * mean.norm() * bound + bound.square()).item()
     assert mean_energy / value_energy == pytest.approx(1 / 8, abs=1e-12)
     assert abs(output_energy / value_energy - 1 / 8) <= error_bound / value_energy + 1e-12
+
+
+def _sylvester(n: int) -> torch.Tensor:
+    h = torch.ones(1, 1, dtype=torch.float64)
+    while len(h) < n:
+        h = torch.cat((torch.cat((h, h), 1), torch.cat((h, -h), 1)))
+    return h
+
+
+def _designed_score_value_read(ratio: int, g: Graph, d, eps: float = 1e-7) -> dict:
+    """attention_block's last query at ``ratio`` x the base (d_model 8, head_dim 2, T = 64 ratio^2, vocab 2 d_model),
+    executed over weight designs reproducing the engine init's second moments exactly: the lookup's columns are the
+    standard basis (scaled to unit RMS) and the Sylvester-Hadamard rows (C^2 = 1 for one id, 1 / d across the two
+    bases, 0 within one); W_v gives head h the coordinates of block h, W_k head h block h + j (run j), so the heads
+    and runs sum W^T W exactly to the init's expectation; q at the last position is +-eps alpha e_r, E q q^T the init's.
+    The linear term is the central difference of the executed attention outputs (scores +-eps z about 0)."""
+    n, hd = 8 * ratio, 2
+    heads, T = n // hd, 64 * ratio ** 2
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(vocab=16, d_model=8, heads=4, head_dim=hd),
+                                                          AxisRatios({"width": float(ratio)}), {})).double()
+    ops = {name: g.tensors[name].producer for name in ("W_q", "W_k", "W_v")}
+    gain = {name: model.use_multiplier(op) for name, op in ops.items()}
+    sigma = {name: gain[name] * stored_std(op, model.ctx) for name, op in ops.items()}     # effective entry std
+    stored = lambda name: model.params[model.key(name, 0)]  # noqa: E731
+    tokens = torch.arange(T).remainder(2 * n).unsqueeze(0)
+    blocks = torch.eye(n, dtype=torch.float64).reshape(heads, hd, n)
+    with torch.no_grad():
+        stored("embed").copy_(torch.cat((n ** .5 * torch.eye(n, dtype=torch.float64), _sylvester(n)), 1))
+        stored("W_v").copy_(n ** .5 * sigma["W_v"] * blocks / gain["W_v"])
+        stored("W_q").zero_()
+        _, recorded = model(tokens, record=True)
+        h, v, mean = recorded["ln"][0][0], recorded["W_v"][0][0], recorded["attn"][0][0][-1]
+        alpha = sigma["W_q"] * h[-1].norm() * hd ** .5
+        w = torch.full((T,), 1. / T, dtype=torch.float64)
+        jacobian = torch.diag(w) - torch.outer(w, w)    # the softmax's at zero scores
+        linear, executed, bound, scores = [], [], [], []
+        for j in range(heads):
+            stored("W_k").copy_(n ** .5 * sigma["W_k"] * blocks.roll(-j, 0) / gain["W_k"])
+            for r in range(hd):
+                outputs = []
+                for sign in (1., -1.):
+                    q = torch.zeros(heads, hd, dtype=torch.float64)
+                    q[:, r] = sign * eps * alpha
+                    stored("W_q").copy_(torch.einsum("hi,d->hid", q, h[-1]) / h[-1].square().sum() / gain["W_q"])
+                    _, recorded = model(tokens, record=True)
+                    torch.testing.assert_close(recorded["W_q"][0][0][-1], q, rtol=1e-12, atol=0)
+                    outputs.append((recorded["attn"][0][0][-1], recorded["scores"][0][0][-1]))
+                (plus, z), (minus, _) = outputs
+                z = z / eps
+                scores += [z, -z]
+                executed.append((plus - minus) / (2 * eps))
+                linear.append(torch.einsum("sh,shi->hi", jacobian @ z, v))    # attend(back(z), v)
+                m = eps * z.abs().max(0).values       # p36 B1 (9) per side, so per difference
+                bound.append((2 * torch.exp(2 * m) * m ** 2)[:, None] * (w[:, None, None] * v.abs()).sum(0) / eps)
+    linear, executed, bound, scores = map(torch.stack, (linear, executed, bound, scores))
+    assert ((executed - linear).abs() <= bound).all()
+    gram = h @ h.T
+    second = torch.einsum("ksh,kth->hst", scores, scores) / len(scores)
+    assert (second - second[:, -1:, -1:] / gram[-1, -1] * gram).abs().max() <= 1e-12 * second.abs().max()
+    c = gram / gram[-1, -1]
+    same = (tokens[0][:, None] == tokens[0][None, :]).double()
+    across = ((tokens[0][:, None] < n) != (tokens[0][None, :] < n)).double()
+    torch.testing.assert_close(c * c, same + across / n, rtol=0, atol=1e-12)
+    energy = v.square().sum((1, 2)).mean()
+    read = dict(m=mean.square().sum() / energy, lam=scores[:, -1].square().mean(), P=w @ (c * c) @ w,
+                A=torch.trace(c @ jacobian @ c @ jacobian), R=executed.square().sum((1, 2)).mean() / energy)
+    # claims.attention_score_scale_moment (3) on the executed ops: E |attend(back(z), v)|^2 = lambda A |v|^2
+    assert abs(read["R"].sqrt() - (read["lam"] * read["A"]).sqrt()) <= bound.square().sum((1, 2)).mean().sqrt()
+    return {key: value.item() for key, value in read.items()} | dict(width=n)
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_executed_growing_vocabulary_reads_its_score_value_covariance():
+    """vocab ~ width, T = width^2, scores Theta(1): the engine reads max(common part, sd(scores) P^1/2) with P^1/2 =
+    max(vocab^-1/2, d^-1/2) = width^-1/2. Executed exactly (`_designed_score_value_read`): m = (1 + d^-1/2) / 2d,
+    P = 1/d (collisions 1/(2d) plus cross-basis overlaps 1/(2d)), lambda's and P's slopes those of the derived scores
+    and overlap, m + lambda A inside claims.attention_score_scale_moment (4)'s bracket, so the linearised read is
+    width^-1/2 as derived; the coherent read (Theta(1)) fails the comparison. Both terms are width^-1/2 here, so the
+    common part's collision cap is not separated from the overlap term."""
+    g = attention_block(seq=N(2), vocab=N(1))
+    d = derive_for(g, ADAM)
+    (overlap,) = [value for name, value in across_overlaps(g) if name == "attn"]
+    reads = [_designed_score_value_read(ratio, g, d) for ratio in (1, 2)]
+    for r in reads:
+        assert r["m"] * 2 * r["width"] == pytest.approx(1 + r["width"] ** -.5, rel=1e-12)
+        assert r["P"] * r["width"] == pytest.approx(1, rel=1e-12)
+        mid = r["m"] + r["lam"] * r["A"]
+        assert (r["m"] + r["lam"] * r["P"]) / (1 + 2 * r["lam"]) <= mid <= r["m"] + r["lam"] * r["P"]
+    slope = lambda key: math.log(reads[1][key] / reads[0][key]) / math.log(2)  # noqa: E731
+    width = lambda m: float(m.get("width"))  # noqa: E731
+    assert slope("lam") == pytest.approx(2 * width(d.forward["scores"]), abs=1e-12)
+    assert slope("P") == pytest.approx(2 * width(overlap), abs=1e-12)
+    common = -.5               # half m's leading exponent: m d = (1 + d^-1/2) / 2, asserted above
+    executed = max(common, slope("lam") / 2 + slope("P") / 2)
+    assert width(d.forward["attn"] - d.forward["W_v"]) == pytest.approx(executed, abs=1e-12)
+    coherent = derive_for(g, ADAM, Assumptions(across_overlaps=()))
+    assert width(coherent.forward["attn"] - coherent.forward["W_v"]) != pytest.approx(executed, abs=1e-12)
 
 
 def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
@@ -337,9 +436,8 @@ def test_measure_attention_over_values_of_their_own_input(record_property):
 
 @pytest.mark.usefixtures("one_thread")
 def test_measure_attention_over_maps_of_one_normed_input(record_property):
-    """The executed read over the values is flat along seq at a fixed width (the score-value covariance, var(z) w^T (C o
-    C) w over the input's Gram C: Theta(1) over a fixed-size input), as the engine reads it (`Dependence.across`); the
-    scores shrink only along width. This records the finite-window measurement without an agreement gate."""
+    """Records the read over values of one normed fixed-size input along seq at a fixed width (the engine: flat, the
+    score-value covariance over a fixed-size Gram); not gated, the finite-window null is not derived."""
     _record_attention_measurement(record_property, "shared_values", _normed_attention_read(False))
 
 
@@ -379,8 +477,8 @@ def test_measure_attention_over_maps_of_one_normed_input_on_the_joint_ray(record
 @pytest.mark.usefixtures("one_thread")
 def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_its_falling_read(record_property):
     """q, k and v maps of one dense input with no norm between meet at the same positions too: the across read's
-    logits check still applies, the scores width^-1/2 where seq grows with width (measured -0.378 +- 0.029 against the
-    derived 0; values of their own, the control, -0.481 +- 0.025 against -1/2)."""
+    logits check still reports the scores width^-1/2 where seq grows with width. The slopes are recorded, not gated
+    (last measured -0.378 +- 0.029 against the derived 0; values of their own -0.481 +- 0.025 against -1/2)."""
     (shared_d, shared), (own_d, own) = _normed_joint_read(False, False), _normed_joint_read(True, False)
     (issue,) = shared_d.issues
     assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
@@ -490,7 +588,7 @@ def test_completed_scores_permuted_before_the_softmax_keep_the_coherent_upper_bo
     from tensor_engine.primitives.softmax import causal_softmax
     torch.manual_seed(105)
     model = GraphModel(permuted, d, parameterize(d, ADAM),
-                       Shape(dict(feats=2, d=16, heads=1, hd=16, hv=16, out=4), {}, {})).double()
+                       Shape(dict(feats=2, d=16, heads=1, hd=16, hv=16, out=4), AxisRatios(), {})).double()
     with torch.no_grad():
         _, recorded = model(None, record=True, inputs={"x": torch.randn(8, 8, 2, dtype=torch.float64)})
     scores, moved = recorded["scores"][0], recorded["permuted_scores"][0]
@@ -528,7 +626,7 @@ def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_cohe
     assert "read coherent" in issue
     torch.manual_seed(105)
     model = GraphModel(g, d, parameterize(d, ADAM),
-                       Shape(dict(vocab=64, d=32, hd=32, one=1), {}, {"stream": 1}),
+                       Shape(dict(vocab=64, d=32, hd=32, one=1), AxisRatios(), {"stream": 1}),
                        base_std={"a": .5}).double()
     with torch.no_grad():
         embed = model.params[model.key("embed", 0)]
@@ -575,7 +673,7 @@ def test_a_nonconstant_norm_gain_executes_a_rank_one_lookup_and_refuses_the_isot
     assert any(issue.startswith("attn:") and "read coherent" in issue for issue in d.issues)
     width = 16
     model = GraphModel(g, d, parameterize(d, ADAM),
-                       Shape(dict(vocab=width**3, d_model=width, heads=1, head_dim=width), {}, {})).double()
+                       Shape(dict(vocab=width**3, d_model=width, heads=1, head_dim=width), AxisRatios(), {})).double()
     tokens = torch.arange(width**2).unsqueeze(0)
     with torch.no_grad():
         gain = model.params[model.key("ln", 0)]
@@ -680,11 +778,9 @@ def _token_attention_read(output: str, own_values: bool, joint: bool):
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("output", OUTPUTS)
 def test_measure_attention_over_maps_of_one_token_input_along_seq(output, record_property):
-    """Along seq at a fixed width, past the crossover (1 / T below var(scores) / d_model), the read over values of the
-    queries' tokens is flat as derived, max(T^-1/2, sd(scores) P^1/2), P^1/2 = 1 over the fixed vocabulary (P36; at
-    vocab 4096 > d_model the measured P is d_model's, flat along seq either way; plain: measured -0.08 +- 0.004),
-    where values of tokens of their own shrink as the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02,
-    causal rows' log T). Both finite-window measurements are uncalibrated; neither is gated."""
+    """Records the reads along seq at a fixed width over values of the queries' tokens (the engine: flat, P^1/2 = 1
+    over the fixed vocabulary; last measured, plain, -0.08 +- 0.004) and of tokens of their own (the engine: T^-1/2;
+    last measured -0.38 +- 0.02). Not gated: the finite-window null is not derived."""
     shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
     _record_attention_measurement(record_property, "shared_values", shared)
     _record_attention_measurement(record_property, "own_values", own)
@@ -735,7 +831,6 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("joint", [False, True])
 def test_measure_attention_over_maps_of_repeating_token_input(joint, record_property):
-    """Few ids repeat across the keys, so the values' common part is Theta(1) (value_independence 0) and the read is
-    flat on both rays (measured -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray; held-out seeds
-    100..105). Uncalibrated finite-window measurement, without an agreement gate."""
+    """Records the read over 16 repeating ids at value_independence 0 (the engine: flat on both rays; last measured
+    -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray). Not gated: the finite-window null is not derived."""
     _record_attention_measurement(record_property, "repeating_values", _repeating_token_attention_read(joint))
