@@ -193,20 +193,30 @@ RMS_NORM_OUTPUT_LOWER = Claim(
     name="rms_norm_output_lower",
     used_by="ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale "
-               "when the input is above eps: for any input x with ms(x) > 0 and eps <= ms(x), and any gain with "
-               "lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= lo / 2 (from the exact "
-               "ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and "
-               "ms/(ms + eps) >= 1/2). Local side conditions: eps <= ms(x) (the input not at the eps level) and the "
-               "gain's entries bounded below (non-uniform gains: min g_i^2 >= c N^(2 gain)). Deterministic. "
-               "Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2. The scaling statement also "
-               "records the eps window for a fixed torch eps (1e-12) and an input of negative exponent x < 0: "
-               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)) (no current model has such an input)."),
+               "up to the factor min(1, ms/eps): for any input x with ms(x) > 0 and any gain with lo <= g_i^2 for "
+               "all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= (lo / 2) min(1, ms(x) / eps), and "
+               "ms(out) >= lo / 2 when eps <= ms(x) (from the exact ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) "
+               "ms/(ms + eps), `rms_norm_output_nonuniform`, and ms/(ms + eps) >= min(1, ms/eps) / 2). For a random "
+               "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
+               "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
+               "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
+               "two). Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2 under eps <= ms (the "
+               "stated `norm eps dominance`); without it a moment of exponent 0 with m bounded below and kappa "
+               "width-uniform gives a width constant, which the engine does not yet read. The scaling statement "
+               "records the eps window for a fixed eps and an input of negative exponent x < 0: eps <= c N^(2x) "
+               "holds exactly for N <= (c/eps)^(1/(-2x)) (`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
     lean_identity="""
-∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → eps ≤ Ops.meanSquare n x →
-  0 ≤ lo →
-  ((∀ i, lo ≤ g i ^ 2) → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x)) ∧
-  ∀ c : ℝ, c ^ 2 / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => c) x)
+(∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+    lo / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
+      (eps ≤ Ops.meanSquare n x → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ), 0 ≤ eps → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+    Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2) →
+    Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))) →
+    lo * (∫ ω, Ops.meanSquare n (X ω)) ^ 2
+      ≤ ((∫ ω, Ops.meanSquare n (X ω) ^ 2) + eps * ∫ ω, Ops.meanSquare n (X ω))
+        * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))
 """,
     lean_scaling="""
 ∀ (N γ ξ c eps : ℝ), 0 < N → 0 < c → 0 < eps → ξ < 0 →
@@ -247,10 +257,14 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
                "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading "
                "mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
-               "(n >= 2). In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
-               "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
+               "(n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). Over a random "
+               "input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
+               "1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the "
+               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. In TRAINING the radial share "
+               "is not controlled (a gradient aligned with x cancels): there the term is an upper bound only (the "
+               "assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
   0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
   (∀ j, MemLp (u j) 2) →
@@ -261,7 +275,10 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
             * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)) / n)
         * (s ^ 2 / (Ops.meanSquare n x + eps)) ∧
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n x + eps))
-      ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
+      ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)) ∧
+  """ + PROBABILITY + """ (n : ℕ) (eps : ℝ) (X : Ω → Fin n → ℝ), 0 < eps →
+    Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps)) →
+    1 ≤ ((∫ ω, Ops.meanSquare n (X ω)) + eps) * ∫ ω, 1 / (Ops.meanSquare n (X ω) + eps)
 """,
     lean_scaling="""
 ∀ (N β γ ξ : ℝ), 0 < N →

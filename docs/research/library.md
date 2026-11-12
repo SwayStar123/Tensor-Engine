@@ -89,7 +89,7 @@ internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). 
   invariance so onset predicts the first block's zeros;
 - routed changes (findings 2026-10-31). Open:
   - a flat (Muon) update has no derived coherent / own split: a member's is summed aligned (`unsplit routed
-    update`, an upper bound); a router's makes the weights' split unbounded (`unsplit router update`: −0.40 to
+    update`, an upper bound); a router's makes the weights' split unbounded (its coefficients not derived: −0.40 to
     −0.32 for −1/2 at 8-32 positions per step). Its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩;
   - a shared input's fluctuations correlate Θ(k / N) per pair (exponent max(top/2, top + (top − over)/2)); the
     engine reads top, an over-estimate where k grows while k / N shrinks. Needs the k / N correlation in the

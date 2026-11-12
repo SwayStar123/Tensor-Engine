@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                          EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Stated)
+                          EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Decided,
+                          Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -87,6 +88,7 @@ class Rule:
     one_minus_beta2: Mono | Envelope | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
@@ -244,6 +246,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = ()
+        decided = () if extra is None else extra.decided
         if decayed:
             # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter,
             # with no projection after it (a manifold or ball changes the recurrence)
@@ -253,10 +256,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if tangent and invariant is None:
                 from .rescaling import scale_invariant      # rescaling imports this module
                 invariant = scale_invariant(d.graph, optimizer)
-            decay = (DECAY_STEP_STATIONARITY,
-                     DECAY_EQUILIBRIUM_TANGENT if tangent and name in invariant else DECAY_EQUILIBRIUM)
+            if tangent and name in invariant:       # decided at this use: `decay_tangent_momentum` proves it
+                decided += (Decided(DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED,
+                                    "decay_tangent_momentum: a one-pole linear step on an exactly scale-invariant "
+                                    "weight"),)
+            decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)), decided=decided,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,

@@ -539,7 +539,8 @@ before they are relied on.
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
-  finite-size factors (2026-10-31).
+  finite-size factors (2026-10-31); such a router's coefficients are now reported not derived (2026-11-09), at
+  every reading (2026-11-11).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,
@@ -557,6 +558,15 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
+- [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
+- [A router under an unsplit (Muon) update is not derived, no longer stated](findings_log.md#2026-11-09--a-router-under-an-unsplit-muon-update-is-not-derived-no-longer-stated)
+- [A parameter zero only by a cancellation in one use and cut in another was stepped](findings_log.md#2026-11-09--a-parameter-zero-only-by-a-cancellation-in-one-use-and-cut-in-another-was-stepped)
+- [The multi-stream residual now checks its grown response near identity; a depth stack's push states it](findings_log.md#2026-11-09--the-multi-stream-residual-now-checks-its-grown-response-near-identity-a-depth-stacks-push-states-it)
+- [Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide](findings_log.md#2026-11-09--per-layer-buffers-were-read-as-a-clt-sum-over-depth-an-under-estimate-where-their-values-coincide)
+- [Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents](findings_log.md#2026-11-09--gemma-3s-sandwich-norms-run-eps-dominated-at-a-width-constant-moment-base-constants-not-exponents)
+- [Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention](findings_log.md#2026-11-09--three-bounds-the-assumption-triage-tightened-eps-above-the-noise-route-crossings-the-peak-convention)
+- [Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores](findings_log.md#2026-11-09--vanishing-z-dot-was-over-stated-spread-routing-is-decided-only-over-fixed-members-with-positive-unbiased-selected-scores)
 - [A refused desideratum reading a held divisor is met from a lower start](findings_log.md#2026-11-11--a-refused-desideratum-reading-a-held-divisor-is-met-from-a-lower-start)
 - [The held reads' fixed point is exact only on the axes after coupled rules](findings_log.md#2026-11-10--the-held-reads-fixed-point-is-exact-only-on-the-axes-after-coupled-rules)
 - [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)

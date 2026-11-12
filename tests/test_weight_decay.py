@@ -49,17 +49,23 @@ def test_update_reading_is_the_lr_wd_invariant(opt):
             assert r.weight_decay == -r.lr, r.param
 
 
+def _tangent(rule) -> bool:
+    """Whether ``rule`` records its decay coherence decided at its use (`decay_tangent_momentum`, `Rule.decided`)."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM_TANGENT, Decision
+    return (DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED) in {(o.name, o.outcome) for o in rule.decided}
+
+
 def test_derived_decay_states_its_equilibrium_assumption():
     """A rule carries the decay's step stationarity and one coherence statement exactly when it has a derived decay; a
-    sphere's radius replaces decay. On a graph with no norm (no op of degree 0 in a weight, so no weight is
-    scale-invariant) the coherence is the stated `DECAY_EQUILIBRIUM`."""
-    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY
+    sphere's radius replaces decay; the coherence is stated or decided at the use. On a graph with no norm (no op of
+    degree 0 in a weight, so no weight is scale-invariant) it is the stated `DECAY_EQUILIBRIUM`."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY
     for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
         _, rules = _rules(opt, deep_transformer(modern=True))
         decayed = [r for r in rules.values() if r.weight_decay is not None]
         assert decayed
         for r in rules.values():
-            coherence = (DECAY_EQUILIBRIUM in r.assumes) + (DECAY_EQUILIBRIUM_TANGENT in r.assumes)
+            coherence = (DECAY_EQUILIBRIUM in r.assumes) + _tangent(r)
             assert coherence == (r.weight_decay is not None) == (DECAY_STEP_STATIONARITY in r.assumes)
         graph = mlp(2)
         assert not any(op.kind == "norm" for op in graph.ops)
@@ -81,15 +87,15 @@ def _norm_without_eps(eps):
 def test_decay_coherence_is_proved_only_where_the_graph_and_step_decide_it(opt, eps, proved):
     """`decay_tangent_momentum` discharges the coherence where the loss is exactly invariant under scaling the weight
     alone (an eps-free norm of W_in x) and the step is a one-pole linear filter (SGD's heavy ball); an eps, a sign or
-    an Adam step leaves it stated: sign and Adam updates of a scale-invariant weight admit K_a = Theta(N)."""
-    from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                                           Rung)
+    an Adam step leaves it stated: sign and Adam updates of a scale-invariant weight admit K_a = Theta(N). Discharged,
+    it is a derived record on the rule (`Rule.decided`), not a statement."""
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, Rung
     rules = parameterize(derive_for(_norm_without_eps(eps), opt), opt)
-    assert DECAY_EQUILIBRIUM_TANGENT.rung is Rung.PROVED and DECAY_EQUILIBRIUM.rung is Rung.STATED
-    expected = DECAY_EQUILIBRIUM_TANGENT if proved else DECAY_EQUILIBRIUM
-    assert expected in rules["W_in"].assumes and DECAY_STEP_STATIONARITY in rules["W_in"].assumes
-    assert DECAY_EQUILIBRIUM in rules["W_out"].assumes        # the readout is not scale-invariant
-    assert DECAY_EQUILIBRIUM_TANGENT not in rules["W_out"].assumes
+    assert DECAY_EQUILIBRIUM.rung is Rung.STATED
+    assert _tangent(rules["W_in"]) is proved and (DECAY_EQUILIBRIUM in rules["W_in"].assumes) is not proved
+    assert DECAY_STEP_STATIONARITY in rules["W_in"].assumes
+    # the readout is not scale-invariant
+    assert DECAY_EQUILIBRIUM in rules["W_out"].assumes and not _tangent(rules["W_out"])
 
 
 @pytest.fixture
@@ -110,13 +116,13 @@ def negative_pole(monkeypatch):
 def test_decay_coherence_stays_stated_outside_the_theorem_step(probe, request):
     """A linear one-pole step the theorem does not cover keeps the stated `DECAY_EQUILIBRIUM` on a scale-invariant
     weight: an RMS(W)-scaled step (no constant eta) and a negative pole."""
-    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
     transform = (Relative(calculus.Identity(), normalised=False) if probe == "weight-relative"
                  else request.getfixturevalue("negative_pole"))
     opt = calculus.Chain(transform, "probe")
     assert transform.linear
     rules = parameterize(derive_for(_norm_without_eps(0.0), opt), opt)
-    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and DECAY_EQUILIBRIUM_TANGENT not in rules["W_in"].assumes
+    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and not _tangent(rules["W_in"])
 
 
 def test_tangent_momentum_counts_the_coherence_once():
@@ -602,7 +608,7 @@ def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():
     normalisation, readout w_1 / |w|, beta1 = 0, radius 1, a = 1/2, eta = sqrt 6, the shipped spectral-ball step
     alternates between w_pm = (-sqrt(2/3), +-1/sqrt 3) exactly (the raw proposal is 1.5 w_mp, clipped to w_mp), with
     K_a = (1 - a^2) R^2 / (eta^2 |g|^2) = 3/8, not the theorem's 1. So the certification is withheld under SpectralBall."""
-    from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
     from tensor_engine.calculus import Assignment, SpectralBall
     eta, a = math.sqrt(6.0), 0.5
     plus = torch.tensor([[-math.sqrt(2 / 3)], [1 / math.sqrt(3)]], dtype=torch.float64)
@@ -621,7 +627,7 @@ def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():
     assert (1 - a ** 2) * 1.0 / (eta ** 2 * float(grad.square().sum())) == pytest.approx(3 / 8)
     ball = Assignment([(lambda param, geometry: True, SGD, SpectralBall())], "spectral-ball probe")
     rules = parameterize(derive_for(_norm_without_eps(0.0), ball), ball)
-    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and DECAY_EQUILIBRIUM_TANGENT not in rules["W_in"].assumes
+    assert DECAY_EQUILIBRIUM in rules["W_in"].assumes and not _tangent(rules["W_in"])
 
 
 @pytest.mark.parametrize("size, burn, steps", [(2, 1, 1), (3, 2, 2), (4, 3, 3), (2, 0, 4), (3, 4, 2)])

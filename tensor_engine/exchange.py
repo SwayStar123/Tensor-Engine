@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Stated
+from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Decision, Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .parameterization import parameterize, refusal
 from .rescaling import moved_rule
-from .solve import Derivation, Exchange, derive_uncertified, exchange_orders, rescalings
+from .solve import Derivation, Exchange, decide, derive_uncertified, exchange_orders, rescalings
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
@@ -65,6 +65,8 @@ def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) ->
         if why is None:
             d.stated = tuple(dict.fromkeys((*[s for s in d.stated if s != exchange.stated],
                                            EXCHANGE_EXECUTION_ARITHMETIC)))
+            decide(d, exchange.stated, Decision.DERIVED, f"{', '.join(exchange.params)}: every order's point is the "
+                   "midpoint moved by an exact loss rescaling its steps are covariant with (`exchange.certify`)")
             d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params),
                                                     exchange.stated),)
         else:

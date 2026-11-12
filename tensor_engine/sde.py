@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, Choice, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -405,6 +405,7 @@ class ScheduleExponents:
     exposure: Exposure
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
     assumes: tuple[Stated, ...] = field(repr=False)
+    decided: tuple[Decided, ...] = field(default=(), repr=False)    # obligations decided at this use, under a guard
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
@@ -927,6 +928,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
+    decided: list[Decided] = []
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
@@ -946,10 +948,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = ((ADAM_CLOCK_BOUND.name,) if one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
-                  else ())
-        if not (equal_betas and damped):
-            assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
+        proved = one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
+        if proved and not equal_betas:     # decided at this use, under its guard
+            decided.append(Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas "
+                                   f"{betas[0]} < {betas[1]} and eps {eps} > 0"))
+        elif not (equal_betas and damped):
+            assumptions.append(MOVING_BETA_STEP_BOUND)
         if proved or (equal_betas and damped):
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
@@ -1006,7 +1011,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
                                  one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
-                                 step_diffusion=unknown, assumes=tuple(assumptions),
+                                 step_diffusion=unknown, assumes=tuple(assumptions), decided=tuple(decided),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
                                  corrector_status=scale.corrector_status,
@@ -1204,7 +1209,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              step_diffusion=step_diffusion,
-                             assumes=tuple(assumptions), response_source=response_source,
+                             assumes=tuple(assumptions), decided=tuple(decided), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"

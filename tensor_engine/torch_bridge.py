@@ -79,6 +79,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
+            declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
+            if declared is not None and declared != (base_weight_decay or 0.0):
+                raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
+                                 f"base_weight_decay {base_weight_decay}")
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no

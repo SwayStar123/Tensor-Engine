@@ -293,10 +293,10 @@ def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
     from tensor_engine.parameterization import coefficient_premises
     original = solve._held_stated
 
-    def noted(d):
+    def noted(graph, d):
         d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
                                                                         "injected"))
-        return original(d)
+        return original(graph, d)
 
     monkeypatch.setattr(solve, "_held_stated", noted)
     d = derive_for(shared_free(None), ADAM, init={"W_s": ONE})

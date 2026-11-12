@@ -300,3 +300,47 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it
+
+
+_DECIDED_ONLY = {"gradient-linear lr at the training gradient", "route crossing", "expert contrast",
+                 "crossed-fan inits held"}
+
+
+def test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions():
+    assert _DECIDED_ONLY <= fm.decided_only()
+    sites, _ = fm.stated_sites()
+    assert fm.decided_only() <= set(sites)
+    published = fm.flags(lambda area, claim: next(iter(fm.ENGINE)))
+    text = "\n".join(published)
+    stated_block = text.split("*(c) ")[1].split("*(d) ")[0]
+    decided_block = text.split("*(e) ")[1].split("`Stated(...)` calls whose name")[0]
+    for name in fm.decided_only():
+        assert f"- {name} — " in decided_block
+        assert f"- {name} — " not in stated_block
+    assert "*(e) Not an assumption" in text
+    assert not any(f"- {name} — " in decided_block for name in set(sites) - fm.decided_only())
+
+
+def test_a_name_stated_anywhere_is_never_decided_only():
+    import ast
+    source = '''
+ONLY = Stated("only decided", "s")
+LISTED = Stated("listed", "s")
+ALSO = Stated("also inline", "s")
+UNUSED = Stated("unused", "s")
+def rule(ds):
+    ds.append(Decided(ONLY.name, 1, "r"))
+    decide(ds, LISTED, 1, "r")
+    ds += [Decided(s.name, 1, "r") for s in (ALSO,)]
+    return (LISTED,)
+class P:
+    assumes = (Stated("also inline", "s"),)
+'''
+    tree = ast.parse(source)
+    sites = {}
+    visitor = fm._StatedCalls("m", {})
+    visitor.visit(tree)
+    for names, site, _, _ in visitor.calls:
+        for name in names:
+            sites.setdefault(name, {"sites": []})["sites"].append(site)
+    assert fm.decided_only_in([tree], sites) == {"only decided"}
