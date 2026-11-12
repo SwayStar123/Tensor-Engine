@@ -13,6 +13,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import pytest
+import numpy as np
 import torch
 import torch.nn.functional as F
 from scipy import stats
@@ -31,6 +32,8 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.provenance import init_coherence
+from tensor_engine import validate
+from tests.slope_checks import slope_check
 from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -1422,11 +1425,17 @@ def _gated_scores(gated: bool) -> Graph:
     return g
 
 
+# Allowance on the gated sum's executed slope (`validate.off`), stated: the power threshold and a mean of logs' Jensen
+# shift; the finite-size departure from slope 1 is the closed form's, not allowed for.
+GATED_SUM_SIZES = 0.03
+
+
 def test_scores_of_gated_operands_are_no_proved_clt_sum():
     """q . k = a_e c_e sum_n relu(b) relu(d): odd in a and c, but they are read alike along n and the gates have a mean,
     so the sum is coherent (Theta(n), not n^1/2). No source odd in the terms is read at distinct entries along n
     (`provenance.summed_verdict`), so derive refuses; read coherent, the output keeps its scale (exponent 0, the CLT
-    reading's n^-1/2 off). The control's q, k read their lookups' entries at distinct coordinates: a CLT sum."""
+    reading's n^-1/2 off (executed: `test_gated_scores_execute_as_a_coherent_sum`). The control's q, k read their
+    lookups' entries at distinct coordinates: a CLT sum."""
     g = _gated_scores(gated=True)
     [record] = [c for c in init_coherence(g) if c.op == "out"]
     assert (record.coherent, record.unproved) == (False, ("n",))
@@ -1437,3 +1446,47 @@ def test_scores_of_gated_operands_are_no_proved_clt_sum():
     control = _gated_scores(gated=False)
     assert [(c.coherent, c.unproved) for c in init_coherence(control) if c.op == "out"] == [(False, ())]
     assert derive_for(control, ADAM).forward["out"] == Mono.of(width=Fraction(-1, 2))
+
+
+@pytest.mark.slow
+def test_gated_scores_execute_as_a_coherent_sum():
+    """The gated q, k of `test_scores_of_gated_operands_are_no_proved_clt_sum`, executed on the recorded q, k (the
+    recurrence's output is not measured): the sum over n of q k per unit q, k RMS has exactly
+    E[(q . k)^2] / (E[q^2] E[k^2]) = n + n (n - 1) / pi^2 (E relu = (2 pi)^-1/2, E relu^2 = 1/2), slope near 1 on the
+    sizes run; that slope holds and the CLT reading's 1/2 fires."""
+    g = _gated_scores(gated=True)
+    coherent = derive_for(g, ADAM, Assumptions(init_coherent=(g.tensors["out"],)))
+    rendered, ratios, values = parameterize(coherent, ADAM), (1, 4, 16), []
+    for ratio in ratios:
+        values.append([])
+        for seed in range(32):
+            torch.manual_seed(seed)
+            model = GraphModel(g, coherent, rendered, Shape({"e": 1, "n": 32, "vocab": 256, "classes": 4},
+                                                            {"width": float(ratio)}, {}))
+            with torch.no_grad():
+                _, recorded = model(torch.randint(0, 256, (4, 16)), record=True)
+            q, k = (recorded[name][0].double() for name in ("AB", "CD"))
+            values[-1].append(((q * k).sum(-1).pow(2).mean() / (q.pow(2).mean() * k.pow(2).mean())).sqrt().item())
+    logs = np.log(np.array(ratios, dtype=float))
+    closed = 0.5 * np.log([n + n * (n - 1) / math.pi ** 2 for n in 32 * np.array(ratios, dtype=float)])
+    exact = float(np.polyfit(logs, closed, 1)[0])
+    sum_exact, sum_clt = (slope_check("forward", "q . k", slope, ratios, values) for slope in (exact, 0.5))
+    assert validate.off([sum_exact], GATED_SUM_SIZES) == [] and validate.fired([sum_clt], GATED_SUM_SIZES)
+
+
+@pytest.mark.parametrize("kind", ["delta_rule", "contract"])
+def test_slices_of_one_fused_source_are_read_apart_alike(kind):
+    """q = W[0], k = W[1] of one fused projection: they share W but never read one entry of it at one coordinate, so the
+    delta rule's scores and the contraction read W's two blocks apart (`provenance.apart`, inside
+    `provenance.summed_verdict`) and are one CLT sum, n^-1/2."""
+    g = Graph()
+    two, e, n = g.dim("two", base_size=2), g.dim("e", width=1), g.dim("n", width=1)
+    tokens = g.input("tokens", g.dim("vocab"))
+    fused = g.linear(tokens, (two, e, n), "W")
+    q, k = (g.slice(fused, (e, n), name, select={0: (Fraction(i, 2), Fraction(i + 1, 2))}) for i, name in enumerate("qk"))
+    out = (g.delta_rule(q, k, g.linear(tokens, (e, n), "V"), None, None, "out") if kind == "delta_rule"
+           else g.contract(q, k, n, "out", scale=Mono.of(width=-1)))
+    g.loss(g.linear(out, g.dim("classes"), "head"))
+    assert [(c.coherent, c.reason) for c in init_coherence(g) if c.op == "out"] == [
+        (False, "odd under W, W (own values), other entries of W, other entries of W (own values)")]
+    assert derive_for(g, ADAM).forward["out"] == Mono.of(width=Fraction(-1, 2))

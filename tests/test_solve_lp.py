@@ -1374,3 +1374,17 @@ def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
     floats[0][0][0] = -1.0
     tautology = ({}, F(0))
     assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1
+
+
+def test_sampled_envelope_finds_a_piece_binding_between_every_read_point():
+    """V(w) = max(-w1, w1 - 3 w0, -5/4 w0): the last piece binds only for w1 / w0 in (5/4, 7/4), a wedge holding no
+    ray of the grid (1, 2, 4) and none of their 1/8 steps (8/7 and 16/9 the nearest), so the read pieces' envelope
+    max(-w1, w1 - 3 w0) fits every point read. Checked at its own kink ray (2, 3), where V = -5/2 and it is -3, the
+    sampler reads towards it and returns the three pieces."""
+    pieces = [(Fraction(0), Fraction(-1)), (Fraction(-3), Fraction(1)), (Fraction(-5, 4), Fraction(0))]
+
+    def value(w):
+        return max(sum(p * x for p, x in zip(piece, w)) for piece in pieces)
+    envs = solve._sampled_envelopes(2, ["V"], lambda w: {"V": value(w)},
+                                    lambda v, w: value((1, 0)) * w[0] + value((0, 1)) * w[1])
+    assert envs == {"V": ("max", set(pieces))}

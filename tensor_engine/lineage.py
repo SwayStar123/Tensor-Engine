@@ -34,9 +34,9 @@ class Piece:
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
                                 # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
-    axes: tuple | None = None   # an own piece's tensor axis per frame axis (None: pinned to its one-entry image); the
-                                # tensor axes it names none of are copies (one entry read at all their coordinates);
-                                # None: frame axis k is tensor axis k
+    axes: tuple | None = None   # an own piece's tensor axis per frame axis, frame axis k is tensor axis k if absent
+                                # an entry None: that frame axis pinned to its one-entry image
+                                # a tensor axis named by no entry: a copy axis (one entry read at all its coordinates)
 
 
 def whole(dims) -> tuple:
@@ -58,9 +58,11 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, coupled=p.coupled
-                                    if p.coupled == "centred" else None) for p in pieces)
-            for name, pieces in lineage.items()}
+    return {name: frozenset(_spread(p, dims) for p in pieces) for name, pieces in lineage.items()}
+
+
+def _spread(p: Piece, dims) -> Piece:
+    return replace(p, region=whole(dims), own=False, axes=None, coupled=p.coupled if p.coupled == "centred" else None)
 
 
 def normed(lineage: dict, dims) -> dict:
@@ -98,15 +100,19 @@ def onto(lineage: dict, dims, out_dims) -> dict:
 
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
-    contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
-    entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is spread."""
+    contiguous block of its frame (partial or pinned on the leading frame axis only, the others laid out as ``before``)
+    reads each entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is
+    spread."""
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
-        if (p.own and p.axes is None and p.region == whole(before) and p.image[1:] == whole(before[1:])
-                and p.frame.dims[1:] == tuple(before[1:])):
+        read = _read(p)
+        start = 0 if read[:1] == (None,) else 1             # the leading frame axis pinned, or tensor axis 0
+        if (p.own and read[:1] in ((), (None,), (0,)) and read[1:] == tuple(range(start, len(before)))
+                and p.region == whole(before) and p.image[1:] == whole(before[start:])
+                and p.frame.dims[1:] == tuple(before[start:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
-            return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after))
-        return replace(p, region=whole(after), own=False)
+            return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after), axes=None)
+        return _spread(p, after)
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
@@ -142,7 +148,8 @@ def copied(lineage: dict, sources: tuple) -> dict:
         region = tuple(WHOLE if i is None else p.region[i] for i in sources)
         if not p.own:
             return replace(p, region=region)
-        return replace(p, region=region, axes=tuple(None if t is None else sources.index(t) for t in _read(p)))
+        return replace(p, region=region, axes=_axes(tuple(None if t is None else sources.index(t) for t in _read(p)),
+                                                    len(region)))
     return {name: frozenset(map(copy, pieces)) for name, pieces in lineage.items()}
 
 
@@ -154,7 +161,9 @@ def dropped(lineage: dict, axes) -> dict:
 
     def drop(p):
         region = tuple(r for k, r in enumerate(p.region) if k not in axes)
-        return replace(p, region=region, axes=tuple(map(renumber, _read(p)))) if p.own else replace(p, region=region)
+        if not p.own:
+            return replace(p, region=region)
+        return replace(p, region=region, axes=_axes(tuple(map(renumber, _read(p))), len(region)))
     return {name: frozenset(map(drop, pieces)) for name, pieces in lineage.items()}
 
 
@@ -224,6 +233,11 @@ def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
         j0, j1 = q.image[f]
         return max(lo, (j0 - offset) / slope) < min(hi, (j1 - offset) / slope)
     return _frame_axis(q, axis) != f or _line(q, axis) == (slope, offset)
+
+
+def _axes(read: tuple, rank: int) -> tuple | None:
+    """`Piece.axes` for an own piece reading frame axis k along tensor axis ``read[k]`` of ``rank``: None if identity."""
+    return None if read == tuple(range(rank)) else read
 
 
 def _read(p: Piece) -> tuple:

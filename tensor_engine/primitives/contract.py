@@ -167,10 +167,8 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
         coherent, reason, partial, unproved = provenance.summed_verdict(
-            "operands", a, b, tuple(range(len(op.output.dims), len(a.dims))), xs[0],
-            provenance.apart(a, b, xs[1], sweep.out), sweep.out)
+            "operands", a, b, tuple(range(len(op.output.dims), len(a.dims))), xs[0], xs[1], sweep.out)
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
                                                              reason, a is b, lineage=True, copied=partial,
                                                              unproved=unproved))

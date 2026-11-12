@@ -4,13 +4,14 @@ found on any graph; its exponents derive under a stated non-cancellation and eve
 rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
 that read one source only at distinct coordinates is a CLT sum."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize, provenance, validate
+from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
@@ -1690,3 +1691,161 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     with pytest.raises(NotImplementedError) as error:
         model.predicted_rms(4)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+
+
+# ----- copies and indices keep each entry's reading (`lineage.copied`, `lineage.dropped`, `Reshape._indexed`) ---------
+#
+# Removal (the guard, the argument, how each hypothesis is decided):
+# * `lineage.copied` (expand): output axis j reads input axis sources[j] or, new, is a copy axis. Exact: an expand's
+#   output entry is its input's entry at the linked coordinates (`Expand.axis_links`); a repeat into a larger axis is
+#   spread (not an affine one-to-one map).
+# * `lineage.dropped` via `Reshape._indexed` (a slice): guard: every input axis the output does not link
+#   (`Reshape.axis_links`) is kept at exactly one entry (`_kept`), of a fixed dim with a base size, and the linked axes
+#   are the others in order, of equal dims. Then each output entry reads the input entry at that index, so the frame
+#   axis read along the indexed one is pinned to its one-entry image. Anything else is spread, as before.
+
+def _frame(*dims):
+    return lineage.source("W", dims)
+
+
+def test_copies_keep_each_entry_s_reading():
+    copies = lineage.copied(_frame("d"), (None, 0))
+    [piece] = copies["W"]
+    assert piece.own and piece.axes == (1,) and piece.region == lineage.whole("cd")
+    assert lineage.repeated_along(copies, 0, None) == ["W"] and lineage.repeated_along(copies, 1, None) == []
+    assert lineage.copied(_frame("d"), (0,)) == _frame("d")           # no new axis: unchanged
+
+
+def test_an_index_pins_its_axis_and_keeps_the_others():
+    a, b = (lineage.dropped(lineage.sliced(_frame("three", "d"), {0: (Fraction(i, 3), Fraction(i + 1, 3))}), (0,))
+            for i in (0, 1))
+    [p], [q] = a["W"], b["W"]
+    assert p.own and p.axes == (None, 0) and p.region == lineage.whole("d")
+    assert p.image == ((Fraction(0), Fraction(1, 3)), lineage.WHOLE)
+    assert lineage.meet(p, p) and not lineage.meet(p, q)
+    assert lineage.repeated_along(lineage.merged([a, b]), 0, None) == []
+    [regrouped] = lineage.regrouped(a, ("d",), ("heads", "hd"))["W"]   # then viewed per head: one contiguous block
+    assert regrouped == lineage.Piece(lineage.Frame(("heads", "hd"), (Fraction(0), Fraction(1, 3))),
+                                      lineage.whole("hh"), lineage.whole("hh"), True, None)
+
+
+@pytest.mark.parametrize("dims, select, indexed", [
+    (("three", "d"), {0: (0, 1, 3)}, (0,)),          # one entry of a fixed axis
+    (("three", "d"), {0: (0, 2, 3)}, None),          # two entries: no index
+    (("wide", "three"), {0: (0, 1, 8)}, None),       # one entry at the base of a growing axis
+])
+def test_an_index_is_read_only_where_it_keeps_one_entry_of_a_fixed_axis(dims, select, indexed):
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.reshape import _kept
+    g = Graph()
+    sizes = {"three": g.dim("three", base_size=3), "d": g.dim("d", width=1), "wide": g.dim("wide", base_size=8, width=1)}
+    x = g.linear(g.input("tokens", g.dim("vocab")), tuple(sizes[d] for d in dims), "W")
+    (axis, (lo, hi, n)), = select.items()
+    kept_dims = tuple(sizes[d] for k, d in enumerate(dims) if k != axis)
+    out = (g.dim("two", base_size=2),) + kept_dims if hi - lo == 2 else kept_dims
+    op = g.slice(x, out, "s", select={axis: (Fraction(lo, n), Fraction(hi, n))}).producer
+    assert of(op)._indexed(op, _kept(op)) == indexed
+
+
+class _Indexed(nn.Module):
+    """Two operands of one packed projection of a token embedding, each one row of its (2, n) regrouping, indexed on a
+    leading physical axis (`Reshape._indexed`), multiplied and read out; ``mode`` steps just outside the guard."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.width, self.mode = width, mode
+        self.inp = nn.Embedding(VOCAB, width)
+        self.packed = nn.Linear(width, 2 * width, bias=False)
+        self.out = nn.Linear(2 if mode == "growing" else width, 3, bias=False)
+
+    def operands(self, x):
+        y, n = self.packed(self.inp(x)), self.width
+        if self.mode == "growing":                       # an index into the growing axis
+            v = y.view(*y.shape[:-1], n, 2).permute(2, 0, 1, 3)
+            return v[0], v[0]
+        rows = y.view(*y.shape[:-1], 2, n).permute(2, 0, 1, 3)
+        if self.mode == "permuted":                      # the feature axes permuted, then indexed
+            return y.view(*y.shape[:-1], 2, n).transpose(-1, -2).permute(3, 0, 1, 2)[0], rows[0]
+        if self.mode == "copied":                        # indexed, copied along a new axis, summed over the copies
+            q, k = (t.unsqueeze(-2).expand(*t.shape[:-1], n, n) for t in (rows[0], rows[1]))
+            return (q * k).sum(-2), rows[0] * rows[1]
+        return rows[0], rows[1 if self.mode == "apart" else 0]
+
+    def forward(self, x):
+        a, b = self.operands(x)
+        return self.out(a if self.mode == "copied" else a * b)
+
+
+def _indexed_excess(mode):
+    """The executed module's `excess` of its two operands over 64 inits, 4096 tokens each."""
+    from tests.product_excess import excess
+
+    def pair(seed):
+        torch.manual_seed(seed)
+        with torch.no_grad():
+            return _Indexed(64, mode).operands(torch.randint(0, VOCAB, (64, 64)))
+    return excess(pair, 64)
+
+
+def _traced_indexed(mode):
+    return trace(lambda width: _Indexed(width, mode), lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16),
+                 {"x": "BT"})
+
+
+def test_rows_indexed_apart_are_read_independent():
+    """The removal: rows 0 and 1 read packed.weight's two blocks, never one entry at one coordinate, so the product
+    reads no meeting. Executed, independent rows given the embedding row h share only its norm: exactly E[a^2 b^2] /
+    (E[a^2] E[b^2]) = E|h|^4 / E[|h|^2]^2 = 1 + 2/n (N(0, 1) entries), which goes to 1 as n grows."""
+    assert _found(_traced_indexed("apart")) == []
+    measured, band = _indexed_excess("apart")
+    assert abs(measured - (1 + 2 / 64)) < band, (measured, band)
+
+
+def test_one_row_indexed_twice_is_a_meeting():
+    """Just outside: the same row indexed twice reads one entry at one coordinate: stated; executed E[a^4] / E[a^2]^2,
+    near 3 (a sum of n terms), not the 1 + 2/n of independent rows."""
+    assert _found(_traced_indexed("same")) == [_correlated("mul", "mul", "a", "b", "packed.weight")]
+    measured, band = _indexed_excess("same")
+    assert measured - (1 + 2 / 64) > band, (measured, band)
+
+
+@pytest.mark.parametrize("mode, message", [
+    ("permuted", r"^transpose: permutation reorders feature axes; physical execution is unsupported"),
+    ("growing", r"^a: one entry of axis 0, whose extent scales with a scaling axis"),
+])
+def test_an_index_after_a_feature_permutation_or_into_a_growing_axis_is_refused(mode, message):
+    """Just outside: the index lands on a permuted feature axis or on one whose extent grows; both are refused (the
+    same row indexed twice there is the meeting above)."""
+    from tensor_engine.errors import FrontendError
+    with pytest.raises(FrontendError, match=message):
+        _traced_indexed(mode)
+
+
+def test_an_indexed_row_copied_and_summed_over_its_copies_is_coherent():
+    """Just outside: rows 0 and 1, each copied n times along a new axis and multiplied, summed over the copies: every
+    term is the same, the sum exactly n q k (executed), read coherent, its exponent mul's times n."""
+    traced = _traced_indexed("copied")
+    [summed] = [c for c in provenance.init_coherence(traced.graph) if c.op == "a"]
+    assert summed.coherent
+    d = derive_for(traced.graph, ADAM)
+    assert d.forward["a"] == d.forward["mul"] + Mono.of(width=1)
+    torch.manual_seed(0)
+    with torch.no_grad():
+        a, b = _Indexed(64, "copied").operands(torch.randint(0, VOCAB, (8, 8)))
+    torch.testing.assert_close(a, 64 * b)
+
+
+def test_a_row_indexed_then_viewed_per_head_keeps_its_rows():
+    """q = W[0], k = W[1] of a fused (3, d) projection, each then viewed as (heads, hd) and contracted per head: the
+    regrouped index keeps one contiguous block of W's rows (`lineage.regrouped`), so the scores are a CLT sum."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    three, d = g.dim("three", base_size=3), g.dim("d", width=1)
+    heads, hd = g.dim("heads", base_size=2), g.dim("hd", width=1)
+    fused = g.linear(g.input("tokens", g.dim("vocab")), (three, d), "W")
+    q, k = (g.reshape(g.slice(fused, (d,), name, select={0: (Fraction(i, 3), Fraction(i + 1, 3))}), (heads, hd),
+                      name + "_heads") for i, name in enumerate("qk"))
+    g.loss(g.linear(g.contract(q, k, hd, "scores", scale=Mono.of(width=-1)), g.dim("classes"), "head"))
+    assert [(c.coherent, c.unproved) for c in provenance.init_coherence(g) if c.op == "scores"] == [(False, ())]
+    assert derive_for(g, ADAM).forward["scores"] == Mono.of(width=Fraction(-1, 2))

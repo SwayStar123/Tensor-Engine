@@ -1080,7 +1080,7 @@ def test_two_softmax_reads_summed_directly_refuse():
     """Without the norms each projection's output is, given its read, Gaussian of variance |a_i|^2 / n, and both reads
     are one random average of the values (the softmax weights of one score tensor, Theta(1) at a fixed width): the
     projections share their reads' norm, so their sum's first-step constant refuses. Executed at the operating point
-    (width 8, 4 positions) E[y0^2 y1^2] / (E[y0^2] E[y1^2]) is 1.9, not 1 (it decays as the scores vanish with width)."""
+    (width 8, 4 positions), E[y0^2 y1^2] / (E[y0^2] E[y1^2]) exceeds 1 beyond its band."""
     from tests.product_excess import product_excess
     with pytest.raises(NotImplementedError, match=r"^summed: add reads W_out0 and W_out1 as independent at init, but "
                                                   r"both read 'W_k', 'W_q', 'W_v'"):
@@ -1266,16 +1266,21 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         _total([Stat(1.0, key_uses=dense), Stat(1.0)])
 
 
-@pytest.mark.slow
 def test_two_attends_sharing_weights_added_directly_refuse():
     """Without the norm W_out2's output is, given its read, Gaussian of variance |attended2|^2 / n, a random average of
     the dense values by the weights W_out's read also averages by (fixed-size scores: Theta(1) random weights), so the
-    two readouts are dependent and their sum's first-step constant refuses. Executed (4 positions, values at 16x and
-    64x base) E[y^2 y2^2] / (E[y^2] E[y2^2]) is 1.07 at both, not 1."""
-    from tests.product_excess import product_excess
+    two readouts are dependent and their sum's first-step constant refuses (executed:
+    `test_two_attends_sharing_weights_are_dependent_as_executed`)."""
     with pytest.raises(NotImplementedError, match=r"^sum: add reads W_out and W_out2 as independent at init, but both "
                                                   r"read 'W_k', 'W_q', 'emb'"):
         predict(_attends_sharing_weights(True, normalised=False), ADAM, ATTENDS_BASE, {}, 4, 4)
+
+
+@pytest.mark.slow
+def test_two_attends_sharing_weights_are_dependent_as_executed():
+    """The refused sum's readouts, executed (4 positions, values at 16x and 64x base): E[y^2 y2^2] / (E[y^2] E[y2^2])
+    exceeds 1 beyond its band at both sizes."""
+    from tests.product_excess import product_excess
     for ratio in (16, 64):
         excess, band = product_excess(_attends_sharing_weights(True, normalised=False), "W_out", "W_out2",
                                       Shape(ATTENDS_BASE, _ratios_of({"width": ratio}), {}), seeds=1024, positions=256,

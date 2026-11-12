@@ -578,10 +578,11 @@ def unwitnessed(operands, positions, pa: Mapping, pb: Mapping, out: InitProvenan
 def summed_verdict(subject: str, a: Tensor, b: Tensor, positions: tuple[int, ...], pa: Mapping, pb: Mapping,
                    out: InitProvenance) -> tuple[bool, str, tuple[str, ...], tuple[str, ...]]:
     """The init verdict on sum_x a_x b_x over the growing dims at ``positions`` of both operands (parities ``pa``,
-    ``pb``; ``pb`` renamed by `apart` where the caller reads it so): (coherent, reason, the copied dims beside a CLT rest,
-    the dims not proved a CLT sum). Along dims whose terms are copies (`copied_terms`) it is coherent; along the rest
+    ``pb``; sources they read at distinct entries flipped apart, `apart`): (coherent, reason, the copied dims beside a
+    CLT rest, the dims not proved a CLT sum). Along dims whose terms are copies (`copied_terms`) it is coherent; along the rest
     read by the parities, a CLT sum only where a source odd in its terms is read at distinct entries along every one of
     them (`unwitnessed`); a copied part beside a CLT rest, or an unwitnessed dim, has no reading (refused)."""
+    pb = apart(a, b, pb, out)
     copied = copied_terms((a, b), (positions, positions), out)
     rest = [j for j, position in enumerate(positions) if j not in copied and grows((a.dims[position],))]
     over = tuple(a.dims[positions[j]] for j in rest)

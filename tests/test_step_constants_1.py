@@ -44,6 +44,7 @@ from tests.step_constants_cases import (
     test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure,
     test_weights_read_by_two_attends_merge_the_values_key_covariances,
     test_two_attends_sharing_weights_added_directly_refuse,
+    test_two_attends_sharing_weights_are_dependent_as_executed,
     test_coherence_refuses_a_gradient_without_a_loss_kernel,
     test_a_sum_zero_gradient_on_a_constant_input_has_exactly_zero_variance,
     test_add_mixes_source_axis_spreads_at_the_source_extent,

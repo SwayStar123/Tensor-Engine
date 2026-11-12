@@ -4430,9 +4430,7 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
 
 
 PIECE_STEP = Fraction(1, 8)
-# the ray grids a coupled component's pieces are read on (`_rays` levels), each next one only where the pieces read so
-# far miss a solved point (a piece binding in a wedge no ray of the coarser grid lies strictly inside)
-PIECE_LEVELS = ((1, 2, 4), (2, 3, 4, 6, 8))
+PIECE_ROUNDS = 6        # rounds of `_sampled_envelopes` reading pieces nearer a cell ray its envelope misses
 PARAMETRIC_REGION_BUDGET = 256
 
 
@@ -4642,7 +4640,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     floated_inits = sorted({v.owner for pair in diagonals for v in order
                             if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
-    h = PIECE_STEP
     held_axes: set[str] = set()                      # the axes of components sampled with every init held
     # by variable, its maps per component: (axes, map, from a certified atlas, the checks made)
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, bool, str]]] = {}
@@ -4722,54 +4719,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
                     component_maps.setdefault(v, []).append((comp, rendered_maps[v], True, checks))
             continue
-        pieces = {v: set() for v in candidates}
-        samples, checked = {}, {}       # the rays' solves (pieces read there); their steps' (checked, not read)
-        # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
-        # mix pieces from both sides of a kink. V is homogeneous of degree 1 (the LP's bounds are
-        # linear in the rates), so pieces are linear and a true one satisfies piece . w = V(w).
-        component_failed = False
-        for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
-            if 0 in ray:
-                checked[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
-        for levels in PIECE_LEVELS:
-            for ray in _rays(len(comp), levels):
-                if ray in samples:
-                    continue
-                w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
-                base = samples[ray] = solve(w, hold)
-                steps = [(solve({**w, ax: w[ax] + h}, hold), solve({**w, ax: w[ax] - h}, hold)) for ax in comp]
-                if base is None or None in itertools.chain(*steps):
-                    component_failed = True
-                    break
-                for k, (fwd, bwd) in enumerate(steps):
-                    checked[ray[:k] + (ray[k] + h,) + ray[k + 1:]] = fwd
-                    checked[ray[:k] + (ray[k] - h,) + ray[k + 1:]] = bwd
-                for v in candidates:
-                    slope = []
-                    for fwd, bwd in steps:
-                        forward = (fwd[v] - base[v]) / h
-                        if (base[v] - bwd[v]) / h != forward:
-                            break                             # on a kink
-                        slope.append(forward)
-                    else:
-                        if sum(p * x for p, x in zip(slope, ray)) == base[v]:
-                            pieces[v].add(tuple(slope))
-            if component_failed or None in checked.values():
-                component_failed = True
-                break
-            points = {**checked, **samples}
-            envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in points.items()}) for v in candidates
-                    if any(s[v] != product(v, dict(zip(comp, ray))) for ray, s in points.items())}   # else exact
-            if None not in envs.values():
-                break
-        if component_failed:
-            discarded.append((frozenset(comp), hold))
-            unsolved = [why for along, why in failed.items() if along <= set(comp)]
-            unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): "
-                                                         f"{unsolved[0]}"))
-            continue
+        envs = _sampled_envelopes(len(comp), candidates, lambda ray: solve(dict(zip(comp, ray)), hold),
+                                  lambda v, ray: product(v, dict(zip(comp, ray))))
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
-        if unsolved:
+        if envs is None or unsolved:
             discarded.append((frozenset(comp), hold))
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): "
                                                          f"{unsolved[0]}"))
@@ -4946,6 +4899,102 @@ def _record_gradient_samples(certificate, labels, sample) -> None:
     for label in labels:
         certificate.sample_inputs[label] = dict(enumerate(certificate.point))
         certificate.samples[label] = sample(label, certificate.point)
+
+
+def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
+    """Each candidate's map over a component of ``k`` axes, from ``solve`` (an integer ray -> the solution, None: no
+    stable point) and ``product`` (variable, ray -> its per-axis product): the variables whose solution is the product
+    on every ray read are left out (exact); None where a ray has no solution. V is homogeneous of degree 1 (the LP's
+    bounds are linear in the rates), so pieces are linear: slopes are read where every axis grows (on a boundary ray a
+    one-sided difference can mix pieces from both sides of a kink) and kept where piece . w = V(w), and `_envelope`
+    takes V as their min (concave) or max (convex). A fitted envelope E of true pieces bounds V on one side everywhere;
+    on each of E's cells (polyhedral cones, E linear there) the concave / convex V is bounded on the other by its values
+    at the cell's extreme rays, so V = E wherever V = E at every cell ray (`_cell_rays`). Where it is not, pieces are read
+    at the midpoints towards the missed ray, for `PIECE_ROUNDS` rounds; a variable still missing one is None
+    (unidentified)."""
+    h, solved, pieces = PIECE_STEP, {}, {v: set() for v in candidates}
+
+    def at(ray):
+        if ray not in solved:
+            solved[ray] = solve(tuple(map(Fraction, ray)))
+        return solved[ray]
+
+    def read(ray) -> bool:
+        base = at(ray)
+        steps = [(solve(tuple(Fraction(x) + h * (i == j) for i, x in enumerate(ray))),
+                  solve(tuple(Fraction(x) - h * (i == j) for i, x in enumerate(ray)))) for j in range(k)]
+        if base is None or None in itertools.chain(*steps):
+            return False
+        for v in candidates:
+            slope = []
+            for fwd, bwd in steps:
+                forward = (fwd[v] - base[v]) / h
+                if (base[v] - bwd[v]) / h != forward:
+                    break                                 # on a kink
+                slope.append(forward)
+            else:
+                if sum(p * x for p, x in zip(slope, ray)) == base[v]:
+                    pieces[v].add(tuple(slope))
+        return True
+
+    boundary = [ray for ray in _rays(k, (0, 1, 2)) if 0 in ray]
+    sampled, pending = set(), _rays(k, (1, 2, 4))
+    for _ in range(PIECE_ROUNDS):
+        for ray in pending:
+            if ray not in sampled:
+                sampled.add(ray)
+                if not read(ray):
+                    return None
+        points = {ray: at(ray) for ray in [*sampled, *boundary]}
+        if None in points.values():
+            return None
+        envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in points.items()}) for v in candidates
+                if any(s[v] != product(v, ray) for ray, s in points.items())}
+        missed = {}
+        for v, env in envs.items():
+            for ray in _cell_rays(env[1], k) if env is not None else ():
+                if at(ray) is None:
+                    return None
+                if _envelope_at(env, ray) != solved[ray][v]:
+                    missed.setdefault(v, set()).add(ray)
+        if not missed:
+            return envs
+        pending = sorted({_ray_of(tuple(a + b for a, b in zip(ray, other)))
+                          for rays in missed.values() for ray in rays for other in [*sampled, *boundary, ray]})
+    return {v: None if v in missed else env for v, env in envs.items()}
+
+
+def _envelope_at(env: tuple[str, set], ray) -> Fraction:
+    kind, binding = env
+    return (max if kind == "max" else min)(sum(p * x for p, x in zip(piece, ray)) for piece in binding)
+
+
+def _cell_rays(binding: set, k: int) -> set[tuple[int, ...]]:
+    """The extreme rays of the cells of the envelope of ``binding`` (slope vectors) over the nonnegative orthant of k
+    axes: every nonnegative ray where k - 1 independent equalities hold among two pieces' values and zero axes (a
+    superset: a ray on no cell's boundary only adds a check)."""
+    planes = [tuple(a - b for a, b in zip(p, q)) for p, q in itertools.combinations(sorted(binding), 2)]
+    planes += [tuple(Fraction(i == j) for i in range(k)) for j in range(k)]
+    rays = set()
+    for rows in itertools.combinations(planes, k - 1):
+        normal = [(-1) ** j * _det([row[:j] + row[j + 1:] for row in rows]) for j in range(k)]
+        if any(normal) and (all(x >= 0 for x in normal) or all(x <= 0 for x in normal)):
+            rays.add(_ray_of(tuple(abs(x) for x in normal)))
+    return rays
+
+
+def _det(rows: list) -> Fraction:
+    if not rows:
+        return Fraction(1)
+    return sum((-1) ** j * rows[0][j] * _det([row[:j] + row[j + 1:] for row in rows[1:]]) for j in range(len(rows)))
+
+
+def _ray_of(w: tuple) -> tuple[int, ...]:
+    """A nonnegative rational direction as its coprime integer vector."""
+    scale = math.lcm(*(Fraction(x).denominator for x in w))
+    ints = [int(Fraction(x) * scale) for x in w]
+    g = reduce(gcd, ints)
+    return tuple(x // g for x in ints)
 
 
 def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
