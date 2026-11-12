@@ -3,7 +3,6 @@ averages 1/(m + eps) over chi^2_dof (`step_constants.chi2_mean`; E 1/m = dof/(do
 head_dim 8, findings 2026-11-12), over a normalised row m is fixed, else m is read at its mean (stated). A norm's signal
 has no radial part left for the norm before it (the projection applies once). Checked on the executed op and on the
 shipped first step, each against a mutant: the concentration step (m at its mean) and the projection applied twice."""
-import dataclasses
 import math
 from types import SimpleNamespace
 
@@ -38,7 +37,7 @@ def concentrated(monkeypatch):
 
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
-    monkeypatch.setattr(norm_module, "replace", lambda s, **kw: dataclasses.replace(s, **{**kw, "removed": None}))
+    monkeypatch.setattr(norm_module, "already_removed", lambda g, tensor, dims: frozenset())
 
 
 def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS):
@@ -84,6 +83,18 @@ def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
     assert chi2_mean(lambda m: 1 / (m + eps), 1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
 
 
+@pytest.mark.parametrize("dof", [3, 8, 64, 768, 4096, 1e5, 1e6, 1e9])
+@pytest.mark.parametrize("ms", [1e-12, 4e-4, 1.0, 1e3])
+def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
+    """Without eps E 1/m = dof / (dof - 2) / ms exactly; with eps, at dof >= 1e5, the second-order delta method
+    (1 + 2 ms^2 / (dof (ms + eps)^2)) / (ms + eps), whose next term is O(dof^-2)."""
+    assert chi2_mean(lambda m: 1 / m, ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
+    if dof >= 1e5:
+        for eps in (1e-6, 1e-5 * ms, ms):
+            expected = (1 + 2 * ms ** 2 / (dof * (ms + eps) ** 2)) / (ms + eps)
+            assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
+
+
 def test_an_infinite_inverse_moment_is_refused():
     """Two Gaussian entries without eps: m ~ chi^2_2 / 2 is exponential, E 1/m diverges."""
     with pytest.raises(FirstStepRefused, match="infinite under the chi"):
@@ -111,6 +122,22 @@ def measured_gains(g, optimizer):
                      for s in hashed_seeds(SEEDS, SEED_BLOCK)])
 
 
+def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic():
+    """Its output's statistic t = m / (m + eps) varies with m, so it carries no row law (a next norm reads it at its
+    mean); with a negligible eps it is fixed and the signal carries the removed radial part."""
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    stated, rows, removed = [], {}, {}
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append)
+    for eps in (1.0, 1e-6):
+        op = graph.norm(graph.input(f"x{eps}", d), f"n{eps}", gain=False, eps=eps).producer
+        rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)
+        rows[eps], removed[eps] = rule.row, rule.backward(Stat(1.0))[0].removed
+    assert rows == {1.0: None, 1e-6: frozenset({d})}
+    assert removed[1.0] is None and removed[1e-6] == ("x1e-06", frozenset({d}), frozenset({"radial"}))
+    assert stated == []
+
+
 def beyond(predicted, values, budget, comparisons):
     k = sampling_sds(SEEDS, comparisons)
     return abs(predicted / values.mean() - 1) > budget + k * values.std() / np.sqrt(SEEDS) / values.mean()
@@ -122,16 +149,24 @@ def predicted_gain(g, optimizer):
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_a_per_head_norm_raises_the_gain_of_the_map_before_it(optimizer, monkeypatch):
-    """W's first-step gain with the per-head norm, absolutely and over the gain without it, paired by seed (QK-norm's
-    sign flip, findings 2026-11-12); the concentration mutant predicts the gain 13-27% low."""
+    """W's first-step gain with the per-head norm, absolutely and over the gain without it, paired by seed: the norm
+    raises it (QK-norm's sign flip, findings 2026-11-12), measured beyond its sampling margin and predicted; the
+    concentration mutant predicts the ratio below 1 and the gain 13-27% low."""
     graphs = {norm: per_head(norm) for norm in (True, False)}
     measured = {norm: measured_gains(g, optimizer) for norm, g in graphs.items()}
     paired = measured[True] / measured[False]
-    gains = {norm: predicted_gain(g, optimizer) for norm, g in graphs.items()}
-    assert not beyond(gains[True], measured[True], GAIN_BUDGET, 2)
-    assert not beyond(gains[True] / gains[False], paired, RATIO_BUDGET, 2)
+    k = sampling_sds(SEEDS, 3)
+    assert paired.mean() - 1 > k * paired.std() / np.sqrt(SEEDS)
+
+    def checks():
+        gains = {norm: predicted_gain(g, optimizer) for norm, g in graphs.items()}
+        ratio = gains[True] / gains[False]
+        return ratio > 1, not beyond(ratio, paired, RATIO_BUDGET, 3), not beyond(gains[True], measured[True],
+                                                                               GAIN_BUDGET, 3)
+    assert checks() == (True, True, True)
     concentrated(monkeypatch)
-    assert beyond(predicted_gain(graphs[True], optimizer), measured[True], GAIN_BUDGET, 2)
+    raises, _, gain = checks()
+    assert not raises and not gain
 
 
 def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):

@@ -36,6 +36,20 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate)")
 
 
+# the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
+# m's relative spread, so a downstream norm's Jensen gap Var t / (E t)^2 stays below 1e-6 times m's squared relative
+# spread, and the radial part its backward leaves, (1 - t)^2 of it, below 1e-6
+FIXED_EPS = 1e-3
+
+
+def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
+    """The directions of each ``dims`` group of ``tensor``'s rows that the signal ``g`` has no part along: those a
+    normalisation reading ``tensor`` removed over groups inside these (orthogonal per group, so over their union)."""
+    if g.removed is None or g.removed[0] != tensor or not g.removed[1] <= dims:
+        return frozenset()
+    return g.removed[2]
+
+
 def _per_statistic(op, t, reduce):
     """``reduce(t, axes)`` (keepdim) over the entries of each statistic of ``t`` (shaped as the executed input, its
     group split (`Reduction.split`) unflattened), broadcast back to ``t``'s shape."""
@@ -442,6 +456,8 @@ class Norm(Primitive):
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
         gaussian = x.row == GAUSSIAN_ROWS
         fixed = kind == "rms" and grouped and isinstance(x.row, frozenset) and x.row <= dims
+        # its output's statistic t = m / (m + eps) per group, fixed while eps is negligible against ms (`FIXED_EPS`)
+        settled = grouped and eps <= FIXED_EPS * ms
         # At one statistic m the backward keeps (1 - t(2-t)/n) / (m + eps) of an uncorrelated gradient's mean square,
         # t = m/(m+eps) (claim `rms_norm_backward_lower_init`; LayerNorm also removes the constant direction:
         # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
@@ -458,14 +474,13 @@ class Norm(Primitive):
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
                 return (with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n)),)
-            # a signal from a normalisation of this output over the same groups has no radial (from LayerNorm, no
-            # constant) part left to remove (to O(eps / ms)): the projection applies once
-            done = g.removed[2] if g.removed is not None and g.removed[:2] == (op.output.name, dims) else frozenset()
+            done = already_removed(g, op.output.name, dims)
             radial = 0.0 if "radial" in done else 1.0
             centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
             kept = expected(lambda t: 1 - centre - radial * t * (2 - t) / n)
             directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
-            return (replace(scaled(g, abs(gain) * math.sqrt(kept)), removed=(op.inputs[0].name, dims, directions)),)
+            out = scaled(g, abs(gain) * math.sqrt(kept))
+            return (replace(out, removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
@@ -480,7 +495,7 @@ class Norm(Primitive):
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if grouped else None)
+                        row=dims if settled else None)
 
     def _profile_floor(self, op, g, kind, expected, n):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]

@@ -340,22 +340,30 @@ def gamma_root(k: float, rms: float, kurt: float) -> float:
 
 def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) -> float:
     """E h(m) for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries of mean square ``ms``) and h
-    varying on the scale of m + eps (as 1 / (m + eps)), by quadrature over log m, split at the density's peak and at
-    m = eps. Without eps, E 1/m is infinite for dof <= 2 (refused)."""
+    varying on the scale of m + eps (as 1 / (m + eps)). Quadrature over w = log(m / ms), whose density is proportional to
+    exp(k (w - e^w + 1)), k = dof / 2: normalised by its own quadrature, split at the peak (w = 0), at +-1 and +-5 of
+    its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
+    w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
+    dof <= 2 (refused)."""
     from scipy import integrate
-    shape, scale = dof / 2.0, 2.0 * ms / dof
-    if eps == 0 and shape <= 1.0:
+    k = dof / 2.0
+    if eps == 0 and k <= 1.0:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
-    log_norm, peak = math.lgamma(shape), math.log(shape)
+    width = 1.0 / math.sqrt(k)
+    left = 40.0 / (k - 1.0 if eps == 0 else k) + 40.0 * width
+    low = max(-left, math.log(1e-300))
+    high = math.log1p(40.0 / k + 40.0 * width)
+    cuts = {w for w in (-5 * width, -width, 0.0, width, 5 * width) if low < w < high}
+    if eps > 0 and low < math.log(eps / ms) < high:
+        cuts.add(math.log(eps / ms))
+    bounds = [low, *sorted(cuts), high]
 
-    def f(v):                            # the density of log(m / scale) times h
-        return h(scale * math.exp(v)) * math.exp(shape * v - math.exp(v) - log_norm)
-    # m below e^-700 scale or beyond 40 sd of the peak holds < e^-30 of the mean (dof > 2.1 without eps)
-    top = math.log(shape + 40.0 * (math.sqrt(shape) + 1.0))
-    cuts = sorted({peak, max(min(math.log(eps / scale), peak - 1.0), -700.0) if eps > 0 else peak - 1.0})
-    bounds = [-700.0, *cuts, top]
-    tol = 1e-13 * abs(h(ms))
-    return sum(integrate.quad(f, a, b, epsabs=tol, epsrel=1e-10, limit=200)[0] for a, b in zip(bounds, bounds[1:]))
+    def density(w):
+        return math.exp(k * (w - math.expm1(w)))
+
+    def integral(f):
+        return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+    return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
 
 
 @dataclass(frozen=True)
