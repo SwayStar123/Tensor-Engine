@@ -11,7 +11,7 @@ reading (n^-1/2, which applies to a reader past a frozen bottleneck). Against th
 decay at step 1 (h's change is built through f_down^T); the engine's rules agree on every forward row. Under Adam the
 limit's delta rows of f_down, f_up and the decay sit n^-1/2 below the engine's at steps 1–3: their init gradients are
 n^-1/2 below the trained ones that set ε, so the first steps are ε-damped and stay so (the LoRA class; SGD reports it
-as `peak_sized_step`). ε at the init-time order agrees on every row (`tests/test_delta_mixers_gate.py`, strict xfail).
+as `peak_sized_step`). ε at the init-time order agrees on every row (`tests/test_delta_mixers_gate.py`); stated (`eps-damped onset`).
 At finite width with small ε that trap measures only −0.08 / −0.13; the decay chain's measured −0.3 to −0.4 at widths
 16–64 (−0.15 at 64–256) is a finite-size miss of unidentified cause (`test_delta_mixers.py`).
 Gated DeltaNet's per-head gate is hidden-class and agrees with the limit.
