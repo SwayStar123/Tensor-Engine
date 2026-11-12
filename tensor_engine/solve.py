@@ -5168,8 +5168,10 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
     Then its read pieces bound it on one side and its cell rays' values on the other, so agreement at the cell rays
     makes the envelope exact; V is a coordinate of the solution each ray selects (disjunctive stability / desiderata,
     lexicographic components), which can break it. A miss (a cell ray off the envelope, or a sample no envelope fits)
-    reads pieces at the missed ray and at its midpoints to the cell rays sharing a cell with it (else the initial rays),
-    interior ones only, for `PIECE_ROUNDS` rounds; a variable still missing is None (unidentified)."""
+    reads pieces at the missed ray and at its midpoints to the cell rays sharing a cell with it (else to the closest
+    other ray read; a sample no envelope fits is one neither the pieces' min nor their max reproduces), interior ones not
+    yet read, at most as many as the initial rays per round, for at most `PIECE_ROUNDS` rounds and while each reads a
+    new piece for a missed variable; a variable still missing is None (unidentified)."""
     h, solved, pieces = PIECE_STEP, {}, {v: set() for v in candidates}
 
     def at(ray):
@@ -5200,11 +5202,14 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
     boundary = [ray for ray in _rays(k, (0, 1, 2)) if 0 in ray]
     sampled, pending, missed = set(), initial, {}
     for _ in range(PIECE_ROUNDS):
+        found = {v: len(pieces[v]) for v in missed}
         for ray in pending:
             if ray not in sampled:
                 sampled.add(ray)
                 if not read(ray):
                     return None
+        if missed and all(len(pieces[v]) == count for v, count in found.items()):
+            break                                         # a round that reads no new piece for what is missed: stop
         points = {ray: at(ray) for ray in [*sampled, *boundary]}
         if None in points.values():
             return None
@@ -5213,10 +5218,10 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
         missed, towards = {}, {}
         for v, env in envs.items():
             if env is None:                               # the samples no envelope of the pieces read reproduces
-                missed[v] = {ray for ray, s in points.items() for pick in (max, min)
-                             if pick((sum(p * x for p, x in zip(piece, ray)) for piece in pieces[v]),
-                                     default=None) != s[v]}
-                towards[v] = dict.fromkeys(missed[v], initial)
+                missed[v] = {ray for ray, s in points.items()
+                             if all(pick((sum(p * x for p, x in zip(piece, ray)) for piece in pieces[v]),
+                                         default=None) != s[v] for pick in (max, min))}
+                towards[v] = {r: [_closest(r, [t for t in points if t != r])] for r in missed[v]}
                 continue
             cells = _cell_rays(env[1], k)
             for ray in cells:
@@ -5229,8 +5234,16 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
             return envs
         pending = sorted({ray for v, rays in missed.items() for r in rays
                           for ray in (r, *(_ray_of(tuple(a + b for a, b in zip(r, t))) for t in towards[v][r]))
-                          if 0 not in ray})
+                          if 0 not in ray and ray not in sampled})[:len(initial)]
     return {v: None if v in missed else env for v, env in envs.items()}
+
+
+def _closest(ray, others):
+    """The ray of ``others`` at the smallest angle to ``ray``."""
+    def cosine(other):
+        dot = sum(Fraction(a) * b for a, b in zip(ray, other))
+        return dot * dot / (sum(Fraction(a) ** 2 for a in ray) * sum(Fraction(b) ** 2 for b in other))
+    return max(others, key=cosine)
 
 
 def _sharing_a_cell(env: tuple[str, set], ray, cells) -> list:
