@@ -18,9 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine.validate import t_isf, t_ppf
 
-from .coord import (BETA_GRID, DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _family, _fraction, _interval,
-                    certified_threshold, cone_generators, cross_section, exact_hotelling, n_row_tests, on_gpu,
-                    polar_support, recorded_polar, rows_pilot_seeds, slope_check, test_level, two_cone_distance)
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _family, _fraction, _interval,
+                    beta_grid, certified_threshold, check_family, cone_generators, cross_section, exact_hotelling,
+                    lack_of_fit_fails, n_row_tests, on_gpu, polar_support, recorded_polar, rows_pilot_seeds, slope_check, test_level,
+                    two_cone_distance)
 
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
 # `candidates`' shift of a functional past its certified support, relative to its terms' size: room for the gate's
@@ -188,7 +189,7 @@ def _candidates(key):
         w = [Fraction(float(x)) for x in edge]
         c = [sum(m * x for m, x in zip(row, w)) for row in gate]
         terms = sum(abs(float(x)) * (r / ratios[-1]) ** lead for x, r in zip(c, ratios))
-        shift = max(polar_support(c, fit, BUDGET * terms, math.inf), 0) + Fraction(POLAR_MARGIN * terms)
+        shift = max(polar_support(c, fit, BUDGET * terms, math.inf)[0], 0) + Fraction(POLAR_MARGIN * terms)
         found.append((w[0] - shift / gate[-1][0], *w[1:]))
     amplitude = (Fraction(1), *(Fraction(0) for _ in gate[0][1:]))
     inner_low, inner_high = _edge_slopes(fit, gate)
@@ -199,21 +200,22 @@ def _candidates(key):
 def _edge_slopes(fit, gate):
     """(l, h): exact slopes with [l, h] inside the cross-section of the cone of the two atoms whose numerical slopes
     are the extremes (`coord.family_atoms`, in Z = ``gate``ᵀ y): each atom's slope enclosed in interval arithmetic
-    (its β the grid's, never past the family's certified bound), l the low atom's upper end, h the high's lower."""
+    (its betas the grid's, never past the family's certified bounds), l the low atom's upper end, h the high's lower."""
+    check_family(fit)
     _, atoms = _family(fit)
-    keys = [(a, ratio, beta) for (a, ratio), (_, bound) in zip(fit["mix"]["atoms"], atoms)
-            for beta in (bound * BETA_GRID if bound else [0.0])]
+    keys = [(atom, point * np.array([bound for _, bound in factors], dtype=float))
+            for atom, factors in zip(fit["mix"]["atoms"], atoms) for point in beta_grid(len(factors))]
     slopes = cone_generators(fit, fit["map"])[1]
     rate = _interval(Fraction(fit["mix"]["rate"]))
     lead = _interval(Fraction(fit["mix"]["lead"]))
     logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
 
     def slope(key):
-        exponent, ratio, beta = key
-        beta = Fraction(beta) if ratio is None else min(
-            Fraction(beta), _fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))._mpi_[0]))
-        power = _interval(Fraction(exponent))
-        f = [iv.exp(lead * log + power * iv.log(1 + _interval(beta) * iv.exp(-rate * log))) for log in logs]
+        atom, betas = key
+        bounds = [min(Fraction(float(beta)), _fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))._mpi_[0]))
+                  for (_, ratio), beta in zip(atom, betas)]
+        f = [iv.exp(lead * log + sum((_interval(Fraction(exponent)) * iv.log(1 + _interval(beta) * iv.exp(-rate * log))
+                                      for (exponent, _), beta in zip(atom, bounds)), iv.mpf(0))) for log in logs]
         z = [sum((_interval(row[j]) * x for row, x in zip(gate, f)), iv.mpf(0)) for j in range(2)]
         return (z[1] / z[0])._mpi_
 
@@ -319,7 +321,9 @@ def decay_bound(fit, gamma):
         if min(inner) >= 0 or min(gaps) > 0:
             unpowered = bool(min(inner) >= 0)
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-                     "estimate": None if unpowered else min(gaps) ** 2}, None, None)
+                     "estimate": None if unpowered else min(gaps) ** 2,
+                     "unpowered_reason": _unpowered_reason("gaps", inner, "≥ 0") if unpowered else None},
+                    None, None)
         return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
     share = mix_share(sides, gamma)
 
@@ -336,7 +340,15 @@ def decay_bound(fit, gamma):
     gaps, functionals = chosen(power_sides, lowers[:2])
     unpowered = bool(min(lowers[2]) > 0)
     return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-             "estimate": None if unpowered else min(chosen(power_sides, deltas[:2])[0]) ** 2}, None, None)
+             "estimate": None if unpowered else min(chosen(power_sides, deltas[:2])[0]) ** 2,
+             "unpowered_reason": _unpowered_reason(f"lower bounds at the (1 − {gamma:.3g}) end", lowers[2], "> 0")
+             if unpowered else None}, None, None)
+
+
+def _unpowered_reason(what, values, sign):
+    """Why a mix's decay is undetectable: its inner normals' ``values`` (per seed) are all ``sign``."""
+    return (f"its decayed mean lies in an inner wedge of its null set K (inner normals' {what} {_listed(values)} per "
+            f"seed, all {sign}): the gate cannot detect the registered n^-{DECAY} decay, so the row is undetermined")
 
 
 def mix_share(sides, gamma):
@@ -437,7 +449,7 @@ def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"]}
+                "fails_in_pilot": not row["slope_holds"] or lack_of_fit_fails(fit)}
                for row, fit in fits]
     reasons += [(f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}", None)
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
@@ -453,6 +465,7 @@ def bounded_effects(rows, confidence=CONFIDENCE, conformance=False):
             continue
         decay = e["bound"]["decay"]
         e["decay_unpowered"], e["decay_distance"] = decay["unpowered"], decay["estimate"]
+        e["decay_unpowered_reason"] = decay.get("unpowered_reason")
         e["recorded"] = record(e["fit"], decay["functionals"]) if "functionals" in decay else {}
         if e["recorded"] and not recorded_polar({**e["fit"], **e["recorded"]}):
             reasons.append((f"{e['arm']} {e['quantity']} {e['tensor']}: its recorded functionals fail the gate's "
@@ -474,7 +487,8 @@ def seed_count(rows, level, confidence=CONFIDENCE, conformance=False):
     ``confidence`` bound on the count the truth needs (Gaussian seeds), by the union bound: the truth-fixed tests fail
     only through the binding one's region (γ), each mix's decay test, whose functionals the pilot chooses, through its
     own (γ each), and a ``conformance`` count through its own (γ). ``confidence`` None: the estimates plugged in. A
-    mix whose decayed region lies in K sets no decay power (``decay_unpowered``). The decay powers' critical values
+    mix whose decayed region lies in K sets no decay power (``decay_unpowered``; the gate fails its row as
+    undetermined, `coord.undetectable`). The decay powers' critical values
     are checked at the count (`check_critical`)."""
     effects, spreads, reasons = bounded_effects(rows, confidence, conformance)
     if reasons:
@@ -683,7 +697,7 @@ def main():
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}, bounded {b['theta']:.2f}): power {e['power']:.3f}, against "
               f"n^-{DECAY} "
-              + ("not powered (its decayed region lies in the null set)" if e["decay_unpowered"]
+              + (f"NOT POWERED ({e['decay_unpowered_reason']})" if e["decay_unpowered"]
                  else f"{e['decay_power']:.3f} (directional gaps {', '.join(f'{g:.3g}' for g in b['gaps'])} per "
                       "seed, bounded)" if "gaps" in b
                  else f"{e['decay_power']:.3f} (λ {e['decay_distance']:.3g} per seed, bounded {b['lambda']:.3g})")
