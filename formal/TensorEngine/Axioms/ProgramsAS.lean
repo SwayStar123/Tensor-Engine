@@ -24,5 +24,7 @@ namespace TensorEngine
 #print axioms netsor_mlp_step_executed_free_as_identity_holds
 #print axioms rank_stability_witness_identity_holds
 #print axioms block_master_rate_identity_holds
+#print axioms netsor_initial_vectors_identity_holds
+#print axioms netsor_initial_scalars_identity_holds
 
 end TensorEngine

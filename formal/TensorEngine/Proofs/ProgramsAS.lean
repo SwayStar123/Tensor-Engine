@@ -12,9 +12,12 @@
    coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
    `StableDefs` / `StableLip` / `StableCalc` / `Stable` (the Lipschitz-stable class, its calculus and estimates, the
    rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
-   corollaries), `WitnessDefs` / `Witness` (the strictness witnesses). -/
+   corollaries), `WitnessDefs` / `Witness` (the strictness witnesses), `Initial` (Gaussian initial vectors, via
+   `Programs/Initial/`), `ScalarDefs` / `Scalar` (width-dependent scalars, rank-free route). -/
 import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
 import TensorEngine.Proofs.ProgramsAS.Block
+import TensorEngine.Proofs.ProgramsAS.Initial
+import TensorEngine.Proofs.ProgramsAS.Scalar
 import TensorEngine.Proofs.ProgramsAS.StableCor
 import TensorEngine.Proofs.ProgramsAS.Witness
 
@@ -80,5 +83,11 @@ theorem rank_stability_witness_identity_holds : rank_stability_witness_identity 
   ⟨ProgramsAS.Witness.witness_strict, ProgramsAS.Witness.witness_rank_fails⟩
 
 theorem block_master_rate_identity_holds : block_master_rate_identity := ProgramsAS.block_master_rate
+
+theorem netsor_initial_vectors_identity_holds : netsor_initial_vectors_identity :=
+  ProgramsAS.netsor_initial_vectors
+
+theorem netsor_initial_scalars_identity_holds : netsor_initial_scalars_identity :=
+  ProgramsAS.netsor_initial_scalars
 
 end TensorEngine
