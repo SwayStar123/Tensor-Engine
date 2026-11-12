@@ -981,7 +981,7 @@ opposite-class pivots).
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5); Gaussian inputs N(μ, Σ): `netsor_initial_vectors` | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G5 |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5); Gaussian inputs by `netsor_initial_vectors`, but the composed N(μ, Σ) limit with input means is not yet stated (G1) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G1, G5 |
 | TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors by `netsor_initial_vectors` (rank hyp. on the encoding); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); JointPL / StableLipAt ⊂ parameter-controlled (G5); `assm:asRankStab` ⇒ Lean's rank hypotheses not formalised (G4) | — | PARTIAL: G1, G4, G5 |
 | TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
 | TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`), `netsor_bplike_inputs` (`IV.BPLikeV`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); as stated: input G-vars N(μ, Σ) with nonzero means, readouts zero-mean and independent of the other inputs, BP-like as a parity of the user's φ under negating readouts and transposed uses, limit Gaussian (μ, 0) + Bξ with `eqn:extendedMuSigma`'s covariance (`netsor_bplike_inputs`); witnesses outside FwdThenBwd, one in TP2's literal reading (`netsor_bplike_witness`); weaker: PL vs polynomially bounded (G5); the parity must hold as an identity on all of ℝ^(d+k), not only on reachable G-var values (TP2's semantic reading; rewrite φ first) | 9a#2 typo; 9a#21: `defn:BPlike` is wrong as written: condition 1 rejects its own backprop remark; condition 2 is ambiguous, and read at the G-var level admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0) | PARTIAL: G2, G5 |
@@ -998,8 +998,8 @@ opposite-class pivots).
 ### Gaps, in dependency order
 
 **L** = Lean engineering on existing machinery; **H** = hard: a gpt-6-pro prompt in the PR that opens it.
-- **G1 (L)** Done: Gaussian initial vectors, rows iid N(μ, S), S ⪰ 0 (`netsor_initial_vectors`: exact encoding by
-  fresh matrices on the input 1, law at every n, Z^v = μ + √S ξ_(<d) ⊥ Ẑ, rate ideals and a.s.; rank hypothesis on
+- **G1 (L) partly done.** Done: Gaussian initial vectors, rows iid N(μ, S), S ⪰ 0 (`netsor_initial_vectors`: exact encoding by
+  fresh matrices on the input 1, law at every n, the limit reads ξ_(<d) only through v = μ + √S ξ_(<d), rate ideals and a.s.; rank hypothesis on
   the encoding, not IV-native); deterministic scalars c n → c₀ on the `StableLipAt` route (`netsor_initial_scalars`,
   witness c_i·g). Open: initial vectors on the `StableLipAt` route and with scalars together; scalars under
   `RankStableG/I` (row-map parameters extended by the scalars); random scalars; external Θ; continuous
