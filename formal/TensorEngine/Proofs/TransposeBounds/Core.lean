@@ -2,7 +2,6 @@
    sandwich, the unordered bounds, and the radial-share bounds of a norm's output gradient. In the width limit the
    space is L² of the limit row map's Gaussians; these are the algebraic steps once the limit row map has supplied
    the orthogonality hypotheses. -/
-import Mathlib.Analysis.InnerProductSpace.Orthonormal
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 

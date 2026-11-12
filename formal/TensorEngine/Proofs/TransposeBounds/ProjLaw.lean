@@ -1,7 +1,6 @@
 /- P51 §2.2 (Lemma 3 input): for an orthogonal projection `P` of rank `D` and a unit vector `c`, the column
    `P (E c)` of a standard Gaussian table `E` has squared norm distributed as χ²_D. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
-import Mathlib.Analysis.Matrix.Spectrum
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Limits.Defs
 
