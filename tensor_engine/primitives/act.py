@@ -9,8 +9,8 @@ from fractions import Fraction
 import numpy as np
 
 from .. import claims, provenance, rulelang, rules
-from ..along import INDEPENDENT, UNDERIVED_ENERGY, Along, Energy
-from ..activations import ACTIVATIONS, function, key, member, numpy_functions
+from ..along import INDEPENDENT, Along
+from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
 from ..errors import DerivationError
@@ -409,21 +409,9 @@ class Act(Primitive):
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        root = math.sqrt(act_moment(fn, 2, r))
-        mean = act_moment(fn, 1, r) / root
-        numpy = function(numpy_functions(), fn, lambda a: a.numpy)
-
-        def law(normal):
-            return numpy(r * normal) / root
-        # f(S v) = |S| f(+-v) for a homogeneous f: of a symmetric (zero-mean) input the energy's law is kept; otherwise
-        # it is not derived where the input's varies
-        energy = xs[0].energy
-        symmetric = xs[0].along is not None and xs[0].along.mean == 0.0
-        if not (energy.derived and energy.samples is None) and not (activation.scale == "homogeneous" and symmetric):
-            energy = UNDERIVED_ENERGY
+        mean = act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean, law),
-                        energy=Energy(energy.samples, derived=energy.derived))
+                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
@@ -445,13 +433,13 @@ def _input_correlation(along):
     return along.cov
 
 
-def _forward_along(along, correlation, h, mean, law):
-    """The output's along: independent entries stay independent (their mean and law the activation's of a zero-mean
-    Gaussian input, not derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+def _forward_along(along, correlation, h, mean):
+    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
+    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean, law=law)
+        return Along() if along.mean else Along(mean)
     if correlation is _UNDERIVED:
         return None
     second = h(correlation)

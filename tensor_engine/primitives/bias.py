@@ -238,7 +238,7 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import CONCENTRATED, Along, summand_cosines, summed_energy
+        from ..along import Along, summand_cosines
         from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis, summand_gradient
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
@@ -252,7 +252,6 @@ class Bias(Primitive):
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            energy=xs[0].energy,
                             structured=True, along=xs[0].along)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
@@ -262,8 +261,7 @@ class Bias(Primitive):
         cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
         return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
-                        structured=True, along=_random_bias_along(op, xs[0], std, ctx),
-                        energy=summed_energy([(xs[0].energy, xs[0].along, xs[0].rms), (CONCENTRATED, Along(0.0), std)]))
+                        structured=True, along=_random_bias_along(op, xs[0], std, ctx))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

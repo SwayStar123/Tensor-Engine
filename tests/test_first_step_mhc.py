@@ -19,7 +19,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
-from tensor_engine.along import INDEPENDENT, Along
+from tensor_engine.along import Along
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -130,6 +130,19 @@ def _nested_sum(shift):
     return g
 
 
+def _zero_mean_read(gate_fn=None):
+    """Copies read by zero-mean gates (a linear of their norm, bare or through tanh), normalised: the read's per-use
+    mean square is S^2 |v|^2 with S the gates' sum, whose density at 0 makes E[1 / S^2] infinite; the norm reads it at
+    its mean (stated)."""
+    g = Graph()
+    vocab, d, n, x = _copies(g)
+    gate = g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre")
+    if gate_fn is not None:
+        gate = g.act(gate, gate_fn, name="A")
+    g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln", gain=False), vocab, "head"))
+    return g
+
+
 def _mixed_biased_written():
     """Copied streams mixed by a Sinkhorn, a bias of nonzero init, a gated write added, normalised over the streams and
     features: the bias over every stream entry keeps the along; each summand takes its share of the orthogonality."""
@@ -162,6 +175,8 @@ CASES = {
     "written_per_stream": (lambda: _written(False), BASE, {}),
     "written_tanh": (lambda: _written(True, "tanh"), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
+    "lin_read": (lambda: _zero_mean_read(), BASE, {}),
+    "tanh_read": (lambda: _zero_mean_read("tanh"), BASE, {}),
     "gelu_read": (lambda: _read_through("gelu"), BASE, {}),
     "nested_sum": (lambda: _nested_sum(0.0), BASE, {}),
     "nested_sum_negative": (lambda: _nested_sum(-1.0), BASE, {}),
@@ -328,15 +343,18 @@ def _predicted_read(graph):
 
 def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     """Predicted against executed read RMS (width 4x, 8 seeds; budget 5%: the gate's Gaussian pre-activation at
-    finite width). Mutants: an offset whose output reads as zero-mean misses; a gain that derives no along is
+    finite width). Mutants: an offset whose output's mean is read at half misses; a gain that derives no along is
     refused."""
     graph = _gated_read()
     measured = _read_rms(graph)
     assert _predicted_read(graph) == pytest.approx(measured, rel=0.05)
     offset = type(PRIMITIVES["offset"])
     rule = offset.first_step
-    monkeypatch.setattr(offset, "first_step", lambda self, op, xs, y, sc: dataclasses.replace(
-        rule(self, op, xs, y, sc), along=INDEPENDENT))
+
+    def halved(self, op, xs, y, sc):
+        out = rule(self, op, xs, y, sc)
+        return dataclasses.replace(out, along=dataclasses.replace(out.along, mean=out.along.mean / 2))
+    monkeypatch.setattr(offset, "first_step", halved)
     assert _predicted_read(graph) != pytest.approx(measured, rel=0.05)
     monkeypatch.undo()
     gain = type(PRIMITIVES["gain"])
@@ -450,7 +468,6 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
 @pytest.mark.parametrize(("case", "name"), [("shifted_read", "sgd"), ("shifted_read", "adam"),
                                             ("shifted_read_negative", "adam"), ("shifted_read_tanh", "adam"),
                                             ("written_whole", "sgd"), ("written_whole", "adam"),
-                                            ("written_tanh", "sgd"), ("written_tanh", "adam"),
                                             ("relu_read", "sgd"), ("relu_read", "adam"),
                                             ("mixed_biased_written", "sgd"), ("mixed_biased_written", "adam")])
 def test_summands_and_factors_carry_a_normalisation_orthogonality(case, name):
@@ -484,12 +501,27 @@ def test_a_per_stream_normalisation_of_written_gates_is_refused():
 
 
 @pytest.mark.parametrize(("case", "match"), [
+    ("lin_read", "mix.*zero-mean weights"),
+    ("tanh_read", "mix.*zero-mean weights"),
     ("gelu_read", "mix.*orthogonality to the weighted sum"),
     ("nested_sum", "mix.*orthogonality to the weighted sum"),
     ("nested_sum_negative", "mix.*orthogonality to the weighted sum")])
 def test_a_share_not_derived_is_refused_where_read(case, match):
     """An activation that is not positively homogeneous (gelu), and a second split of a share whose first had a cross
-    term of means (the lost direction is not the summand's): the share is not derived, and the read refuses."""
+    term of means (the lost direction is not the summand's): the share is not derived, and the read refuses; zero-mean
+    gates (bare or tanh): their sum has density at 0, where the norm's eps keeps a radial part (measured: the tanh
+    read's gate gains 1.6e-3 under Adam where the share at the mean statistic predicts 0)."""
     for name in ("sgd", "adam"):
         with pytest.raises(UnsupportedFirstStepError, match=match):
             _predict(case, name)
+
+
+GATED_STATISTIC = ("the normalisation reads its statistic at its mean (NORM_STATISTIC_AT_MEAN): at a fixed count of "
+                   "gates its expected inverse is about twice that (docs/findings_log.md, 2026-11-12, mHC first steps)")
+
+
+@pytest.mark.xfail(strict=True, reason=GATED_STATISTIC)
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_a_statistic_varying_with_few_gates_is_read_at_its_mean(name):
+    """Pins the stated gap: tanh gates times a branch over four streams, normalised over streams and features."""
+    assert _misses("written_tanh", name, _predict("written_tanh", name)) == []

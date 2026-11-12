@@ -67,26 +67,10 @@ def _streamed(op, xs) -> bool:
             and (x.cov is not None or bool(op.attrs["targets"])))
 
 
-def _read_energy(op, w, x, over: int, targets: int, x2, exact_sums: bool):
-    """The per-use mean square of sum_o w_ot x_o (`along.Energy`) where its law is derived: of values that are copies
-    (one concentrated vector v) it is mean_t (sum_o w_ot)^2 |v|^2 per use; one source: the weights copied along v; a
-    read of independent weights: S^2 |v|^2 with S their sum; weights summing to one exactly: concentrated."""
-    from ..along import CONCENTRATED, UNDERIVED_ENERGY, copied_energy, product_energy, read_energy
-    if over == 1:
-        return product_energy(copied_energy(w, targets, op.output.name), x.energy)
-    copies = x.energy.derived and x.energy.samples is None and np.allclose(x2, 1.0, rtol=0.0, atol=1e-12)
-    if not copies:
-        return UNDERIVED_ENERGY
-    if targets > 1:
-        return CONCENTRATED if exact_sums else UNDERIVED_ENERGY
-    return read_energy(w, over, op.output.name)
-
-
-def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float, exact_sums: bool = False):
+def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name; ``exact_sums``: the weights' sums over the
-    sources are exactly one (`Primitive.fixed_sums`)."""
+    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
     from ..along import Along, fluctuation, of_second
     from ..step_constants import Stat, product_stat, scaled
     from ..use_kernels import Uses
@@ -110,8 +94,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float,
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
-               along=replace(along, mean=math.copysign(along.mean, scale)),
-               energy=_read_energy(op, w, x, over, targets, x2, exact_sums))
+               along=replace(along, mean=math.copysign(along.mean, scale)))
 
     def backward(g):
         if g.along is None:
@@ -134,6 +117,10 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float,
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
                                             "normalisation's, through summands of underived means or per group) is "
                                             "not derived")
+        if g.radial < 1.0 and mw == 0.0:
+            raise UnsupportedFirstStepError(op.kind, op, "a normalised read by zero-mean weights: their sum has density "
+                                            "at 0, where the normalisation's eps keeps a radial part its statistic's "
+                                            "mean does not show")
         a = 1.0 - math.sqrt(g.radial)
         main = np.einsum("ts,op->otps", cg, x2)
         projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)
@@ -465,11 +452,10 @@ class Mix(Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            exact = producer is not None and op.attrs["over"][0].name in of(producer).fixed_sums(producer)
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
-                                         ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op), exact)
+                                         ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, energy=out.energy)
+                            structured=True, along=out.along)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs

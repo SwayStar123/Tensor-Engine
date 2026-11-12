@@ -7,8 +7,6 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-import numpy as np
-
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
@@ -36,9 +34,9 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. "
     "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), "
     "its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); "
-    "nor of a per-use mean square varying with gates of a derived law (`along.Energy`, read by quadrature): where it "
-    "varies by a law not derived (a read of streams whose coefficients vary per use, a mixing without exact column "
-    "sums) the gap is not bounded here")
+    "where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not "
+    "O(1/n): about 2x for tanh-gated writes over four streams, and unbounded for a sum of zero-mean gates (density at "
+    "0)")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -99,11 +97,6 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-NORM_ENERGY_QUADRATURE = Stated(
-    "normalised energy by quadrature",
-    "where the input's per-use mean square varies over uses with fixed-count gates of a derived law (`along.Energy`), "
-    "the backward reads E[1 / |y|^2] on a fixed scrambled-Sobol draw of the gates (`along.DRAWS`, seeded by the op), "
-    "its error not bounded here; the gradient is independent of the statistic (gradient independence)")
 
 
 class Norm(Primitive):
@@ -439,7 +432,7 @@ class Norm(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import CONCENTRATED, Along, fixed_dims
+        from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
         refuse_unknown_gain(op)
@@ -489,28 +482,13 @@ class Norm(Primitive):
         # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
         # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
 
-        # its law per use: over the gates its per-use mean square varies with, where derived (`along.Energy`: m = ms
-        # times the draw's energy, concentrated over the rows), else chi^2_dof over Gaussian rows
-        samples = x.energy.samples if x.energy.derived else None
-
         def expected(f):
-            if samples is not None:
-                m = ms * samples
-                return float(np.mean(f(m / (m + eps)) / (m + eps)))
             if gaussian:
                 return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
             return f(r) / (ms + eps)
-        # a gradient divided by sqrt(m) per use: its mean absolute value and kurtosis as a scale mixture over the draw
-        root, fourth = 1.0, 1.0
-        if samples is not None:
-            inverse = float(np.mean(1.0 / samples))
-            root = float(np.mean(samples ** -0.5)) / math.sqrt(inverse)
-            fourth = float(np.mean(samples ** -2.0)) / inverse ** 2
 
         def backward(g):
-            if samples is not None:
-                sc.state(NORM_ENERGY_QUADRATURE)
-            elif not (gaussian or fixed):
+            if not (gaussian or fixed):
                 sc.state(NORM_STATISTIC_AT_MEAN)
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
@@ -525,9 +503,9 @@ class Norm(Primitive):
                               removed=(op.inputs[0].name, dims, directions) if settled else None)
             # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
             # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
-            # represent. A statistic varying with gates divides the gradient by a per-use scale: a scale mixture
+            # represent
             radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
-            return (replace(out, radial=radial, abs_mean=out.abs * root, kurt=out.kurt * fourth),)
+            return (replace(out, radial=radial),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
@@ -542,7 +520,7 @@ class Norm(Primitive):
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along, energy=CONCENTRATED)
+                        row=dims if settled else None, structured=True, along=along)
 
     def _profile_floor(self, op, g, kind, expected, n):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]

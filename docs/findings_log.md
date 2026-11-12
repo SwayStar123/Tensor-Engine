@@ -12,10 +12,14 @@ oblique); a positively homogeneous activation (relu, leaky relu, abs: (g o f'(x)
 by its squared cosine with the sum including the means' cross term; a sum over copies along growing axes, which loses
 its projection on the copied direction. It is not derived, and refused where a read uses it, for: another activation; a
 second split of a share whose first split had a cross term (the lost direction is not the summand's); a normalisation
-over some fixed axes only (orthogonal per group); a broadcast factor. A normalisation reads E[1 / |y|^2]: by quadrature
-on a fixed Sobol draw of the gates where the per-use mean square varies with gates of a derived law (`along.Energy`:
-gates copied along features, a read of copies by independent gates, sums, products, a shift); stated, not bounded,
-where that law is not derived (a read of streams whose coefficients vary per use, a mixing without exact column sums).
+over some fixed axes only (orthogonal per group); a broadcast factor; a read by zero-mean gates (their sum has density
+at 0, where the norm's eps keeps a radial part: the tanh read's gate gains 1.6e-3 under Adam where the share predicts
+0). A normalisation reads its statistic m by its row law (`Stat.row`: chi^2 over Gaussian rows, exact over a fixed
+statistic), else at its mean (stated, `NORM_STATISTIC_AT_MEAN`); where m varies per use with a fixed count of gates
+(copies read or written by them, mixed streams) that reading's Jensen gap is not O(1/n): about 2x for tanh-gated writes
+over four streams (pinned by strict xfails), unbounded for a sum of zero-mean gates. A quadrature of E[1 / m] over the
+gates' law was tried and removed: the backward's factors downstream carry the same per-use draw (the read's S), so the
+mean of 1 / m read independently of them was off by up to ~10^4 where S has density at 0.
 Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian
 law (init logit RMS ≈ 0.95 in `multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry).
 
@@ -26,14 +30,12 @@ Measured / predicted (24 seeds):
 - `multi_stream(blocks=4)`: Adam 0.81–1.19; SGD 0.62–1.39, later blocks' gates low (`S_res1` 0.62, `S_head_pre`
   0.64, `W_res1` 0.66, `W_head_pre` 0.67; 11 of 37 groups below 0.85).
 - independent (not copied) streams: SGD 0.62–1.41 (`W_post0` 1.41).
-- gates times a branch, normalised over streams and features: sigmoid gates 0.92 SGD, 0.97 Adam; tanh gates (whose
-  expected inverse statistic is about twice its mean's, ×1.8 before the quadrature) 0.77 SGD, 0.93 Adam.
-- streams mixed, a random bias, a write, normalised: `W_post` 1.22 SGD, 1.12 Adam (the mixed streams' energy law is not
-  derived, so its normalisation is read at its mean).
-The later gates' misses are the normalisations of streams whose energy law is not derived and the ratio-of-expectations
-reading of a normalised read whose values' coefficients vary per use. Shifted reads of copies: c = 0.5 1.14 / 1.12
-(SGD / Adam), c = -0.5 0.59 ± 0.34 / 0.84, c = 2 1.38 / 1.20 (the summand's cosine is read at its expectation over the
-read's per-use scale). Not mHC's: `ln_f` (embed → norm(gain) → head measures 0.73 ± 0.06 under SGD), Adam's readout of
+- gates times a branch, normalised over streams and features (statistic at its mean): sigmoid gates 0.78 SGD, 0.89
+  Adam; tanh gates 0.55 SGD, 0.82 Adam (the stated gap, strict xfail).
+- streams mixed, a random bias, a write, normalised: `W_post` 1.22 SGD, 1.12 Adam.
+The later gates' misses are those statistics read at their mean and the ratio-of-expectations reading of a normalised
+read whose values' coefficients vary per use. Shifted reads of copies: c = 0.5 1.05 / 1.07 (SGD / Adam), c = -0.5
+0.36 ± 0.34 / 0.65, c = 2 1.35 / 1.19. Not mHC's: `ln_f` (embed → norm(gain) → head measures 0.73 ± 0.06 under SGD), Adam's readout of
 a normalised nonzero-mean tensor (a shifted read 1.25, a relu of the read 1.24 with the embedding 0.76), and the GQA
 embedding under Muon (1.25, on master too).
 An unbounded (sigmoid) mixing of streams was ×2–8 off and is refused. Entrywise steps read only each entry's marginal,

@@ -159,7 +159,7 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, product, product_energy
+        from ..along import elementwise_size, product
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
@@ -179,7 +179,7 @@ class Mul(Primitive):
                          for other in (b, a))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size), energy=product_energy(a.energy, b.energy))
+                        along=product(a.along, b.along, size))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

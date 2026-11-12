@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Callable
 
 import numpy as np
 
@@ -22,8 +21,6 @@ class Along:
     separable from ``cov``: exact for copies of one tensor and for independent entries."""
     mean: float | None = None
     cov: np.ndarray | None = field(default=None, compare=False)
-    # independent entries' law: standard normal draws -> entry values over the RMS (None: not derived)
-    law: Callable[[np.ndarray], np.ndarray] | None = field(default=None, compare=False)
 
     def second(self, size: int) -> np.ndarray:
         """E[y_a y_b] / E y^2 over the ``size`` flattened entries."""
@@ -40,7 +37,6 @@ class Along:
 
 
 INDEPENDENT = Along(0.0)        # independent zero-mean entries
-GAUSSIAN = Along(0.0, law=lambda z: z)        # independent zero-mean Gaussian entries
 
 
 def structured(along: Along | None) -> bool:
@@ -144,88 +140,3 @@ def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float
                                    "derived moments are inconsistent")
         out.append((min(cosine, 1.0), cross != 0.0))
     return out
-
-
-@dataclass(frozen=True)
-class Energy:
-    """A tensor's per-use mean square over its feature coordinates, in the width limit, over its mean: ``samples`` its
-    law on a fixed quasi-random draw of the gates it varies with (None: concentrated, as a normalisation reads it);
-    ``scale`` the draw's per-use scalar S (E S^2 = 1) where the tensor is S times one of concentrated energy independent
-    of it (None: not of that form); ``derived`` False where it varies by a law not derived."""
-    samples: np.ndarray | None = field(default=None, compare=False)
-    scale: np.ndarray | None = field(default=None, compare=False)
-    derived: bool = True
-
-
-CONCENTRATED = Energy()
-UNDERIVED_ENERGY = Energy(derived=False)
-DRAWS = 1 << 12                 # the quasi-random draws an energy's law is read on
-
-
-def gate_draws(name: str, count: int) -> np.ndarray:
-    """``DRAWS`` x ``count`` standard normals: scrambled Sobol, seeded by ``name`` (independent across the ops)."""
-    import zlib
-
-    from scipy.stats import norm, qmc
-    points = qmc.Sobol(count, scramble=True, seed=zlib.crc32(name.encode())).random(DRAWS)
-    return norm.ppf(np.clip(points, 1e-12, 1 - 1e-12))
-
-
-def _normalised(energy: np.ndarray, scale: np.ndarray | None = None) -> Energy:
-    mean = float(energy.mean())
-    return Energy(energy / mean, None if scale is None else scale / math.sqrt(mean))
-
-
-def copied_energy(x, entries: int, name: str) -> Energy:
-    """The energy of ``entries`` independent entries of ``x`` (a `step_constants.Stat`, its law `Along.law`) copied
-    along growing axes: the mean of their squares; not derived for correlated entries or a law not derived."""
-    if structured(x.along) or x.along.law is None:
-        return UNDERIVED_ENERGY
-    return _normalised(np.mean(x.along.law(gate_draws(name, entries)) ** 2, axis=1))
-
-
-def read_energy(w, entries: int, name: str) -> Energy:
-    """The energy of sum_o w_o v for ``entries`` independent weights of law ``w.along.law`` and copies v of one
-    concentrated vector: S^2 with S the weights' sum."""
-    if structured(w.along) or w.along.law is None:
-        return UNDERIVED_ENERGY
-    total = np.sum(w.along.law(gate_draws(name, entries)), axis=1)
-    return _normalised(total ** 2, total)
-
-
-def shifted_energy(x, c: float) -> Energy:
-    """The energy of x + c: concentrated for x of concentrated energy; for x = S v (`Energy.scale`) with v's mean
-    derived, S^2 ms_v + 2 c S mu_v + c^2 per use."""
-    e = x.energy
-    if e.derived and e.samples is None:
-        return CONCENTRATED
-    if e.scale is None or x.along is None or x.along.mean is None:
-        return UNDERIVED_ENERGY
-    mean_scale = float(e.scale.mean())
-    if mean_scale == 0.0:
-        return UNDERIVED_ENERGY
-    mu = x.along.mean * x.rms / mean_scale           # E x = E S mu_v, and ms_v = E x^2 (E S^2 = 1)
-    return _normalised(e.scale ** 2 * x.rms ** 2 + 2 * c * mu * e.scale + c * c)
-
-
-def product_energy(a: Energy, b: Energy) -> Energy:
-    """The energy of the entrywise product of independent tensors: the product of their energies on independent
-    draws."""
-    if not (a.derived and b.derived):
-        return UNDERIVED_ENERGY
-    if a.samples is None or b.samples is None:
-        return b if a.samples is None else a
-    scale = None if a.scale is None or b.scale is None else a.scale * b.scale
-    return _normalised(a.samples * b.samples, scale)
-
-
-def summed_energy(parts: list[tuple[Energy, Along | None, float]]) -> Energy:
-    """The energy of a sum of independent tensors (each part: its energy, along and RMS): their energies add where
-    the cross term concentrates (at most one part of a mean not known zero varies per use); not derived otherwise."""
-    if all(e.derived and e.samples is None for e, _, _ in parts):
-        return CONCENTRATED
-    meaned = [a is None or a.mean is None or a.mean != 0.0 for _, a, _ in parts]
-    varying = [not e.derived or e.samples is not None for e, _, _ in parts]
-    if not all(e.derived for e, _, _ in parts) or (sum(meaned) > 1 and any(m and v for m, v in zip(meaned, varying))):
-        return UNDERIVED_ENERGY
-    return _normalised(sum(r * r * (1.0 if e.samples is None else e.samples) for e, _, r in parts))

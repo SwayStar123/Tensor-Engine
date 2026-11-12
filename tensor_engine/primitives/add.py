@@ -134,7 +134,7 @@ class Add(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import elementwise_size, sum_rms, summand_cosines, summed, summed_energy
+        from ..along import elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_gradient
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
@@ -147,8 +147,7 @@ class Add(Primitive):
 
         def backward(g):                                    # claims.ADD_BACKWARD
             return tuple(summand_gradient(g, cosine) for cosine in cosines)
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
-                        energy=summed_energy([(x.energy, x.along, x.rms) for x in xs]))
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
