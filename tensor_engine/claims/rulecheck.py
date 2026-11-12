@@ -78,7 +78,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward op kind with a per-op theorem (linear: init, init-coherent, zero-init with aligned updates; bias, "
         "add, offset, gain, scale, mul, act relu / tanh / silu / gelu / sigmoid, norm rms with or without gain and l2 "
         "with gain, reshape, expand, rope, stream, residual pre-norm and normalized, contract init / self / "
-        "coherent, softmax, attend, lerp, concat, the identity activation fall-through, an l2 norm without "
+        "coherent, softmax, attend (with and without the score-value covariance read), lerp, concat, the identity "
+        "activation fall-through, an l2 norm without "
         "gain, a zero-initialised linear op with any update structure); `backward_graph_sound_of_claims` likewise "
         "for the reverse pass (`BwdHyp`: linear aligned / init-scale / non-aligned, norm rms and l2, softmax, mul, "
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
@@ -329,9 +330,12 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "per-op lower claims (`LowHyp`: the linear init identity, rms_norm_output_lower, a ReLU's half second "
         "moment, a sum's non-cancellation, with the dominance a max-of-two rule needs checked on the computed "
         "exponents), and feeds them to the norm's delta bridge. Concrete networks (Rules/Examples.lean, whose Lean "
-        "evaluation the differential test checks equal to solve's): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
+        "evaluation the differential test checks equal to solve's, componentwise where solve's is piecewise): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
         "Adam), `attn_plain_adam_bounds` (the dump's attn_plain attention block, Adam: embedding, RMS norm, "
-        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding) and "
+        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding; the attention "
+        "through its score-value covariance branch, `forward_attend_overlap_sound`, whose per-op claim "
+        "`AttendOverlapClaims` is a hypothesis; `fwdHyp_attend_overlap_of_claim` derives its forward part on the "
+        "executed ops for one fixed input, in sigma_v^2 and lambda (SCORE_REMAINDER), not wired in here) and "
         "`deep_adam_bounds` (the dump's deep transformer, Adam: one representative layer for L = N^depth layers on "
         "a residual stream, QK-norm, GELU MLP, branch multiplier depth^-1; the stream's change computed at its fixed "
         "point after two sweeps, the stream ops covered by StreamHyp) state the "
@@ -343,7 +347,7 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "themselves derived from the proven claims for real ops (LinkBundles.lean: LinearInitClaims, "
         "LinearInitLower, BiasZeroClaims, ReluClaims for relu / tanh / SiLU / GELU, NormClaims, NormLower, "
         "SoftmaxClaims, ReshapeClaims, AddClaims, StreamClaims; ContractClaims for one query row, "
-        "LinkContract.lean), except AttendClaims (its change and its forward with random weights) and ResidualClaims (the residual over L blocks with its depth "
+        "LinkContract.lean), except AttendClaims / AttendOverlapClaims (the change, the forward with random weights) and ResidualClaims (the residual over L blocks with its depth "
         "sums); for the MLP the whole assembly is done (rule_model_mlp2_real). Further concrete networks (Half B, "
         "ConcreteMuon / ConcreteNgpt / ConcreteCatNorm.lean): the MLP with Muon, plain and with a rank-capped update "
         "(`mlp2_relu_muon_bounds`, `mlp2_relu_muon_rank_bounds`, `mlpMuon_net_bounds`), nGPT's normalised stream "
@@ -567,7 +571,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_residual_tied_lower",
     "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
-    "attn_plain_adam_bounds",
+    "attn_plain_adam_bounds", "forward_attend_overlap_sound", "nodeHyp_attendOverlap",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",
@@ -588,7 +592,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
     "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
     "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
-    "fwdHyp_attend_coherent_of_claim",
+    "fwdHyp_attend_coherent_of_claim", "fwdHyp_attend_overlap_of_claim",
     "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",

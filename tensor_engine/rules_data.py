@@ -17,7 +17,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import averages, memoized
+from .provenance import across_overlaps, averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
 
@@ -199,10 +199,13 @@ def _ablations(derivation: Derivation):
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
         "coherent_averages": averages(graph),
+        "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
+    # a member's label key: init_coherent holds tensors, across_overlaps (op, Mono) pairs, the rest names
+    member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
@@ -252,13 +255,15 @@ def _ablations(derivation: Derivation):
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
-            selected = value or ()
-            members = tuple(dict.fromkeys((*structural_items[name], *selected)))
-            for member in members:
-                alternative = (tuple(item for item in selected if item != member)
-                               if member in selected else selected + (member,))
-                key = getattr(member, "name", member)
-                yield f"assumption:{name}:{key}", replace(assumptions, **{name: alternative})
+            # one member per key, a selected entry replacing the structure's (an overlap override): a selected member's
+            # alternative drops it (an average's coherent end), an unselected one's adds it
+            selected, key = value or (), member_key.get(name, str)
+            chosen = {key(item) for item in selected}
+            members = {key(item): item for item in structural_items[name]} | {key(item): item for item in selected}
+            for label, member in members.items():
+                alternative = (tuple(item for item in selected if key(item) != label)
+                               if label in chosen else selected + (member,))
+                yield f"assumption:{name}:{label}", replace(assumptions, **{name: alternative})
             continue
         for alternative, ablated in _alternatives(assumptions, name):
             yield f"assumption:{name}:{alternative}", ablated

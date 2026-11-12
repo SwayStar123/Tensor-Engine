@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import os
 import re
 import shutil
@@ -76,6 +77,11 @@ def failure(proc: subprocess.CompletedProcess) -> str:
     return proc.stdout[-4000:] + proc.stderr[-4000:]
 
 
+# Lean's three standard axioms: `sorryAx` (an unfinished proof), `native_decide`'s (`Lean.ofReduceBool` or an auxiliary
+# axiom) and any `axiom` declaration are outside them. A proof the tests accept depends on no others.
+ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+
+
 @functools.cache
 def build_exe(exe_name: str) -> Path:
     """Build the lake executable `exe_name` (once per process) and return its path."""
@@ -115,10 +121,15 @@ def runner(exe_name: str):
     exe = build_exe(exe_name)
 
     def run(cases: list[list[str]]) -> list[torch.Tensor]:
-        lines = run_exe(exe, [" ".join(c) for c in cases], timeout=120)
-        for line in lines:
+        queries = [" ".join(c) for c in cases]
+        lines = run_exe(exe, queries, timeout=120)
+        outs = []
+        for query, line in zip(queries, lines, strict=True):
             assert not line.startswith("error"), line
-        return [decode(line) for line in lines]
+            out = decode(line)
+            out.primcheck_case = (exe_name, query, line)    # what `check` records once it has compared `out`
+            outs.append(out)
+        return outs
 
     return run
 
@@ -134,6 +145,12 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # the checked queries, for test_primcheck_coverage.py
+        for got in lean_out:
+            if case := getattr(got, "primcheck_case", None):
+                exe_name, query, answer = case
+                with (Path(directory) / f"{exe_name}.jsonl").open("a", encoding="utf-8") as recorded:
+                    recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
 
 
 def primcheck_dispatch(source: str, function: str) -> dict[str, str]:
