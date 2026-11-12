@@ -446,7 +446,7 @@ class Primitive:
         if self.position_map(op).rows is not None:
             return reach
         if reach.share == ONE and self.covers_inputs:
-            return FULL
+            return Reach.of(ONE)  # position coverage alone supplies no automatic-rank permission
         raise ValueError(f"{op.output.name}: a gradient reaching {reach.share} of its positions has no derived share "
                          f"at input {op.inputs[index].name}'s")
 
@@ -1197,21 +1197,30 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share: Mono = ONE, within: Mono = ONE,
+def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share: Mono | None = None, within: Mono = ONE,
                     spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
-    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
-    training). P_eff (``effective`` <= uses; default the use's transported declaration, `positions.effective_positions`)
+    k / N (``support_over``), restricted to the reached positions, times ``within`` terms per use (e.g. the sources a
+    query reads; a use's terms aligned in training). P_eff (``effective`` <= uses; default the use's transported
+    declaration, `positions.effective_positions`)
     sets only its coherence: independent over batch x P_eff in training (over all the terms when there are fewer), over
     every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the primitive's rule gives it: the hard uses the
-    parameter multiplies at once (a gain's statistic slots), which the hard count, not the nonzero share, must cover."""
+    parameter multiplies at once (a gain's statistic slots), which the hard count, not the nonzero share, must cover.
+    ``share=None`` declares dense terms; an explicit share or routing needs a full reach, since no overlap is proved."""
     effective = effective_positions(op, d.graph.positions) if effective is None else effective
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
     over = op.attrs.get("support_over")
+    if "reached" not in op.attrs or "reached_base_full" not in op.attrs:
+        raise ValueError(f"{op.output.name}: weight-gradient accumulation requires bound gradient reach")
+    reached = op.attrs["reached"]
+    if (reached != ONE or not op.attrs["reached_base_full"]) and (share is not None or over is not None):
+        raise ValueError(f"{op.output.name}: weight-gradient accumulation support overlap is not derived between "
+                         "reached positions and lookup, routing or primitive support")
+    share = ONE if share is None else share
     if over is not None:
         share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
@@ -1220,7 +1229,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share:
     if spans is not None and not spans.le(batch + sequence_uses(op)):
         raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")
-    count, pooled = batch + sequence_uses(op) + share + within, batch + effective
+    count, pooled = batch + sequence_uses(op) + reached + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count

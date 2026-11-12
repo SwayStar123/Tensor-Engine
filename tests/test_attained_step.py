@@ -288,7 +288,7 @@ BASES = {"fan_out": 12, "fan_in": 3, "uses": 2}
 
 def _geometry(fan_in, fan_out, uses, rank) -> ParamGeometry:
     return ParamGeometry(fan_in, fan_out, uses=uses, base_fan_in=BASES["fan_in"], base_fan_out=BASES["fan_out"],
-                         base_uses=BASES["uses"])
+                         base_uses=BASES["uses"], rank_uses=True)
 
 
 def _worst_sizes(fan_in, fan_out, uses, rank) -> tuple[int, int, int]:

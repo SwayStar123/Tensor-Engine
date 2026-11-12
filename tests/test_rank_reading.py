@@ -264,8 +264,9 @@ def test_assignments_delegate_the_reading_to_each_parameters_optimizer(optimizer
 
 
 def _geometry(fan_in, fan_out, uses, bases):
-    """A hand-built geometry: scales and base counts (fan_in, fan_out, uses)."""
-    return ParamGeometry(fan_in, fan_out, uses=uses, base_fan_in=bases[0], base_fan_out=bases[1], base_uses=bases[2])
+    """An oracle geometry with the independent-cotangent premise explicitly supplied."""
+    return ParamGeometry(fan_in, fan_out, uses=uses, base_fan_in=bases[0], base_fan_out=bases[1], base_uses=bases[2],
+                         rank_uses=True)
 
 
 def test_ties_at_the_base_read_the_term_smallest_along_every_axis():

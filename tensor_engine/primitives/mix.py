@@ -138,11 +138,15 @@ class Mix(Primitive):
     builders = ("mix",)
 
     sums = Sums.DECLARED
-    covers_inputs = True  # each weight multiplies, and each value is weighted at, every pair
 
     def position_map(self, op):
         # with `keys`, the values at the key positions are read, not just this position's
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        # A weighted sum's VJP can vanish wherever the other operand vanishes.
+        raise ValueError(f"{op.output.name}: weighted-sum gradient support not derived at input "
+                         f"{op.inputs[index].name}: the other operand's nonzero support is not certified")
 
     def position_count(self, op, inputs, recorded=None):
         if op.attrs.get("keys") is None:

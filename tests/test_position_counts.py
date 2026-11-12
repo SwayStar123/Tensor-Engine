@@ -98,6 +98,83 @@ def test_a_product_has_no_implicit_positionwise_gradient_support(index, partial)
         of(product.producer).gradient_share(product.producer, index, reach, [ONE, ONE], ONE)
 
 
+@pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])
+def test_a_singleton_diagonal_mix_refuses_unproved_gradient_support(length):
+    """Only T of T^2 pair positions reach W; the feature loss divides its gradient by T against token classification."""
+    import math
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    graph = Graph(seq=length, uses=length * 2)
+    features = graph.dim("features", width=1, base_size=8)
+    classes = graph.dim("classes", base_size=8)
+    one, dot = graph.dim("one", base_size=1), graph.dim("dot", base_size=1)
+    x = graph.input("x", features, encoding="dense")
+    x.layout = ("batch", length, length, features)
+    h = graph.linear(x, (one, classes), "W", base_uses=16)
+    q, k = (graph.input(name, (one, dot), encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, dot, "scores")
+    p = graph.softmax(graph.keymask(scores, "diagonal", "window", count=1), "probs", mask="none")
+    graph.loss(graph.mix(p, h, one, "weighted"), pairwise=False)
+    for read in (bind, *(lambda g, opt=opt: derive_for(g, opt)
+                         for opt in (ADAM, SGD, Chain(Orthogonal(rank="auto"))))):
+        with pytest.raises(ValueError, match="weighted: weighted-sum gradient support not derived"):
+            read(graph)
+
+    control = Graph(seq=length, uses=length)
+    incoming = control.dim("features", width=1, base_size=8)
+    control.loss(control.linear(control.input("x", incoming, encoding="dense"),
+                                control.dim("classes", base_size=8), "W", base_uses=4))
+    d = derive_for(control, ADAM)
+    assert control.tensors["W"].producer.attrs["loss_ratio"] == ONE
+    rules = parameterize(d, ADAM)
+    model = GraphModel(graph, None, rules, Shape({name: dim.base_size for name, dim in graph.dims.items()}, {}, {})).double()
+    token_model = GraphModel(control, d, rules, Shape({"features": 8, "classes": 8}, {}, {})).double()
+    with torch.no_grad():
+        token_model.params["W__0"].copy_(model.params["W__0"].reshape(8, 8))
+    for tokens in (2, 5):
+        model.zero_grad(set_to_none=True)
+        token_model.zero_grad(set_to_none=True)
+        x = torch.randn(1, tokens, tokens, 8, dtype=torch.float64)
+        inputs = {"x": x, **{name: torch.randn(1, tokens, 1, 1, dtype=torch.float64) for name in ("q", "k")}}
+        output, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+        selected = x[:, torch.arange(tokens), torch.arange(tokens)]
+        expected, _ = token_model(None, inputs={"x": selected})
+        assert torch.equal(rec["probs"][0], torch.eye(tokens, dtype=torch.float64)[None, :, :, None])
+        torch.testing.assert_close(output[0][:, torch.arange(tokens), torch.arange(tokens)], expected[0])
+        off_diagonal = ~torch.eye(tokens, dtype=torch.bool)
+        assert torch.equal(output[0][:, off_diagonal], torch.zeros_like(output[0][:, off_diagonal]))
+        targets = torch.arange(tokens)[None] % 8
+        pair_targets = targets[:, :, None].expand(1, tokens, tokens)
+        loss = _mean_loss(graph, output, pair_targets, 1)
+        token_loss = _mean_loss(control, expected, targets, 1)
+        torch.testing.assert_close(loss, token_loss / tokens + (1 - 1 / tokens) * math.log(8))
+        loss.backward()
+        token_loss.backward()
+        gradient = rec["W"][0].grad
+        assert torch.equal(gradient[:, off_diagonal], torch.zeros_like(gradient[:, off_diagonal]))
+        torch.testing.assert_close(model.params["W__0"].grad.reshape(8, 8), token_model.params["W__0"].grad / tokens)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize("pairs", [False, True])
+def test_a_mix_has_no_implicit_gradient_support(index, partial, pairs):
+    from tensor_engine.positions import FULL, Reach
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    over, features = graph.dim("over"), graph.dim("features")
+    weights = graph.input("weights", over, encoding="dense")
+    values = graph.input("values", (over, features), encoding="dense")
+    mixed = graph.mix(weights, values, over, "mixed", keys=ONE if pairs else None)
+    reach = Reach.of(Mono.of(length=-1)) if partial else FULL
+    with pytest.raises(ValueError, match="mixed: weighted-sum gradient support not derived"):
+        of(mixed.producer).gradient_share(mixed.producer, index, reach, [ONE, ONE], ONE)
+
+
 @pytest.mark.parametrize("metadata", ["singleton", "different_keys", "unrecorded_weights", "unrecorded_values",
                                       "recorded_output", "fixed_keys"])
 def test_attend_refuses_an_unproved_key_position_correspondence(metadata):
@@ -276,6 +353,84 @@ def test_a_parameter_before_a_position_selection_reads_only_the_selected_positio
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_accumulation_counts_only_two_reached_positions(gradient_scale):
+    import torch
+    from tensor_engine.formats import BF16
+    from tensor_engine.precision.accumulation import op_errors
+    from tensor_engine.primitives import of
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, positions=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=8)
+    classes = graph.dim("classes", base_size=8)
+    h = graph.linear(graph.input("x", incoming, encoding="dense"), classes, "W")
+    graph.loss(graph.slice(h, h.dims, "selected", position_index=(1, [0, 3])))
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    op = h.producer
+    assert op.attrs["reached"] == -length
+    assert op.attrs["position_ratio"] == -length
+    gradient, = (s for s in of(op).accumulations(op, d) if s.what == "weight gradient")
+    batch = Mono.of(batch=1)
+    assert gradient.length == batch
+    assert gradient.gain == batch / 2
+    error, = (e for e in op_errors(d, op, BF16, "nearest") if e.sum.what == "weight gradient")
+    assert error.swamping.exponent == batch / 2
+    assert error.error.exponent == batch / 2
+
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"incoming": 8, "classes": 8}, {}, {})).double()
+    for tokens in (4, 9):
+        model.zero_grad(set_to_none=True)
+        inputs = torch.randn(1, tokens, 8, dtype=torch.float64)
+        logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+        _mean_loss(graph, logits, torch.tensor([[0, 1]]), 1).backward()
+        g = rec["W"][0].grad
+        unused = [i for i in range(tokens) if i not in (0, 3)]
+        assert torch.equal(g[:, unused], torch.zeros_like(g[:, unused]))
+        expected = sum(torch.outer(g[0, i], inputs[0, i]) for i in (0, 3))
+        expected = expected * model.factor(op) * model.use_multiplier(op)
+        torch.testing.assert_close(model.params["W__0"].grad, expected)
+
+
+@pytest.mark.parametrize("index", [[0, 3], slice(None, None, 2)])
+@pytest.mark.parametrize("encoding", ["one_hot", "position_index"])
+@pytest.mark.parametrize("growing_ids", [False, True])
+def test_selected_lookup_accumulations_refuse_unproved_support_overlap(index, encoding, growing_ids):
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, positions=length, uses=length)
+    ids = graph.dim("ids", length=int(growing_ids), base_size=16)
+    h = graph.linear(graph.input("x", ids, encoding=encoding), graph.dim("classes", base_size=8), "W")
+    graph.loss(graph.slice(h, h.dims, "selected", position_index=(1, index)))
+    d = derive_for(graph, ADAM)
+    assert h.producer.attrs["reached_base_full"] is False
+    with pytest.raises(ValueError, match="weight-gradient accumulation support overlap is not derived"):
+        of(h.producer).accumulations(h.producer, d)
+
+
+@pytest.mark.parametrize("index", [[0, 3], slice(None, None, 2)])
+def test_selected_routed_accumulations_refuse_unproved_support_overlap(index):
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, positions=length, uses=length)
+    experts = graph.dim("experts", width=1, base_size=4)
+    top = graph.dim("top", base_size=2)
+    x = graph.input("x", graph.dim("incoming", base_size=8), encoding="dense")
+    scores = graph.act(graph.input("scores", experts, encoding="dense"), "sigmoid", "positive")
+    h = graph.grouped(x, experts, graph.dim("classes", base_size=8), "W")
+    routed = graph.route(scores, h, experts, top, "routed")
+    graph.loss(graph.slice(routed, routed.dims, "selected", position_index=(1, index)))
+    d = derive_for(graph, ADAM)
+    assert h.producer.attrs["support_over"] == experts
+    assert h.producer.attrs["reached_base_full"] is False
+    with pytest.raises(ValueError, match="weight-gradient accumulation support overlap is not derived"):
+        of(h.producer).accumulations(h.producer, d)
 
 
 def test_a_selection_after_a_position_mixing_map_refuses():
@@ -1320,6 +1475,86 @@ def test_the_rank_reading_counts_only_the_terms_a_loss_gradient_reaches():
     with pytest.raises(ValueError, match="loss gradient has narrowed support has no base count"):
         derive_for(selected, optimizer)
     derive_for(_ranked(Mono.of(length=1), False), optimizer)
+
+
+def test_a_mean_before_a_readout_refuses_automatic_rank_despite_full_support():
+    """Every token's cotangent is the same: W's gradient is g mean(x)^T, with rank one at batch one."""
+    import torch
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _mean_loss
+
+    length = Mono.of(width=Fraction(1, 2))
+    graph = Graph(seq=length, uses=length)
+    incoming = graph.dim("incoming", width=1, base_size=64)
+    hidden = graph.dim("hidden", width=1, base_size=64)
+    classes = graph.dim("classes", base_size=8)
+    h = graph.linear(graph.input("x", incoming, encoding="dense"), hidden, "W", base_uses=16)
+    pooled = graph.position_reduce(h, "mean")
+    graph.loss(graph.linear(pooled, classes, "readout", base_uses=1))
+    # A caller inspecting geometry before bind must not regain the discarded rank permission.
+    assert param_geometry(graph)["W"].rank_uses is False
+    bind(graph)
+    geometry = param_geometry(graph)["W"]
+    assert h.producer.attrs["reached"] == ONE
+    assert h.producer.attrs["reached_base_full"] is True
+    assert geometry.uses == length and geometry.base_uses == 16
+    with pytest.raises(ValueError, match="rank 'auto': reached positions do not establish independent cotangent"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"incoming": 64, "hidden": 64, "classes": 8}, {}, {})).double()
+    inputs = torch.randn(1, 16, 64, dtype=torch.float64)
+    logits, rec = model(None, record=True, retain_grad=True, inputs={"x": inputs})
+    _mean_loss(graph, logits, torch.tensor([2]), 1).backward()
+    g = rec["mean"][0].grad
+    torch.testing.assert_close(rec["W"][0].grad, g[:, None, :].expand_as(rec["W"][0]) / 16)
+    expected = model.factor(h.producer) * model.use_multiplier(h.producer) * torch.outer(g[0], inputs[0].mean(0))
+    torch.testing.assert_close(model.params["W__0"].grad, expected)
+    assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == 1
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum", "table"])
+def test_position_reductions_never_certify_automatic_rank_terms(operation):
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+
+    graph = Graph()
+    features = graph.dim("features", width=1, base_size=64)
+    h = graph.linear(graph.input("x", features, encoding="dense"), features, "W", base_uses=16)
+    options = {"table": ((1,) * 16,)} if operation == "table" else {}
+    pooled = graph.position_reduce(h, "pooled", operation=operation, **options)
+    graph.loss(graph.linear(pooled, graph.dim("classes", base_size=8), "readout", base_uses=1))
+    bind(graph)
+    geometry = param_geometry(graph)["W"]
+    assert h.producer.attrs["reached_base_full"] is True
+    assert geometry.base_uses == 16 and geometry.rank_uses is False
+    with pytest.raises(ValueError, match="rank 'auto': reached positions do not establish independent cotangent"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+
+def test_full_support_cannot_restore_a_discarded_rank_permission():
+    from dataclasses import replace
+    from tensor_engine.positions import FULL, Reach, union
+
+    support = Reach.of(ONE)
+    assert support.base_full is True and support.rank_uses is False
+    assert support.within(FULL, "support").rank_uses is False
+    assert FULL.within(support, "support").rank_uses is False
+    assert union(support, FULL, "branches").rank_uses is False
+    assert union(FULL, support, "branches").rank_uses is False
+    assert replace(FULL, rank_uses=False).within(FULL, "support").rank_uses is False
+
+
+def test_a_hand_built_geometry_does_not_certify_rank_uses_by_default():
+    from tensor_engine.calculus import Orthogonal, read_rank
+    from tensor_engine.param_geometry import ParamGeometry
+
+    geometry = ParamGeometry(Mono.of(width=1), Mono.of(width=1),
+                             base_fan_in=64, base_fan_out=64, base_uses=16)
+    with pytest.raises(ValueError, match="no rank-use certificate"):
+        read_rank(geometry, Orthogonal())
 
 
 @pytest.mark.parametrize("length", [ONE, Mono.of(length=1)])

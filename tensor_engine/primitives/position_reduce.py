@@ -55,6 +55,7 @@ class PositionReduce(Primitive):
             return super().gradient_share(op, index, reach, inputs, output)
         table = op.attrs.get("table")
         covered = table is None or all(any(column) for column in zip(*table))
+        # Full support proves no independent cotangent count: every reduction loses the automatic-rank permission.
         return Reach.of(ONE, base_full=reach.base_full and covered)
 
     def position_map(self, op):

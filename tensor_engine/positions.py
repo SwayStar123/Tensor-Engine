@@ -11,31 +11,36 @@ from .graph import Dim
 class Reach:
     """The share of a tensor's positions a loss's gradient reaches (support / count); on a pairwise tensor also the
     shares of its queries and of its keys that support covers (None: not derived). ``base_full`` independently
-    certifies that no positions were dropped at the base; losing it invalidates an automatic rank's base use count."""
+    certifies that no positions were dropped at the base. ``rank_uses`` separately permits counting those positions
+    for automatic rank; support alone does not establish separate cotangent directions."""
     share: Mono
     queries: Mono | None = None
     keys: Mono | None = None
     support: frozenset = field(default_factory=frozenset, repr=False)  # mask identities, not their counts
     base_full: bool = field(default=False, compare=False, repr=False)
+    rank_uses: bool = field(default=False, compare=False, repr=False)
 
     @classmethod
     def of(cls, share: Mono, *, base_full: bool = True) -> "Reach":
-        """A share whose query and key coverage is derived only when it is every position."""
-        return replace(FULL, base_full=base_full) if share == ONE else cls(share)
+        """Support coverage only, with no automatic-rank permission; axis coverage is derived only for every position."""
+        return replace(FULL, base_full=base_full, rank_uses=False) if share == ONE else cls(share)
 
     def within(self, support: "Reach", where: str) -> "Reach":
         """Intersect with a full support or the very same established masks; counts alone cannot prove overlap."""
         if self == FULL:
-            return replace(support, base_full=self.base_full and support.base_full)
+            return replace(support, base_full=self.base_full and support.base_full,
+                           rank_uses=self.rank_uses and support.rank_uses)
         if support == FULL:
-            return replace(self, base_full=self.base_full and support.base_full)
+            return replace(self, base_full=self.base_full and support.base_full,
+                           rank_uses=self.rank_uses and support.rank_uses)
         if self.support and self.support == support.support and self == support:
-            return replace(support, base_full=self.base_full and support.base_full)
+            return replace(support, base_full=self.base_full and support.base_full,
+                           rank_uses=self.rank_uses and support.rank_uses)
         raise ValueError(f"{where}: a gradient reaching {self} of its positions meets a support of {support}; their "
                          "overlap is not derived")
 
 
-FULL = Reach(ONE, ONE, ONE, base_full=True)
+FULL = Reach(ONE, ONE, ONE, base_full=True, rank_uses=True)
 
 
 def extent_scale(graph, extent) -> Mono:
@@ -313,7 +318,8 @@ def gradient_reach(graph, known) -> dict:
             into = reach.setdefault(x, {})
             for loss, share in losses.items():
                 passed = of(op).gradient_share(op, index, share, inputs, output)
-                passed = replace(passed, base_full=passed.base_full and share.base_full)
+                passed = replace(passed, base_full=passed.base_full and share.base_full,
+                                 rank_uses=passed.rank_uses and share.rank_uses)
                 into[loss] = passed if loss not in into else union(into[loss], passed, x.name)
     return reach
 
@@ -326,7 +332,8 @@ def union(a: Reach, b: Reach, name: str) -> Reach:
                          "with no leading one")
     axes = [None if None in pair else leading(pair) for pair in ((a.queries, b.queries), (a.keys, b.keys))]
     support = a.support if a.support == b.support and a.share == b.share else frozenset()
-    return Reach(share, *axes, support, base_full=a.base_full or b.base_full)
+    return Reach(share, *axes, support, base_full=a.base_full or b.base_full,
+                 rank_uses=a.rank_uses and b.rank_uses)
 
 
 def loss_fraction(op, losses: dict) -> Mono:

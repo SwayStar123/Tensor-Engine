@@ -616,7 +616,7 @@ def test_assumptions_follow_the_rank_regime():
     # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
-    few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
+    few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8, rank_uses=True)
     many = dataclasses.replace(few, base_uses=1024)
     growing = dataclasses.replace(few, uses=Mono.of(batch=1))
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"

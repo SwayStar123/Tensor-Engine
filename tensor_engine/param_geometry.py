@@ -290,7 +290,8 @@ class ParamGeometry:
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
     `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
-    (None only for a geometry built by hand)."""
+    (None only for a geometry built by hand). ``rank_uses``: the live backward paths permit the stated automatic
+    rank reading; support coverage alone does not supply it (position reductions never do)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -304,6 +305,7 @@ class ParamGeometry:
     base_uses: int | None = None
     routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
+    rank_uses: bool = False
 
     @property
     def read_fan_in(self) -> Mono:
@@ -410,18 +412,23 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
+    from .positions import gradient_reach
     distinct, moving = distinct_inputs(graph), drifting(graph)
+    reach = gradient_reach(graph, {})
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
     drifts: dict[str, bool] = {}          # per parameter: whether a bounded use's inputs move with training
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
+    rank_uses: dict[str, list[bool]] = {}
     for op in graph.ops:
         if op.param is None:
             continue
         lookup = any(is_lookup_input(t) for t in op.inputs)
         applied.setdefault(op.param.name, []).append((op, lookup))
+        losses = reach.get(op.output, {})
+        rank_uses.setdefault(op.param.name, []).append(bool(losses) and all(r.rank_uses for r in losses.values()))
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
@@ -453,7 +460,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
-                                  drifts.get(name, False))
+                                  drifts.get(name, False), all(rank_uses.get(name, [False])))
     return out
 
 

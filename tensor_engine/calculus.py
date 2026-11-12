@@ -1380,7 +1380,8 @@ RANK_READING = Stated(
     "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
     "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
-    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
+    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`). The counted inputs and cotangents "
+    "are assumed to span the smaller dimension; position coverage alone does not prove this.")
 
 LAG_LIFT = Stated(
     "lag lift",
@@ -1591,6 +1592,9 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
         raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
                          "trace the model; a use whose loss gradient has narrowed support has no "
                          "base count: give the rank)")
+    if not geometry.rank_uses:
+        raise ValueError("rank 'auto': reached positions do not establish independent cotangent directions; "
+                         "the backward path has no rank-use certificate: give the rank as a stated assumption")
     base = min(count.base for count in terms)
     tied = [count for count in terms if count.base == base]
     axes = sorted({axis for count in terms for axis in count.size.axes})
