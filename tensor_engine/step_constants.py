@@ -64,7 +64,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-from .graph import POSITION_INDEX
+from .graph import DENSE, POSITION_INDEX
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -76,6 +76,9 @@ if TYPE_CHECKING:
 def sign_mean() -> float:
     """E|Z| for a standard Gaussian, sqrt(2/pi): the sign step's constant (claim `step_gaussian_atoms`)."""
     return STEP_GAUSSIAN_ATOMS.value("sign_mean")
+
+
+GAUSSIAN_ROWS = "gaussian"
 
 
 def chi_mean(k: float) -> float:
@@ -132,6 +135,13 @@ class Stat:
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
     profile: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # forward tensors only: the law of each row's mean square, derived from structure: `GAUSSIAN_ROWS` (entries i.i.d.
+    # Gaussian of one fixed variance: a group of n has m ~ ms chi^2_n / n), or a frozenset of dims over whose groups m is
+    # fixed (a normalised or one-hot row); None: not derived
+    row: object = field(default=None, compare=False, repr=False)
+    # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
+    # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
+    removed: tuple | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -326,6 +336,34 @@ def gamma_root(k: float, rms: float, kurt: float) -> float:
     sqrt(scale) Gamma(shape + 1/2) / Gamma(shape). For a Gaussian (kurt 3) this IS the chi mean of claim `step_norm_mean`; a
     heavier-tailed entry (a gelu output: kurtosis 7) has a smaller root mean (measured: within 0.5% at k = 8, Gaussian 7% high)."""
     return rms * gamma_root_var(k, kurt - 1.0)
+
+
+def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) -> float:
+    """E h(m) for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries of mean square ``ms``) and h
+    varying on the scale of m + eps (as 1 / (m + eps)). Quadrature over w = log(m / ms), whose density is proportional to
+    exp(k (w - e^w + 1)), k = dof / 2: normalised by its own quadrature, split at the peak (w = 0), at +-1 and +-5 of
+    its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
+    w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
+    dof <= 2 (refused)."""
+    from scipy import integrate
+    k = dof / 2.0
+    if eps == 0 and k <= 1.0:
+        raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
+    width = 1.0 / math.sqrt(k)
+    left = 40.0 / (k - 1.0 if eps == 0 else k) + 40.0 * width
+    low = max(-left, math.log(1e-300))
+    high = math.log1p(40.0 / k + 40.0 * width)
+    cuts = {w for w in (-5 * width, -width, 0.0, width, 5 * width) if low < w < high}
+    if eps > 0 and low < math.log(eps / ms) < high:
+        cuts.add(math.log(eps / ms))
+    bounds = [low, *sorted(cuts), high]
+
+    def density(w):
+        return math.exp(k * (w - math.expm1(w)))
+
+    def integral(f):
+        return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+    return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
 
 
 @dataclass(frozen=True)
@@ -588,6 +626,7 @@ class StepRule:
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
+    row: object = None                  # its output's row law (`Stat.row`)
 
 
 @dataclass
@@ -1299,7 +1338,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                                positions=positions, score_classes=classes))
+                                positions=positions, score_classes=classes, row=rule.row))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1515,15 +1554,16 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
-    if not is_lookup_input(t):
-        return Stat(rms, rho, positions=positions)
+    if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
+        return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
     if enc.from_ids and sc.token_probs is not None:
         if len(sc.token_probs) != n:
             raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, positions)
-    return Stat(rms, rho, rms, 1.0, across, indicator_uses(positions, rho, across), positions=positions)
+    return Stat(rms, rho, rms, 1.0, across, indicator_uses(positions, rho, across), positions=positions,
+                row=frozenset(t.dims))
 
 
 def _input_positions(t, sc) -> int:

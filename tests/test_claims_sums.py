@@ -187,7 +187,8 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
 
     def readings():
         gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
-        step = Norm().first_step(op, [Stat(2.0)], (1.0,), SimpleNamespace(ctx=ctx)).backward(Stat(1.0))[0].rms
+        sc = SimpleNamespace(ctx=ctx, state=lambda assumption: None)        # no row law: m read at its mean
+        step = Norm().first_step(op, [Stat(2.0)], (1.0,), sc).backward(Stat(1.0))[0].rms
         return gain, step
 
     def closed_form(ms):        # (forward gain, backward rms) at n = 8, eps = 1, unit gains and gradient

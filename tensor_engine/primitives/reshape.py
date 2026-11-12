@@ -438,7 +438,7 @@ class Reshape(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
-        from ..step_constants import StepRule, restrict_gradient, with_profile
+        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -456,7 +456,9 @@ class Reshape(Gather, Primitive):
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True)
+            # a regroup or selection of i.i.d. Gaussian entries keeps them so; a fixed statistic's groups are not kept
+            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
+                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
