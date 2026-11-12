@@ -9521,7 +9521,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
     the joint law of its two parts."""
-    return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
+    return pytest.raises(NotImplementedError, match=r"several parts carrying signal: their uses' cross-part correlation")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
