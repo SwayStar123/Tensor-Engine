@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/d
+
+Task 134. `Pool.first_step` reads each output as a softmax row over its block's slots (overlap: two channel halves,
+block 0 over r slots, the last block's first half unread) and carries the attend's and the score rows' transports.
+With values and logits from independent inputs (`tests/test_first_step_pool.py`, d = 32, r = 4, T = 16, 120 seeds)
+every gain is within 0.95–1.09 of execution for Adam and SGD, plain, overlapped, biased, random or zero logits; the
+overlap's per-position gradient profiles within 2% (block 0 of the logits' 5% low). Adam's W_v, W_z and bias read
++5 to +8% at uniform weights: `expected_l1`'s Gamma root takes one use's kurtosis while a block's r uses share one
+signal (open, in `step_constants`). Values and logits as maps of one input h break two stated independences at
+finite width: the output's mean square is 8% high (h's per-position scale and the maps' row overlap), and the logits'
+gradient p (v − out) g carries v = W_v h, correlated with W_z's input h: a coherent part per block of relative energy
+≈ (r − 1)/d, SGD's W_z gain 1.33× the rule's (numpy: 1.36×). At DeepSeek's HCA (r = 128, head dim 128) it is O(1).
+`function_space` refuses parameters used at different position extents (a pool's bias, or parameters on both sides
+of a pool); group constants read the gains alone.
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op

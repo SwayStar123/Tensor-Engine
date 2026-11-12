@@ -26,7 +26,10 @@ is the logits'. The number of the pooled tensor's positions is T / r: the per-op
 """
 from __future__ import annotations
 
+import collections
 import math
+
+import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
@@ -36,8 +39,8 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
-                   weight_gradient, weight_std)
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
+                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -47,6 +50,13 @@ SPREAD_POOLING = Stated(
     "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
     "not concentrated on their weighted mean (their centred part at their own scale)",
     consequence=("convex_mean_plus_noise",))
+POOLED_FIRST_STEP = Stated(
+    "pooled first-step law",
+    "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "
+    "(`softmax.SCORE_ROWS`), its values independent of its logits; the kurtoses of its output and gradients at values "
+    "independent across slots; the overlap's two channel halves and the positional bias's slots at their "
+    "energy-weighted mean law (exact for second moments: a sign step's gain reads their mean variance, high by the "
+    "Jensen gap of their unequal variances)")
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -60,10 +70,6 @@ def _moved(change: Expr) -> Expr:
 
 class Pool(Primitive):
     kind = "pool"
-    first_step_excluded = (
-        "its output has T / ratio positions while StepConstants.uses remains batch * seq_len; its softmax-weight "
-        "and centered-value second moments depend on the logits and positional bias laws; "
-        "overlap also gives the boundary block a different number of finite entries")
 
     def axis_links(self, op):
         # values, logits: same dims; the output: theirs, its last halved with overlap; a bias (block, *values.dims)
@@ -249,6 +255,100 @@ class Pool(Primitive):
         (bias_index,), _ = copies(lambda ws: blocks(*zeros, ratio, ws[0], overlap)[1], [step.w_shape])
         return ins, gather_demand([bias_index], read_logits, [step.w_shape])[0]
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        """Each output a softmax row over its block's slots (`_SlotKeys`): the attend's transports over these rows
+        carry the values' gradient p g, `softmax.ScoreRows` the logits' p (v - out) g; the bias's gradient is the
+        logits' summed over each slot's blocks."""
+        from dataclasses import replace
+
+        from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+        from ..step_constants import Column, GradientLaw, Stat, StepRule
+        from ..use_kernels import Uses
+        from .attend import (ATTEND_DEGREE, attend_across, attend_between_sequence_covariance,
+                             attend_output_correlation, attend_value_covariance)
+        from .softmax import SCORE_ROWS, build_score_rows, centred_share, row_law
+        values, logits = xs
+        if op.param is not None and weight_std(op, sc.ctx) != 0.0:
+            raise UnsupportedFirstStepError(self.kind, op, "a random positional bias is shared by every block, so the "
+                                                           "blocks' weights are dependent rows: their joint law is not "
+                                                           "derived")
+        keys = _SlotKeys(sc.ctx.size(op.attrs["block"]), op.attrs["overlap"], sc.extent(values))
+        if keys.rows == 0:
+            raise UnsupportedFirstStepError(self.kind, op, "no complete block: the output has no position")
+        z, v = sc.uses_of(logits), sc.uses_of(values)
+        variances = np.diag(z.within)
+        if not np.allclose(variances, variances.mean(), rtol=1e-9, atol=0.0):
+            raise UnsupportedFirstStepError(self.kind, op, "unequal per-position logit variances: a block's logits are "
+                                                           "not exchangeable")
+        visible = keys.visible
+        rms = logits.rms * np.sqrt(centred_share(visible, keys.lift(z.within)))
+        law = row_law(visible, rms, ATTEND_DEGREE)
+        within, across = keys.lift(v.within), keys.lift(v.across_matrix)
+        if not (visible & (np.diag(within) > 0)).any(axis=1).all():
+            raise UnsupportedFirstStepError(self.kind, op, "a block of zero values: its output is exactly zero, so its "
+                                                           "correlations are undefined")
+        correlation, power = attend_output_correlation(law, within)
+        rows = build_score_rows(visible, rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+        rows = None if rows is None else replace(rows, values=within)
+        out_kurt, value_kurt, logit_kurt = _slot_kurtoses(law, values.kurt)
+        sc.state(SCORE_ROWS)
+        sc.state(POOLED_FIRST_STEP)
+
+        def to_values(w, a):            # dv_s = p_s g: the attend's transport of its query signals onto its keys
+            return attend_value_covariance(law, w), attend_between_sequence_covariance(law, a)
+
+        def to_logits(w, a):            # dz_s = p_s (v_s - out) g: the score rows' (`softmax.ScoreRows`)
+            return rows.source(w), rows.between(a, across)
+
+        def normalised(cov):
+            scale = float(np.diag(cov[0]).mean())
+            return scale, (Uses(cov[0] / scale, cov[1] / scale) if scale > 0 else None)
+
+        def silent(g, positions):
+            return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None, key_uses=None)
+
+        def carried(g, unit, transport, gather, kurt, share):
+            # g's covariance and loss kernel mapped onto the slots by ``transport``, gathered onto an axis
+            if g.loss_kernel is None:
+                raise UnsupportedFirstStepError(self.kind, op, "its gradient carries no loss kernel to transport")
+            u = sc.uses_of(g)
+            cov = [gather(m) for m in transport(u.within, u.across_matrix)]
+            scale, uses = normalised(cov)
+            if uses is None:
+                return silent(g, len(cov[0]))
+            kernel = Uses(*(gather(m) / scale for m in transport(g.loss_kernel.within, g.loss_kernel.across_matrix)))
+            return replace(g, rms=math.sqrt(unit * scale), abs_mean=None, kurt=kurt * g.kurt, rho=uses.mean,
+                           rho_across=uses.across_mean, uses=uses, positions=len(cov[0]), loss_kernel=kernel,
+                           share=share, score_rows=None, key_uses=None)
+
+        # a gradient shared by every output stays shared on the logits in proportion to the pair correlation of their
+        # factor p (v - out) (as `step_constants.product_stat`'s); on the values the weights keep it (as the attend's)
+        if rows is not None:
+            ones = np.ones((keys.rows, keys.rows))
+            _, factor = normalised([keys.fold(m) for m in to_logits(ones, ones)])
+            logit_share = sc.pair_correlation(Stat(1.0, uses=factor, positions=keys.positions))
+
+        def logit_gradient(g, gather):
+            if rows is None:            # one slot per output: its weight is 1, whatever its logit
+                return silent(g, len(gather(within)))
+            return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share)
+
+        def backward(g):
+            return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share), logit_gradient(g, keys.fold))
+
+        def gradient(g):
+            # claims.BROADCAST_BACKWARD_SUM per slot: a bias entry sums the logits' gradient over its slot's blocks
+            delta = logit_gradient(g, keys.per_slot)
+            uses = sc.batch * keys.rows
+            ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(keys.rows), positions=keys.rows)
+            return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
+                               delta, uses, False, ones, stored_std(op, sc.ctx),
+                               coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
+        return StepRule(backward, kurt=out_kurt, gradient=None if op.param is None else gradient,
+                        uses=Uses(correlation, attend_across(law, across, power)), positions=keys.rows,
+                        rms=values.rms * math.sqrt(power.mean()))
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
@@ -345,6 +445,57 @@ def conformance_graph() -> Graph:
                         overlap=True, out=(d,))
     g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"))
     return g
+
+
+class _SlotKeys:
+    """Each output's pool slots as keys of one softmax row: key (h, t) is position t of the values and logits in
+    channel half h (one half without overlap; with it, half 0 is read by the next block's output)."""
+
+    def __init__(self, ratio: int, overlap: bool, positions: int):
+        self.ratio, self.halves, self.positions = ratio, 2 if overlap else 1, positions
+        self.rows = positions // ratio
+        self.visible = np.zeros((self.rows, self.halves * positions), dtype=bool)
+        current = (self.halves - 1) * positions
+        for i in range(self.rows):
+            self.visible[i, current + i * ratio:current + (i + 1) * ratio] = True
+            if overlap and i:
+                self.visible[i, (i - 1) * ratio:i * ratio] = True
+
+    def lift(self, m: np.ndarray) -> np.ndarray:
+        """A position covariance on the keys: the halves are distinct channels (independent)."""
+        return np.kron(np.eye(self.halves), m)
+
+    def fold(self, m: np.ndarray) -> np.ndarray:
+        """A key covariance on the positions, its halves' mean (each holds half the channels)."""
+        t = self.positions
+        return sum(m[h * t:(h + 1) * t, h * t:(h + 1) * t] for h in range(self.halves)) / self.halves
+
+    def per_slot(self, m: np.ndarray) -> np.ndarray:
+        """A key covariance on the blocks, its mean over the slots and halves (a bias entry's blocks)."""
+        starts = [h * self.positions + j for h in range(self.halves) for j in range(self.ratio)]
+        blocks = np.arange(self.rows) * self.ratio
+        return sum(m[np.ix_(s + blocks, s + blocks)] for s in starts) / len(starts)
+
+
+def _slot_kurtoses(law, kappa: float) -> tuple[float, float, float]:
+    """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over the slots of ``law``'s rows, for
+    values independent across slots of kurtosis ``kappa`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed weights;
+    claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per slot), averaged over each row's fixed-seed
+    weight draws (`softmax.softmax_draws`)."""
+    from ..claims import WEIGHTED_SUM_FOURTH_MOMENT
+    from .softmax import softmax_draws
+    fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula
+    moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
+    for (gaussian, constant, rms), count in collections.Counter(law.compositions).items():
+        p = softmax_draws(gaussian, rms, constant)
+        s2, s4 = (p ** 2).sum(axis=1), (p ** 4).sum(axis=1)
+        energy = p ** 2 * (1 - 2 * p + s2[:, None])         # Sum_k c_k^2 for slot s: c = p_s (e_s - p)
+        quartic = p ** 4 * ((1 - p) ** 4 + s4[:, None] - p ** 4)
+        moments += count * np.array([[s2.mean(), fourth(s2, s4, kappa).mean()],
+                                     [s2.mean(), s4.mean()],
+                                     [energy.sum(axis=1).mean(), fourth(energy, quartic, kappa).sum(axis=1).mean()]])
+    slots = law.visible.sum()
+    return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), slots, slots), moments))
 
 
 def _slots(op, step):
