@@ -10,7 +10,7 @@ from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
-from tensor_engine.roles import factor_chains, parameter_roles, shares
+from tensor_engine.roles import chain_side, factor_chains, parameter_roles, shares, stream_sides
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import FirstStepRefused, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -284,16 +284,69 @@ def _projections(output: bool, tanh_values: bool = False) -> Graph:
 
 
 def test_an_embedding_feeding_several_projections_is_no_factor():
-    """The embedding reaches q, k and v through a norm: no chain, so no group is matched to it as a factor; the
-    values behind a tanh, with the output map dropped, are ambiguous between their candidates, named."""
+    """The embedding reaches q, k and v through a norm: no chain, so no group is matched to it as a factor. The values
+    behind a tanh match their own: the dropped output map's empty path would insert the attention both models have,
+    which is no embedding (only the tanh is new)."""
     target = _projections(output=False, tanh_values=True)
     assert factor_chains(target) == []
     assert factor_chains(_projections(output=True)) == [("W_o", "head")]
     part = _part(_projections(output=True), target, {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16})
     values = part.groups["W_v"]
-    assert (values.matches, values.factors) == ((), ())
-    assert values.unmatched == "ambiguous at its embedded path: sources ['W_o', 'W_v'] <-> targets ['W_v']"
+    assert ([m.name for m in values.matches], values.factors, values.agreement) == (["W_v"], (), "embedded path")
     assert [m.name for m in part.groups["head"].matches] == ["W_o", "head"]      # the dropped map composes in
+
+
+def _delta_block(low_rank: bool, gated_mlp: bool) -> Graph:
+    """A gated delta-rule mixer (its output gated by a sigmoid, its decay one map W_a, or ``low_rank`` W_fu W_fd through
+    a fixed rank) and a ReLU MLP (``gated_mlp``: its hidden layer multiplied by W_gate), both writing one stream."""
+    g = Graph()
+    vocab, d, rank = g.dim("vocab"), g.dim("d", width=1), g.dim("rank")
+    heads, dk, ff = g.dim("heads"), g.dim("dk", width=1), g.dim("ff", width=1)
+    h = g.stream(g.linear(g.input("tok", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln_mix")
+    q, k = (g.norm(g.linear(a, (heads, dk), f"W_{c}"), f"{c}_norm", gain=False, over=(dk,), kind="l2") for c in "qk")
+    raw = g.linear(g.linear(a, rank, "W_fd"), d, "W_fu") if low_rank else g.linear(a, d, "W_a")
+    decay = g.act(g.reshape(raw, (heads, dk), "decay_heads"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(a, (heads, dk), "W_v"), decay, None, "scan")
+    gate = g.act(g.linear(a, (heads, dk), "W_g"), "sigmoid", "out_gate")
+    h = g.residual(h, g.linear(g.reshape(g.mul(gate, o, "gated"), (d,), "merge"), d, "W_o"), "res_mix")
+    m = g.norm(h, "ln_mlp")
+    up = g.act(g.linear(m, ff, "W_up"), "relu", name="act")
+    hidden = g.mul(up, g.linear(m, ff, "W_gate"), "glu") if gated_mlp else up
+    h = g.residual(h, g.linear(hidden, d, "W_down"), "res_mlp")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+DELTA_BASE = {"vocab": 32, "d": 32, "rank": 8, "heads": 2, "dk": 16, "ff": 64}
+
+
+def test_writes_into_one_stream_are_told_apart_however_they_are_gated():
+    """Both writes of the gated pair end in a product: the mixer's output map and the MLP's still differ in role, and
+    no MLP group is matched to a mixer group (W_gate's one label used to embed in the decay map's path) when the MLPs
+    differ; the mixers match group for group, the low-rank decay as W_a's factors."""
+    source, target = _delta_block(low_rank=False, gated_mlp=False), _delta_block(low_rank=True, gated_mlp=True)
+    roles = parameter_roles(target)
+    assert roles["W_o"].geometry == roles["W_down"].geometry and roles["W_o"].paths != roles["W_down"].paths
+    part = _part(source, target, DELTA_BASE, depth={"stream": 1})
+    for name in ("W_q", "W_k", "W_v", "W_g", "W_o"):
+        assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "exact key")
+    for name in ("ln_mlp", "W_up", "W_gate", "W_down"):
+        assert (part.groups[name].matches, part.groups[name].unmatched) == ((), "no candidate"), name
+    assert set(part.unmatched_sources) == {"ln_mlp", "W_up", "W_down"}
+
+
+def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
+    """W_fu touches no stream, so its own side is the dim fallback's "out"; the chain W_fu W_fd reads the stream as
+    W_a does, so it is an in-side map like W_a and matches it, split flat over its factors."""
+    single, low_rank = _delta_block(low_rank=False, gated_mlp=False), _delta_block(low_rank=True, gated_mlp=False)
+    assert (stream_sides(low_rank)["W_fu"], stream_sides(single)["W_a"]) == ("out", "in")
+    assert chain_side(low_rank, ("W_fd", "W_fu")) == "in"
+    part = _part(single, low_rank, DELTA_BASE, depth={"stream": 1})
+    for member in ("W_fd", "W_fu"):
+        group = part.groups[member]
+        assert ([m.name for m in group.matches], group.factors, group.share, group.agreement) == (
+            ["W_a"], ("W_fd", "W_fu"), Fraction(1, 2), "exact key")
 
 
 def test_a_chain_without_candidates_leaves_its_factors_unmatched():

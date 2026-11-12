@@ -111,7 +111,7 @@ def full_counterpart(params, full_params):
     return counterpart
 
 
-STREAM = "stream:ancestors:-;outputs:1:write:"
+STREAM = "stream:ancestors:-;outputs:1:write"    # then the write's place among the stream's, [n]
 
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all

@@ -28,9 +28,9 @@ def _llama():
                  axes={"width": (32, 64)})
 
 
-def _key(*, side, fan_in, fan_out, tail, paths=("",)):
+def _key(*, side, fan_in, fan_out, write, tail, paths=("",)):
     return ("position:hidden", f"side:{side}", f"fan_in:{fan_in}", f"fan_out:{fan_out}", "vector:false",
-            "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
+            "group:const", *(f"{STREAM}[{write}]:{tail}:{path}" for path in paths))
 
 
 def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
@@ -98,17 +98,19 @@ def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_r
     v41_roles = parameter_roles(traced("deepseek_v41", replica_tier).graph)
     block = "blocks.0."
     assert llama_roles[block + "wq.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="attend[0]", paths=("contract[0]/attend[0]",))
+        side="in", fan_in="s^1", fan_out="s^1", write=0, tail="attend[0]", paths=("contract[0]/attend[0]",))
     assert llama_roles[block + "wk.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("contract[1]/attend[0]",))
+        side="in", fan_in="s^1", fan_out="const", write=0, tail="attend[0]", paths=("contract[1]/attend[0]",))
     assert llama_roles[block + "wv.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("attend[1]",))
-    assert llama_roles[block + "wo.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="attend[0]")
+        side="in", fan_in="s^1", fan_out="const", write=0, tail="attend[0]", paths=("attend[1]",))
+    assert llama_roles[block + "wo.weight"].role_key == _key(
+        side="out", fan_in="s^1", fan_out="s^1", write=0, tail="attend[0]")
     assert llama_roles[block + "w1.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("act[0]=silu/mul[0]",))
+        side="in", fan_in="s^1", fan_out="s^1", write=1, tail="mul[0]", paths=("act[0]=silu/mul[0]",))
     assert llama_roles[block + "w3.weight"].role_key == _key(
-        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("mul[1]",))
-    assert llama_roles[block + "w2.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="mul[0]")
+        side="in", fan_in="s^1", fan_out="s^1", write=1, tail="mul[0]", paths=("mul[1]",))
+    assert llama_roles[block + "w2.weight"].role_key == _key(
+        side="out", fan_in="s^1", fan_out="s^1", write=1, tail="mul[0]")
     assert llama_roles["tok.weight"].role_key == (
         "position:input", "side:out", "fan_in:const", "fan_out:s^1", "vector:false", "group:const",
         "input:one_hot", "starts:ancestors:-;outputs:1")
@@ -131,9 +133,9 @@ def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_r
     assert v41_roles[attn + "out.wo_a"].role_key[6:] == v41_roles[attn + "out.wo_b.weight"].role_key[6:]
     assert v41_roles[attn + "out.wo_a"].role_key[:6] != v41_roles[attn + "out.wo_b.weight"].role_key[:6]
     assert v41_roles[attn + "wq_b.weight"].role_key[6:] == tuple(
-        f"{STREAM}attend[0]:{path}" for path in ("contract[0]/attend[0]", "contract[0]/keymask[0]/attend[0]"))
+        f"{STREAM}[0]:attend[0]:{path}" for path in ("contract[0]/attend[0]", "contract[0]/keymask[0]/attend[0]"))
     assert v41_roles[attn + "wkv.weight"].role_key[6:] == tuple(
-        f"{STREAM}attend[0]:{path}" for path in ("attend[1]", "contract[1]/attend[0]"))
+        f"{STREAM}[0]:attend[0]:{path}" for path in ("attend[1]", "contract[1]/attend[0]"))
 
 
 def test_non_corresponding_parameter_groups_have_different_roles(replica_tier):
@@ -212,8 +214,9 @@ def test_v41_block_groups_are_equal_by_design_or_distinct(replica_tier):
     expected = [
         ["attn.hc.fn.weight"], ["moe.hc.fn.weight"],
         ["attn.hc.alpha_pre", "attn.hc.base_pre"], ["moe.hc.alpha_pre", "moe.hc.base_pre"],
-        ["attn.hc.alpha_post", "attn.hc.base_post", "moe.hc.alpha_post", "moe.hc.base_post"],
-        ["attn.hc.alpha_res", "attn.hc.base_res", "moe.hc.alpha_res", "moe.hc.base_res"],
+        # the attention's and the MoE's writes are two writes of the streams: their mixing groups are distinct roles
+        ["attn.hc.alpha_post", "attn.hc.base_post"], ["moe.hc.alpha_post", "moe.hc.base_post"],
+        ["attn.hc.alpha_res", "attn.hc.base_res"], ["moe.hc.alpha_res", "moe.hc.base_res"],
         ["attn.norm.weight"], ["moe.norm.weight"],
         *([f"attn.body.{name}"] for name in (
             "wq_a.weight", "q_norm.weight", "wq_b.weight", "wkv.weight", "kv_norm.weight", "wkv_c.weight",

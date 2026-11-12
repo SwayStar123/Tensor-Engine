@@ -6,14 +6,17 @@ Role matching. Criterion: equal `ParamRole.geometry` fields (`MATCHED_FIELDS`), 
 exponents on the axes both models scale. Step exponents (lr, eps, decay) carry the gradient's scale, which Theorem S's
 Jacobian and exposure changes move, so they are differences; so is the member count (routed experts) and any axis one
 model alone scales (heads and experts are told apart by axis name only). Among candidates, the closest path agreement
-decides (`AGREEMENTS`): a component with one candidate each matches; units identical in geometry and paths pair in
-graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`) then match a group of the other model the
-single matching left over (or gave to a chain member) through their composite, under `FACTORISED_RATE_SPLIT`; its
-exponents are not compared. Chains share no factor (`roles.factor_chains`). A symmetric product cannot tell value
-from gate, so an embedded path through one can match a gate; the difference names the product.
+decides (`AGREEMENTS`; a destination names the write, `roles.parameter_roles`, and a path embeds only by inserting
+structure its write lacks in the other model, `_embedded`): a component with one candidate each matches; units
+identical in geometry and paths pair in graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`)
+then match a group of the other model the single matching left over (or gave to a chain member) through their
+composite (side `roles.chain_side`), under `FACTORISED_RATE_SPLIT`; its exponents are not compared. Chains share no
+factor (`roles.factor_chains`). A symmetric product cannot tell value from gate, so an embedded path through one can
+match a gate; the difference names the product.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -21,7 +24,8 @@ from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .exponents import Envelope, Mono, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
-from .roles import factor_chains, parameter_roles, product_labels, shares, split_path
+from .roles import (chain_side, destination_structures, factor_chains, parameter_roles, product_labels, shares,
+                    split_path)
 from .sde import Exposure, Undetermined
 from .errors import FirstStepRefused
 from .step_constants import step_constants
@@ -70,7 +74,8 @@ class ArchitecturePart:
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared)."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared);
+    ``structures``: its model's `roles.destination_structures`."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
@@ -78,6 +83,7 @@ class _Unit:
     stepping: tuple | None
     paths: tuple[str, ...]
     group: str
+    structures: dict[str, Counter]
 
 
 def _on_axes(x, axes: set[str]):
@@ -94,7 +100,8 @@ class _Model:
 
     def __init__(self, model, optimizer, axes: set[str]):
         graph = model.graph
-        self.rules = model.rules
+        self.graph, self.rules = graph, model.rules
+        structures = destination_structures(graph)
         self.roles = parameter_roles(graph)
         geometry = param_geometry(graph)
         order = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
@@ -107,25 +114,24 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, role.paths, role.geometry["group"])
+                                     stepping, role.paths, role.geometry["group"], structures)
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
         self.products = product_labels(graph)
 
     def _composite(self, chain: tuple[str, ...]) -> _Unit:
-        """The chain's map: it reads like its first factor (an input read, the side) and writes like its last; dense
-        (``const`` group) unless every factor has one group count."""
+        """The chain's map: it reads like its first factor (an input read) and writes like its last, its side
+        `roles.chain_side`; dense (``const`` group) unless every factor has one group count."""
         first, last = (self.roles[chain[0]].geometry, self.roles[chain[-1]].geometry)
         reads = first["position"] == "input"
-        geometry = {"position": first["position"] if reads else last["position"],
-                    "side": last["side"] if last["side"] == "out" else first["side"],
+        geometry = {"position": first["position"] if reads else last["position"], "side": chain_side(self.graph, chain),
                     "fan_in": first["fan_in"], "fan_out": last["fan_out"], "vector": "false"}
         steps = {self.units[name].step for name in chain}
         groups = {self.units[name].group for name in chain}
         return _Unit(chain, tuple(geometry[f] for f in MATCHED_FIELDS), steps.pop() if len(steps) == 1 else None,
                      None, None, self.roles[chain[0 if reads else -1]].paths,
-                     groups.pop() if len(groups) == 1 else "const")
+                     groups.pop() if len(groups) == 1 else "const", self.units[chain[0]].structures)
 
 
 def _compatible(a: _Unit, b: _Unit) -> bool:
@@ -133,21 +139,28 @@ def _compatible(a: _Unit, b: _Unit) -> bool:
             and (a.forward is None or b.forward is None or a.forward == b.forward))
 
 
-def _embedded(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
-    """Whether the labels ``a`` are ``b``'s with some left out (a subsequence)."""
-    rest = iter(b)
-    return all(label in rest for label in a)
+def _embedded(short: _Unit, long: _Unit) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """The (labels, labels) pairs of a ``short`` path embedded in a ``long`` one of the same destination
+    (`roles.split_path`): the long path's labels are the short one's with some inserted, and what is inserted is
+    structure the long side's destination has beyond the short side's (`roles.destination_structures`). So a path into
+    the same structure embeds in none longer, and an empty path embeds only where all the longer one passes is new."""
+    found = []
+    for x, u in map(split_path, short.paths):
+        for y, v in map(split_path, long.paths):
+            rest = iter(v)
+            if x == y and u != v and all(label in rest for label in u) and (
+                    Counter(v) - Counter(u) <= long.structures[y] - short.structures[x]):
+                found.append((u, v))
+    return found
 
 
 def _agreement(a: _Unit, b: _Unit) -> int:
-    """3 equal paths, 2 a shared path, 1 an embedded path (one destination, one's labels the other's with some
-    inserted, `roles.split_path`), else 0."""
+    """3 equal paths, 2 a shared path, 1 an embedded path (`_embedded`, either way), else 0."""
     if a.paths == b.paths:
         return 3
     if set(a.paths) & set(b.paths):
         return 2
-    ours, theirs = [split_path(p) for p in a.paths], [split_path(p) for p in b.paths]
-    return int(any(x == y and (_embedded(u, v) or _embedded(v, u)) for x, u in ours for y, v in theirs))
+    return int(bool(_embedded(a, b) or _embedded(b, a)))
 
 
 def _components(edges: set) -> list[tuple[set, set]]:
@@ -293,10 +306,8 @@ def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, fl
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
-    """The product labels (``products``, of b's model) b's paths insert into an embedded a-path of one destination."""
-    ours, theirs = [split_path(p) for p in a.paths], [split_path(p) for p in b.paths]
-    return sorted({label for x, u in ours for y, v in theirs if x == y and _embedded(u, v)
-                   for label in set(v) - set(u) if label in products})
+    """The product labels (``products``, of b's model) b's paths insert into an embedded a-path (`_embedded`)."""
+    return sorted({label for u, v in _embedded(a, b) for label in set(v) - set(u) if label in products})
 
 
 def _differences(source: _Unit, target: _Unit, source_products: frozenset[str],
