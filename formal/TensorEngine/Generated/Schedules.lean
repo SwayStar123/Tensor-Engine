@@ -8,7 +8,7 @@ namespace TensorEngine
 
 /-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), which has the same exponent when D >= B). Exponent reading: K = D^1 B^-1.
     Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step).
-    Read by (generated): sde.schedule. -/
+    Mentioned, not read, by (generated): sde.schedule. -/
 def sde_steps_identity : Prop :=
   ∀ (B D : ℝ), 0 < B → D / B * B = D
 
@@ -107,7 +107,7 @@ def sde_horizon_response_scaling : Prop :=
 
 /-- Decay the size of the update along batch and duration: decoupled decay lr wd moves a weight of trained scale s by s K lr wd over the run's K = (B/D)^-1 steps (exponent -h), which must be the displacement Delta the update travels. In exponents s + K + d = Delta iff d = h + Delta - s; s is the larger of the init's scale (none along batch and duration) and Delta, so d = h for Delta = 1 or a zero init.
     Used by: sde.schedule (lr * wd exponent = h + displacement - trained: decay moves the weight by Delta).
-    Read by (generated): sde.schedule. -/
+    Mentioned, not read, by (generated): sde.schedule. -/
 def sde_decay_displacement_identity : Prop :=
   ∀ (d K s dl : ℝ), s + K + d = dl ↔ d = (1 : ℝ) * (-K) + (1 : ℝ) * dl + (-1 : ℝ) * s
 
@@ -142,7 +142,7 @@ def sde_step_rms_scaling : Prop :=
 
 /-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response + gain.
     Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime).
-    Read by (generated): sde.schedule. -/
+    Mentioned, not read, by (generated): sde.schedule. -/
 def sde_step_diffusion_identity : Prop :=
   (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
   (∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧

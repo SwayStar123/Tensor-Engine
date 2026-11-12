@@ -220,7 +220,7 @@ noncomputable def parVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def parNet : Net WΩ := ⟨parDim, parVal⟩
 
-/-- The product's stated assumption (`mul`, `gain`). -/
+/-- The product's stated assumption (`mul`, `gain`; the gain also states its multiplier bounds). -/
 def productStated : List String := ["product change moments"]
 
 /-- The certificates: the embedding Θ(1) Gaussian (ratio 2), each projection's output Gaussian of moment ratio
@@ -243,7 +243,8 @@ noncomputable def parCerts : List Cert :=
     ⟨Exp.one, 4, some 1, 1, [], { m4 := some 144, gmix := some 24 }, some ["W_up", "embed"]⟩,
     ⟨Exp.one, 144, none, 1, productStated, {}, some ["W_gate", "embed", "W_up"]⟩,
     ⟨Exp.one, 288, none, 1, productStated, {}, some ["W_down", "W_gate", "embed", "W_up"]⟩,
-    ⟨Exp.one, 288, none, 1, productStated, {}, some ["W_down", "W_gate", "embed", "W_up"]⟩]
+    ⟨Exp.one, 288, none, 1, productStated ++ ["multiplier scale bounds"], {},
+      some ["W_down", "W_gate", "embed", "W_up"]⟩]
 
 noncomputable def parFinal : List (Except String Cert) := parCerts.map .ok
 

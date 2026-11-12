@@ -104,6 +104,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
                     "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
+DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
@@ -849,6 +850,8 @@ def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[st
                                                                  for t in claim.theorems()):
         category = _demoted(claim, MODEL_BRIDGE)
     used = None if uses is None else use_category(claim, area, category, uses)
+    if used in DEMOTED and _demoted(claim, MODEL_BRIDGE) in DEMOTED:
+        used = _demoted(claim, MODEL_BRIDGE)     # the claim's own demotion, under a demoted root's
     if used is None or _demoted(claim, used) == category:
         return category, False
     return _demoted(claim, used), True
@@ -1024,21 +1027,22 @@ def read_uses(path: Path, areas: dict[str, str]) -> Uses:
 
 def use_category(claim, area: str, category: str, uses: Uses, generated=None) -> str | None:
     """The engine bridge better than ``category`` that credits the claim via use, or None: the worst credit of its
-    theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
-    what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
-    area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
-    layers, or in a definition: the dump sees through the area's definitions to the theorems their values apply);
-    one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
-    (exponent algebra, op bridges) lies outside the area and carries no credit. Only generated modules take the
-    certificate bridge (`line_categories`)."""
+    theorems (a proof serving only demoted roots takes their group, unless the claim is demoted itself). A theorem
+    used by roots of better engine bridges (other than itself, so a claim is never credited for what it uses) counts
+    for the best of them. Any other counts for the worst credit of the theorems of the claim's area its proof applies,
+    looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several layers, or in a definition:
+    the dump sees through the area's definitions to the theorems their values apply); one applying none counts for
+    nothing, so every piece of the proof must be used. Shared infrastructure (exponent algebra, op bridges) lies
+    outside the area and carries no credit. Only generated modules take the certificate bridge (`line_categories`)."""
     generated = is_generated if generated is None else generated
     rank = ORDER.index
+    allowed = ENGINE if category in DEMOTED else ENGINE + DEMOTED
     memo: dict[str, str | None] = {}
 
     def credit(name: str) -> str | None:
         if name not in memo:
             module, _, groups = uses.theorems[name]
-            better = [g for g in _bridged(groups, module, generated) if g in ENGINE and rank(g) < rank(category)]
+            better = [g for g in _bridged(groups, module, generated) if g in allowed and rank(g) < rank(category)]
             if better:
                 memo[name] = min(better, key=rank)
             else:
@@ -1488,7 +1492,7 @@ def uncredited_area_reason(area: str, categories: list[str]) -> str:
     """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
     if area in RESEARCH_AREA_REASONS:
         return RESEARCH_AREA_REASONS[area]
-    demoted = [c for c in (ONE_SIDED, CONDITIONAL, UNDECLARED) if c in categories]
+    demoted = [c for c in DEMOTED if c in categories]
     if not demoted:
         raise ValueError(f"{area}: no audited reason for an area with no engine bridge")
     return "engine bridges demoted: " + "; ".join(f"{c}: {BRIDGE_TEXT[c]}" for c in demoted) + \

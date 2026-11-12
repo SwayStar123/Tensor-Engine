@@ -13,7 +13,7 @@ def statedTable : List (String × List String) :=
    ("dropout", ["fresh masks", "mask-independent gradient"]),
    ("feature_reduce", ["feature-reduction trained-change coherence"]),
    ("feature_softmax", ["spread feature softmax"]),
-   ("gain", ["product change moments"]),
+   ("gain", ["product change moments", "multiplier scale bounds"]),
    ("hyper_residual", ["mixing independent of the writes", "product change moments"]),
    ("keymask", ["selection fixed over a step", "balanced exposure"]),
    ("lerp", ["product change moments"]),

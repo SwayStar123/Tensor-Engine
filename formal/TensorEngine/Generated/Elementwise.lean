@@ -470,7 +470,7 @@ def add_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so for a uniform gain ms(c x) = c^2 ms(x) and, whenever lo <= w_i^2 <= hi for all i, lo ms(x) <= ms(x w) <= hi ms(x). Deterministic. Reading for the rule, which uses the gain's entry scale (exponent sigma) as the multiplier: exact when the entries share one scale, an upper bound by the largest entry otherwise, and a mean weighted by x_i^2 (not the gain's own RMS) when the gain is non-uniform and x is not flat (as for `rms_norm_output_nonuniform`).
+/-- A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so for a uniform gain ms(c x) = c^2 ms(x) and, whenever lo <= w_i^2 <= hi for all i, lo ms(x) <= ms(x w) <= hi ms(x). Deterministic. Reading for the rule, which uses the gain's entry scale (exponent sigma) as the multiplier: two-sided only under `multiplier scale bounds`, which requires a positive lower and finite upper bound at that scale uniformly over entries and sizes. A bound with lo = 0 gives no attainment. The identity uses the mean weighted by x_i^2, not the gain's own RMS (as for `rms_norm_output_nonuniform`). The engine leaves the premise stated.
     Used by: rules.forward (gain: [sigma + x]; scale: [x + factor]).
     Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta. -/
 def gain_forward_identity : Prop :=
@@ -485,7 +485,7 @@ def gain_forward_scaling : Prop :=
   ∀ (N σ ξ : ℝ), 0 < N →
     (N ^ σ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * ξ)) ^ 2
 
-/-- The backward map of a gain w.r.t. its input as executed (`Ops.gainVjpX dy w`: dy_i * w_i; what torch autograd of `torch_ops.gain` computes) is the vector-Jacobian product: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i) w_i is sum_i (dy_i w_i) v_i; and ms(dy w) = (sum_i dy_i^2 w_i^2) / n, so for a uniform multiplier c (the `scale` op) ms = c^2 ms(dy), and lo ms(dy) <= ms(dy w) <= hi ms(dy) for lo <= w_i^2 <= hi. Deterministic. Same non-uniform caveat as `gain_forward`. Exponent g + sigma.
+/-- The backward map of a gain w.r.t. its input as executed (`Ops.gainVjpX dy w`: dy_i * w_i; what torch autograd of `torch_ops.gain` computes) is the vector-Jacobian product: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i) w_i is sum_i (dy_i w_i) v_i; and ms(dy w) = (sum_i dy_i^2 w_i^2) / n, so for a uniform multiplier c (the `scale` op) ms = c^2 ms(dy), and lo ms(dy) <= ms(dy w) <= hi ms(dy) for lo <= w_i^2 <= hi. Deterministic. Reading exponent g + sigma requires `multiplier scale bounds` just as in `gain_forward`: lo must be positive and both bounds uniform at the declared multiplier scale. The engine leaves this premise stated; the multiplier's own RMS does not establish it.
     Used by: rules.backward (gain: [g + sigma]; scale: [g + factor]).
     Read by (generated): primitives.gain.Gain.rule_set.backward, primitives.scale.Scale.rule_set.backward. -/
 def gain_backward_identity : Prop :=

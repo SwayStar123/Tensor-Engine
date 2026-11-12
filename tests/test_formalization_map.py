@@ -116,6 +116,12 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     assert fm.claim_bridge(claim, "RuleCheck", (), set(), uses) == ("conditional", True)
     assert fm.claim_bridge(replace(exact, bounds=Bounds.UPPER), "RuleCheck", (), set(), uses) == ("one-sided", True)
     assert fm.claim_bridge(exact, "RuleCheck", (), set(), uses) == ("rule", True)
+    # a proof serving only demoted roots takes their group (AdamPositions under an undeclared root), or the claim's
+    # own demotion
+    demoted = fm.Uses({f"TensorEngine.{t}": ("P", 1, ["undeclared", "research"]) for t in claim.theorems()}, {},
+                      {"P": "RuleCheck"})
+    assert fm.claim_bridge(exact, "RuleCheck", (), set(), demoted) == ("undeclared", True)
+    assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted) == ("conditional", True)
 
 
 @pytest.mark.parametrize("bounds", [None, Bounds.EXACT, Bounds.UPPER])

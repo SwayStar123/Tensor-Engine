@@ -9,7 +9,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with second moment s^2; the input x_j random in L^2, and the row vector (W_ij)_j independent of the input vector (x_j)_j (as at init: W drawn independently of the data and of the earlier layers; a fixed x is the special case; the proof uses only the factorisation E[W_ij W_ij' x_j x_j'] = E[W_ij W_ij'] E[x_j x_j'] that this implies). Independence among the W_ij, their mean, and any structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the round-1 statement, fixed x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is sigma + f/2 + x + factor.
-    Used by: rules.forward (linear, random init).
+    Used by: rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot stated; selecting the noncoherent branch does not discharge either premise.
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta. -/
 def linear_init_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
