@@ -441,7 +441,7 @@ class Reshape(Gather, Primitive):
         from dataclasses import replace
 
         from ..along import INDEPENDENT, structured
-        from ..step_constants import StepRule, restrict_gradient, with_profile
+        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -460,12 +460,13 @@ class Reshape(Gather, Primitive):
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
             # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share
+            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
+            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            energy=source.energy,
-                            along=None if structured(source.along) else source.along)
+                            energy=source.energy, along=None if structured(source.along) else source.along,
+                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")

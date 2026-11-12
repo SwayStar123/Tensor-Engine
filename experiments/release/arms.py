@@ -21,7 +21,6 @@ from tensor_engine import (
     MultiplierFree,
     TrainingScale,
     Undetermined,
-    UnitInit,
     derive_for,
     parameterize,
     trace,
@@ -244,7 +243,7 @@ def _engine_key(cfg):
 
 
 def _engine(cfg):
-    return _cached_engine(_engine_key(cfg), cfg.gauge)
+    return _cached_engine(_engine_key(cfg))
 
 
 TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
@@ -362,7 +361,7 @@ def engine_conformance(cfg, **options):
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key, gauge):
+def _cached_engine(key):
     builder, example = _builders(key)
     axes = dict(key[7])
     batch, tokens = key[8]
@@ -371,8 +370,7 @@ def _cached_engine(key, gauge):
     derivation = derive_for(traced.graph, ADAM)
     if derivation.unresolved:
         raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
-    gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced, derivation))
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(traced, derivation))
     for name, rule in rules.items():
         for coefficient in (
             "lr",
