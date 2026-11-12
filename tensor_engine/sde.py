@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -41,24 +41,29 @@ class Exposure:
             raise ValueError("exposure constant must be positive")
 
 
-def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
-    """Per-parameter data factors read by batch/duration clocks from routed supports."""
-    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in graph.params}
+def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
+    """Per-parameter data factors read by batch/duration clocks from routed supports, over the given parameter
+    ``uses`` (op output names): the caller passes those the gradients come from (`Derivation.trained_uses`)."""
+    uses = frozenset(uses)
+    params = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
+    if unknown := sorted(uses - params.keys()):
+        raise ValueError(f"exposures asked for names that are not parameter uses of the graph: {unknown}")
+    found: dict[str, list[tuple[str, Exposure]]] = {}
     for op in graph.ops:
-        if op.param is None or op.attrs.get("parameter_detached"):
+        if op.output.name not in uses:
             continue
         over = op.attrs.get("support_over")
         exposure = Exposure()
         if over is not None:
             exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
-        uses[op.param.name].append((op.output.name, exposure))
+        found.setdefault(op.param.name, []).append((op.output.name, exposure))
     result = {}
-    for name, entries in uses.items():
+    for name, entries in found.items():
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
             raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
-        result[name] = next(iter(distinct), Exposure())
+        result[name] = distinct.pop()
     return result
 
 
@@ -70,7 +75,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
-    exposures = parameter_exposures(d.graph)
+    exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
@@ -515,6 +520,7 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
                 CertificateStatus.UNCHECKED)
+    certificate = CertificateStatus.UNCHECKED
     if betas is None:
         status = "unchecked because the executed filter is not known"
     elif scale.rho3 is None or scale.eps_bias is None:
@@ -536,9 +542,9 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
                 / (float(exposure.constant) * batch_scale.value(dict(zip(required, point))))
                 for point in itertools.product(*(ranges[axis] for axis in required))
             )
-            status = f"{'passes' if lhs <= scale.eps_bias else 'fails'} over the stated ranges ({lhs:.6g} <= {scale.eps_bias:g})"
-    certificate = (CertificateStatus.PASSED if status.startswith("passes") else
-                   CertificateStatus.FAILED if status.startswith("fails") else CertificateStatus.UNCHECKED)
+            certificate = CertificateStatus.PASSED if lhs <= scale.eps_bias else CertificateStatus.FAILED
+            status = (f"{'passes' if certificate is CertificateStatus.PASSED else 'fails'} over the stated ranges "
+                      f"({lhs:.6g} <= {scale.eps_bias:g})")
     return (Stated("fixed-memory offset condition",
                    base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + "."),
             certificate)

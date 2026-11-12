@@ -15,7 +15,6 @@ import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.HypCore
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -46,7 +45,7 @@ theorem muonStep_opBound {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} {ks : ℕ
     Actions.OpBound (L.ΔW N ω) ((121 / 100 * ηm N) ^ 2) ∧
     Actions.OpBound (L.G N ω) ((max 1 ((t : ℝ) - 1)) ^ 2 * (121 / 100 * ηm N) ^ 2) := by
   obtain ⟨d, hΔ, hG⟩ := h
-  set Tg : ℝ := max 1 ((t : ℝ) - 1) with hTg
+  set Tg : ℝ := max 1 ((t : ℝ) - 1)
   have hη0 : 0 ≤ ((t : ℝ) - 1) := by
     rcases eq_or_lt_of_le ht with h | h
     · rw [← h]; simp
@@ -120,6 +119,7 @@ theorem gains_of_opb {m' nn : ℕ} (hm : 0 < m') (hnn : 0 < nn) (k sd b2s b2t : 
 
 variable {A : Finset String} {r : String → ℝ}
 
+set_option linter.unusedVariables false in
 /-- Every layer is trained by Muon for t >= 1 steps (`MuonStep`, one configuration: Newton-Schulz steps `ks`, ε >= 0), with
     learning rates |η_s| <= m of each group (embedding, the blocks' two layers, readout) whose FLAT GAINS (1.21 m)² k² fan_in /
     fan_out have the engine's scales: embedding 1, blocks N^uS (0 at alpha = 1, depth^-1 at alpha = 1/2), readout 1. -/
@@ -140,7 +140,7 @@ theorem gs_of_muon (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
     (H : PNCore M Lb E A r kexp) (hM : PNMuon M A r uS) :
     ∃ gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ, Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO := by
   obtain ⟨ks, ε, t, ηE, ηA, ηB, ηO, mE, mA, mB, mO, hε, ht, hη, aE, aA, aB, aO, uE', uA', uB', uO'⟩ := hM
-  set Tg : ℝ := max 1 ((t : ℝ) - 1) with hTg
+  set Tg : ℝ := max 1 ((t : ℝ) - 1)
   have vw0 : 0 ≤ val A r (PreNorm.width 1) := val_nonneg_single hr "width"
   have v1 : val A r (PreNorm.width (-1/2)) = -1/2 * val A r (PreNorm.width 1) := by
     rw [val_width]; push_cast; ring

@@ -649,7 +649,7 @@ def test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged():
         opt = calculus.Chain(Orthogonal(rank=rank), "muon")
         d = derive_for(mlp(2), opt)
         rules = parameterize(d, opt)
-        out[str(rank)] = ({n: r.grad_out for n, r in d.params.items()}, {n: (r.lr, r.eps, r.weight_decay)
+        out[str(rank)] = ({n: r.grad for n, r in d.params.items()}, {n: (r.lr, r.eps, r.weight_decay)
                                                                           for n, r in rules.items()})
     assert out["full"] == out["positions"]
 

@@ -15,7 +15,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -199,6 +199,12 @@ class Stated:
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 @dataclass(frozen=True)
 class Monotonicity:
@@ -281,6 +287,58 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats; `joint_rule` prefixes the reasons
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+CROSSED_INITS_HELD = Stated(
+    "crossed-fan inits held",
+    ". Each init is held at the product of its per-axis rules, below the joint maximal init min(fan_in^-1/2, "
+    "fan_out^1/2 / fan_in) wherever its fans grow on different axes together (`solve._crossed_fans`)")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = SAMPLED_COUPLED_RULES.name
+    HELD = CROSSED_INITS_HELD.name
+    KEPT = PER_AXIS_PRODUCT_KEPT.name
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+    rule: Var | None = None
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.HELD: CROSSED_INITS_HELD,
+                Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
 
 
 READOUT_COHERENCE = "readout coherence"
@@ -741,10 +799,13 @@ BALANCED_EXPOSURE = Stated(
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; "
-    "nothing does for a learned key indexer. Selectors that specialise by sequence or domain, or pick the same keys "
-    "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
-    "lr / eps requirement), not modelled.",
+    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
+    "probability is assumed k / N; no shipped balancer establishes it (realised loads can differ by O(1) under a "
+    "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; exact "
+    "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
+    "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
+    "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.",
     consequence=("routed_effective_positions",))
 
 ROUTED_SELECTION = Stated(
@@ -1009,8 +1070,22 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
+
+BOUNDED_RADIAL_SHARE = Stated(
+    "bounded radial share",
+    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
+    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
+    "its direction (a loss on it) breaks this: over-estimate, stable")
+
+BOUNDED_CENTRED_SHARE = Stated(
+    "bounded centred share",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

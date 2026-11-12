@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint,
                            parameterize, trace)
-from tensor_engine.assumptions import NotDerived
+from tensor_engine.assumptions import Checked, NotDerived, Verdict
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
@@ -283,6 +283,31 @@ def test_a_tied_parameter_with_only_free_uses_trades_nothing():
     (placement,) = placements(derive_for(shared_free(ONE), ADAM, init=init), ADAM).placements
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
     assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
+
+
+def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
+    """W_s's op output is a free factor named as the parameter: one premise entry qualifies both
+    (`coefficient_premises`), and the export round-trips it."""
+    import json
+    from tensor_engine import export_rules, load_rules, parameterize, solve
+    from tensor_engine.parameterization import coefficient_premises
+    original = solve._held_stated
+
+    def noted(d):
+        d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
+                                                                        "injected"))
+        return original(d)
+
+    monkeypatch.setattr(solve, "_held_stated", noted)
+    d = derive_for(shared_free(None), ADAM, init={"W_s": ONE})
+    premises = coefficient_premises(d)
+    assert "W_s" in d.factors and "W_s" in d.params
+    assert premises["W_s"] and all("injected" in s.statement for s in premises["W_s"])
+    rules = parameterize(d, ADAM)
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert data["factors"]["W_s"]["premises"] == data["parameters"]["W_s"]["premises"]
+    loaded = load_rules(data)
+    assert loaded.premises == premises and loaded.rules == rules
 
 
 def test_no_norm_before_the_tied_head_is_no_placement():
