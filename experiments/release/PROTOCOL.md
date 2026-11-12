@@ -254,7 +254,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     term to set it. DECAY = 0.3 (user decision, 2026-11-06): the slowest vanishing the gate must exclude, twice
     SLOPE_TOLERANCE, so a decayed row misses the two-sided band by a full tolerance; slower decays are not covered,
     and faster ones are outside the exclusion's null (the n^−0.3 family alone): they are left to the lack-of-fit and
-    t-tests, with no registered bound on passing them (open; change log 2026-11-11, design).
+    t-tests, with no bound on passing them (an open hole; change log 2026-11-11, design).
     TOLERANCE = 0.4 (module_conformance's allowance, registered with it before any stage ran): the rule mutations
     conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
     which 0.4 fails with 0.1 left for finite width. Derived finite-width terms for the uncrossed rows and for
@@ -1344,14 +1344,21 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     (was ≤ 0.05 over all tests). Passing an engine with a ≤ 0, or whose RMS on a low-side row is its law times
     n^−0.3: ≤ α_B = 0.025, with no pilot, plan or power calculation in the bound (was a miss ≤ 0.05 conditional on the
     count's coverage, another 0.05, with rows the count found undetectable failed outright since the entry above).
-    A row whose decay cannot be excluded still never passes: it fails as underpowered at the cap. Weaker in one
-    respect, open: a decay faster than n^−0.3 lies outside H_dec, so α_B does not bound passing it; the count's
-    power, read off the lack-of-fit test against K, grew with the distance from K, and nothing registered replaces
-    that. At δ = ½ and 1 a mixed row's decayed law is the law's own terms with a = 0, which the t-test holds
-    (`test_coord_mixed_low_side_fails_an_update_vanishing_with_width`); other rates rest on the lack-of-fit test's
-    power. Negative controls at δ = 0.6
-    and 0.9 are tests (`test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay`,
-    `test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay`); a test whose null is the whole
-    family δ ≥ 0.3 is not derived.
+    A row whose decay cannot be excluded still never passes: it fails as underpowered at the cap.
+  - Open, a hole in the pass decision (break-it review, 2026-11-12; float simulations of the shipped statistics on
+    the tests' synthetic laws, not a run of the certified code): H_dec is the n^−0.3 family in K's box alone, and
+    rejecting it is no evidence against a wrong engine outside it. (a) A decay n^−δ with δ between ≈ 0.37 and the
+    law's gap (½ on the synthetic laws; 1 to ≈ 1.1 on a mix as well) lies almost inside K, so the lack-of-fit test at
+    its Bonferroni level does not reject, the fitted a is positive although the true leading coefficient is 0, and
+    the decay exclusion rejects from the far side: simulated pass rates near 1 at a small crossover weight. (b) A law
+    decayed by exactly n^−0.3 whose crossover constant lies outside K's box passes alike. (c) A row no crossover
+    reaches is held by the two-sided band alone, which a decay of 0.3 misses only in expectation. The count's power,
+    read off the lack-of-fit test against K, did not have (a) and (b) in this form; the planner sharpens them (it
+    sizes the looks on the pass-class tests of the engine under test). Controls on a grid of δ are tests
+    (`test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay`,
+    `test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay`) and are expected to fail until a
+    pass-class test whose null holds every lowering law decayed by δ ≥ 0.3 replaces or joins the exclusion (candidate:
+    a one-sided t on y_W − r_W^{q(e−0.3)}·y_1 per seed, linear in y, certified on K by one polar bound). No gate run
+    should be registered before that.
   - Not yet run on this branch: the selector pilots, the calibrations and the controls above, the Lean build of
     `Proofs/GateLevel/Looks.lean`.

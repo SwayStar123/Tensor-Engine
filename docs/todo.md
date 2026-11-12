@@ -27,11 +27,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 64 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
-    Open, in order: (1) the branch's tests, calibrations and Lean build (`Looks.lean`) have not run since #170's final
-    head was merged in; (2) the selector pilot, then `coord.LOOKS` (pending: `--gate` refuses the model); (3) a decay
-    faster than n^-0.3 is outside the exclusion's null, so no level bounds passing it: its controls at δ = 0.6, 0.9
-    are tests, and a test of the whole family δ ≥ 0.3 is underived (a one-sided test along the certificate's
-    separating functional is the candidate; the family's image in the test's two coordinates need not be a wedge).
+    Open, in order: (1) a hole in the pass decision: the exclusion's null is the n^-0.3 family in K's box alone, so
+    a decay between ≈ 0.37 and the law's gap, or a decayed law outside the box, passes (float simulations, PROTOCOL
+    change log 2026-11-11, design; its controls are tests expected to fail). Needs a pass-class test over every
+    lowering law decayed by δ ≥ 0.3 (candidate: a one-sided t on y_W − r_W^{q(e−0.3)}·y_1), with its design
+    certificate, and the same on rows no crossover reaches; the planner should then size the looks on it. (2) The
+    branch's tests, calibrations and Lean build (`Looks.lean`) have not run since #170's final head was merged in.
+    (3) The selector pilot, then `coord.LOOKS` (pending: `--gate` refuses the model). (4) `design.certificate`
+    separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; every coord run of it,
     the selector pilot included, is refused while its SP arm's evaluation is (`design.refusal`); the experts' and hc's
