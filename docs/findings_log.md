@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)
+
+Task 133. Kimi Delta Attention's decay passes a fixed rank (f_down: width → r, f_up: r → heads·dk): the engine derives
+the readout and input rules for them (init n^-1 / 1), equal to the same graph's head and embedding, not #174's cut
+reading (n^-1/2, which applies to a reader past a frozen bottleneck). Against the TP limit the cut's f_down saturates the
+decay at step 1 (h's change is built through f_down^T); the engine's rules agree on every forward row. Under Adam the
+limit's delta rows of f_down, f_up and the decay sit n^-1/2 below the engine's at steps 1–3: their init gradients are
+n^-1/2 below the trained ones that set ε, so the first steps are ε-damped and stay so (the LoRA class; SGD reports it
+as `peak_sized_step`). ε at the init-time order agrees on every row. At finite width with small ε the miss is −0.15 to
+−0.4 on the decay chain, shrinking with width (`tests/test_delta_mixers_gate.py`, strict xfail; `test_delta_mixers.py`).
+Gated DeltaNet's per-head gate is hidden-class and agrees with the limit.
+At fixed sequence both mixers pass module conformance and coord along width at the release levels; the ~0.4 shortfall
+along a sequence tied to width does not reach that demo beyond the decay chain's finite-size miss above.
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op

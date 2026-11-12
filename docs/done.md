@@ -1,4 +1,9 @@
 # Done
+- **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
+  sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
+  fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:
+  the init memory read's CLT condition, `TRAINED_MEMORY` (aligned trained memory an upper bound), the erasure horizon's
+  hypotheses and domains (1/θ only on θ ≤ 1; eq. (34) is read nowhere); the refereed laws executed on the shipped scan.
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
