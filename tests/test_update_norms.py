@@ -689,7 +689,7 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     assert isinstance(bare.lr, Undetermined)
     d = derive_for(mlp(), SGD)
     r = next(r for r in d.params.values() if r.param.is_matrix)
-    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    grown = replace(r, grad=n, grad_init=None)
     for wrapper in (Corrected(Clipped(Identity())),):
         assert wrapper.clip_premise == UPDATE_CLIPPING
         assert isinstance(schedule(wrapper, scale).lr, Undetermined), wrapper
@@ -732,7 +732,7 @@ def test_a_clip_on_sgd_is_refused_where_its_width_step_grows():
     for r in d.params.values():
         assert clipped.lr(r, Mono()) == SGD.lr(r, Mono())
     r = next(r for r in d.params.values() if r.param.is_matrix)
-    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    grown = replace(r, grad=n, grad_init=None)
     with pytest.raises(DerivationError, match=f"{r.param.name}: transform sgd_clipped: its step RMS grows like .* along width"):
         clipped.lr(grown, Mono())
     assert SGD.lr(grown, Mono()) == grown.mu - n

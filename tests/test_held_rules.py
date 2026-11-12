@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, derive_for, export_rules, parameterize, solve
+from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, parameterize, solve
 from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.model_zoo.models import hourglass, readout_into_stack, two_stage_stack
 from tensor_engine.primitives.route import moe_block
@@ -27,8 +27,8 @@ def stated(d, name: str):
 
 
 def test_every_verdict_is_stated_for_its_parameters():
-    """Each verdict is stated for its owners (every rule if None), grouped by kind; a held crossed fan is not listed
-    among the other held inits."""
+    """Each verdict is stated for its owners (every parameter and factor if None), grouped by kind; a held crossed fan is
+    not listed among the other held inits."""
     graph = hourglass()
     group = "every sigma over (inner, outer): held, its coupling is returned from a certified atlas only (probe)"
     verdicts = [Verdict(Checked.HELD, ("merge", "split"), group),
@@ -37,7 +37,7 @@ def test_every_verdict_is_stated_for_its_parameters():
                 Verdict(Checked.KEPT, ("W_b",), "mu[W_b]: inner, outer coupled but pieces not identified"),
                 Verdict(Checked.KEPT, ("W_a",), "alpha[W_a]: coupled in axis groups that do not add up")]
     d = SimpleNamespace(joint_optimality_unchecked=verdicts, coupled={}, held_inits=("W_in", "split", "W_out"),
-                        held_maximal=(), params=dict.fromkeys(graph.params))
+                        held_maximal=(), params=dict.fromkeys(graph.params), factors={})
     items, by_param = solve._held_stated(d)
     assert [s.name for s in items] == ["crossed-fan inits held", "inits held on joint rays", "per-axis product kept"]
     crossed, held, kept = items
@@ -50,9 +50,10 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert own["merge"] == [f"merge: {group}" + tail]
     assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
-                            coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params))
+                            coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params),
+                            factors={"gain": Mono()})
     items, by_param = solve._held_stated(whole)
-    assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params)
+    assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == {*graph.params, "gain"}
 
 
 def test_a_crossed_init_held_on_budget_is_stated_in_its_rule_and_export():

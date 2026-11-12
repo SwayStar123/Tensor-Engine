@@ -9,6 +9,7 @@ from fractions import Fraction
 import numpy as np
 from scipy.stats import norm
 
+from experiments.reporting import quadratic_vertex
 from experiments.fuzz.quadratic import (ACTIVE_EPS, BASE_EPS, Condition, Measure, Quadratic, Rendered,
                                         exponent_along, measured, path, render, stream_seed, variable)
 from tensor_engine import Mono
@@ -47,10 +48,9 @@ def parabola_vertex(grid: np.ndarray, mean: np.ndarray) -> tuple[float, str | No
     keep = np.isfinite(w)
     if keep.sum() < 3:
         return float(grid[i]), "fewer than three finite points around the optimum"
-    a, b, _ = np.polyfit(x[keep], w[keep], 2)
+    vertex, a = quadratic_vertex(x[keep], w[keep])
     if a <= 0:
         return float(grid[i]), "loss not convex around the optimum"
-    vertex = -b / (2 * a)
     if not x[0] <= vertex <= x[-1]:
         return float(grid[i]), "parabola vertex outside its fit window"
     return float(vertex), None

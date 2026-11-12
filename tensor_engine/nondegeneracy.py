@@ -394,6 +394,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
+    "conditional": attained only if the conditional entries' stated premises hold (unchecked; basis: those entries);
     "upper_only":  the above fails whatever the keys the table lacks (`attainment.missing`) say (basis: the upper-only
                    keys' reasons);
     "uncited":     the row's term is no rule term, or its classification needs a key the table lacks (basis: those
@@ -416,6 +417,9 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     if attainment.attained(row.cites, found):
         return "attained", list(dict.fromkeys(detail or key.source for key, (how, detail) in found.items()
                                               if how in ("exact", "lower")))
+    granted = {key: ("lower", detail) if how == "conditional" else (how, detail) for key, (how, detail) in found.items()}
+    if attainment.attained(row.cites, granted):
+        return "conditional", [detail for how, detail in found.values() if how == "conditional"]
     return "upper_only", reasons
 
 
@@ -440,7 +444,7 @@ class ParamReport:
     @property
     def flags(self) -> list[str]:
         return sorted({f"{w.row.why}: {w.status}" for rows in self.witness.values() for w in rows
-                       if w.status in ("assumption", "upper_only", "uncited")})
+                       if w.status in ("assumption", "conditional", "upper_only", "uncited")})
 
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:

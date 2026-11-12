@@ -23,12 +23,12 @@ variable {A : Finset String} {r : String → ℝ}
 /-! ### node hypotheses from the claims, given the model's side conditions -/
 
 theorem nodeHyp_norm {op : OpInfo} {i : Nat} {σ μ gr : Exp} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
+    {qy : ChangeQ} (hk : op.kind = "norm") (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
     (hx : Lower A r (q i).1 xe) (hc : NormClaims A r (q i) qy σ μ) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.normRms hk hl hg h0.1 K hF) rfl,
-    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
+    DeltaHyp.normRms hk hzg hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {o k ag : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
@@ -181,7 +181,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (Attn.ops[1]'(by decide)).op) (ctx := (Attn.ops[1]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 1 (by decide) rfl) hln
+        (gr := one) rfl rfl (by decide) rfl (hL 1 (by decide) rfl) hln
     | 2, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[2]'(by decide)).op) (ctx := (Attn.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -222,7 +222,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (p := none) rfl hres
     | 11, _ =>
       exact nodeHyp_norm (op := (Attn.ops[11]'(by decide)).op) (ctx := (Attn.ops[11]'(by decide)).ctx)
-        (gr := one) rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
+        (gr := one) rfl rfl (by decide) rfl (hL 11 (by decide) rfl) hln_f
     | 12, _ =>
       exact nodeHyp_linearInit (op := (Attn.ops[12]'(by decide)).op) (ctx := (Attn.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

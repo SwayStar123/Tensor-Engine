@@ -10,6 +10,9 @@
      computes w.r.t. x) with r = sqrt(ms + eps), u = gain * dy: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3).
    * `l2normVjp` / `l2normGainVjp`: the same for `l2norm` with r = sqrt(sum x^2 + eps):
      dx_i = u_i / r - x_i (sum_j u_j x_j) / r^3.
+   * `layernorm` / `layernormGain`: `torch_ops.norm(kind="layer")`, rmsnorm of the centred input
+     (`centre`: x - mean x); `layernormVjp` / `layernormGainVjp`: its backward map, the chain rule
+     centre (rmsnormVjp u (centre x)) (the centring is symmetric).
    The backward maps are written in the closed form of the derivative, not as an autograd trace; the
    differential test compares them with `torch.autograd` of `torch_ops.norm` (including inputs whose mean
    square is ~eps), and `Proofs/Norm.lean` proves they are the adjoint of the derivative of the forward ops. -/
@@ -58,5 +61,30 @@ def l2normVjp [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α]
 def l2normGainVjp [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α)
     (g dy x : Fin n → α) : Fin n → α :=
   l2normVjp eps (fun i => dy i * g i) x
+
+/-- The input centred over its entries, x_i - (sum_j x_j) / n (`torch_ops.norm(kind="layer")`'s first step). -/
+def centre [Zero α] [Add α] [Sub α] [Div α] [Scalar α] (n : Nat) (x : Fin n → α) : Fin n → α :=
+  fun i => x i - sumFin n x / Scalar.ofNat n
+
+/-- `torch_ops.norm(kind="layer")` without gain: rmsnorm of the centred input. -/
+def layernorm [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α) (x : Fin n → α) :
+    Fin n → α :=
+  rmsnorm eps (centre n x)
+
+/-- `torch_ops.norm(kind="layer")` with a gain: layernorm(x)_i * g_i. -/
+def layernormGain [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α)
+    (g x : Fin n → α) : Fin n → α :=
+  fun i => layernorm eps x i * g i
+
+/-- Backward map of `layernorm` w.r.t. x, for the gradient `u` at the normalised output:
+    centre (rmsnormVjp u (centre x)). -/
+def layernormVjp [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α)
+    (u x : Fin n → α) : Fin n → α :=
+  centre n (rmsnormVjp eps u (centre n x))
+
+/-- Backward map of `layernormGain` w.r.t. x, for the gradient `dy` at its output. -/
+def layernormGainVjp [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α)
+    (g dy x : Fin n → α) : Fin n → α :=
+  layernormVjp eps (fun i => dy i * g i) x
 
 end TensorEngine.Ops
