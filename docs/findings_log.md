@@ -9,7 +9,7 @@ PR #190 review, by inspection: ||P(M)||_op <= 1 for every rank, including zero, 
 An explicit per-primitive certificate restores the square nominal-full-rank operator bound, equal-transform grafts
 and clipping only, at matching stored/use fans and no manifold or raw steps. Undeclared compositions refuse by
 default; entry formulas confer no certificate. Coefficient/attainment conditions, decay, retraction and grown-map
-near identity remain stated. Regression (cloud execution pending):
+near identity remain stated. Regression:
 `test_exact_square_polar_operator_bound_needs_no_rank_premise` checks the emitted-lr rank-one step and histories.
 This refines the blanket operator-premise retention below without restoring entry-based rank discharge.
 
@@ -20,7 +20,7 @@ gradient followed by a flat rank-one gradient (both Frobenius norm g n) to Q2 = 
 eps = (g n)^2/r. Its entry RMS is attained, but the emitted step exceeds the counted-rank budget by sqrt(r/2).
 Removed the entry-based discharge entirely, including its rank probes and descriptor premise deletion. All flat
 readings retain their counted-rank and spectrum premises; even exact polar loses the assumption-free shortcut.
-Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression (cloud execution pending):
+Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression:
 `test_cached_quarter_power_roots_keep_the_capped_rank_premise` executes both gradients through `torch_ops.linear`
 and `EngineOptimizer`. This supersedes the earlier probe guard below.
 
@@ -30,9 +30,23 @@ PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b
 unchanged. Equality of the entry readings then gave no evidence for dropping `full_rank_gradient`. Exact polar
 with actual-RMS matching on a rank-one gradient has operator scale mu n, exceeding the full-rank budget mu sqrt(n).
 `pins_flat_rank` now requires a provably lower counted rank before comparing entries; it tries another accepted
-probe or retains the premise. Ordinary Muon's spectrum premises remain separate. Regressions (cloud execution
-pending): `test_a_probe_that_keeps_the_counted_rank_cannot_discharge_it` compares both axis names with ordinary
-width, and `test_a_nonlowering_probe_with_no_admissible_replacement_keeps_the_premise` covers a refused replacement.
+probe or retains the premise. Superseded by the cached-Gram-roots entry above (probes removed);
+`test_rank_retention_is_independent_of_axis_names_and_entry_normalization` keeps the premise at these fans.
+
+## 2026-11-11 — p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes
+
+gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
+B (silently contradicted): the TP limit seeded the loss with order-0 logits only, so a balanced-target trained
+reader kept slope 1 where `TRAINED_READER_TRANSCRIPT` proves 1 − (η_u+η_v)g·ℓ''(0), and damping-free Adam gave an
+r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per matrix, so a shared-matrix pair
+(variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
+mean, and the limit's top-k ordered ties by it.
+C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism (E[(q·k_s)v_s] is 0; coherence is the across-position
+fourth moment, for independent random maps only), `UNCORRELATED_SCORES` (false where the position Gram is Θ(1)),
+position sums can cancel under every optimizer (p29 11A), trained keys can lengthen memory (p30 Thm 10), the default
+router's coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at
+init), no balancer establishes balanced exposure (p35 Thm 1–2). Stream transport (p32): see its own entry.
+A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
 
 ## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
 
@@ -44,6 +58,38 @@ rounding level for that cotangent at d = 64..1024, and master stated nothing cov
 needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
 live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
 
+## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
+
+Task 102 item 4. `ParamResult.grad_init` reads every parameter at its steady grown part with activations at init. SGD's
+lr (`step_gradient` -> `grad_peak`) and `step_damping` (step 1's gradient G0 and each step's evaluation, a zero-init
+writer at its grown stand-in) rest on it. On `readout_into_stack`, with or without the final norm, under Adam, Muon and
+the Muon-hidden / Adam-edges mix it does not settle (stream gradient max(1, L^-1 (outer/inner)^1/2) per sweep), so
+damping refuses; SGD settles. G0 from onset's step 1 (zero-init parameters exactly zero) equals the init-scale gradient
+of every step-1 parameter where both settle (`readout_into_stack`, `mlp_zero_readout`, `gpt`; four optimizers) and lets
+damping derive without the final norm, but with it step 1's damped evaluation fails the same way. Reading every damped
+step at onset's state is a redesign of damping's recurrence: not done (todo).
+
+## 2026-11-09 — A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned
+
+Task 102 item 1, on #142's cut in `solve._backward_sweep`. A tensor with no growing dim holds finitely many sums over
+the width: in the limit deterministic scalars, so nothing downstream of it carries a coordinate of W^T g (the Z-dot's
+E[dZ/dZ-hat]) and W acts on what it changes as a CLT sum. Checked against the limit on a fixed-size bottleneck
+(`test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight`, SGD and Adam): with the cut the readout
+init is n^-1/2 and its output change agrees; without it n^-1 and the change disagrees (0 vs −1/2). The cut touches only
+the built-part sweep (`provenance.built_parts`), never the gradient. On the replicas: V4.1's router at reference k = 1
+is refused by #142's `_check_gradient_free_rays` (top-1 renormalised gate, gradient zero where k stays 1), not by the
+cut; V4 / DUAL and HyperP: the router's built share now settles (g^-1/2), so its per-axis product is named by the axis
+group failing on the degenerate ray, rules unchanged; V4.1 / Adam: at the experts' joint share min(1, (n/g)^1/2) the
+built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two `wkv`s) exceed 32
+monomials. Each such use alone is read as the whole change built for good (an issue naming it,
+`Derivation.capped_shares`) and the rest iterate to their fixed point: sound, as every size is monotone in a share;
+pinned for good, as a capped use re-read at the bound implies the capped share again (a cycle); a pin taken at a
+transient iterate is kept, so the fixed point can depend on the path. Indexers keep n^-1/2, expert inputs g^-1/2 n^-1/2.
+V4 / Adam pins six uses (routers, experts) the same way; its expert inputs go n^-1/2 -> g^-1/2 n^-1/2 (the per-axis
+read was unsafe at n = g).
+Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
+(without the cut V1's step-1 gradient disagrees;
+`test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

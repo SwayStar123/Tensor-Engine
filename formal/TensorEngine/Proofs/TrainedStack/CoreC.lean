@@ -11,7 +11,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
 import TensorEngine.Proofs.TrainedStack.Muon
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -31,6 +30,7 @@ section CoreC
 variable {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {kexp own : Exp} {uS : ℝ}
   {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} {S Xs : ℝ → ℝ}
 
+set_option linter.unusedVariables false in
 theorem S_nonneg_c (H : PNCore M Lb E A r kexp) (hSc : StreamCtrl M E Lb S) {N : ℝ} (hN : 1 ≤ N) : 0 ≤ S N := by
   have h := hSc N hN 0 (Nat.zero_le _) (n N) (fun ω => M.ss N ω 0) 1 zero_le_one (fun ω _ => by rw [one_mul])
   rw [one_mul] at h
@@ -315,6 +315,7 @@ theorem core_bounds_c (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
         _ = _ := by ring
   | n + 10, h => exact absurd h (by omega)
 
+set_option linter.unusedVariables false in
 theorem stream_one_c {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {kexp : Exp} {uS : ℝ}
     {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (hr : ∀ a, 0 ≤ r a) (H : PNCore M Lb E A r kexp)
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) (huS0 : uS ≤ 0)

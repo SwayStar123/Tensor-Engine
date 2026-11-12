@@ -103,6 +103,12 @@ def test_a_vertex_outside_its_fit_window_is_degenerate_not_clipped():
     assert zigzag == (3.0, "parabola vertex outside its fit window")
 
 
+@pytest.mark.parametrize("boundary", [0.0, 4.0])
+def test_parabola_vertex_preserves_the_grid_edge_and_its_reason(boundary):
+    grid = np.arange(5.0)
+    assert optimum.parabola_vertex(grid, np.exp((grid - boundary) ** 2)) == (boundary, optimum.EDGE)
+
+
 def test_holm_steps_down():
     assert optimum.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
     assert optimum.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]

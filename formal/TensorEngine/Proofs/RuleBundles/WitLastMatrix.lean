@@ -15,7 +15,6 @@ import TensorEngine.Proofs.RuleBundles.WitResidual
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -106,17 +105,17 @@ noncomputable def rlWitness : ResidualReal rsA rsr (Deep.depth (-1)) (Deep.depth
   have hDB : ∀ N (l : Fin (rsL N)) ω (i : Fin (rsn N)),
       rlData.DB 2 N l ω i = ∑ c : Fin 1, coin (l, false) ω * (rlS N l ω + rlf N l ω) := fun N l ω i => by
     simp [rlData, rlW_fin]
-  (ResidualBase.ofLastMatrix (m := fun _ => 1) rlData sizeTheta_rsL rsBase.hk2 (fun N i => MemLp.of_discrete)
-    (fun N l i => MemLp.of_discrete) (fun c N i => MemLp.of_discrete) (fun c N l i => MemLp.of_discrete)
-    (fun N l ω i c => coin (l, false) ω) (fun N l ω c => rlw N l ω) (fun N l ω i => by simp [rlData, rlW_fin])
-    (fun N l i c => MemLp.of_discrete) (fun N l c => MemLp.of_discrete) (fun N l i c => integral_coin _)
+  (ResidualBase.ofLastMatrix (m := fun _ => 1) rlData sizeTheta_rsL rsBase.hk2 (fun _ _ => MemLp.of_discrete)
+    (fun _ _ _ => MemLp.of_discrete) (fun _ _ _ => MemLp.of_discrete) (fun _ _ _ _ => MemLp.of_discrete)
+    (fun _ l ω _ _ => coin (l, false) ω) (fun N l ω _ => rlw N l ω) (fun N l ω i => by simp [rlData, rlW_fin])
+    (fun _ _ _ _ => MemLp.of_discrete) (fun _ _ _ => MemLp.of_discrete) (fun _ _ _ _ => integral_coin _)
     (fun N l => rl_indep l _ fun ω ω' h => by simp [rlData, ((rl_agree l h).2.2 l le_rfl).1])
     (fun N l l' h => rl_indep l _ fun ω ω' hω => by
       obtain ⟨hW, -, hk⟩ := rl_agree l hω
       simp [rlData, hW l' (Fin.val_ne_of_ne h.ne), (hk l' (le_of_lt h)).1, (hk l le_rfl).1])).toDeep
-    fun N => cross_zero_of_last_matrices (rlData.DB 2 N) (fun l ω i c => coin (l, false) ω)
-      (fun l ω c => rlS N l ω + rlf N l ω) (hDB N) (fun l i => MemLp.of_discrete) (fun l c => MemLp.of_discrete)
-      (fun l i c => MemLp.of_discrete) (fun l i c => integral_coin _)
+    fun N => cross_zero_of_last_matrices (rlData.DB 2 N) (fun l ω _ _ => coin (l, false) ω)
+      (fun l ω _ => rlS N l ω + rlf N l ω) (hDB N) (fun _ _ => MemLp.of_discrete) (fun _ _ => MemLp.of_discrete)
+      (fun _ _ _ => MemLp.of_discrete) (fun _ _ _ => integral_coin _)
       (fun l l' h => rl_indep l _ fun ω ω' hω => by
         obtain ⟨hW, hf, hk⟩ := rl_agree l hω
         simp [rlData, hW l' (Fin.val_ne_of_ne h.ne), hf, (hk l' (le_of_lt h)).2, (hk l le_rfl).2])

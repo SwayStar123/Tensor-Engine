@@ -172,8 +172,9 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales)` emits the same
-initialization, multipliers, numeric op constants, and parameter groups as standalone Python importing only torch.
+`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
+premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
+groups as standalone Python importing only torch, with each coefficient's premises (`PRODUCT_KEPT`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 

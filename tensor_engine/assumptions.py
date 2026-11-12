@@ -205,6 +205,12 @@ class Stated:
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 @dataclass(frozen=True)
 class Monotonicity:
@@ -319,8 +325,9 @@ class Checked(StrEnum):
 @dataclass(frozen=True)
 class Verdict:
     """The check of a rule returned where several axes grow together (`Derivation.coupled`,
-    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
-    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
     kind: Checked
     owners: tuple[str, ...] | None
     reason: str
@@ -845,10 +852,13 @@ BALANCED_EXPOSURE = Stated(
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; "
-    "nothing does for a learned key indexer. Selectors that specialise by sequence or domain, or pick the same keys "
-    "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
-    "lr / eps requirement), not modelled.",
+    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
+    "probability is assumed k / N; no shipped balancer establishes it (realised loads can differ by O(1) under a "
+    "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; exact "
+    "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
+    "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
+    "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.",
     consequence=("routed_effective_positions",))
 
 ROUTED_SELECTION = Stated(
