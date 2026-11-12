@@ -20,7 +20,7 @@ from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
 
@@ -1535,19 +1535,49 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         assert on_cycle == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, on_cycle)
 
 
-def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
-    """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
-    the other quantities are still compared."""
-    traced, derivation = _derivation("mup")
-    logits = traced.graph.loss_inputs[0].name
-    derivation.crossover_reach("width")     # read off the rows as derived, before one is replaced
-    derivation.delta[logits] = Mono.of(width=119205)
-    rows = _criteria("mup", derivation)
-    row = rows["delta", logits]
-    assert "no finite value" in row["undetermined"] and row["passed"] is False
-    assert row["measured"] == pytest.approx(1.0, abs=0.02)        # three seeds with 1% noise (`_criteria`)
-    assert rows["forward", logits]["undetermined"] is None
-    assert rows["forward", logits]["predicted"] == pytest.approx(-0.5)
+def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined():
+    """DeepSeek's SP arm: each sweep multiplies its streams' changes by a width factor (a growth proved constant,
+    `solve._jump`), so the evaluation has no fixed point and is refused (`solve.Unsettled`). Every row is undetermined
+    with the refusal's own reasons and fails (not a violated requirement: not reported); its slope is still measured."""
+    widths = [128, 256]
+    cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", widths[0], 1, widths)
+    traced, refusal = coord.reading(cfg)
+    assert isinstance(refusal, solve.Unsettled)
+    assert any(why.startswith("residual stream changes diverge") for why in refusal.unsettled)
+    keys = [(quantity, name) for quantity in coord.QUANTITIES for name in coord.gated_positions(cfg, traced)]
+    rng = np.random.default_rng(0)
+    rms = {width: {key: _seeds(float(width), rng) for key in keys} for width in widths}
+    rows = _judged("sp", refusal, widths, rms)
+    assert list(rows) == keys
+    ratios = np.log([width / widths[0] for width in widths])
+    for key, row in rows.items():
+        assert row["undetermined"].startswith("an evaluation did not settle; no reading is taken off it: ")
+        assert row["undetermined"].endswith("; ".join(refusal.unsettled))
+        assert row["predicted"] is None and row["passed"] is False and row["reported"] is False
+        # the planted RMS's own log-log slope (the undetermined row's estimator), exactly
+        assert row["measured"] == float(np.polyfit(ratios, np.log([np.mean(rms[w][key]) for w in widths]), 1)[0])
+
+
+def test_coord_reads_every_row_of_an_arm_whose_evaluation_outgrows_the_scale_cap_as_undetermined(tmp_path):
+    """An arm whose evaluation outgrows the scale cap (`ScaleTooComplex`) is refused as one that does not settle: every
+    row undetermined with the cap's reason, which is the arm's issue; the other arms are read as derived."""
+    cap = ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+
+    def capped(cfg):
+        if cfg.arm == "sp":
+            raise cap
+        return predicted(cfg)
+
+    code, result = _run_coord(tmp_path, "128,256", 1, 3, predicted=capped,
+                              engine_conformance=lambda cfg, **options: _CHECKS)
+    rows = [row for row in result["criteria"] if row["arm"] == "sp"]
+    assert rows and all(row["undetermined"] == str(cap) and row["predicted"] is None and row["passed"] is False
+                        for row in rows)
+    assert result["issues"]["sp"] == [str(cap)]
+    assert all(row["predicted"] is not None for row in result["criteria"] if row["arm"] != "sp" and
+               row["quantity"] == "forward")
+    assert all(str(cap) not in result["issues"][arm] for arm in ("mup", "engine"))
+    assert code == 1
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):

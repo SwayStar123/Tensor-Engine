@@ -7,9 +7,12 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from experiments.tp_reference import zoo
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, limit_reference, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, limit_reference, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
-from tensor_engine.onset import init_forward, untrained
+from tensor_engine.calculus import Assignment
+from tensor_engine.model_zoo.models import readout_into_stack
+from tensor_engine.onset import REFUSED_RECURRENCE, init_forward, untrained
+from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
@@ -61,6 +64,10 @@ def reference(d, base, *, planted: dict | None = None, base_depth=None, lr=None)
     lr = base_lr(d.graph, optimizer) if lr is None else lr
     steps = 1 if planted else CHEAP["steps"]       # a fault's one step, before it grows the logits ("LIMIT DIVERGES")
     return limit_reference(d, base, lr=lr, rules=rules, base_depth=base_depth, **{**CHEAP, "steps": steps})
+
+
+MUON_HIDDEN_ADAM_EDGES = Assignment([(both_fans_grow, MUON, None), (lambda _param, _geometry: True, ADAM, None)],
+                                    "muon_hidden_adam_edges")
 
 
 def kinds(result) -> dict:
@@ -185,3 +192,30 @@ def test_an_update_before_its_width_onset_is_onset(name, late):
     assert [key for key, kind in rows.items() if kind == "real"] == []
     planted = kinds(reference(d, base, base_depth=base_depth, lr=0.5, planted={late: Fraction(-1, 2)}))
     assert planted[("forward", late, 0)] == "real"      # a zero-init block output below the stream bounds nothing
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, MUON_HIDDEN_ADAM_EDGES], ids=lambda o: o.name)
+def test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps(optimizer):
+    """No step is sized by the init-scale peak, so onset's recurrence reads none (that reading, the stream at init with
+    the writers grown, has no fixed point here); step 1's forward reads the zero-init writer's requirement at its true
+    zero, not at its stand-in size. The recurrence is derived (no refused attainment) and every row agrees with the
+    limit or is its onset or convention."""
+    d = derive_for(readout_into_stack(final_norm=True), optimizer)
+    assert not any(s.name == REFUSED_RECURRENCE.name for stated in d.param_stated.values() for s in stated)
+    rows = kinds(reference(d, {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}, base_depth={"mid": 2}))
+    assert {step for _, _, step in rows} == {0, 1, 2}
+    assert set(rows.values()) == {"agree", "onset", "convention"}
+
+
+def test_a_refused_alignment_keeps_its_reason_in_the_rows_note():
+    """`tp.compare` notes a row resting on the trained alignment with the orders' own statement: a refused one's
+    message (`Stated.refused_by`) stays in the note."""
+    from types import SimpleNamespace
+    from tensor_engine.onset import TRAINED_ALIGNMENT
+    from tensor_engine.tp.compare import ALIGNMENT_NOTE, _alignment_note
+    refused = TRAINED_ALIGNMENT.refused_by(ValueError("the scale cap"))
+    assert _alignment_note(SimpleNamespace(stated=(refused,))) == (
+        f"{ALIGNMENT_NOTE} (Read so because an evaluation was refused: ValueError: the scale cap)")
+    assert _alignment_note(SimpleNamespace(stated=(TRAINED_ALIGNMENT,))) == ALIGNMENT_NOTE
+    with pytest.raises(ValueError, match=f"do not state '{TRAINED_ALIGNMENT.name}'"):      # never a silent plain note
+        _alignment_note(SimpleNamespace(stated=()))

@@ -34,12 +34,13 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+                                       UNSPLIT_ROUTER_UPDATE, ExactRank, GradientScale)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.sde import TrainingScale, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -564,6 +565,97 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     out.square().mean().backward()
     largest = router.grad.abs().max().item()
     assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+def _tied_router(cut: bool, top: int = 1) -> Graph:
+    """A router tied to a dense use whose output is cut (``cut``: so the router gets no gradient at all) or read by the
+    loss. Normalised top-1 routing (``top`` 1) is loss-invariant (`onset.invariant_params`): its routed use gets
+    none."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
+    dense = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    return g
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
+def test_a_use_no_gradient_reaches_does_not_set_the_exposure(cut):
+    """Exposures are read over the uses a gradient reaches (`Derivation.trained_uses`): the routed use's k / N is
+    dropped whether the router gets no step (its dense use cut) or is trained by its dense use alone."""
+    graph = _tied_router(cut)
+    exposures = {op.output.name: op.attrs.get("exposure_scale") for op in graph.ops if op.param is not None
+                 and op.param.name == "router"}
+    assert exposures == {"router": -graph.dims["experts"].size, "router_dense": None}     # k / N on the routed use
+    d = derive_for(graph, ADAM)
+    assert d.grad["router"] is None and (d.params["router"].mu is None) == cut
+    rules_by_param = parameterize(d, ADAM, training=TrainingScale())
+    assert rules_by_param["router"].exposure == Exposure()
+    assert (rules_by_param["router"].status is Status.UNSTEPPED) == cut
+    assert ("router" in parameter_schedules(d, ADAM, TrainingScale())) != cut
+
+
+def test_a_weight_trained_through_differently_exposed_uses_is_refused():
+    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
+    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+    assert {"router", "router_dense"} <= d.trained_uses
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameterize(d, ADAM, training=TrainingScale())
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameter_schedules(d, ADAM, TrainingScale())
+
+
+def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
+    """multi_stream's pre-projections get their gradient only with the copies broken (`solve._param_uses`' re-read):
+    their uses are trained all the same, so every stepped parameter has an exposure and the rules render."""
+    from tensor_engine.model_zoo.models import multi_stream
+    d = derive_for(multi_stream(), ADAM)
+    assert any(d.grad[op.output.name] is None for op in d.graph.ops if op.output.name in d.trained_uses)
+    assert set(parameter_exposures(d.graph, d.trained_uses)) == d.stepped
+    parameterize(d, ADAM, training=TrainingScale())
+
+
+def _gated_copies() -> Graph:
+    """W_pre shared by a read gate over exact copies (its gradient zero at the copies' symmetric point: identical at the
+    block's start, the norm ignores the read's scalar) and a top-2 router's routed use (k / N of the data)."""
+    g = Graph()
+    width, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
+    X = g.expand(g.linear(g.input("tokens", vocab), width, "embed"), (n, width), "copies", new=(0,))
+    xh = g.norm(X, "xh", gain=False)
+    h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    return g
+
+
+def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
+    """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
+    run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
+    them broken, stated, and its exposure conflicts with the routed use's."""
+    trained = derive_for(_gated_copies(), ADAM)
+    assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
+    rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
+    routed = next(op for op in trained.graph.ops if op.output.name == "router")
+    assert rule.exposure == Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])
+    at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
+    assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
+    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+        parameterize(at_init, ADAM, training=TrainingScale())
+
+
+@pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
+def test_exposures_of_names_that_are_not_parameter_uses_are_refused(uses):
+    with pytest.raises(ValueError, match="not parameter uses of the graph"):
+        parameter_exposures(_tied_router(cut=False), uses)
+
+
+def test_exposures_read_a_one_shot_iterable_of_uses_once():
+    graph = _tied_router(cut=False)
+    assert parameter_exposures(graph, iter(("router",))) == parameter_exposures(graph, ("router",)) != {}
 
 
 @pytest.mark.parametrize("bias", [False, True])
@@ -2251,6 +2343,79 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
                                atol=0)
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
+
+
+def _population_loads(config, scores, k, experts):
+    """Each expert's selected fraction of ``scores`` under the configuration's current bias."""
+    picked = config.selection(scores, k, None).flatten()
+    return torch.bincount(picked, minlength=experts).double() / scores.shape[0]
+
+
+def test_aux_free_sign_step_recurs_at_a_balanced_router():
+    """E = 2, k = 1, centred Gaussian tokens: a balanced router has load 1/2, but the constant sign step then moves the
+    bias difference to +-2 gamma, whose population load is Phi(+-2 gamma / sqrt(v_d)), v_d = ||W0 - W1||^2 / d (the
+    score difference is N(0, v_d)). The imbalance recurs: on a fixed batch the bias difference alternates between 0 and
+    +-2 gamma, so the load alternates exactly; the two-cycle is that of the sign step, not of the sampling."""
+    d, gamma, tokens, population = 64, 0.25, 1001, 100000     # odd: the count never ties the target
+    gen = torch.Generator().manual_seed(0)
+    weights = torch.randn(2, d, generator=gen)
+    v_d = ((weights[0] - weights[1]) ** 2).sum().item() / d
+    off = stats.norm.cdf(2 * gamma / math.sqrt(v_d))
+    config = AuxFreeBias(2, step=gamma)
+    probe = torch.randn(population, d, generator=gen) @ weights.T / math.sqrt(d)
+    x = torch.randn(tokens, d, generator=gen) @ weights.T / math.sqrt(d)
+    loads = []
+    for step in range(6):
+        loads.append(_population_loads(config, probe, 1, 2)[0].item())
+        route(x, torch.ones(tokens, 2, 1), 1, normalize=False, configuration=config, update_state=True)
+    band = 6 * math.sqrt(0.25 / population)       # 6 binomial standard deviations of the population estimate
+    assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
+    assert loads[1] == loads[3] == loads[5]
+    assert min(abs(loads[1] - off), abs(loads[1] - (1 - off))) < band
+    assert abs(loads[1] - 0.5) > abs(off - 0.5) - band
+
+
+def _cluster_loads(bias):
+    """Top-1 loads of the three-cluster law under ``bias``: the shared Gaussian shift cancels in the ranking, and the
+    clusters' uniform pairs (u, v) are integrated on a midpoint grid (error far below 1e-4)."""
+    m = 1000
+    grid = (torch.arange(m, dtype=torch.float64) + 0.5) / m
+    u, v = (t.flatten() for t in torch.meshgrid(grid, grid, indexing="ij"))
+    zero = torch.zeros_like(u)
+    clusters = ((0.25, (10 + u, -10 + v, zero)), (0.25, (1 + u, zero, -1 - v)), (0.5, (zero, 5 + u, -5 - v)))
+    loads = torch.zeros(3, dtype=torch.float64)
+    for weight, scores in clusters:
+        picked = (torch.stack(scores, 1) + bias.double()).argmax(1)
+        loads += weight * torch.bincount(picked, minlength=3).double() / len(u)
+    return loads
+
+
+def test_one_quantile_sweep_does_not_balance_top_k():
+    """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
+    top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Conditioned on the realised bias, the loads are the law's exact
+    ones; the evaluation sample then only adds binomial noise (6 standard deviations), so the calibration sample's
+    quantile error does not enter the band. The gap to balance must exceed 3 such bands. The quantile's value is
+    pinned by `test_quantile_balancing_executes_the_exact_scale_free_update`, not here."""
+    gen = torch.Generator().manual_seed(0)
+
+    def tokens(n):
+        u, v, kind = (torch.rand(n, generator=gen) for _ in range(3))
+        zero = torch.zeros(n)
+        a = torch.stack([10 + u, -10 + v, zero], 1)
+        b = torch.stack([1 + u, zero, -1 - v], 1)
+        c = torch.stack([zero, 5 + u, -5 - v], 1)
+        picked = torch.where((kind < 0.25)[:, None], a, torch.where((kind < 0.5)[:, None], b, c))
+        return picked + torch.randn(n, 1, generator=gen)
+
+    population = 100000
+    config = QuantileBalancing(3)
+    sweep = tokens(population)
+    route(sweep, torch.ones(len(sweep), 3, 1), 1, normalize=False, configuration=config, update_state=True)
+    exact = _cluster_loads(config.bias)
+    band = 6 * torch.sqrt((exact * (1 - exact)).max() / population).item()
+    loads = _population_loads(config, tokens(population), 1, 3)
+    assert loads.tolist() == pytest.approx(exact.tolist(), abs=band)
+    assert (exact - 1 / 3).abs().max() > 3 * band
 
 
 # Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing

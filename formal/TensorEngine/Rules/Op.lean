@@ -55,6 +55,7 @@ structure OpInfo where
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
+  zeroGain : Bool := false           -- norm: attrs.get("constant_gain", 1) == 0
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
   queries : Option Exp := none       -- attrs["queries"]

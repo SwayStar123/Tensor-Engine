@@ -75,7 +75,7 @@
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
-     size), subgaussian_input (bool: `act.subgaussian_read`).
+     size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -236,7 +236,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
-           normKind := str f "norm_kind", over := ← opt f "over",
+           normKind := str f "norm_kind", zeroGain := bool f "zero_gain", over := ← opt f "over",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
            rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",
@@ -272,7 +272,8 @@ def context (f : Fields) : Except String Ctx := do
 
 /-- A `Flag` by its constructor's name (`rulelang.lean.camel` of its `FLAGS` key). -/
 def flagOf : String → Except String Flag
-  | "hasParam" => pure .hasParam | "ownsParam" => pure .ownsParam | "sameInputs" => pure .sameInputs
+  | "hasParam" => pure .hasParam | "zeroGain" => pure .zeroGain | "ownsParam" => pure .ownsParam
+  | "sameInputs" => pure .sameInputs
   | "factorUnknown" => pure .factorUnknown | "initCoherent" => pure .initCoherent
   | "coherentAverage" => pure .coherentAverage | "depthTied" => pure .depthTied | "selects" => pure .selects
   | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase

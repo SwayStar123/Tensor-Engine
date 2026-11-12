@@ -16,7 +16,6 @@ import TensorEngine.Proofs.TrainedRules.WitnessHist3
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -228,7 +227,7 @@ theorem histAdamE_nonzero (hc : c ≠ 0) (N : ℝ) (hN : 1 ≤ N) : StepsNonzero
   unfold StepsNonzero
   refine ⟨pt N 1, pt N 0, pt_mem_event N 1 (by norm_num), pt_mem_event N 0 (by norm_num), fun _ _ => rfl,
     fun _ _ => rfl, ?_, ?_, ?_⟩
-  · intro i j hi hj
+  · intro i j hi _
     refine ⟨?_, ?_⟩
     · rw [dW1_eq hb1 hb hb2 ht, grad1_pt N 1 hN0 i j hi]
       exact ne_zero_step hc (by simp; positivity) hε
@@ -238,7 +237,7 @@ theorem histAdamE_nonzero (hc : c ≠ 0) (N : ℝ) (hN : 1 ≤ N) : StepsNonzero
     · rw [dW2_eq hb1 hb hb2 ht, grad2_pt N 1 hN0 i j hi hj]
       exact ne_zero_step (mul_ne_zero hc hp1.ne') (by simpa using hp1) hε
     · rw [dW2_eq hb1 hb hb2 ht, grad2_pt N 0 hN0 i j hi hj]; simp
-  · intro i j hi hj
+  · intro i j _ hj
     rw [dW3_eq hb1 hb hb2 ht, grad3_pt N 1 hN0 i j hj]
     exact ne_zero_step (mul_ne_zero hc hp1.ne') hp2 hε
 

@@ -6,7 +6,6 @@ import TensorEngine.Proofs.TrainedRules.WitnessHist3
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -27,13 +26,13 @@ theorem histAdamE_hist :
     History.HistLayer (histAdamE b1 b2 ε t c).L2 (Mlp2Event Z1 Z2 Z3) ∧
     History.HistLayer (histAdamE b1 b2 ε t c).L3 (Mlp2Event Z1 Z2 Z3) :=
   ⟨History.adamStep_hist lay1 hb1 hb hb2 hε (fun N ω i j _ => grad1 N ω i j)
-      (fun N i j s => measurable_grad1 N i j) t ht (fun _ N => c) (fun N => |c|) (fun _ _ _ N => le_rfl) w0m1 w0b1,
+      (fun N i j _ => measurable_grad1 N i j) t ht (fun _ _ => c) (fun _ => |c|) (fun _ _ _ _ => le_rfl) w0m1 w0b1,
     History.adamStep_hist lay2 hb1 hb hb2 hε (fun N ω i j _ => grad2 N ω i j)
-      (fun N i j s => measurable_grad2 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
-      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ N => le_rfl) w0m2 w0b2,
+      (fun N i j _ => measurable_grad2 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
+      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ _ => le_rfl) w0m2 w0b2,
     History.adamStep_hist lay3 hb1 hb hb2 hε (fun N ω i j _ => grad3 N ω i j)
-      (fun N i j s => measurable_grad3 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
-      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ N => le_rfl) w0m3 w0b3⟩
+      (fun N i j _ => measurable_grad3 N i j) t ht (fun _ N => c * N ^ (-1 : ℝ))
+      (fun N => |c * N ^ (-1 : ℝ)|) (fun _ _ _ _ => le_rfl) w0m3 w0b3⟩
 
 /-- The base-point hypotheses of the truncated trained witness. -/
 theorem histAdamE_tbase :

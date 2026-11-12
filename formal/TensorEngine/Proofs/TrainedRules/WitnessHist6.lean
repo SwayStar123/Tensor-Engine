@@ -10,7 +10,6 @@ import TensorEngine.Proofs.TrainedRules.WitnessHist5
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
