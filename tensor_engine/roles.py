@@ -705,38 +705,41 @@ def _junction(op: Op) -> bool:
 
 
 class _Writers:
-    """By tensor, the trainable groups whose first-order change it carries (`shares`), read upstream without crossing a
-    stream, and the pairs of groups one of which multiplies the other's contribution on the way."""
+    """By tensor, the trainable groups whose first-order change it carries (`shares`): ``inner`` read upstream without
+    crossing a stream, ``whole`` across streams (a stream tensor carries every write accumulated in it so far); and the
+    pairs of groups one of which multiplies the other's contribution, an operand a factor or parameter multiplies read
+    whole."""
 
     def __init__(self, graph: Graph, streams: set[int]):
         self.streams = streams
-        self.inner: dict[int, frozenset[str]] = {}         # by tensor id (`carried`)
+        self.inner: dict[int, frozenset[str]] = {}         # by tensor id
+        self.whole: dict[int, frozenset[str]] = {}
         self.excluded: set[frozenset[str]] = set()
         for op in graph.ops:                                # topological: inputs first
-            self.inner[id(op.output)] = self._of(op)
+            self.inner[id(op.output)] = self._of(op, self.reach)
+            self.whole[id(op.output)] = self._of(op, self.everything)
 
     def reach(self, tensor: Tensor) -> frozenset[str]:
         """What ``tensor`` carries, none if it is a stream (a mode of its own)."""
-        return frozenset() if id(tensor) in self.streams else self.carried(tensor)
+        return frozenset() if id(tensor) in self.streams else self.inner.get(id(tensor), frozenset())
 
-    def carried(self, tensor: Tensor) -> frozenset[str]:
-        """What ``tensor`` carries, a stream tensor its own write's: what an op multiplying it multiplies."""
-        return self.inner.get(id(tensor), frozenset())
+    def everything(self, tensor: Tensor) -> frozenset[str]:
+        return self.whole.get(id(tensor), frozenset())
 
-    def _of(self, op: Op) -> frozenset[str]:
+    def _of(self, op: Op, read) -> frozenset[str]:
         """A trainable parameter op writes its output, with what it adds its parameter to or multiplies by it (the
         parameter multiplying those groups); any other op passes its operands', a pure factor's aside, each
         multiplicative pair excluding its value's groups against its factor's."""
         primitive = of(op)
         if op.param is not None and op.param.trainable:
             multiplied = [op.inputs[i] for i in primitive.parameter_multiplied_inputs(op)]
-            self._exclude({op.param.name}, frozenset().union(*map(self.carried, multiplied)))
-            added = frozenset().union(*map(self.reach, op.inputs)) if primitive.rescaling(op).param_summand else ()
-            return frozenset({op.param.name, *frozenset().union(*map(self.reach, multiplied)), *added})
+            self._exclude({op.param.name}, frozenset().union(*map(self.everything, multiplied)))
+            added = frozenset().union(*map(read, op.inputs)) if primitive.rescaling(op).param_summand else ()
+            return frozenset({op.param.name, *frozenset().union(*map(read, multiplied)), *added})
         for value, factor in primitive.multiplicative_inputs(op):
-            self._exclude(self.carried(op.inputs[value]), self.carried(op.inputs[factor]))
+            self._exclude(self.everything(op.inputs[value]), self.everything(op.inputs[factor]))
         factors = _pure_factors(op)
-        return frozenset().union(*(self.reach(t) for i, t in enumerate(op.inputs) if i not in factors))
+        return frozenset().union(*(read(t) for i, t in enumerate(op.inputs) if i not in factors))
 
     def _exclude(self, values, factors) -> None:
         self.excluded |= {frozenset((a, b)) for a in values for b in factors if a != b}
@@ -752,8 +755,10 @@ def shares(graph: Graph) -> dict[str, tuple[str, ...]]:
     trainable groups upstream through parameter-free ops (a pure factor operand of `multiplicative_inputs` aside) and
     through parameter ops adding their parameter or multiplying their input by it, not crossing a stream; a frozen
     parameter op is a fixed map, passed. Two groups one of which multiplies the other's contribution on the way (the
-    factor and value operands of a multiplicative op, a parameter and what it multiplies) are not shares: their split
-    is a data statistic. A loss on several outputs sums losses, not outputs: no mode."""
+    factor and value operands of a multiplicative op, a parameter and what it multiplies, a stream read as every write
+    accumulated in it) are not shares: their split is a data statistic. A pure factor (routing or mixing weights) only
+    weighs or reroutes what others wrote, so it writes no mode; each operand of a symmetric product (a mul) writes it.
+    A loss on several outputs sums losses, not outputs: no mode."""
     structure = _RoleStructure(graph)
     found = _Writers(graph, structure.streams)
     modes: dict[int, set[str]] = {}
@@ -782,8 +787,8 @@ def factor_chains(graph: Graph) -> list[tuple[str, ...]]:
     """The trainable matrix groups composed into one map, input side first. A factor (a trainable matrix used by one
     one-input op adding no structure to a role path, `Primitive.role_path` None) follows another when the latter's
     output reaches it through such ops carrying no trainable parameter but one multiplying their input (a norm weight,
-    a gain: a gate of the map), not through a stream, and reaches nothing else. A factor feeding several factors
-    starts a chain for each: competing chains, which `cross_arch` reports ambiguous."""
+    a gain: a gate of the map), not through a stream, and reaches nothing else: a factor feeding several maps (a
+    latent read by several projections) ends its chains there, so chains share no member."""
     streams = stream_tensors(graph)
     uses = Counter(op.param.name for op in graph.ops if op.param is not None)
     consumers: dict[int, list[Op]] = {}
@@ -819,7 +824,7 @@ def factor_chains(graph: Graph) -> list[tuple[str, ...]]:
                     return []
         return found
 
-    previous = {id(nxt): op for op in graph.ops if factor(op) for nxt in next_factors(op)}
+    previous = {id(nxt[0]): op for op in graph.ops if factor(op) and len(nxt := next_factors(op)) == 1}
     feeding = {id(op) for op in previous.values()}
     chains = []
     for op in graph.ops:
