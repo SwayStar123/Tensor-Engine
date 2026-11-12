@@ -1,6 +1,7 @@
 """`solve._sweep_changes`: the streams settle at their least fixed point, the sweeps' or, where they only approach it
 (a route's flip term reads half its step's exponent), `fixpoint`'s exact solution. Where that is refused too, the
 evaluation is unsettled and its coefficients are refused."""
+import contextlib
 import random
 import re
 from dataclasses import replace
@@ -12,7 +13,7 @@ from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, der
                            solve)
 from tensor_engine.assumptions import Checked, GradientScale, Verdict
 from tensor_engine.errors import DerivationError, ScaleTooComplex
-from tensor_engine.exponents import NotUniform, mono_max, swept
+from tensor_engine.exponents import NotUniform, mono_max, mono_min, swept
 from tensor_engine.model_zoo import models as M
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
@@ -279,9 +280,9 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
         Verdict(Checked.KEPT, None, "every coupled rule: not sampled, the derivation did not settle")]
 
 
-def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
+def _swept_channels(writes, monkeypatch, ceiling: dict | None = None) -> tuple[SweepContext, dict]:
     """`solve._sweep_changes` on one stream "s" with channels x, y (Mono() while absent), each sweep mapping
-    (x, y) to ``writes(x, y)``: (its context, the stream's channels)."""
+    (x, y) to ``writes(x, y)``, given ``ceiling`` (channels): (its context, the stream's channels)."""
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
@@ -290,7 +291,8 @@ def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
 
     monkeypatch.setattr(solve, "_pass", sweep)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
-    ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
+    ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
+                                              ceiling=None if ceiling is None else {"s": ceiling})
     return ctx, streams["s"]
 
 
@@ -361,6 +363,46 @@ def test_the_solver_s_refusal_refuses_a_nested_proof_and_only_marks_a_plain_run_
     ctx, _ = _swept_channels(_undecided, monkeypatch)
     assert not ctx.settled
     assert "no exact least fixed point" in ctx.unsettled[0]
+
+
+def test_inside_bounded_an_undecided_channel_is_read_at_its_threshold(monkeypatch):
+    """`_undecided` inside `fixpoint.bounded`: y's group min(y + 1, x + depth 1) is read at its threshold x + depth,
+    a pre-fixed point, with x at its exact limit 2; the bound is recorded."""
+    with fixpoint.bounded() as raised:
+        ctx, state = _swept_channels(_undecided, monkeypatch)
+    assert ctx.settled and state == {"x": n(width=2), "y": n(width=2, depth=1)}
+    assert len(raised) == 1 and "read at its threshold" in raised[0]
+
+
+def _halving(x, y):
+    """x' = max(x, 1 + x/2), y' = 1: x approaches 2 and never reaches it in the sweeps' cap."""
+    return mono_max([x, n(width=1) + x / 2]), n()
+
+
+@pytest.mark.parametrize("ceiling, bounded, settled", [({"x": n(width=3), "y": n()}, True, True),
+                                                       ({"x": n(width=3), "y": n()}, False, False),
+                                                       ({"x": n(width="3/2"), "y": n()}, True, False)],
+                         ids=["a pre-fixed ceiling", "outside bounded", "a ceiling below its sweep"])
+def test_a_refused_solve_reads_the_streams_at_a_pre_fixed_ceiling_inside_bounded_only(ceiling, bounded, settled,
+                                                                                       monkeypatch):
+    """The solver refused, `_halving` does not settle within the cap. Inside `fixpoint.bounded` the sweep at a ceiling
+    whose sweep stays below it (x: 3 -> 3) is returned, an upper bound recorded; outside it, or at a ceiling its sweep
+    rises above (x: 3/2 -> 7/4), the run is unsettled."""
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    with fixpoint.bounded() if bounded else contextlib.nullcontext([]) as raised:
+        ctx, state = _swept_channels(_halving, monkeypatch, ceiling)
+    assert ctx.settled == settled
+    assert (state == ceiling and len(raised) == 1 and "read at the pre-fixed point" in raised[0]) == settled
+
+
+def test_a_free_pass_s_solve_takes_its_budget():
+    """A scale of 34 monomials (17 mins of two axes each) outgrows the cap, but not inside `exponents.free_budget`,
+    where `solve._least_fixed_point` solves a free pass's map."""
+    pairs = [mono_min([n(**{f"a{i}": -1}), n(**{f"b{i}": -1})]) for i in range(17)]
+    with pytest.raises(ScaleTooComplex):
+        mono_max(pairs)
+    with exponents.free_budget():
+        assert sum(map(len, exponents._groups(mono_max(pairs)))) == 34
 
 
 def test_a_solved_state_that_is_not_a_sweep_fixed_point_raises(monkeypatch):

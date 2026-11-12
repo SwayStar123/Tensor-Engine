@@ -324,7 +324,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert CYCLE_RATE in d.stated
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
-    along = provenance.along_axis(d, "width")
+    along = provenance.along_ray(d, {"width": 1})
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
@@ -357,7 +357,7 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
 def _run_copy_deviations(derive, **options):
     """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
     context."""
-    along = provenance.along_axis(derive(), "width")
+    along = provenance.along_ray(derive(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}

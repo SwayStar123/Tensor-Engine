@@ -49,7 +49,7 @@ from collections.abc import Mapping
 from fractions import Fraction
 from itertools import product
 
-from . import lineage, rule_memo
+from . import fixpoint, lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
@@ -1108,6 +1108,8 @@ class BuiltPart:
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
     capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
+    bounded: tuple[str, ...] = ()   # why `built` is an upper bound (`fixpoint.bounded`): a stream read above its least
+                                    # fixed point
 
     @property
     def share(self) -> Mono | None:
@@ -1218,14 +1220,17 @@ def built_parts(d) -> list[BuiltPart]:
     approximations, both in the direction of the old operator-norm reading: a built part that passes a pooling or an
     inner product into a tensor that still grows (an attention score, a norm's RMS) keeps its size here (its dependence
     on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
-    built part of a change built through another weight's transpose is counted for this one too."""
+    built part of a change built through another weight's transpose is counted for this one too. Its sweeps run inside
+    `fixpoint.bounded`: a stream whose least fixed point jumps inside the cone, or whose solve outgrows the scale cap, is
+    read at a pre-fixed point above it (a threshold, or the derivation's own streams: every update scaled by a share <= 0,
+    the sweep at them returns at most them), so the built part is an upper bound there (`BuiltPart.bounded`)."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
     if not uses:
         return []
-    ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
+    ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
@@ -1257,26 +1262,28 @@ def built_parts(d) -> list[BuiltPart]:
                 scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
             key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
             if key in swept and not regimes_active():   # (a replay would skip the regimes read inside `regimes_read`)
-                swept[key][2].replay()
+                swept[key][3].replay()
             else:
-                (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                    lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
-                swept[key] = built_ctx.settled, built_change, logs
-            built_settled, built_change, _ = swept[key]
+                with fixpoint.bounded() as raised:
+                    (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                        lambda: solve._sweep(graph, scaled, a, factors, like=ctx, ceiling=streams))
+                swept[key] = built_ctx.settled, built_change, tuple(raised), logs
+            built_settled, built_change, bounds, _ = swept[key]
             built = _size(built_change[x])
-            forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
+            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
         except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_settled and forward_settled))
+                               settled and ctx.settled and built_settled and forward_settled,
+                               bounded=bounds + forward_bounds))
     return parts
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
-    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation, and
-    whether that evaluation settled.
+def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
+    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
+    whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
     A use v of the same weight in the opposite orientation (W^T z where ``use`` applies W) rotates every change of its
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
@@ -1299,50 +1306,46 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if size is not None:
             injected[v.output] = size
     if not injected:
-        return None, True
+        return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
-    return _size(via_forward[use.inputs[0]]), swept.settled
+    with fixpoint.bounded() as raised:
+        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
+    return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
-# how `derive_propagation` notes a built share it does not derive jointly: kept at its per-axis product (no checked
-# bound), or read as the whole change built (the operator-norm bound) where an axis does not settle either
-PER_AXIS_KEPT = "neither joint optimality nor joint stability is checked"
+# how `derive_propagation` notes a built share it reads at an upper bound: its streams' pre-fixed point
+# (`fixpoint.bounded`), or the whole change built where its evaluation does not settle
+BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 
 
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
-    whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
-    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
-    kept and noted in ``d.joint_optimality_unchecked`` (neither its joint optimality nor its joint stability checked;
-    the whole change built if an axis does not settle either). A use whose own evaluation outgrows the scale cap is
-    read as the whole change built, recorded in ``d.capped_shares`` (never per axis)."""
+    whole change built (0) for every use not listed. A share read at an upper bound is sound (every size is monotone in
+    a share) but its maximality unchecked, noted in ``d.joint_optimality_unchecked``: one whose evaluation's streams
+    have a least fixed point that jumps inside the cone, at a pre-fixed point above it (`BuiltPart.bounded`); one whose
+    evaluation does not settle, as the whole change built. A use whose own evaluation outgrows the scale cap is read as
+    the whole change built, recorded in ``d.capped_shares``."""
+    from . import solve
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
-    unsettled = [p.use for p in parts if p.change is not None and p.capped is None and not p.settled]
-    if unsettled:
-        from . import solve
-        axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
-        along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
-        for use in unsettled:
-            per_axis = {axis: along[axis].get(use) for axis in axes}
-            exact = all(q is None or q.settled and q.capped is None and q.share is not None for q in per_axis.values())
-            shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
-                                          for axis, q in per_axis.items()}) if exact else ONE
-            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
-                           f"built share of {use}: its evaluation does not settle inside the cone; "
-                           + (f"the per-axis share {shares[use]} is kept, {PER_AXIS_KEPT}" if exact else
-                              f"nor on every axis: {WHOLE_CHANGE_READ}"))
-            if note not in d.joint_optimality_unchecked:
-                d.joint_optimality_unchecked.append(note)
+    for p in parts:
+        if p.change is None or p.capped is not None or p.settled and not p.bounded:
+            continue
+        if not p.settled:
+            shares[p.use] = ONE
+        why = (f"its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): {BOUND_READ}" if p.settled
+               else f"its evaluation does not settle: {WHOLE_CHANGE_READ}")
+        note = Verdict(Checked.KEPT, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
+        if note not in d.joint_optimality_unchecked:
+            d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
 
 
 @dataclass(frozen=True)
 class _Along:
-    """A derivation's evaluated parameterization along one axis, as the axis "t" (`Graph.along`): what `built_parts`
+    """A derivation's evaluated parameterization along one ray, as the axis "t" (`Graph.along`): what `built_parts`
     and `solve._reach` read."""
     graph: Graph
     assumptions: object
@@ -1350,10 +1353,9 @@ class _Along:
     evaluated_factors: dict
 
 
-def along_axis(d, axis: str) -> _Along:
+def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
-    rates = {axis: Fraction(1)}
     graph = solve.along_graph(d.graph, rates)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}

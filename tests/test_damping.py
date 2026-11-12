@@ -13,7 +13,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
-from tensor_engine.provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ
+from tensor_engine.provenance import BOUND_READ, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -288,32 +288,20 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
-def _attention_qk():
-    graph = attention_graph(scale_heads=False)
-    for name, p in graph.params.items():
-        p.trainable = name in ("W_q", "W_k")
-    return graph
-
-
-@pytest.mark.parametrize("build, note, status", [(two_heads, PER_AXIS_KEPT, "undetermined"),
-                                                 (_attention_qk, WHOLE_CHANGE_READ, "upper_bound")],
-                         ids=["axes settle: per-axis product", "an axis does not settle: whole change"])
-def test_a_step_read_at_per_axis_built_shares_keeps_its_reason_and_status(build, note, status, monkeypatch):
-    """Damping's evaluations whose built shares do not settle jointly (`provenance.derive_propagation`): where each axis
-    settles, the per-axis product is kept, checking neither joint stability nor optimality, so the step's changes are
-    undetermined; where an axis does not, the share is the whole change built, a bound. The reason is an issue."""
-    d = derive_for(build(), ADAM)
+@pytest.mark.parametrize("read, note", [(dict(settled=False), WHOLE_CHANGE_READ),
+                                        (dict(bounded=("s: a jump",)), BOUND_READ)],
+                         ids=["unsettled: whole change", "a jumping fixed point: bounded"])
+def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(read, note, monkeypatch):
+    """Damping's evaluations whose built shares are read at an upper bound (`provenance.derive_propagation`): the whole
+    change built where the evaluation does not settle, a pre-fixed point where its streams jump. The step's changes
+    are then bounds, and the reason is an issue."""
+    d = derive_for(two_heads(), ADAM)
     real = provenance.built_parts
-
-    def unsettled(derivation):
-        found = real(derivation)
-        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
-
-    monkeypatch.setattr(provenance, "built_parts", unsettled)
+    monkeypatch.setattr(provenance, "built_parts", lambda derivation: [replace(p, **read) for p in real(derivation)])
     r = damping(d, ADAM)
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
     assert reasons and all(i.endswith(note) for i in reasons)
-    assert {c.status for change in r.change for c in change.values() if c is not None} == {status}
+    assert {c.status for change in r.change for c in change.values() if c is not None} == {"upper_bound"}
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():

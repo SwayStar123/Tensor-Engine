@@ -10,7 +10,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ, scoped, zero_set
+from .provenance import BOUND_READ, WHOLE_CHANGE_READ, scoped, zero_set
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact: "undetermined" reads a value resting on no checked bound
@@ -47,7 +47,7 @@ def _peak(before: Estimate | None, g: Estimate) -> Estimate:
 @dataclass(frozen=True)
 class Step:
     """``status`` "upper_bound": the update is an upper bound, its deficit a lower bound (its gradient or peak one);
-    "undetermined": it rests on a share no bound is checked for."""
+    "undetermined": it rests on a derivative order the damping does not support."""
     grad: Mono | None
     built: bool
     deficit: Mono | None
@@ -247,16 +247,14 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         uncertain_updates.update({p: _worse(uncertain_updates.get(p, "exact"), history_p[-1].status)
                                   for p, history_p in history.items()
                                   if history_p[-1].deficit is not None and history_p[-1].status != "exact"})
-        # every share pinned or read at the bound is an issue (`solve._derived_propagation`): its changes are bounds;
-        # a share read per axis (`provenance.derive_propagation`) checks neither joint stability nor optimality, so
-        # its changes are undetermined; those of tensors the shares do not reach too (conservative)
+        # every share pinned or read at an upper bound (`solve._derived_propagation`, `provenance.derive_propagation`)
+        # is an issue: its changes are bounds, those of tensors the shares do not reach too (conservative)
         shares = [note.reason for note in evaluated.joint_optimality_unchecked
                   if note.reason.startswith("built share of ")]
         bounded = [f"step damping at step {k}: {i}" for i in (*evaluated.issues, *shares)
-                   if i.startswith(UNSETTLED_SHARES) or i.endswith(WHOLE_CHANGE_READ)]
-        per_axis = [f"step damping at step {k}: {note}" for note in shares if note.endswith(PER_AXIS_KEPT)]
-        bounded_reasons += bounded + per_axis
-        read = "undetermined" if per_axis else "upper_bound" if bounded else "exact"
+                   if i.startswith(UNSETTLED_SHARES) or i.endswith((WHOLE_CHANGE_READ, BOUND_READ))]
+        bounded_reasons += bounded
+        read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]
                                                if p in uncertain_updates)))
                 if v is not None and (c := on.change.get(t)) is not None and c <= k else None

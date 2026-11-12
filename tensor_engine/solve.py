@@ -66,7 +66,7 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
+from . import absorption, copies, crossover, fixpoint, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -85,7 +85,7 @@ from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DEPTH_COHER
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
+                        free_budget, freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -102,7 +102,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .provenance import (COHERENT_AVERAGE, averages, gradient_premises, backward_regimes, broadcast_parameter_means,
                          coherent_averages, copy_common, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_axis)
+                         extrapolate_propagation, init_coherence, nonlinear_gradients, stated_for, along_ray)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -5219,15 +5219,15 @@ def _with_issues(derivation, issues: list[str]):
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
-           sweeps: int | None = None):
+           sweeps: int | None = None, ceiling: dict | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
     propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round (default
-    `MAX_STREAM_ITERATIONS`, read at the call). A growth per round proved constant (`_jump`) is extrapolated to the
-    cap. Returns the evaluation context (with its issues and deviations), forward scales, changes per channel and the
-    streams' changes."""
+    `MAX_STREAM_ITERATIONS`, read at the call). ``ceiling``: streams above their least fixed point (`_sweep_changes`).
+    A growth per round proved constant (`_jump`) is extrapolated to the cap. Returns the evaluation context (with its
+    issues and deviations), forward scales, changes per channel and the streams' changes."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
@@ -5236,7 +5236,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     def round_(deviations, like, checking):
         """(context, forward scales, changes, streams, the next deviations) of one round from ``deviations``."""
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
-                                                   like, sweeps, checking)
+                                                   like, sweeps, checking, ceiling)
         return ctx, fwd, change, streams, _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
 
     for index in range(sweeps):
@@ -5262,12 +5262,14 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   like=None, sweeps: int | None = None, checking: bool = True):
+                   like=None, sweeps: int | None = None, checking: bool = True, ceiling: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps
     reach it, or, where they approach it without reaching it (e.g. geometrically), `_least_fixed_point` solves it
     exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. A sweep outgrowing the scale cap
     raises `ScaleTooComplex` unless that solve settles the streams. Otherwise the context is unsettled and the last
-    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it."""
+    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it. Inside
+    `fixpoint.bounded`, either failure returns the sweep at ``ceiling`` instead where that is a pre-fixed point (checked:
+    the sweep returns streams at most it), so above the least fixed point, and every change it gives a bound."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
@@ -5303,16 +5305,28 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             if not sweeping():
                 refusal.append(error)
             return None
-        if results[3] != least:
+        if results[3] != least and not (fixpoint.bounds() is not None and _below(results[3], least)):
             with message():
-                raise RuntimeError(f"the solved least fixed point {least} is not one of the sweep: it returns "
-                                   f"{results[3]}")
+                raise RuntimeError(f"the solved least fixed point {least} is not "
+                                   f"{'one' if fixpoint.bounds() is None else 'a pre-fixed point'} of the sweep: it "
+                                   f"returns {results[3]}")
+        return results
+
+    def above(why):
+        """The sweep's results at ``ceiling`` inside `fixpoint.bounded` where it is a pre-fixed point, or None."""
+        if ceiling is None or fixpoint.bounds() is None:
+            return None
+        results = sweep(ceiling, checking)
+        if not _below(results[3], ceiling):
+            return None
+        with message():
+            fixpoint.bounds().append(f"the streams read at the pre-fixed point {ceiling} ({why})")
         return results
 
     def unsettled(ctx, why):
-        """The results at ``streams`` solved exactly, or ``ctx`` marked unsettled with the issue ``why()`` and the
-        solver's refusal (formatted inside `exponents.message`: it prints scales)."""
-        if (found := solved(True)) is not None:
+        """The results at ``streams`` solved exactly or `above` it, or ``ctx`` marked unsettled with the issue ``why()``
+        and the solver's refusal (formatted inside `exponents.message`: it prints scales)."""
+        if (found := solved(True)) is not None or (found := above(f"no exact least fixed point: {refusal[0]}")):
             return found
         with message():
             ctx.unsettle(f"residual stream changes {why()}; no exact least fixed point: {refusal[0]}")
@@ -5321,11 +5335,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     for index in range(sweeps):
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
-        except ScaleTooComplex:
+        except ScaleTooComplex as error:
             # the cap is the engine's limit, not the map's: no claim that the streams do not settle
-            if not streams or (found := solved(True)) is None:
-                raise
-            return found
+            if streams and (found := solved(True)) is not None or (found := above(f"a sweep: {error}")):
+                return found
+            raise
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
@@ -5372,6 +5386,11 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}
     names = {axis: f"s[{' '.join(map(str, path))}]" for path, axis in axes.items()}
+
+    def named(why: str) -> str:
+        for axis in sorted(names, key=len, reverse=True):
+            why = why.replace(axis, names[axis])
+        return why
     base = {path: _floor(current[path]) for path in solved}
     state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in solved})
     try:
@@ -5385,15 +5404,18 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
         if not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
             raise Unsolved("the iterate is not below its sweep (the sweep falls along the iterates)")
-        found = least_fixed_point({axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved})
+        bounds = fixpoint.bounds()
+        mark = None if bounds is None else len(bounds)
+        with free_budget():
+            found = least_fixed_point({axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved})
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
-        why = str(error)
-        for axis in sorted(names, key=len, reverse=True):
-            why = why.replace(axis, names[axis])
-        why = f"{why} (s: a change over its floor {base})"
+        why = f"{named(str(error))} (s: a change over its floor {base})"
         raise (NotUniform(why) if isinstance(error, NotUniform) else Unsolved(why)) from error
+    if mark is not None:
+        with message():
+            bounds[mark:] = [f"{named(why)} (s: a change over its floor {base})" for why in bounds[mark:]]
     return _with_leaves(streams, {p: base[p] + found[axes[p]] for p in solved})
 
 
@@ -5468,6 +5490,12 @@ def _leaves(state: dict, path: tuple = ()) -> dict:
     for key, value in state.items():
         out.update(_leaves(value, path + (key,)) if isinstance(value, dict) else {path + (key,): value})
     return out
+
+
+def _below(state: dict, bound: dict) -> bool:
+    """Whether every leaf of ``state`` is at most ``bound``'s at its path (None: no change, below every one)."""
+    a, b = _leaves(state), _leaves(bound)
+    return a.keys() == b.keys() and all(x is None or b[p] is not None and x.le(b[p]) for p, x in a.items())
 
 
 def _grown(state: dict, growth: dict, times: int, path: tuple = ()) -> dict:
@@ -6131,7 +6159,7 @@ PROBE_HOPS, MAX_PERIOD = 32, 4
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
     one, the rank reading's, is no claim reading to probe: past it the row is not derived, `Derivation.crossed_along`):
-    the derivation's sweep re-run at its scales on the ray (`provenance.along_axis`: every scale an exponent of the
+    the derivation's sweep re-run at its scales on the ray (`provenance.along_ray`: every scale an exponent of the
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
@@ -6153,7 +6181,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
     ray = {axis: Fraction(1)}
-    along = along_axis(d, axis)
+    along = along_ray(d, ray)
     base, settled = _probed_rows(along, None)
     if not settled:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} "
@@ -6272,7 +6300,7 @@ def _rows(fwd: dict, change: dict) -> dict:
 
 def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None = None):
     """({(forward or delta, tensor): slope, None: no change}, whether it settled within ``sweeps``) of the sweep of a
-    derivation on its ray (``along``, `provenance.along_axis`) under ``probe`` (`_PROBE`). Each sweep has its own rule
+    derivation on its ray (``along``, `provenance.along_ray`) under ``probe`` (`_PROBE`). Each sweep has its own rule
     memo, even inside another scope: the probe changes the rules' readings, and one memo kept across the probes
     outgrows memory on large graphs."""
     token = _PROBE.set(probe)

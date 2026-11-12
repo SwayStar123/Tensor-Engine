@@ -5,13 +5,15 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
+                           rules, solve)
 from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE, mono_max, mono_min
@@ -90,41 +92,90 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     assert rules.propagation_gain(W, ONE, ONE) == W
 
 
-def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monkeypatch):
-    """A built change whose fixed point jumps inside the cone (`solve._sweep`) has no envelope: its share is read on each
-    axis alone (exact there) and the product kept, named in `joint_optimality_unchecked`."""
+def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monkeypatch):
+    """A built evaluation that does not settle gives no share: it is read at the bound, named in
+    `joint_optimality_unchecked` (never at a per-axis product, which can under-read the joint share: below)."""
     g, d = audited(W * F(-3, 2))
     real = provenance.built_parts
-
-    def unsettled(derivation):
-        found = real(derivation)
-        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
-
-    monkeypatch.setattr(provenance, "built_parts", unsettled)
-    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
+    monkeypatch.setattr(provenance, "built_parts", lambda derivation: [replace(p, settled=False)
+                                                                       for p in real(derivation)])
+    assert derive_propagation(d) == Propagation()
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
         Verdict(Checked.KEPT, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
-                "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is "
-                "kept, neither joint optimality nor joint stability is checked")]
+                f"built share of W_side: its evaluation does not settle: {provenance.WHOLE_CHANGE_READ}")]
 
 
-def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypatch):
+def test_a_capped_share_in_an_unsettled_evaluation_is_recorded_capped(monkeypatch):
     """W_side's built evaluation outgrew the scale cap in an evaluation that did not settle: it is read at the bound and
-    recorded capped (`solve._derived_propagation` pins it), never given a per-axis share (n^-1/2 on each axis here)."""
+    recorded capped (`solve._derived_propagation` pins it), with no note of its own."""
     _, d = audited(W * F(-3, 2))
     real = provenance.built_parts
 
     def capped(derivation):
-        found = real(derivation)
-        if isinstance(derivation, provenance._Along):
-            return found
         return [replace(p, built=p.change, settled=False, capped="a reduced scale of 33 monomials (more than 32)")
-                if p.use == "W_side" else p for p in found]
+                if p.use == "W_side" else p for p in real(derivation)]
 
     monkeypatch.setattr(provenance, "built_parts", capped)
     assert derive_propagation(d) == Propagation()
     assert d.capped_shares == {"W_side": "a reduced scale of 33 monomials (more than 32)"}
     assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")]
+
+
+def jumping_stream():
+    """A stream whose block narrows it (W_a: n -> n^1/4, a contraction), normalises and widens back, at hand-written
+    scales (an audit): its own streams settle, but with W_a's input's built part scaled down the block's gain on the
+    stream changes sign inside the cone, so that evaluation's least fixed point jumps (no envelope is it)."""
+    g = Graph()
+    n, mid = g.dim("hidden", width=1), g.dim("mid", width=F(1, 4))
+    h = g.stream(g.linear(g.input("x", g.dim("in")), n, "W_e"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(g.linear(h, mid, "W_a"), "nb", gain=False), n, "W_b")
+    g.loss(g.linear(g.residual(h, b, "res", scale=ONE), g.dim("out"), "W_out"))
+    tiny = Mono.of(width=-100)
+    scales = {"W_e": ParamScales(ONE, ONE, ONE), "W_a": ParamScales(W * F(-5, 4), tiny, tiny),
+              "W_b": ParamScales(W * F(-3, 8), tiny, tiny), "W_out": ParamScales(W * -1, tiny, tiny)}
+    return g, solve.evaluate(g, scales)
+
+
+def _ray_share(d, rates) -> Fraction | None:
+    """W_a's built share on the ray ``rates`` alone (`provenance.along_ray`: one ray, where its evaluation settles)."""
+    found = [p for p in built_parts(provenance.along_ray(d, rates)) if p.use == "W_a"]
+    assert all(p.settled and not p.bounded for p in found)
+    return found[0].share.get("t") if found and found[0].share is not None else None
+
+
+def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads():
+    """jumping_stream's W_a: its built evaluation is read at a pre-fixed point of its streams (`fixpoint.bounded`), an
+    upper bound on the share on every ray (each ray's own evaluation is exact there), below the operator-norm bound
+    where width grows alone, and noted. The per-axis product the engine kept before (each axis alone, 0 along depth where W_a contracts nothing)
+    reads below the joint share where depth grows with width: unsound."""
+    g, d = jumping_stream()
+    assert d.settled
+    (p,) = [p for p in built_parts(d) if p.use == "W_a"]
+    assert p.settled and p.bounded
+    share = derive_propagation(d).share("W_a")
+    assert [n.reason for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")] == [
+        f"built share of W_a: its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): "
+        f"{provenance.BOUND_READ}"]
+    product = Mono.from_dict({axis: _ray_share(d, {axis: F(1)}) or 0 for axis in ("width", "depth")})
+    rays = [{"width": F(1), "depth": F(k, 4)} for k in range(9)]
+    exact = [_ray_share(d, ray) for ray in rays]
+    assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
+    assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
+    assert any(e > product.at(ray) for e, ray in zip(exact, rays))
+
+
+def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatch):
+    """Negative control: with `fixpoint.bounded` a no-op, jumping_stream's built evaluation of W_a is refused by the
+    exact solver (unsettled) and its share read as the whole change built."""
+    _, d = jumping_stream()
+
+    @contextmanager
+    def exact():
+        yield []
+    monkeypatch.setattr(fixpoint, "bounded", exact)
+    (p,) = [p for p in built_parts(d) if p.use == "W_a"]
+    assert not p.settled and not p.bounded
+    assert derive_propagation(d).share("W_a") == ONE
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
@@ -419,7 +470,7 @@ def test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_d
 
 
 def test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independent(monkeypatch):
-    monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: (None, True))
+    monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: (None, True, ()))
     assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].share is None
 
 

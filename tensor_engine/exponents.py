@@ -99,6 +99,20 @@ def free(axes: Iterable[str]):
         _FREE.reset(token)
 
 
+_FREE_BUDGET: ContextVar[bool] = ContextVar("free_budget", default=False)
+
+
+@contextmanager
+def free_budget():
+    """Scales formed inside take a `free` block's budget (`MAX_MONOMIALS`): the solve of the map such a block computed
+    (`solve._least_fixed_point`), whose scales are as large."""
+    token = _FREE_BUDGET.set(True)
+    try:
+        yield
+    finally:
+        _FREE_BUDGET.reset(token)
+
+
 _HOOK_LOCK = threading.Lock()
 _HOOKED = [0]       # `free` blocks open, in every thread
 
@@ -576,9 +590,9 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
-# block's scale is a map over every state above a floor at once, with more pieces than any one state: a tractability
-# budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free pass, 4 and 7 in each state; not
-# derived).
+# block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
+# (`free_budget`) take a tractability budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free
+# pass, 4 and 7 in each state; not derived).
 MAX_MONOMIALS = 32
 
 
@@ -587,7 +601,7 @@ def normal(groups) -> Scale:
     Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
     result, size = _reduced(groups)
-    limit = MAX_MONOMIALS * (4 if _FREE.get() else 1)
+    limit = MAX_MONOMIALS * (4 if _FREE.get() or _FREE_BUDGET.get() else 1)
     if size > limit:
         raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
