@@ -121,7 +121,7 @@ def test_cite_rewrites_each_reference_into_its_citation(text, cited):
     assert release_tree.cite({"x.py": text.encode()}, CITATIONS) == {"x.py": cited.encode()}
 
 
-@pytest.mark.parametrize("citation", ["Don't (arXiv:1)", 'a "b"', "a `b`", "a|b", "a {b}", "a -/ b"])
+@pytest.mark.parametrize("citation", ["Don't (arXiv:1)", 'a "b"', "a `b`", "a|b", "a {b}", "a -/ b", "a /- b"])
 def test_cite_refuses_a_citation_unsafe_in_a_string_or_table(citation):
     with pytest.raises(ValueError, match="unsafe"):
         release_tree.cite({}, {"lib/a.md": citation})
