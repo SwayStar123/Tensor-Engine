@@ -12,7 +12,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives import of
 from tensor_engine.rules import update_gains
-from tensor_engine.update_norms import ADAMUON, PostSecondMoment, UnitRMS
+from tensor_engine.update_norms import ADAMUON, PostSecondMoment
 from tensor_engine.validate import at_measurement
 from tests.tp_models import dense_tanh_mlp
 
@@ -394,7 +394,9 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
     assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
 
 
-POLAR_RMS = Chain(UnitRMS(Orthogonal(orthogonaliser="exact_polar"), by="actual"))
+# a transform whose first-step lift survives every declared count: a polar step's rank "full" is read at declared
+# counts (`calculus.declared_rank`: a one-use step already rank one, nothing to lift), AdaMuon's per-entry moment is not
+LIFTED = ADAMUON
 
 
 @pytest.mark.parametrize("width", [16, 64])
@@ -435,16 +437,16 @@ def test_coupled_l2_removes_the_grafts_rank_one_premise(width):
 def test_measure_validates_executed_uses_of_a_supplied_derivation(batch, seq):
     from tensor_engine.validate import measure
 
-    d = derive_for(_copied(None), POLAR_RMS)
+    d = derive_for(_copied(None), LIFTED)
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
-    assert rank_one_lifts(d, "width", POLAR_RMS)["W"] > 0
+    assert rank_one_lifts(d, "width", LIFTED)["W"] > 0
     if batch * seq == 1:
-        _, _, _, executed = measure(d.graph, POLAR_RMS, "width", (1, 2), base, {}, batch=batch, seq=seq,
+        _, _, _, executed = measure(d.graph, LIFTED, "width", (1, 2), base, {}, batch=batch, seq=seq,
                                      seeds=1, derivation=d)
-        assert executed.first_step is POLAR_RMS
+        assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch * seq} outer-product terms"):
-            measure(d.graph, POLAR_RMS, "width", (1, 2), base, {}, batch=batch, seq=seq, seeds=1, derivation=d)
+            measure(d.graph, LIFTED, "width", (1, 2), base, {}, batch=batch, seq=seq, seeds=1, derivation=d)
     assert d.params["W"].geometry.base_uses == 1
 
 
@@ -465,18 +467,18 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
             return self.out(torch.tanh(self.b(torch.tanh(self.a(x)))))
 
     traced = trace(Net, lambda m: (torch.randn(1, 1, m.a.in_features),), (16, 32), {"x": "BTF"})
-    d = derive_for(traced.graph, POLAR_RMS)
-    assert rank_one_lifts(d, "width", POLAR_RMS)
-    rules = parameterize(d, POLAR_RMS)
+    d = derive_for(traced.graph, LIFTED)
+    assert rank_one_lifts(d, "width", LIFTED)
+    rules = parameterize(d, LIFTED)
 
     def run():
         return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
-                               POLAR_RMS, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
+                               LIFTED, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
                                base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
 
     if batch == 1:
         _, executed = run()
-        assert executed.first_step is POLAR_RMS
+        assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch} outer-product terms"):
             run()
@@ -502,16 +504,16 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
 
-    single = derive_for(_copied(None), POLAR_RMS)
-    lifted = rank_one_lifts(single, "width", POLAR_RMS)
+    single = derive_for(_copied(None), LIFTED)
+    lifted = rank_one_lifts(single, "width", LIFTED)
     assert lifted["W"] != 0
-    assert bounds(single, single, "width", POLAR_RMS)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
-    d = derive_for(_copied(copies), POLAR_RMS)
+    assert bounds(single, single, "width", LIFTED)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
+    d = derive_for(_copied(copies), LIFTED)
     for derivation in (single, d):
         torch.manual_seed(0)
         graph = derivation.graph
         sizes = {name: dim.base_size for name, dim in graph.dims.items()}
-        model = GraphModel(graph, derivation, parameterize(derivation, POLAR_RMS),
+        model = GraphModel(graph, derivation, parameterize(derivation, LIFTED),
                            Shape(sizes, {"width": 1.0}, {})).double()
         x = torch.randn(1, 1, *(dim.base_size for dim in graph.tensors["x"].dims), dtype=torch.float64)
         (out,), _ = model(None, inputs={"x": x})
@@ -519,8 +521,8 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
         assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == min(
             sizes["n"], derivation.params["W"].geometry.base_uses)
     assert d.params["W"].geometry.base_uses > 1
-    assert rank_one_lifts(d, "width", POLAR_RMS) == {}
-    assert ("delta", "h") not in bounds(d, d, "width", POLAR_RMS)
+    assert rank_one_lifts(d, "width", LIFTED) == {}
+    assert ("delta", "h") not in bounds(d, d, "width", LIFTED)
 
 
 def _shared_dense_inputs(detached, separate_activations=False):
@@ -606,33 +608,33 @@ def test_a_depth_tied_parameter_runs_once_per_layer():
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     layers = 4
-    d = derive_for(_tied_block({"stream": layers}), POLAR_RMS)
+    d = derive_for(_tied_block({"stream": layers}), LIFTED)
     torch.manual_seed(0)
-    model = GraphModel(d.graph, d, parameterize(d, POLAR_RMS),
+    model = GraphModel(d.graph, d, parameterize(d, LIFTED),
                        Shape({"n": 32, "out": 8}, {"width": 1.0, "depth": 1.0}, {"stream": layers})).double()
     (out,), _ = model(None, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})
     out.square().sum().backward()
     assert {k: int(torch.linalg.matrix_rank(p.grad)) for k, p in model.params.items() if k[0] in "AW"} == {
         **{f"A__{layer}": 1 for layer in range(layers)}, "W__0": layers}
-    assert set(rank_one_lifts(d, "width", POLAR_RMS)) == {"A", "B"}
+    assert set(rank_one_lifts(d, "width", LIFTED)) == {"A", "B"}
     with pytest.raises(ValueError, match="W: its executed uses per step at the measured counts are unknown"):
-        rank_one_lifts(derive_for(_tied_block({}), POLAR_RMS), "width", POLAR_RMS)
+        rank_one_lifts(derive_for(_tied_block({}), LIFTED), "width", LIFTED)
 
 
 @pytest.mark.parametrize("layers", [1, 4])
 def test_measure_validates_executed_tied_layers_of_a_supplied_derivation(layers):
     from tensor_engine.validate import measure
 
-    d = derive_for(_tied_block({"stream": 1}), POLAR_RMS)
+    d = derive_for(_tied_block({"stream": 1}), LIFTED)
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
-    assert rank_one_lifts(d, "width", POLAR_RMS)["W"] > 0
+    assert rank_one_lifts(d, "width", LIFTED)["W"] > 0
     if layers == 1:
-        _, _, _, executed = measure(d.graph, POLAR_RMS, "width", (1, 2), base, {"stream": layers},
+        _, _, _, executed = measure(d.graph, LIFTED, "width", (1, 2), base, {"stream": layers},
                                      batch=1, seq=1, seeds=1, derivation=d)
-        assert executed.first_step is POLAR_RMS
+        assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"W: rank-one-use-count: executed {layers} outer-product terms"):
-            measure(d.graph, POLAR_RMS, "width", (1, 2), base, {"stream": layers},
+            measure(d.graph, LIFTED, "width", (1, 2), base, {"stream": layers},
                     batch=1, seq=1, seeds=1, derivation=d)
 
 
@@ -643,15 +645,15 @@ def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layer
     g = _tied_block({"stream": layers})
     g.freeze("A", "B", "head")
     joint = g.along({"width": Fraction(1), "depth": Fraction(1)})
-    d = derive_for(joint, POLAR_RMS)
+    d = derive_for(joint, LIFTED)
     assert d.params["W"].geometry.base_uses == 1
-    assert rank_one_lifts(d, "t", POLAR_RMS) == {}
-    assert bounds(d, d, "t", POLAR_RMS) == bounds(d, d, "t", None)
+    assert rank_one_lifts(d, "t", LIFTED) == {}
+    assert bounds(d, d, "t", LIFTED) == bounds(d, d, "t", None)
 
     # At one fixed layer the same parameter really has one use, so the guard still admits its lift.
     if layers == 1:
-        fixed_depth = derive_for(g.along({"width": Fraction(1)}), POLAR_RMS)
-        assert rank_one_lifts(fixed_depth, "t", POLAR_RMS)["W"] > 0
+        fixed_depth = derive_for(g.along({"width": Fraction(1)}), LIFTED)
+        assert rank_one_lifts(fixed_depth, "t", LIFTED)["W"] > 0
 
 
 def _overlapping_streams():
@@ -671,7 +673,7 @@ def _overlapping_streams():
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
 def test_overlapping_stream_blocks_refuse_only_a_lift(optimizer):
     """An undecided count is refused only where the readings show a lift: Adam's and Muon's actions do not change at
-    rank one, so their first step is measured (the POLAR_RMS lift below is refused)."""
+    rank one, so their first step is measured (the LIFTED lift below is refused)."""
     from tensor_engine.validate import measure
 
     g = _overlapping_streams().along({"width": Fraction(1), "outer_depth": Fraction(1)})
@@ -693,14 +695,14 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
 
     g = _overlapping_streams()
     depths = {"outer": 1, "inner": 1}
-    d = derive_for(g.along({"width": Fraction(1), "outer_depth": Fraction(1)}), POLAR_RMS)
+    d = derive_for(g.along({"width": Fraction(1), "outer_depth": Fraction(1)}), LIFTED)
     use = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W")
     assert [name for name, block in blocks(d.graph).items() if use in block.ops] == ["outer", "inner"]
     assert d.params["W"].geometry.base_uses == 1
 
     for ratio in (1, 2, 4):
         torch.manual_seed(0)
-        model = GraphModel(d.graph, d, parameterize(d, POLAR_RMS),
+        model = GraphModel(d.graph, d, parameterize(d, LIFTED),
                            Shape({"n": 32, "out": 8}, {"t": ratio}, depths)).double()
         (out,), recorded = model(None, inputs={"x": torch.randn(1, 1, 32 * ratio, dtype=torch.float64)},
                                 record=True)
@@ -708,6 +710,6 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
         assert len(recorded[use.output.name]) == ratio
         assert torch.linalg.matrix_rank(model.params["W__0"].grad).item() == ratio
 
-    for read in (lambda: rank_one_lifts(d, "t", POLAR_RMS), lambda: bounds(d, d, "t", POLAR_RMS)):
+    for read in (lambda: rank_one_lifts(d, "t", LIFTED), lambda: bounds(d, d, "t", LIFTED)):
         with pytest.raises(ValueError, match="W: overlapping-stream-blocks"):
             read()
