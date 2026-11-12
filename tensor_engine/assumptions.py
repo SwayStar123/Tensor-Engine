@@ -181,8 +181,10 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
-    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
+    ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
+    `Claim.discharges`). ``check``: the `validate` function that confirms or refutes it on the user's module (its
+    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is
+    a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -198,8 +200,23 @@ class Stated:
         if self.irreducible and (self.proved or self.check):
             raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
 
+    def _validate_evidence(self) -> None:
+        from .claims import CLAIMS
+        for name in self.proved:
+            if name not in CLAIMS:
+                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
+            if self.name not in CLAIMS[name].discharges:
+                raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
+        if not self.check:
+            return
+        from . import validate      # torch: only a checked assumption reads its check
+        if self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
+            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
+                             "assumption")
+
     @property
     def rung(self) -> Rung:
+        self._validate_evidence()
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
@@ -726,9 +743,20 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
-    "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
-    "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",
+    "differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under the separate "
+    "representable second moment premise), for the gradients training produces. Proved over every gradient "
+    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
+    "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
+    "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "
+    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
+    special_cases=("adam_clock_bound",),
+)
+
+REPRESENTABLE_SECOND_MOMENT = Stated(
+    "representable second moment",
+    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
+    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
+    "it after the clock transfer).",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(
@@ -752,9 +780,37 @@ ATTAINED_STEP_MAGNITUDE = Stated(
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
-    "A derived decay coefficient holds the weight's norm at the equilibrium of updates orthogonal to the weight "
-    "(claim `weight_decay_equilibrium`): <W_t, u_t> = 0 (or <W_0, u_j> = 0 with a stationary update Gram) and a "
-    "stationary step size. Training gradients depend on W, so this is assumed, not derived.",
+    "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "
+    "decay-weighted coherence K_a = (1 - a^2) R^2 / (eta U)^2, a = 1 - lr wd, is Theta(1) along every axis, "
+    "equivalently c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) "
+    "(`decay_coherence_certificate`). Proved for an unweighted one-pole linear step at fixed beta on an exactly "
+    "scale-invariant weight (`decay_tangent_momentum`). Not implied by unbiased gradient noise (a sign step's biased "
+    "mean, `decay_coherence_certificate` (d)), by W-independent i.i.d. gradients with a nonzero mean (K_a = 1/(1 - a) "
+    "for uniform {0, 2} under SGD), by scale invariance under Adam updates (a stationary-buffer orbit, "
+    "fixed eps > 0 included, `decay_adam_tangent_orbit`), or by low update rank or Gaussian init (P46's reconciled "
+    "counterexamples, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at "
+    "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
+    "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
+    "average is.",
+    special_cases=("decay_tangent_momentum",),
+)
+
+DECAY_EQUILIBRIUM_TANGENT = Stated(
+    "decay equilibrium on a scale-invariant weight",
+    "`decay equilibrium` where the graph makes the loss exactly invariant under scaling this weight alone, in each "
+    "copy (an exact single-parameter gauge that moves no stream, `rescaling.scale_invariant`), and the optimizer "
+    "steps an unweighted linear filter with one pole, m_t = beta m_{t-1} + c g_t, beta one of its betas in [0, 1) "
+    "(not weight-relative): raw gradients are tangent, so with E|m_t|^2 -> U^2, E<W_t, m_t> -> "
+    "-beta eta U^2 / (1 - a beta) and K_a = (1 + a beta) / (1 - a beta) <= (1 + beta) / (1 - beta).",
+    proved=("decay_tangent_momentum",),
+)
+
+DECAY_STEP_STATIONARITY = Stated(
+    "decay step stationarity",
+    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
+    "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
+    "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
+    "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(

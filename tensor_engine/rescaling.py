@@ -86,6 +86,15 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     return sorted(found, key=lambda g: g.params)
 
 
+def scale_invariant(graph: Graph, optimizer) -> set[str]:
+    """The parameters the loss is exactly invariant under scaling alone, at every value (an exact one-parameter
+    gauge: no stated reading, e.g. an eps-free norm of a linear map of it), in each copy: a direction that moves no
+    stream holds in each layer's copy on its own (`LAYER`) or the parameter is one tensor. Each copy's gradient is
+    orthogonal to it."""
+    return {g.params[0] for g in gauges(graph, optimizer)
+            if len(g.params) == 1 and not g.stated and STREAM not in g.scopes}
+
+
 @dataclass(frozen=True)
 class Rescalings:
     """The loss's exact rescalings of ``graph`` (`gauges`' span, fixed-radius manifolds aside: the derivation's LP does
