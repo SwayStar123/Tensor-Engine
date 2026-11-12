@@ -180,7 +180,7 @@ class Stated:
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity. ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a
-    flat update's operator reads, `solve._descriptor_flat_operators`); not part of its identity.
+    flat update's operator reads, `solve._descriptor_operators`); not part of its identity.
 
     ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
     confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
@@ -536,7 +536,7 @@ INDEPENDENT_UPDATE_OPERATOR = Stated(
     special_cases=("normalized_update_operator",),
 )
 
-# The parts of an executed step outside its transform's (`solve._descriptor_flat_operators` states them)
+# The parts of an executed step outside its transform's (`solve._descriptor_operators` states them)
 RETRACTED_UPDATE_OPERATOR = Stated(
     "grown update operator: retraction",
     "A constrained step's executed change adds its retraction's term (a sphere's: a multiple of W), whose RMS operator "

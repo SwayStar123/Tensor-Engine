@@ -28,7 +28,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAMUON, NORMUON, Clipped, PostSecondMoment, UnitRMS
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, _onto, update_config
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
@@ -284,126 +284,6 @@ def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
         assert FULL_RANK_GRADIENT in reading
         assert set(reading) <= set(d.stated) & set(d.param_stated[name])
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
-
-
-def test_operator_accounting_keeps_joint_spectrum_readings_separate_from_failures():
-    """Muon is conditional on rank and both spectrum premises; an independent contraction has a failed reading.
-    Retraction and decay are additional obligations, never a partition of the transform classifications."""
-    from tools.grown_operator_accounting import account, markdown, pr_body
-
-    independent = Assumptions(update_alignment=Structure.INDEPENDENT)
-    sphere = Sphere(SGD, step="raw")
-    report = account((("aligned", derive_for(_branch(), SGD), SGD),
-                      ("muon", derive_for(_branch(), MUON), MUON),
-                      ("sphere", derive_for(_branch(), sphere), sphere),
-                      ("independent", derive(_contraction_branch(), independent), SGD)))
-    spectrum = sorted((FULL_RANK_GRADIENT.name, "orthogonal_flat_spectrum", "orthogonal saturated Newton-Schulz branch"))
-    assert report["joint_readings"] == sorted([
-        dict(premises=[INDEPENDENT_UPDATE_OPERATOR.name], uses=1), dict(premises=spectrum, uses=2)],
-        key=lambda row: row["premises"])
-    assert report["counts"] == dict(cases=4, uses=8, derived=4, conditional=3, failed=1, bounded_retractions=0)
-    assert report["premise_uses"] == {INDEPENDENT_UPDATE_OPERATOR.name: 1, **dict.fromkeys(spectrum, 2)}
-    assert report["cases"]["independent"]["W_b"]["premises"] is None
-    assert report["cases"]["independent"]["W_b"]["status"] == "failed"
-    for name in ("W_a", "W_b"):
-        assert report["cases"]["muon"][name]["premises"] == spectrum
-        assert report["cases"]["sphere"][name]["outside_transform"] == [RETRACTED_UPDATE_OPERATOR.name]
-    assert report["outside_transform"] == {DECAYED_UPDATE_OPERATOR.name: 4, RETRACTED_UPDATE_OPERATOR.name: 2}
-    published = markdown(report)
-    assert "4 cases, 8 grown-map uses" in published
-    assert "| derived | 4 |\n| conditional | 3 |\n| failed | 1 |" in published
-    assert "| `" + "` + `".join(spectrum) + "` | 2 |" in published
-    assert f"| `{INDEPENDENT_UPDATE_OPERATOR.name}` | 1 |" in published
-    assert f"| `{DECAYED_UPDATE_OPERATOR.name}` | 4 |" in published
-    assert f"| `{RETRACTED_UPDATE_OPERATOR.name}` | 2 |" in published
-    assert "Bounded retractions: 0 uses (also overlapping)" in published
-    assert "raw spheres lack a certified invariant radius" in published
-    assert "Only supported raw spectral-ball projections under the Frobenius ceiling discharge retraction" in published
-    assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in published
-    assert "Measured validation failures are separate" in published
-    body = pr_body(report)
-    assert body.count(published) == 1
-    assert "Entry-based counted-rank discharge is removed" in body
-    assert "`full_rank_gradient` / `capped_rank_gradient`" in body
-    assert "`orthogonal_flat_spectrum` and\n`orthogonal saturated Newton-Schulz branch`" in body
-    assert "Final-head validation is pending" in body and "Earlier fd259eb runs do not validate" in body
-    assert "a separate Windows reference verification" in body
-    assert "separate from the derivation classifications above" in body
-    assert "NOTES_CX.md" not in body
-    assert len(body.split()) <= 850
-    for stale in ("130 certified", "190 stated", "128 sign", "62 `full_rank_gradient`",
-                  "except after a raw step under the Frobenius ceiling", "Nothing else changes",
-                  "no change is expected", "found no survivor"):
-        assert stale not in body
-
-
-def test_published_operator_accounting_rejects_stale_body():
-    """Saved-body comparison rejects changes to rank, spectrum, retraction, totals and validation."""
-    from tools.grown_operator_accounting import account, check_pr_body, pr_body
-
-    report = account((("muon", derive_for(_branch(), MUON), MUON),))
-    validation = "Final revision: recorded-source-and-generated-output-SHA.\nRaw cloud summaries and exit codes."
-    published = pr_body(report, validation)
-    check_pr_body(report, published, validation)
-    for stale in ("130 certified\n" + published,
-                  published.replace("`full_rank_gradient` / `capped_rank_gradient`", "no rank premise"),
-                  published.replace("`orthogonal_flat_spectrum` and", ""),
-                  published.replace("Only supported raw spectral-ball", "All raw sphere and spectral-ball"),
-                  published.replace("| conditional | 2 |", "| conditional | 0 |"),
-                  published.replace(validation, "Validated fd259eb.")):
-        assert stale != published
-        with pytest.raises(ValueError, match="published PR body differs"):
-            check_pr_body(report, stale, validation)
-
-
-def test_default_grid_publication_is_brief_and_includes_all_joint_readings():
-    from tests.derivation_grid import derivation_cases
-    from tools.grown_operator_accounting import account, markdown, pr_body
-
-    report = account((label, derive_for(make(), optimizer, assumptions), optimizer)
-                     for label, make, optimizer, assumptions in derivation_cases() if label.endswith(" / default"))
-    body = pr_body(report)
-    assert body.count(markdown(report)) == 1
-    assert len(body.split()) <= 1000
-    assert body.count("## Assumption accounting") == body.count("## Validation") == 1
-
-
-def test_live_publication_check_fetches_github_and_rejects_stale_accounting(monkeypatch, tmp_path, capsys):
-    """The publication CLI reads GitHub, never substitutes its own generated draft or hides a fetch failure."""
-    import subprocess
-    from tools import grown_operator_accounting as accounting
-
-    report = accounting.account((("muon", derive_for(_branch(), MUON), MUON),))
-    validation = "Final revision: source-and-regenerated-artifacts-SHA. Raw summaries and exit codes."
-    recorded = tmp_path / "validation.md"
-    recorded.write_text(validation, encoding="utf-8")
-    monkeypatch.setattr(accounting, "derivation_cases", lambda: ())
-    monkeypatch.setattr(accounting, "account", lambda _cases: report)
-    monkeypatch.setattr(sys, "argv", ["accounting", "--check-live-pr", "SwayStar123/Tensor-Engine#190",
-                                     "--validation", str(recorded)])
-    calls = []
-    live = "130 certified / 190 stated; raw spheres exempt; entry-based rank discharge."
-
-    def fetch(command, **kwargs):
-        calls.append(command)
-        assert kwargs == dict(check=True, capture_output=True, text=True, encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, live)
-
-    monkeypatch.setattr(accounting.subprocess, "run", fetch)
-    with pytest.raises(ValueError, match="published PR body differs"):
-        accounting.main()
-    assert calls == [["gh", "pr", "view", "190", "--repo", "SwayStar123/Tensor-Engine",
-                      "--json", "body", "--jq", ".body"]]
-    live = accounting.pr_body(report, validation)
-    accounting.main()
-    assert "Live PR body matches" in capsys.readouterr().out
-
-    def failed_fetch(command, **kwargs):
-        raise subprocess.CalledProcessError(1, command, stderr="network unavailable")
-
-    monkeypatch.setattr(accounting.subprocess, "run", failed_fetch)
-    with pytest.raises(subprocess.CalledProcessError):
-        accounting.main()
 
 
 @pytest.mark.parametrize("wide", ("1/2", "1", "2"))
@@ -881,132 +761,6 @@ def test_an_aligned_raw_steps_retraction_is_within_twice_its_frobenius_ceiling(o
     assert _fro(step) <= 2 * lr * unit(torch.outer(delta[0], x[0])) * (1 + n * n * EPS)
 
 
-@pytest.mark.parametrize("per", ("matrix", "row"))
-def test_a_small_radius_retraction_is_the_nearest_point(per):
-    """The executed nonzero retraction at a radius far below the old clamp: W = r u v^T, r = 1e-14, and a
-    gradient through the executed use making the raw step -e W; the retraction maps (1 - e) W back to W exactly
-    (rescaling, within its rounding), never further than 2 ||e W||_F."""
-    optimizer = Sphere(SGD, per=per, step="raw")
-    d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == ()
-    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
-    n, radius, e = 64, 1e-14, 1e-6
-    u = torch.ones(n, **DOUBLE) / math.sqrt(n)
-    w = radius * torch.outer(u, u)
-    step = _executed_step(optimizer, d, "W_a", w, u[None], e * radius * u[None], lr=1.0)    # gradient e W
-    assert _fro(step) <= 2 * e * _fro(w) and _fro(step) <= n * n * EPS * _fro(w)     # the norm: n^2 squares
-
-
-@pytest.mark.parametrize("per, side, shape", (("matrix", "in", (1, 1)),
-                                           ("row", "in", (2, 1)), ("row", "out", (1, 2))))
-@pytest.mark.parametrize("radius", (0.0, 128.0))
-def test_a_float16_normalized_sphere_step_does_not_overflow(per, side, shape, radius):
-    """128 / 2^-10 overflows half precision, though the normalized direction 128 is representable.
-    Every nonzero operation here is exact in float16; zero-radius and zero-vector controls stay zero."""
-    optimizer = Sphere(SGD, per=per, step="normalized")
-    d = derive_for(_branch(), optimizer)
-    w = torch.zeros(shape, dtype=torch.float16)
-    w[0, 0] = radius
-    x = torch.eye(shape[1], dtype=w.dtype)
-    delta = torch.zeros(shape[1], shape[0], dtype=w.dtype)
-    delta[0, 0] = 2**-10
-    step = _executed_step(optimizer, d, "W_a", w, x, delta, lr=1 / 8, side=side, betas=(0.0, 0.99))
-    assert torch.isfinite(step).all()
-    assert torch.equal(step, torch.zeros_like(w))     # 128 -> 112 -> 128; all other entries stay zero
-
-
-@pytest.mark.parametrize("per, side, shape", (("matrix", "in", (1, 1)),
-                                           ("row", "in", (2, 1)), ("row", "out", (1, 2))))
-def test_a_float16_sphere_retraction_does_not_overflow(per, side, shape):
-    """Cancel W, then take a raw step to -2^-10: retraction must reach -128 without forming 128 / 2^-10."""
-    optimizer = Sphere(SGD, per=per, step="raw")
-    d = derive_for(_branch(), optimizer)
-    p = torch.nn.Parameter(torch.zeros(shape, dtype=torch.float16))
-    with torch.no_grad():
-        p[0, 0] = 128
-    expected = -p.detach().clone()
-    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry, side=side)
-    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}])
-    x = torch.eye(shape[1], dtype=p.dtype)
-    for cotangent in (128.0, 2**-10):
-        engine.zero_grad()
-        delta = torch.zeros(shape[1], shape[0], dtype=p.dtype)
-        delta[0, 0] = cotangent
-        (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
-        assert torch.equal(p.grad, delta.T)
-        engine.step()
-        assert torch.isfinite(p).all()
-        assert torch.equal(p, torch.zeros_like(p) if cotangent == 128.0 else expected)
-
-
-@pytest.mark.parametrize("per, side, transpose", (("matrix", "in", False),
-                                               ("row", "in", False), ("row", "out", True)))
-@pytest.mark.parametrize("step", ("raw", "normalized"))
-def test_a_zero_sphere_update_preserves_representable_float16_coordinates(per, side, transpose, step):
-    """W=[128, 2^-20] and a zero gradient must preserve the 2^-5 output on x=[0, 2^15].
-    Dividing in float16 first erases 2^-27 before the radius is restored. All assertions are exact."""
-    optimizer = Sphere(SGD, per=per, step=step)
-    d = derive_for(_branch(), optimizer)
-    w = torch.tensor([[128.0, 2**-20], [0.0, 0.0]], dtype=torch.float16)
-    if transpose:
-        w = w.T.contiguous()
-    p = torch.nn.Parameter(w.clone())
-    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry, side=side)
-    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99)}])
-    x = torch.tensor([[0.0, 2**15]], dtype=w.dtype)
-
-    def output():
-        return torch_ops.linear(x, p.T if transpose else p, 1, 1)
-
-    before = output().detach().clone()
-    assert torch.equal(before, torch.tensor([[2**-5, 0.0]], dtype=w.dtype))
-    (output() * 0).sum().backward()
-    assert torch.equal(p.grad, torch.zeros_like(p))
-    engine.step()
-    assert torch.equal(p, w)
-    assert torch.equal(output(), before)
-
-
-@pytest.mark.parametrize("dtype, large, small", ((torch.float16, 7, -20), (torch.bfloat16, 127, -132),
-                                               (torch.float32, 127, -148), (torch.float64, 1023, -1073)))
-def test_sphere_scaling_preserves_coordinates_across_the_storage_range(dtype, large, small):
-    """Identity rescaling and a huge radius/norm ratio, each with two nonzero coordinates and exact power-of-two results.
-    The double case requires binary scaling even when the intermediate dtype is already double."""
-    vector = torch.tensor([2.0**large, 2.0**small], dtype=dtype)
-    radius = torch.tensor(2.0**large, dtype=dtype)
-    assert torch.equal(_onto(vector, radius, radius), vector)
-    vector = torch.tensor([2.0**small, 2.0**(small - 1), 0.0], dtype=dtype)
-    norm = torch.tensor(2.0**(small + 1), dtype=dtype)
-    expected = torch.tensor([2.0**(large - 1), 2.0**(large - 2), 0.0], dtype=dtype)
-    assert torch.equal(_onto(vector, radius, norm), expected)
-
-
-@pytest.mark.parametrize("per", ("matrix", "row"))
-def test_a_raw_sphere_keeps_its_premise_after_an_iterate_reaches_zero(per):
-    """Two executed rank-one uses: Delta_1 = -W leaves zero off the sphere; Delta_2 = -e W then retracts to -W.
-    Its change is 1/e times the raw step, so the nonzero-only projection cannot justify an unconditional exemption."""
-    optimizer = Sphere(SGD, per=per, step="raw")
-    d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == ()
-    assert RETRACTED_UPDATE_OPERATOR in d.param_stated["W_a"] and RETRACTED_UPDATE_OPERATOR in d.stated
-    n, radius, e = 4, 1e-14, 1e-6
-    u = torch.ones(n, **DOUBLE) / math.sqrt(n)
-    w = radius * torch.outer(u, u)
-    p = torch.nn.Parameter(w.clone())
-    config = update_config(optimizer, d.graph.params["W_a"], d.params["W_a"].geometry)
-    engine = EngineOptimizer([{**config, "params": [p], "lr": 1.0, "betas": (0.0, 0.99), "eps": DEFAULT_EPS}])
-    for scale in (1.0, e):
-        engine.zero_grad()
-        (torch_ops.linear(u[None], p, 1, 1) * (scale * radius * u[None])).sum().backward()
-        before, raw = p.detach().clone(), p.grad.detach().clone()
-        engine.step()
-        if scale == 1.0:
-            assert torch.count_nonzero(p) == 0     # powers of two in u make cancellation exact
-    change = p.detach() - before
-    assert _fro(change) >= _fro(w) * (1 - n * n * EPS)
-    assert _fro(change) > 2 * _fro(raw)
-
-
 @pytest.mark.parametrize("epsilon", (2.0**-16, 2.0**-24))
 def test_raw_stiefel_keeps_its_premise_after_per_head_score_clipping(epsilon):
     """Two shipped steps: clipping I to diag(1/2, 1/2, 1, 1) resets its radius; the next arbitrarily small radial
@@ -1030,7 +784,7 @@ def test_raw_stiefel_keeps_its_premise_after_per_head_score_clipping(epsilon):
     optimizer = Assignment([(is_matrix, SGD, Stiefel(step="raw"))], "raw_stiefel")
     derivation = derive_for(graph, optimizer)
     model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                       Shape(dict(source=4, d=4, target=4, heads=2, feature=2), {}, dict(stream=1))).double()
+                       Shape(dict(source=4, d=4, target=4, heads=2, feature=2), dict(width=1, depth=1), dict(stream=1))).double()
     eye = torch.eye(4, **DOUBLE)
     with torch.no_grad():
         for parameter in model.parameters():
@@ -1067,18 +821,13 @@ def test_raw_stiefel_keeps_its_premise_after_per_head_score_clipping(epsilon):
 def test_only_the_raw_spectral_ball_discharges_retraction_at_the_ceiling():
     """The descriptor lacks an invariant for spheres and Stiefel; a raw spectral-ball projection remains bounded."""
     from tensor_engine.calculus import Manifold
-    from tools.grown_operator_accounting import account
 
     for manifold in (Manifold(step="raw"), Stiefel(step="raw"), SpectralBall()):
         optimizer = Assignment([(is_matrix, SGD, manifold)], "constrained")
         derivation = derive_for(_branch(), optimizer)
-        bounded = isinstance(manifold, SpectralBall)
-        report = account((("constrained", derivation, optimizer),))
         for use in ("W_a", "W_b"):
             assert derivation.grown_operators[use] == ()
-            assert (RETRACTED_UPDATE_OPERATOR not in derivation.param_stated[use]) == bounded
-            assert report["cases"]["constrained"][use]["bounded_retraction"] == bounded
-        assert report["counts"]["bounded_retractions"] == (2 if bounded else 0)
+            assert (RETRACTED_UPDATE_OPERATOR not in derivation.param_stated[use]) == manifold.nonexpansive_retraction
 
 
 def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():

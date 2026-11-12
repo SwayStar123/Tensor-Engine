@@ -362,7 +362,7 @@ class Derivation(DesiderataReport):
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
     # by use output, each grown map's update-operator reading of its transform's step (`_grown_maps`; the step's other
-    # parts: `_descriptor_flat_operators`): () certified, the stated readings, None refuted
+    # parts: `_descriptor_operators`): () certified, the stated readings, None refuted
     grown_operators: dict[str, tuple[Stated, ...] | None] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
@@ -2645,7 +2645,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
-    _descriptor_flat_operators(d, optimizer, geometry)
+    _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
@@ -2720,17 +2720,15 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
+def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
     Flat readings retain rank and spectrum premises unless a primitive's history-wide operator bound alone proves
-    the tested ceiling. This changes only the operator reading, not coefficient/attainment assumptions.
-    Entry exponents do not certify the executed history. The executed step's other parts are stated: decoupled decay
-    wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)), not the
-    update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
-    (claims.NORMALIZED_UPDATE_OPERATOR) certifies its raw spectral-ball projection. A Frobenius nearest point P on a
-    set holding W gives ||P(x) - W||_F <= 2 ||x - W||_F. No descriptor certifies that invariant for spheres (zero stays
-    zero) or Stiefel matrices (post-step coordinate scaling can leave unequal singular values). Their retractions
-    stay stated, as does a normalised or tangent step (not the transform's own step)."""
+    the tested ceiling; entry exponents do not certify the executed history. Each use's reading is a premise of its
+    parameter (`param_stated`, so `Rule.assumes`). The executed step's other parts are stated: decoupled decay
+    wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)),
+    not the update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
+    (claims.NORMALIZED_UPDATE_OPERATOR) bounds a raw step and the constraint's retraction is nonexpansive
+    (`Constraint.nonexpansive_retraction`). Normalised and tangent steps are not the transform's own step."""
     from .primitives.linear import read_fans
     for op in d.graph.ops:
         if (reading := d.grown_operators.get(op.output.name)) is None:     # not a grown map, or refuted
@@ -2738,24 +2736,22 @@ def _descriptor_flat_operators(d: Derivation, optimizer, geometry) -> None:
         p = op.param
         transform, manifold = optimizer.transform_for(p, geometry[p.name]), optimizer.manifold_for(p, geometry[p.name])
         (fi, fo), how = read_fans(op), rules.param_structure(op, d.assumptions)
+        rank = rules.update_rank(op, d.assumptions)
+        gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank))
+        raw = manifold is None or manifold.step == ManifoldStep.RAW
         if how == transform.structure == Structure.FLAT:
             spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
             bound = transform.operator_bound(fi, fo)
             # The bound covers the transform at the stored entry rule's lr, not a manifold's normalized step.
-            stored = geometry[p.name]
-            same_fans = fi == stored.read_fan_in and fo == p.fan_out
-            gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rules.update_rank(op, d.assumptions)))
-            certified = (bound is not None and same_fans
-                         and (manifold is None or manifold.step == ManifoldStep.RAW)
+            same_fans = fi == geometry[p.name].read_fan_in and fo == p.fan_out
+            certified = (bound is not None and same_fans and raw
                          and (bound - transform.entry(ONE, fi, fo)).le(gain))
-            d.grown_operators[op.output.name] = () if certified else tuple(dict.fromkeys(reading + spectrum))
-        rank = rules.update_rank(op, d.assumptions)
-        ceiling = fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
-        bounded_retraction = (ceiling and manifold is not None and manifold.step == ManifoldStep.RAW
-                              and manifold.constraint == "spectral_ball")
+            reading = () if certified else tuple(dict.fromkeys(reading + spectrum))
+            d.grown_operators[op.output.name] = reading
+        bounded_retraction = manifold is not None and raw and manifold.nonexpansive_retraction and fi.le(gain)
         parts = ((RETRACTED_UPDATE_OPERATOR,) if manifold is not None and not bounded_retraction else ()) + (
             (DECAYED_UPDATE_OPERATOR,) if manifold is None or not manifold.fixed_radius else ())
-        d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + parts))
+        d.param_stated[p.name] = tuple(dict.fromkeys(d.param_stated.get(p.name, ()) + reading + parts))
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
@@ -5489,7 +5485,7 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
     maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
     reading rests on its counted rank (`calculus.flat_rank_premise`) and the descriptor's spectrum premises
-    (`_descriptor_flat_operators`)."""
+    (`_descriptor_operators`)."""
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]

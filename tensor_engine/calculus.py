@@ -2957,6 +2957,8 @@ class Constraint:
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
     fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
+    # its retraction is the Frobenius nearest point of a convex set holding the decayed W: ||P(x) - W||_F <= ||x - W||_F
+    nonexpansive_retraction = False
     # the step leaves the transform's row space by a share no bound controls (docs/todo.md item 13): a retraction adds
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
@@ -3107,6 +3109,7 @@ class SpectralBall(Constraint):
     constraint = "spectral_ball"
     fixed_radius = False
     caps_spectral_norm = True
+    nonexpansive_retraction = True      # clipping singular values at r is the Frobenius projection onto the ball
     description = "spectral-norm ball with raw steps"
 
 
