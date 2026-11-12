@@ -20,6 +20,7 @@ namespace TensorEngine
 #print axioms netsor_hypotheses_satisfiable_identity_holds
 #print axioms netsor_moment_master_theorem_identity_holds
 #print axioms netsor_rank_stability_identity_holds
+#print axioms netsor_rank_stability_general_identity_holds
 #print axioms netsor_moment_master_stable_identity_holds
 #print axioms netsor_mlp_sgd_step_limit_free_identity_holds
 #print axioms netsor_mlp_t_steps_free_identity_holds

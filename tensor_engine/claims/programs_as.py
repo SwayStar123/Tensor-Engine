@@ -24,7 +24,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.NetLaw.Transport",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.WitnessDefs")
+                                 "TensorEngine.Proofs.ProgramsAS.WitnessDefs",
+                                 "TensorEngine.Proofs.ProgramsAS.YangDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -238,7 +239,7 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "a.s. " + _COUPLING_NOTE + "The rank hypothesis holds in every I under `NonDegenerateG` or "
                "`DegMomentFree` (`netsor_rank_stability_rate`). Under the product coupling, `RankStableI "
                "SummableRate` is the zero-pivot part of Yang's a.s. rank stability (`assm:asRankStab`, "
-               "docs/papers/tp2.md [F:390-394]; equivalent by `as_coupling`); (2) holds under it for jointly "
+               "docs/papers/tp2.md [F:390-394]; equivalent by `as_coupling`, implied by it: `netsor_asrankstab_bridge`); (2) holds under it for jointly "
                "pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (Yang's classes are polynomially bounded "
                "and broader). It is strictly stronger than `RankStableG` (`rank_stability_witness`: summability of "
                "the zero-pivot events is not needed for the a.s. limit there, but some rank condition is needed in "
@@ -340,6 +341,34 @@ NETSOR_RANK_STABILITY_RATE = Claim(
     (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Rate.RankStableI I mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K)
+""",
+)
+
+NETSOR_ASRANKSTAB_BRIDGE = Claim(
+    name="netsor_asrankstab_bridge",
+    used_by=("discharging the rank hypotheses `RankStableG` (`netsor_moment_master_theorem`, the piecewise and block "
+             "theorems) and `RankStableI SummableRate` (`netsor_moment_master_rate` part 2) from Yang's assumption "
+             "(docs/formalization.md, L4 coverage, G4)"),
+    statement=("NETSOR⊤+ with φ, ψ jointly pseudo-Lipschitz, horizon K. Yang's rank stability "
+               "(`ProgramsAS.YangRankStable`, TP3 `assm:asRankStab` [A:103] for the inputs of the uses before K: for "
+               "every u < K and set T of uses t <= u of the class of u, a.s. for all large n the n x |T| matrix of the "
+               "executed inputs has the rank of the limit Gram matrix (E Z^a Z^b)_(a,b in T), i.e. of {Z^h}) implies "
+               "(1) `RankStableG` under any coupling of the widths and (2) `RankStableI SummableRate` under Yang's "
+               "independent product coupling. Proof: a zero limit pivot makes the limit input of u a fixed "
+               "combination of the earlier ones of its class (`Programs.GenX.limit_span_of_pivot_zero`), so adding u "
+               "keeps the rank of the limit Gram matrix; by the hypothesis a.s. for large n adding x̃^u keeps the rank "
+               "of the executed inputs, so x̃^u is in their span and the empirical pivot is 0. (1) a.s. eventually "
+               "implies in probability; (2) second Borel–Cantelli on the independent zero-pivot events "
+               "(`as_coupling`). Z is Lean's (G3)."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+    ProgramsAS.YangRankStable mat tr σ φ ψ P W K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
+  (ProgramsAS.YangRankStable mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
+    Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K)
 """,
 )
 
@@ -640,7 +669,8 @@ BLOCK_MASTER_RATE = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
-                             NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
+                             NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_ASRANKSTAB_BRIDGE,
+                             NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
                              NETSOR_MLP_TANH_LOGISTIC_AS, NETSOR_MLP_STEP_EXECUTED_FREE_AS,

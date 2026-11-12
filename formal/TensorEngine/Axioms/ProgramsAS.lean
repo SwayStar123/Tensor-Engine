@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms netsor_moment_master_rate_identity_holds
 #print axioms netsor_moment_master_stable_as_identity_holds
 #print axioms netsor_rank_stability_rate_identity_holds
+#print axioms netsor_asrankstab_bridge_identity_holds
 #print axioms netsor_mlp_sgd_step_rate_identity_holds
 #print axioms netsor_mlp_t_steps_as_identity_holds
 #print axioms netsor_mlp_sgd_step_free_as_identity_holds
