@@ -139,8 +139,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
   only). Reproducer: `tests/test_desiderata.py` `_feature_shift_into_layer_norm` with its side path a shift of the logits.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them over 195 models: 7087 unchecked with
-  #155 on master (after #207), 7084 after #167 / #164 / #168 / #169: four break-it rounds narrowed the desiderata and
-  peak decisions until most of their removals came back as statements. Open, by reach:
+  #155 on master (after #214), 7373 after #167 / #164 / #168 / #169. The desiderata are now stated wherever they
+  apply (never decided: four break-it rounds kept refuting the absorption reading), +357 instances; 263 removed
+  elsewhere. Open, by reach:
   - Attainment by the dominating path: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
     it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
     upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
