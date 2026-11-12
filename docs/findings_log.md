@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
+
+Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within
+25% (Adam, SGD; tests/test_first_step_softmaxes.py). The sink logit's gradient -Σ_t p_sink <p_t, dP_t> has a
+population part: the sink shrinks every weight, which lowers the expected loss at init, coherently over all K uses. Read
+as zero-mean signals only, SGD's sink gain was predicted at half the measurement (0.52 at 4 × 8 uses, 0.27 at 16 × 8);
+with the part (`population_gradient`, as lerp's weight) 1.02–1.09. Open: sink rows over keys or values correlated across
+positions (token inputs: their common part moves against the sink logit) and a drawn sink are refused.
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
