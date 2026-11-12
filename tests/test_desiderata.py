@@ -72,7 +72,9 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
-    assert {o.name: o.outcome for o in d.decided if o.name in STATED} == dict.fromkeys(STATED, Decision.DERIVED)
+    # every member reads attained, yet both stay stated, every member named open: never recorded derived
+    assert not {o.name for o in d.decided} & set(STATED) and {s.name for s in d.stated} >= set(STATED)
+    assert _listed(d, "nondegenerate reads")[0] == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
     off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
     assert not {s.name for s in off.stated} & set(STATED)
     assert not {o.name for o in off.decided} & set(STATED)
@@ -93,9 +95,10 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
     return tuple(set(group.split("; ")) if group else set() for group in found.groups())
 
 
-# graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads): in
-# the readout stack every tensor fed by the stream, whose start is a readout of the outer level, rests on one
-LEFT_OPEN = {"deep_transformer": (set(), set(), set()),
+# graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
+# none, so every member is named open): in the readout stack every tensor fed by the stream, whose start is a readout of
+# the outer level, rests on one
+LEFT_OPEN = {"deep_transformer": (None, set(), None),
              "readout_stack": ({"mid.up", "gelu(mid.up)"}, {"mid.down", "split", "tanh(split)", "W_out"},
                                {"split (read by tanh(split))"})}
 
@@ -103,17 +106,24 @@ LEFT_OPEN = {"deep_transformer": (set(), set(), set()),
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
     """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
-    part stays below its natural scale, else "attained change not cancelled" (never both); a wholly attained change is
-    named by neither. Each named read lacks an attained alternative of scale Theta(1) (`regimes` "unknown"), and an
-    enforced read with one is not named; both graphs have such a read. Nothing fails on either."""
+    part stays below its natural scale, else "attained change not cancelled" (never both). Each named read lacks an
+    attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named; both
+    graphs have such a read. Where no member is open every member is named all the same (`solve._decide_desiderata`:
+    an attained reading rests on `absorption`). Nothing fails on either."""
     d = derive_for(graph(), ADAM)
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
     tensors, failed_tensors = _listed(d, "non-lazy tensors")
     reads, failed_reads = _listed(d, "nondegenerate reads")
     uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
     uncancelled = {use.removesuffix(" (non-lazy)") for use in uses.split("; ") if use.endswith(" (non-lazy)")}
-    assert tensors == expected_tensors and uncancelled == expected_uncancelled and reads == expected_reads
+    covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
+               and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
+    named = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
+    assert tensors == (covered if expected_tensors is None else expected_tensors)
+    assert reads == (named if expected_reads is None else expected_reads) and uncancelled == expected_uncancelled
     assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
+    if expected_tensors is None:
+        return
     for name in tensors | uncancelled:
         assert d.unattained_delta.get(name) is not None
     regimes = d.regimes()
@@ -370,6 +380,7 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
     d = derive_for(build(), optimizer)
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+    assert "non-lazy tensors" in {s.name for s in d.stated}
 
 
 def _lerp_of_equal_operands() -> Graph:
@@ -402,14 +413,26 @@ def _attention_over_key_constant_values() -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="lerp and attend declare no invariance: lerp of equal operands ignores its "
-                   "weight, attend over values equal at every key ignores its weights (they sum to 1); GraphModel "
-                   "measures z exactly still / at float32 rounding while the trained input moves (todo)")
-@pytest.mark.parametrize("build", [_lerp_of_equal_operands, _attention_over_key_constant_values],
-                         ids=["lerp", "attend"])
-def test_an_undeclared_absorption_is_not_derived_non_lazy(build):
+UNDECLARED = {"lerp": (_lerp_of_equal_operands, "side", {"in": 32, "hidden": 32, "out": 16}),
+              "attend": (_attention_over_key_constant_values, "probs",
+                         {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16})}
+
+
+@pytest.mark.parametrize("case", UNDECLARED)
+def test_an_undeclared_absorption_keeps_non_laziness_stated(case):
+    """lerp of equal operands ignores its weight, attend over values equal at every key ignores its weights (they sum
+    to 1); no primitive declares either, so `absorption` reads z's change as attained. GraphModel measures z still (at
+    float32 rounding) while the trained input moves: the desideratum stays stated with z named, never decided."""
+    from tensor_engine.validate import measure
+    build, mover, base = UNDECLARED[case]
+    ratios = (1, 4)
+    _, _, data, _ = measure(build(), ADAM, "width", ratios, base, {}, batch=2, seq=8, seeds=2, base_lr=1e-2)
+    change = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
+              for name in (mover, "z")}
+    assert max(change["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change[mover]), change
     d = derive_for(build(), ADAM)
-    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+    assert "non-lazy tensors" not in {o.name for o in d.decided}
+    assert "z" in _listed(d, "non-lazy tensors")[0]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -492,6 +515,7 @@ def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimiz
     slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
     assert slope < -(0.5 - SIZES), slope
     d = derive_for(build(), optimizer)
+    assert "nondegenerate reads" in {s.name for s in d.stated}
     assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
 
 
@@ -1627,11 +1651,11 @@ def test_shifted_group_rejects_a_repeated_member():
     (lambda: dropout_mlp(p=0.2), {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}, True),
     (lambda: mlp(), None, False),
     (lambda: equal_depth(on_w=("tanh",), tied=False), None, False)])
-def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, binds, monkeypatch):
+def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, binds):
     """`Derivation.bound` holds the rules dropping `non-lazy tensors` moves where its enforced solution is kept: the
     SP-initialised dropout MLP, which the pure order leaves lazy, and not the muP MLP, nor where nondegeneracy alone
-    moves an order choice's probe (a tanh on one of two equal-depth branches). Every member is attained, so it is
-    decided and no rule rests on it; with a member left open, exactly the bound rules rest on its statement."""
+    moves an order choice's probe (a tanh on one of two equal-depth branches). Every member reads attained, yet it is
+    never decided: exactly the bound rules rest on its statement."""
     on = derive_for(graph(), ADAM, init=init)
     without = derive_for(graph(), ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
     params = {op.output.name: op.param.name for op in on.graph.ops if op.param is not None}
@@ -1639,15 +1663,9 @@ def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, 
                                                                          without.params[name].mu)}
     moved |= {params.get(t, t) for t, factor in on.factors.items() if factor != without.factors[t]}
     assert bool(moved) is binds and set(on.bound.get("non_lazy", ())) == moved
-    assert ("non-lazy tensors", Decision.DERIVED) in {(o.name, o.outcome) for o in on.decided}
-
-    def resting(d) -> set[str]:
-        return {name for name, rule in parameterize(d, ADAM).items()
-                if any(s.name == "non-lazy tensors" for s in rule.assumes)}
-    assert resting(on) == set()
-    monkeypatch.setattr(solve.Derivation, "unattained_non_lazy", lambda self: ["h0"])
-    opened = derive_for(graph(), ADAM, init=init)
-    assert "non-lazy tensors" in {s.name for s in opened.stated} and resting(opened) == moved
+    assert "non-lazy tensors" not in {o.name for o in on.decided} and "non-lazy tensors" in {s.name for s in on.stated}
+    assert {name for name, rule in parameterize(on, ADAM).items()
+            if any(s.name == "non-lazy tensors" for s in rule.assumes)} == moved
 
 
 def test_desiderata_that_bind_only_together_are_stated_on_each():

@@ -114,9 +114,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Absorptions no primitive declares.** lerp of equal operands ignores its weight; attend over values equal at every
-  key ignores its weights; both are recorded non-lazy DERIVED (break-it round 4, z measured still).
-  `tests/test_desiderata.py` `test_an_undeclared_absorption_is_not_derived_non_lazy` (xfail). The desiderata
-  decision rests on `absorption` knowing every exact invariance; each break-it round has found more.
+  key ignores its weights (break-it round 4, z measured still). The desiderata decision rests on `absorption` knowing
+  every exact invariance, and each break-it round found more, so non-lazy tensors and nondegenerate reads are never
+  recorded derived: stated with every member named. `tests/test_desiderata.py`
+  `test_an_undeclared_absorption_keeps_non_laziness_stated`.
 - **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
   absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
   constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.
