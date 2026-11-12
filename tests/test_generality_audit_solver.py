@@ -26,9 +26,10 @@ def _sampled_statements(rule) -> list[str]:
 def test_a_sampled_coupled_rule_is_stated_on_its_rule():
     """The default-budget MoE derivation sets mu[embed], mu[ln], mu[W_down] from the sampled fallback; each owner
     states it about itself, in its export too. W_up's and W_gate's eps read mu[W_down] (their gradients pass W_down):
-    with mu[W_down] at its per-axis product their exported eps differs, so they state it too, naming it."""
+    with mu[W_down] at its per-axis product their exported eps differs, so they state it too, naming it. ln_f's and
+    unembed's rules equal the per-axis product on every ray read over (granularity, width): stated as sampled too."""
     d = derive_for(moe_block(), ADAM)
-    marker = "certificate-checked on the samples"
+    marker = "checked at its cell rays' certificates"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
     assert any(marker in s.statement for s in d.stated)
     rules = parameterize(d, ADAM)
@@ -42,7 +43,10 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
         assert moved[name].eps != rules[name].eps
         assert name in d.coupled["mu[W_down]"].owners and "mu[W_down]: composed rule" in _sampled_statements(
             rules[name])[0]
-    assert all(_sampled_statements(rules[name]) == [] for name in ("ln_f", "unembed"))
+    for name in ("ln_f", "unembed"):
+        (own,) = _sampled_statements(rules[name])
+        assert own.startswith(f"{name}: sigma[{name}]: the per-axis product on every ray read over (granularity, width), "
+                              f"mu[{name}]: the per-axis product on every ray read over (granularity, width). ")
 
 
 def sliced_moe():
