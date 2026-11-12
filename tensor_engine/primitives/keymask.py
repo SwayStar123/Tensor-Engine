@@ -61,12 +61,10 @@ BLOCK_COVERAGE = Stated(
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
-    """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
-    (give the count explicitly, ``keys`` / ``queries``)."""
+    """Cap a derived count by its physical bound; refuse incomparable scaling axes."""
     capped = mono_min([count, bound])
     if not isinstance(capped, Mono):
-        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
-                         "direction; give keys / queries")
+        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by direction")
     return capped
 
 
@@ -118,6 +116,7 @@ class Keymask(Primitive):
         max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read
         of the output gives the contraction behind it these counts (`base.read_pairs`). Rectangular windows and
         masks on already restricted scores refuse until their coverage/intersection geometry is derived.
+        Window and block overrides must equal the counts derived from their physical extents.
         Block counts state the nonempty coverage premise Q >= 2 r and K >= 1."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
@@ -131,6 +130,8 @@ class Keymask(Primitive):
         else:
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
+            if not isinstance(count, Dim) and (type(count) is not int or count < 1):
+                raise ValueError(f"keymask {name}: count must be a positive int or a Dim")
             default = count.size if isinstance(count, Dim) else ONE
         if visible_keys(scores) is not None:
             raise ValueError(f"keymask {name}: mask intersection not derived; count summaries do not establish overlap")
@@ -147,23 +148,25 @@ class Keymask(Primitive):
         if mode == "window" and before.keys != before.queries:
             raise ValueError(f"keymask {name}: rectangular window coverage not derived: {before.queries} queries "
                              f"and {before.keys} keys require query coverage as well as per-query counts")
-        if mode == "blocks":
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=before.queries, ratio=block.size)[0]
-            expected_keys = _within(default, before.keys, name)
-            if (keys is not None and keys != expected_keys) or (queries is not None and queries != before.queries):
-                raise ValueError(f"keymask {name}: block mask coverage not derived: declared counts "
-                                 f"{keys}, {queries} disagree with physical counts {expected_keys}, {before.queries}")
-        # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
-        # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
-        # queries of the unrestricted contraction (composing another mask needs its intersection geometry)
         given = (keys is not None, queries is not None)
-        if keys is None:
-            keys = _within(default, before.keys, name)
-        if queries is None:
-            queries = (_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
-                positions=before.queries, top=default, members=before.keys)), before.queries, name) if mode == "topk"
-                else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
-                    window=default if mode == "window" else before.queries, queries=before.queries), name))
+        if mode in ("window", "blocks"):
+            if mode == "blocks":
+                default = KEYMASK_VISIBLE_COUNTS.exponent(seq=before.queries, ratio=block.size)[0]
+            expected_keys = _within(default, before.keys, name)
+            expected_queries = _within(*KEYMASK_ATTENDING_COUNTS.exponent(
+                window=default if mode == "window" else before.queries, queries=before.queries), name)
+            if (keys is not None and keys != expected_keys) or (queries is not None and queries != expected_queries):
+                label = "window" if mode == "window" else "block"
+                raise ValueError(f"keymask {name}: {label} mask coverage not derived: declared counts "
+                                 f"{keys}, {queries} disagree with physical counts {expected_keys}, {expected_queries}")
+            keys, queries = expected_keys, expected_queries
+        else:
+            # A top-k key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure.
+            if keys is None:
+                keys = _within(default, before.keys, name)
+            if queries is None:
+                queries = _within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
+                    positions=before.queries, top=default, members=before.keys)), before.queries, name)
         if not all(isinstance(count, Mono) for count in (keys, queries)):
             raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)

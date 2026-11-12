@@ -532,19 +532,21 @@ def test_a_window_over_one_key_and_growing_queries_refuses_coverage():
         g.keymask(scores, "m", "window", count=g.dim("w", seq=1))
 
 
-def test_a_mask_is_capped_by_the_keys_it_restricts():
+@pytest.mark.parametrize("explicit", [False, True])
+def test_a_mask_is_capped_by_the_keys_it_restricts(explicit):
     """A growing window over a fixed square pair set is capped by that set in the mask, softmax and contraction."""
     g = Graph()
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", keys=Mono())
-    probs = g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1)), "probs", mask="none")
+    counts = {"keys": Mono(), "queries": Mono()} if explicit else {}
+    probs = g.softmax(g.keymask(scores, "m", "window", count=g.dim("w", seq=1), **counts), "probs", mask="none")
     assert scores.producer.attrs["keys"] == probs.producer.attrs["keys"] == g.tensors["m"].producer.attrs["keys"] == Mono()
 
 
 def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
     """A window growing with width over keys growing with seq shows min(w, K) keys: no monomial, so a derived count is
-    refused; counts the caller gives (a traced mask's) are kept, also through the contraction's read."""
+    refused even when the caller supplies counts."""
     g = Graph(seq=T)
     hd = g.dim("hd")
     h = g.input("x", g.dim("feats"), encoding="dense")
@@ -552,9 +554,29 @@ def test_a_derived_count_growing_along_other_axes_than_its_keys_fails_closed():
     window = g.dim("w", width=1)
     with pytest.raises(ValueError, match="grow differently by direction"):
         g.keymask(scores, "m", "window", count=window)
-    given = g.keymask(scores, "given", "window", count=window, keys=window.size, queries=window.size)
-    g.softmax(given, "probs", mask="none")
-    assert (scores.producer.attrs["keys"], scores.producer.attrs["queries"]) == (window.size, window.size)
+    with pytest.raises(ValueError, match="grow differently by direction"):
+        g.keymask(scores, "given", "window", count=window, keys=window.size, queries=window.size)
+
+
+@pytest.mark.parametrize("overrides", ["keys", "queries", "both"])
+def test_explicit_window_counts_cannot_override_derived_physical_coverage(overrides):
+    g = Graph(seq=T)
+    head = g.dim("head")
+    x = g.input("x", head, encoding="dense")
+    scores = g.gain(g.contract(x, x, over=head, name="scores"), "temperature", ())
+    counts = {axis: T for axis in ("keys", "queries") if overrides in (axis, "both")}
+    with pytest.raises(ValueError, match="window mask coverage not derived: declared counts"):
+        g.keymask(scores, "window", "window", count=4, **counts)
+
+
+@pytest.mark.parametrize("count", [0, -1, 1.5, True, "4"])
+def test_a_window_requires_a_positive_declared_count(count):
+    g = Graph(seq=T)
+    head = g.dim("head")
+    x = g.input("x", head, encoding="dense")
+    scores = g.contract(x, x, over=head, name="scores")
+    with pytest.raises(ValueError, match="count must be a positive int or a Dim"):
+        g.keymask(scores, "window", "window", count=count)
 
 
 @pytest.mark.parametrize("given", [False, True], ids=["joined", "explicit"])
@@ -651,14 +673,15 @@ def test_a_concat_of_unrestricted_scores_has_no_pair_counts():
     assert visible_keys(g.concat(parts, (), "joined", along="positions")) is None
 
 
-def test_only_a_top_k_mask_states_its_selection_assumptions():
+def test_masks_state_selection_or_block_coverage_assumptions():
     from tensor_engine.assumptions import BALANCED_EXPOSURE
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.keymask import SELECTION_FIXED
+    from tensor_engine.primitives.keymask import BLOCK_COVERAGE, SELECTION_FIXED
+    expected = {"window": set(), "blocks": {BLOCK_COVERAGE}, "topk": {SELECTION_FIXED, BALANCED_EXPOSURE}}
     for mode in ("window", "blocks", "topk"):
         _, ops = _keymask_graph(mode)
         stated = of(ops["masked"]).stated(ops["masked"])
-        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
+        assert set(stated) == expected[mode], mode
 
 
 def _window_graph(seq=T, positions=None):

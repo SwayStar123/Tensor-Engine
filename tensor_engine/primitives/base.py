@@ -71,7 +71,7 @@ from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
-from ..positions import FULL, Reach, effective_positions
+from ..positions import FULL, Reach, effective_positions, parameter_count
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -1211,7 +1211,8 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share:
     sets only its coherence: independent over batch x P_eff in training (over all the terms when there are fewer), over
     every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the primitive's rule gives it: the hard uses the
     parameter multiplies at once (a gain's statistic slots), which the hard count, not the nonzero share, must cover.
-    ``share=None`` declares dense terms; an explicit share or routing needs a full reach, since no overlap is proved."""
+    ``share=None`` declares dense terms; an explicit share or routing needs a full reach, since no overlap is proved.
+    A partial reach needs hard uses equal to the primitive's physical position count before applying its fraction."""
     effective = effective_positions(op, d.graph.positions) if effective is None else effective
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
@@ -1224,16 +1225,23 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share:
     if (reached != ONE or not op.attrs["reached_base_full"]) and (share is not None or over is not None):
         raise ValueError(f"{op.output.name}: weight-gradient accumulation support overlap is not derived between "
                          "reached positions and lookup, routing or primitive support")
+    hard = sequence_uses(op)
+    if reached != ONE or not op.attrs["reached_base_full"]:
+        physical = parameter_count(d.graph, op)
+        if hard != physical or not ONE.le(hard + reached):
+            raise ValueError(f"{op.output.name}: weight-gradient accumulation at a partial reach requires hard uses "
+                             f"equal to its physical position count {physical} and at least one reached term; "
+                             f"declared {hard}, reached share {reached}")
     share = ONE if share is None else share
     if over is not None:
         share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
-    if spans is not None and not spans.le(batch + sequence_uses(op)):
-        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
+    if spans is not None and not spans.le(batch + hard):
+        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + hard} hard terms, fewer "
                          f"than the {spans} batch / position slots its statistic spans; declare the uses")
-    count, pooled = batch + sequence_uses(op) + reached + share + within, batch + effective
+    count, pooled = batch + hard + reached + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count

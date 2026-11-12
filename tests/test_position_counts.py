@@ -532,7 +532,31 @@ def test_a_parameter_before_a_position_selection_reads_only_the_selected_positio
 
 
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_accumulation_counts_only_two_reached_positions(gradient_scale):
+@pytest.mark.parametrize("uses", [ONE, Mono.of(length=2)])
+@pytest.mark.parametrize("index", [0, [0, 3], slice(None, None, 2)])
+def test_partial_reach_accumulation_refuses_hard_counts_unrelated_to_physical_positions(gradient_scale, uses, index):
+    from tensor_engine.formats import BF16
+    from tensor_engine.precision.accumulation import op_errors
+    from tensor_engine.primitives import of
+
+    length = Mono.of(length=1)
+    graph = Graph(seq=length) if uses == ONE else Graph(seq=length, uses=uses)
+    h = graph.linear(graph.input("x", graph.dim("incoming"), encoding="dense"), graph.dim("classes"), "W")
+    selected = graph.slice(h, h.dims, "selected", position_index=(1, index))
+    graph.loss(graph.linear(selected, graph.dim("out"), "readout"))
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    assert h.producer.attrs["reached_base_full"] is False
+    assert h.producer.attrs["reached"] == (ONE if isinstance(index, slice) else -length)
+    message = "partial reach requires hard uses equal to its physical position count"
+    with pytest.raises(ValueError, match=message):
+        of(h.producer).accumulations(h.producer, d)
+    with pytest.raises(ValueError, match=message):
+        op_errors(d, h.producer, BF16, "nearest")
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+@pytest.mark.parametrize("uses", [Mono.of(length=1), Mono.of(batch=1, length=1)])
+def test_accumulation_counts_only_two_reached_positions(gradient_scale, uses):
     import torch
     from tensor_engine.formats import BF16
     from tensor_engine.precision.accumulation import op_errors
@@ -541,7 +565,7 @@ def test_accumulation_counts_only_two_reached_positions(gradient_scale):
     from tensor_engine.validate import _mean_loss
 
     length = Mono.of(length=1)
-    graph = Graph(seq=length, positions=length, uses=length)
+    graph = Graph(seq=length, positions=length, uses=uses)
     incoming = graph.dim("incoming", width=1, base_size=8)
     classes = graph.dim("classes", base_size=8)
     h = graph.linear(graph.input("x", incoming, encoding="dense"), classes, "W")
@@ -733,7 +757,7 @@ def test_sink_averages_over_queries_like_a_parameter_on_the_attended_output(grad
     key = graph.input("k", head, encoding="dense")
     key.layout = ("batch", keys, head)
     scores = graph.contract(query, key, over=head, name="scores", keys=keys, queries=queries)
-    probs = graph.sink_softmax(scores, "probs")
+    probs = graph.sink_softmax(scores, "probs", mask="none")
     attended = graph.attend(probs, key, "attended")
     output = graph.bias(attended, "bias")
     graph.loss(output)
@@ -1327,24 +1351,26 @@ def test_equal_reach_summaries_without_a_common_mask_witness_refuse_intersection
     assert reached.within(Reach(share, ONE, ONE, witness), "same mask") == reached
 
 
-def _windowed(length: Mono) -> Graph:
+def _windowed(length: Mono, explicit: bool = False) -> Graph:
     """Attention with a learned temperature on the scores and a fixed window of keys per query."""
     graph = Graph(seq=length)
     width, head = graph.dim("w", width=1), graph.dim("head", width=1)
     x = graph.input("x", width, encoding="dense")
     q, k, v = (graph.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
     scores = graph.gain(graph.contract(q, k, over=head, name="scores"), "temperature", ())
-    probs = graph.softmax(graph.keymask(scores, "window", "window", count=4), "probs", mask="none")
+    counts = {"keys": ONE, "queries": ONE} if explicit else {}
+    probs = graph.softmax(graph.keymask(scores, "window", "window", count=4, **counts), "probs", mask="none")
     graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "W_o"))
     return graph
 
 
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length(gradient_scale):
+@pytest.mark.parametrize("explicit", [False, True])
+def test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length(gradient_scale, explicit):
     """Only the T w visible score pairs send the temperature a gradient: over the T queries the loss averages, its use
     is Theta(1) loss positions, as at a fixed length, not the T^2 pairs it runs at."""
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    growing, fixed = _windowed(Mono.of(length=1)), _windowed(Mono())
+    growing, fixed = _windowed(Mono.of(length=1), explicit), _windowed(Mono(), explicit)
     bind(growing)
     assert growing.tensors["temperature"].producer.attrs["loss_ratio"] == ONE
     actual, expected = derive_for(growing, ADAM, assumptions), derive_for(fixed, ADAM, assumptions)
