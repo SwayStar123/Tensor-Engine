@@ -560,6 +560,8 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "trained memory alignment": ("conditional modelling assumption — a growing trained memory sum is read aligned, an "
+                                 "upper bound certified only under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
