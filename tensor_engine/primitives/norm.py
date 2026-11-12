@@ -7,7 +7,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
+                           SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -42,7 +43,8 @@ def _centred_single(op, shape) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
+HAS_GAIN, ZERO_GAIN = Flag("has_param"), Flag("zero_gain")
+L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
 L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
@@ -70,12 +72,7 @@ class Norm(Primitive):
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
-               Stated("bounded radial share",
-                      "the output gradient's radial share stays below a constant c < 1, so the input gradient is the "
-                      "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
-                      "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
-                      "over-estimate, stable"))
+    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)     # every norm variant (with or without a gain)
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -92,13 +89,16 @@ class Norm(Primitive):
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        delta=Let("gain", OUTPUT, Cat(
+        # a fixed zero gain makes the output the constant 0: it never changes
+        delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
-            UPDATE)),
-        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
-        # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
+            UPDATE))),
+        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
+        # LAYER_NORM_BACKWARD, over the centred RMS); exact in exponent while the gradient's share in the directions
+        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
-                     claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
+                     If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
+                        claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
                                               x=L2_SHIFT, mean=ONE_, noise=ONE_)))
@@ -131,8 +131,8 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        layer = op.attrs.get("norm_kind", "rms") == "layer"
-        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
+        centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
+        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -200,11 +200,8 @@ class Norm(Primitive):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
-            gradient = weight_gradient(op, d, d.graph.positions)
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
-                raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "
-                                 f"than the {slots} batch / position slots its statistic spans; declare the uses")
+            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
             sums += (gradient,)
         return sums
 
@@ -248,12 +245,16 @@ class Norm(Primitive):
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
+        return z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
-        return [bool(pz)], (z[0] if op.param is not None else None)   # dx: the gain times a Jacobian nonzero at 0
+        # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
+        fixed_zero = op.attrs.get("constant_gain", 1.0) == 0
+        return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
+        if op.attrs.get("constant_gain", 1.0) == 0:     # the constant 0, whatever its input and gain
+            return False
         if op.param is None:                # a fixed map of its input
             return d[0]
         return (dp and not z1[0]) or (not pz0 and d[0])
@@ -293,7 +294,7 @@ class Norm(Primitive):
     def constants(self, op, step):
         import torch
         zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0])
+            | _centred_single(op, step.shapes[0]) | (op.attrs.get("constant_gain", 1.0) == 0)
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def demand(self, op, step, out):
@@ -393,8 +394,8 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`);
-        # LayerNorm also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim.
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`),
+        # LayerNorm also the constant direction: (1 + r(2-r))/n (claim `layer_norm_backward_lower_init`).
         # r = ms/(ms+eps) and 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at
         # fixed width.
 
@@ -496,6 +497,16 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+
+
+def three_centred_entries(op) -> bool:
+    """Whether each statistic spans at least three entries, decided from its extents (a growing one, or fixed sizes):
+    below three, span{1, y} is every direction a centred backward could pass."""
+    over = op.attrs["over"]
+    if any((e.size if isinstance(e, Dim) else e.scale).powers for e in over.extents):
+        return True
+    sizes = [e.extent if isinstance(e, Dim) else None for e in over.extents]
+    return None not in sizes and math.prod(sizes) // over.groups >= 3
 
 
 def _feature_group(op) -> str | None:

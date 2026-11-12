@@ -415,17 +415,16 @@ class Linear(Primitive):
         routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
-            p = d.params[op.param.name]
-            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
+            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
-            sums.append(replace(gradient, assumes=gradient.assumes + routed))
+            sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))
         return tuple(sums)
 
     def base_counts(self, op, graph):
@@ -608,6 +607,12 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
+    from .route import selects_every_member       # cycle: route imports base
+    if "support_over" in op.attrs and not selects_every_member(op):
+        raise NotImplementedError(
+            f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
+            "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
+            "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

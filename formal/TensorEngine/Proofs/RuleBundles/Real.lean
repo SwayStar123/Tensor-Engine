@@ -8,7 +8,6 @@ import TensorEngine.Proofs.RuleBundles.ResidualClaims
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 
 open MeasureTheory ProbabilityTheory
 
@@ -96,7 +95,7 @@ theorem upperSum_coherent {d : Exp} {Lb : ℝ → ℕ} (hL : SizeUpper A r Lb d)
 /-- The orthogonal reading's scale: L ≤ c N^(val d) is of the scale of the sum [d'] when val d' = val d / 2. -/
 theorem upperSum_orth {d d' : Exp} {Lb : ℝ → ℕ} (hL : SizeUpper A r Lb d)
     (hd' : val A r d' = 1 / 2 * val A r d) : UpperSum A r (fun N => (Lb N : ℝ)) [d'] := by
-  obtain ⟨c2, hc2, h⟩ := hL
+  obtain ⟨c2, _, h⟩ := hL
   refine ⟨c2, fun N hN => ?_⟩
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
   rw [hd', show 2 * (1 / 2 * val A r d) = val A r d by ring]

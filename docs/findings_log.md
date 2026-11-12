@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes
+
+gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
+B (silently contradicted): the TP limit seeded the loss with order-0 logits only, so a balanced-target trained
+reader kept slope 1 where `TRAINED_READER_TRANSCRIPT` proves 1 − (η_u+η_v)g·ℓ''(0), and damping-free Adam gave an
+r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per matrix, so a shared-matrix pair
+(variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
+mean, and the limit's top-k ordered ties by it.
+C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism (E[(q·k_s)v_s] is 0; coherence is the across-position
+fourth moment, for independent random maps only), `UNCORRELATED_SCORES` (false where the position Gram is Θ(1)),
+position sums can cancel under every optimizer (p29 11A), trained keys can lengthen memory (p30 Thm 10), the default
+router's coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at
+init), no balancer establishes balanced exposure (p35 Thm 1–2). Stream transport (p32): see its own entry.
+A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
+
+## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
+
+The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_norm_backward` and its init lower
+bound, while centring also annihilates a cotangent constant over the entries: executed, |dx| / (|u| / RMS_c) is at
+rounding level for that cotangent at d = 64..1024, and master stated nothing covering it. Now `layer_norm_backward`
+(Lean, on `Ops.layernormVjp`) and the stated `bounded centred share`. Every norm backward's init attainment is
+`conditional` on its stated share (no graph check establishes the uncorrelated cotangent the lower bounds need), and
+needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
+live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
+
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 
 Review of P46. `weight_decay_equilibrium` claimed K_a = Theta(1) for W-independent i.i.d. gradients through a
@@ -85,6 +110,39 @@ AdEMAMix's slow term needs β3² < β2, which the paper's defaults break; its α
 (R6, tested numerically only). Executed Adam bounds also retain `representable second moment`: a base-betas eps
 floor misses underflow after clock transfer (R8: bf16, base betas (0.5, 0.75), eps 2^-60, gaps scaled by 2^-40,
 g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendered betas, eps and state dtype.
+
+## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
+
+Task 102 item 4. `ParamResult.grad_init` reads every parameter at its steady grown part with activations at init. SGD's
+lr (`step_gradient` -> `grad_peak`) and `step_damping` (step 1's gradient G0 and each step's evaluation, a zero-init
+writer at its grown stand-in) rest on it. On `readout_into_stack`, with or without the final norm, under Adam, Muon and
+the Muon-hidden / Adam-edges mix it does not settle (stream gradient max(1, L^-1 (outer/inner)^1/2) per sweep), so
+damping refuses; SGD settles. G0 from onset's step 1 (zero-init parameters exactly zero) equals the init-scale gradient
+of every step-1 parameter where both settle (`readout_into_stack`, `mlp_zero_readout`, `gpt`; four optimizers) and lets
+damping derive without the final norm, but with it step 1's damped evaluation fails the same way. Reading every damped
+step at onset's state is a redesign of damping's recurrence: not done (todo).
+
+## 2026-11-09 — A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned
+
+Task 102 item 1, on #142's cut in `solve._backward_sweep`. A tensor with no growing dim holds finitely many sums over
+the width: in the limit deterministic scalars, so nothing downstream of it carries a coordinate of W^T g (the Z-dot's
+E[dZ/dZ-hat]) and W acts on what it changes as a CLT sum. Checked against the limit on a fixed-size bottleneck
+(`test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight`, SGD and Adam): with the cut the readout
+init is n^-1/2 and its output change agrees; without it n^-1 and the change disagrees (0 vs −1/2). The cut touches only
+the built-part sweep (`provenance.built_parts`), never the gradient. On the replicas: V4.1's router at reference k = 1
+is refused by #142's `_check_gradient_free_rays` (top-1 renormalised gate, gradient zero where k stays 1), not by the
+cut; V4 / DUAL and HyperP: the router's built share now settles (g^-1/2), so its per-axis product is named by the axis
+group failing on the degenerate ray, rules unchanged; V4.1 / Adam: at the experts' joint share min(1, (n/g)^1/2) the
+built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two `wkv`s) exceed 32
+monomials. Each such use alone is read as the whole change built for good (an issue naming it,
+`Derivation.capped_shares`) and the rest iterate to their fixed point: sound, as every size is monotone in a share;
+pinned for good, as a capped use re-read at the bound implies the capped share again (a cycle); a pin taken at a
+transient iterate is kept, so the fixed point can depend on the path. Indexers keep n^-1/2, expert inputs g^-1/2 n^-1/2.
+V4 / Adam pins six uses (routers, experts) the same way; its expert inputs go n^-1/2 -> g^-1/2 n^-1/2 (the per-axis
+read was unsafe at n = g).
+Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
+(without the cut V1's step-1 gradient disagrees;
+`test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
@@ -181,6 +239,17 @@ hypotheses its statement names. Covariance P_eff misreads activated coordinates 
 and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
 `declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
 `tests/test_sign_response.py`.
+## 2026-11-10 — Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense
+
+Task 104 (PROTOCOL change log 2026-11-10, local estimand and joint drift test). 1000 draws per cell through the
+collector, size ≤ 0.007 on six laws. The per-width Bonferroni box summed across widths had size ≈ 0.000 at 0.05: a
+one-sided joint t on Σ σa_k S′_k(m_k) over the box (0.015 of the level) raises the cubic law's 16-seed pass 0.12 →
+0.60 on the not-a-knot spline. The not-a-knot spline is global, so one diverged loss removed its seed from every test
+at its width; the local C⁰ piecewise cubic (4-point stencils) confines it to the tests reading it: 0.95 at 31 (mnar)
+and 58 (diverge) seeds, which no count reached before (> 256). Its price: a minimum near a knot (the double well,
+interpolation error 0.097 against 0.029 octave) needs 42 seeds instead of 28. No protocol-certified bound on a diverged
+run's latent loss exists (the run is marked at its first non-finite training loss). Open: P50.
+
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
 #177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
@@ -192,6 +261,35 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
 
+## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere
+
+Refines 2026-10-29 "Init transport is proved at fixed width ...". `NORMALIZED_STREAM_TRANSPORT` is evaluated at the
+streams the training inputs execute. It can fail over the whole sphere: φ = sin(x^k), k ≥ 2, gives a single block a
+spherical Jacobian norm of order c n^((k−1)/2), c = L^-α, any α > 0 (p32 Thm 4.1, Cor 4.2, a single-block lower bound).
+For ReLU, p31 Thm 3 gives the whole-sphere bound in probability as L → ∞ at fixed n, qualitatively: no useful quantile
+at ρ = 1e-6, init only. At init along a fixed number N of training inputs (initial streams independent of the init), α ≥
+½, L ≥ L_* independent of n, activation derivative of polynomial growth: sup_{L≥L_*} P(Z > n^ε) → 0 (p32 Thm 2.1); its
+constant B_q is exp(poly(1/ρ)). The transported-source identity (p32 Lemma 8.1) needs only the executed streams.
+Trained: with one fixed input, an auxiliary deterministic loss and one Adam step at fixed large L, log Z / log n →
+(k−1)/2 in probability (p32 Thm 5.1, (5.1)); for α ∈ [½, 1), L = n^β, 0 < β < a/(k−1+α), a block's gain is
+n^(a−β(k−1+α)) (5.2). A loss that is a prescribed function of the output is not covered (p32); the clause for bounded-
+derivative activations stays a stated assumption.
+
+## 2026-11-09 — Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds
+
+Task 104 (gpt-6-pro's P37, P38; PROTOCOL change log 2026-11-09, exact gate null and divergence-valid drift gate).
+P37 and P38 checked in exact rationals / outward intervals (`python -m experiments.p37_checks`, `p38_checks`): none
+refuted. #148's widened box was valid, only loose. Gate 1a.1, same CPU pilots, #148 → now: Llama 95 % count 274 → 260
+(plug-in 28 → 24); DeepSeek's expected count 17419 → 8599 at an 1800-seed pilot (plug-in 9304 → 4596). The
+two-cone statistic does not depend on the normaliser, so the pilot serves a's t-test and the count only. At Llama's
+7-seed pilot the 95 % bound is ~10× the plug-in: χ² and delta-method bounds on the pilot's covariance and curve set the
+count (14 / 28 / 56-seed pilots: 84 / 52 / 40), so each registered pilot now minimises pilot + count (Llama 46 + 66 = 112, DeepSeek 55920 + 6758 = 62 678 under the exact count bound of 2026-11-10). Gate 2.1: P38's own Bonferroni contrast-box gate passes 0 / 500
+drift-0 draws at 16 seeds where the t reach passes 0.12–0.33, and its joint sign-flip refinement's critical count at
+the true means equals Bonferroni's 15 / 16 in every draw (no gain). Shipped instead: P38's certified signs on #148's
+reach tests, OR-ed per width with the t reach at (0.045, 0.005); level ≤ 0.05 under any divergence (measured 0.000 at
+±τ on six laws including loss-dependent divergence). Power under divergence is ≈ 0 at 16 seeds (mnar 0.01, diverge
+0.00): the not-a-knot spline is global, so one missing loss uncertifies its seed at every m of its width and leaves
+only a slope sign test needing 15 / 15. Power there needs a local estimand or certified bounds on diverged losses.
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

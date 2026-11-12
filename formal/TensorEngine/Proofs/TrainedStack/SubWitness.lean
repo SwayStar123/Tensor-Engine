@@ -6,7 +6,6 @@
 import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedStack.SubStack
 
-set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -55,7 +54,7 @@ theorem substack_normSub (T n : ℕ) (L : ℕ) (hL : 0 < L) {eps : ℝ} (heps : 
   refine substack_ss_uniform (fun _ => normSub T n eps c) (1 / (L : ℝ)) x0 s0 (F := c ^ 2) (U0 := 0) (U1 := 0)
     (Λ := c ^ 2 * (4 / eps)) (c1 := c ^ 2 * (4 / eps)) (c2 := 0)
     (S0 := (4 * mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (4 / eps)))) L hL le_rfl le_rfl hΛ ?_ ?_ le_rfl
-    (fun l hl _ => normSub_ok heps c _ x0 s0 l)
+    (fun l _ _ => normSub_ok heps c _ x0 s0 l)
   · have : (1 / (L : ℝ)) ^ 2 * (L : ℝ) ^ 2 = 1 := by field_simp
     rw [this, one_mul]
   · simp

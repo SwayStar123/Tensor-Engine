@@ -11,7 +11,6 @@ import TensorEngine.Proofs.TrainedRules.WitnessHist2
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -112,28 +111,28 @@ include heps ht
 theorem histMuonE_muon : Mlp2Muon (histMuonE ks eps t c) A r := by
   refine ⟨?_, ?_, ?_⟩
   · exact History.muonStep_muonLayer lay1 ks eps heps (fun N ω _ i j => grad1 N ω i j)
-      (fun N s i j => measurable_grad1 N i j) t ht (fun _ N => c * Real.sqrt N) (fun N => |c * Real.sqrt N|)
-      (fun _ _ _ N => le_rfl) (upper_muon1 c) (upper_muon1 c)
+      (fun N _ i j => measurable_grad1 N i j) t ht (fun _ N => c * Real.sqrt N) (fun N => |c * Real.sqrt N|)
+      (fun _ _ _ _ => le_rfl) (upper_muon1 c) (upper_muon1 c)
   · exact History.muonStep_muonLayer lay2 ks eps heps (fun N ω _ i j => grad2 N ω i j)
-      (fun N s i j => measurable_grad2 N i j) t ht (fun _ N => c) (fun N => |c|) (fun _ _ _ N => le_rfl)
+      (fun N _ i j => measurable_grad2 N i j) t ht (fun _ _ => c) (fun _ => |c|) (fun _ _ _ _ => le_rfl)
       (upper_muon2 c) (upper_muon2 c)
   · exact History.muonStep_muonLayer lay3 ks eps heps (fun N ω _ i j => grad3 N ω i j)
-      (fun N s i j => measurable_grad3 N i j) t ht (fun _ N => c / Real.sqrt N) (fun N => |c / Real.sqrt N|)
-      (fun _ _ _ N => le_rfl) (upper_muon3 c) (upper_muon3 c)
+      (fun N _ i j => measurable_grad3 N i j) t ht (fun _ N => c / Real.sqrt N) (fun N => |c / Real.sqrt N|)
+      (fun _ _ _ _ => le_rfl) (upper_muon3 c) (upper_muon3 c)
 
 theorem histMuonE_hist :
     History.HistLayer (histMuonE ks eps t c).L1 (Mlp2Event Z1 Z2 Z3) ∧
     History.HistLayer (histMuonE ks eps t c).L2 (Mlp2Event Z1 Z2 Z3) ∧
     History.HistLayer (histMuonE ks eps t c).L3 (Mlp2Event Z1 Z2 Z3) :=
   ⟨History.muonStep_hist lay1 ks eps heps (fun N ω _ i j => grad1 N ω i j)
-      (fun N s i j => measurable_grad1 N i j) t ht (fun _ N => c * Real.sqrt N) (fun N => |c * Real.sqrt N|)
-      (fun _ _ _ N => le_rfl) w0m1 w0b1,
+      (fun N _ i j => measurable_grad1 N i j) t ht (fun _ N => c * Real.sqrt N) (fun N => |c * Real.sqrt N|)
+      (fun _ _ _ _ => le_rfl) w0m1 w0b1,
     History.muonStep_hist lay2 ks eps heps (fun N ω _ i j => grad2 N ω i j)
-      (fun N s i j => measurable_grad2 N i j) t ht (fun _ N => c) (fun N => |c|) (fun _ _ _ N => le_rfl)
+      (fun N _ i j => measurable_grad2 N i j) t ht (fun _ _ => c) (fun _ => |c|) (fun _ _ _ _ => le_rfl)
       w0m2 w0b2,
     History.muonStep_hist lay3 ks eps heps (fun N ω _ i j => grad3 N ω i j)
-      (fun N s i j => measurable_grad3 N i j) t ht (fun _ N => c / Real.sqrt N) (fun N => |c / Real.sqrt N|)
-      (fun _ _ _ N => le_rfl) w0m3 w0b3⟩
+      (fun N _ i j => measurable_grad3 N i j) t ht (fun _ N => c / Real.sqrt N) (fun N => |c / Real.sqrt N|)
+      (fun _ _ _ _ => le_rfl) w0m3 w0b3⟩
 
 theorem histMuonE_tbase : Mlp2TBase (mlp2Trunc (Mlp2Event Z1 Z2 Z3) (histMuonE ks eps t c)) A r := by
   obtain ⟨h1, h2, h3⟩ := histMuonE_hist heps ht c

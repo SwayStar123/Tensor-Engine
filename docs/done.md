@@ -1,4 +1,24 @@
 # Done
+- **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
+  point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
+  swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
+  DeepSeek, 2x was not enough; not derived): every built sweep settles within 5 sweeps, test_damping_regime's DeepSeek
+  case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
+  uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
+  need not be the least fixed point (`_creeping`).
+- **Moonshots 4 (task 106, 2026-11-11).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
+  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
+  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
+  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
+  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
+- **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
+  `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
+  `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
+  or refused (learned). No coefficient changes.
+- **Master defects (task 102, 2026-11-09).** #142's cut kept (the TP limit's), capped shares pinned per use and their
+  per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
+  4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
+  2026-11-09.
 - **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
   the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
   transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
@@ -34,7 +54,7 @@
   and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
   `HeadScores` on the executed softmax; no discharge.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
-  (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
@@ -53,7 +73,16 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
-  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+- **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
+  66, DeepSeek 2800 + 17419 → 55920 + 6758).
+  Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
+  certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
+  refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
+- **Audit group 5, solver provenance (task 108, 2026-11-09).** Multi-axis checks are `Verdict` records read by kind
+  (S-3); a rule sampled on joint rays states it on its rule (S-2); a desideratum is stated only where it bound
+  (A2-5, `Derivation.enforced` by desideratum); LP rows and rule calls are logged on emission, no `mock.patch` (A2-7).
+  S-1 left open as a record.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
@@ -1588,6 +1617,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
+  scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT

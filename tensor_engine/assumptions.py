@@ -15,7 +15,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -220,6 +220,12 @@ class Stated:
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
 
 @dataclass(frozen=True)
 class Monotonicity:
@@ -302,6 +308,58 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats; `joint_rule` prefixes the reasons
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+CROSSED_INITS_HELD = Stated(
+    "crossed-fan inits held",
+    ". Each init is held at the product of its per-axis rules, below the joint maximal init min(fan_in^-1/2, "
+    "fan_out^1/2 / fan_in) wherever its fans grow on different axes together (`solve._crossed_fans`)")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = SAMPLED_COUPLED_RULES.name
+    HELD = CROSSED_INITS_HELD.name
+    KEPT = PER_AXIS_PRODUCT_KEPT.name
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+    rule: Var | None = None
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.HELD: CROSSED_INITS_HELD,
+                Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
 
 
 READOUT_COHERENCE = "readout coherence"
@@ -801,10 +859,13 @@ BALANCED_EXPOSURE = Stated(
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; "
-    "nothing does for a learned key indexer. Selectors that specialise by sequence or domain, or pick the same keys "
-    "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
-    "lr / eps requirement), not modelled.",
+    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
+    "probability is assumed k / N; no shipped balancer establishes it (realised loads can differ by O(1) under a "
+    "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; exact "
+    "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
+    "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
+    "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.",
     consequence=("routed_effective_positions",))
 
 ROUTED_SELECTION = Stated(
@@ -1034,17 +1095,21 @@ SOFTPLUS_RARE_STRADDLE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "at every interpolation point of a fixed number of optimizer steps, initialization included: the operator norm of "
-    "every stream Jacobian D h_m / D h_l (where it exists, else the Lipschitz constant of the block composition: ReLU "
-    "kinks are crossed along the interpolation), restricted from the tangent space at h_l to the tangent space at h_m, "
-    "is at most K for all l < m; the block average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's "
+    "at every interpolation point of a fixed number of optimizer steps, initialization included, evaluated at the "
+    "streams the training inputs execute: the operator norm of every stream Jacobian D h_m / D h_l (where it exists, "
+    "else the Lipschitz constant of the block composition: ReLU kinks are crossed along the interpolation), "
+    "restricted from the tangent space at h_l to the tangent space at h_m, is at most K for all l < m; the block "
+    "average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's "
     "Lipschitz constant and Lambda_l <= min(1 / sqrt(eps_b), 2 / sqrt(ms + eps_b)) the local constant of the floored "
     "normaliser ending it, ms the mean square it divides by at the realised states (eps_b > 0; the raw branch RMS is "
     "not bounded below at fixed width in general, findings log 2026-11-07); and every pre-normalisation sum has RMS at "
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open",
+    "that average is open. Scope: over the whole sphere, or trained, the bound can fail polynomially in width for "
+    "activations whose derivative grows polynomially (p32 Thm 4.1, Thm 5.1: auxiliary loss, one Adam step, fixed "
+    "large L); it is stated for bounded-derivative activations and a loss that is a prescribed function of the "
+    "output, plausible but not established (p32 section 9)",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
@@ -1065,8 +1130,22 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
+
+BOUNDED_RADIAL_SHARE = Stated(
+    "bounded radial share",
+    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
+    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
+    "its direction (a loss on it) breaks this: over-estimate, stable")
+
+BOUNDED_CENTRED_SHARE = Stated(
+    "bounded centred share",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

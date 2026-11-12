@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import pytest
 from scipy.optimize import linprog
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
-from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
+from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.errors import DerivationError, ScaleTooComplex
@@ -22,6 +23,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, Propagation
+from tests.test_held_rules import crossed_fans
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -348,7 +350,7 @@ def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.issues == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
-    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
 
 
 # Finite-size allowances (`validate.off`): base widths 32-64 up to x8 through norms and residual streams, where
@@ -415,7 +417,7 @@ def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported():
     """merge's init may not depend on ``depth``; on rays along it the crossed fan is held and the derivation says so."""
     d = derive_for(readout_into_stack(), ADAM, Assumptions(grown_starts=()), init_independent_of=("depth",))
     assert d.params["merge"].sigma == Mono.of(outer=-1)
-    assert any(note.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
+    assert any(note.reason.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
                for note in d.joint_optimality_unchecked)
 
 
@@ -423,10 +425,13 @@ def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeyp
     """Sampled pieces are not trusted for an init: where the component's atlas is not certified (here its budget is
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
-    d = derive_for(hourglass(), ADAM)
+    graph = hourglass()
+    d = derive_for(graph, ADAM)
     assert d.issues == []
     assert (d.params["merge"].sigma, d.params["split"].sigma) == (Mono.of(outer=-1), Mono.of(inner=-1))
-    assert any(note.startswith("every sigma over (inner, outer): held") for note in d.joint_optimality_unchecked)
+    held = [note for note in d.joint_optimality_unchecked
+            if note.reason.startswith("every sigma over (inner, outer): held")]
+    assert held and all(set(note.owners) == crossed_fans(graph, ("inner", "outer")) for note in held)
 
 
 def test_noise_rows_built_from_the_previous_solve_are_frozen():
@@ -472,6 +477,19 @@ def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
     axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
     with pytest.raises(ScaleTooComplex, match="42 monomials"):
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def test_a_free_block_holds_more_than_the_size_bound_and_its_forms_stay_bounded_outside():
+    """Inside `free` the median of 7 axes (42 monomials) is formed; the same form outside is refused: the bound is read
+    at each call, not cached with the form."""
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
+
+    def median():
+        return mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+    with free(["s"]):
+        assert sum(map(len, _groups(median()))) == 42
+    with pytest.raises(ScaleTooComplex, match=re.escape("42 monomials (more than 32)")):
+        median()
 
 
 def _has_positive_ray(rows) -> bool:
