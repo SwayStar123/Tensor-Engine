@@ -376,10 +376,10 @@ class _DepthReading:
 
 
 def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
-    """`Primitive.gradient_support` of a per-entry parameter map (every stored coordinate multiplies or offsets its own
-    entries, so each meets the backward signal): "full" for an ungrouped parameter whose attributes are all known, the
-    primitive's ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored
-    parameter, a routed member's, a silent op's, an attribute not yet read)."""
+    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
+    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
+    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
+    member's, a silent op's, an attribute not yet read)."""
     known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 

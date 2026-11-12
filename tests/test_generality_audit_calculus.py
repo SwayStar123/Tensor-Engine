@@ -154,24 +154,24 @@ def test_wrappers_keep_state_even_when_the_step_is_resized(optimizer):
 def test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound():
     """Grafted(Identity(), Elementwise()) steps direction * ||norm||_F / ||direction||_F, each entry's share
     m_i / (sqrt(v_i) + eps). With b1^2 >= b2 an entry whose gradient stopped keeps a share growing like
-    (b1 / sqrt(b2))^k, so it takes almost all of ||norm||_F: sqrt(fan) above the entry scale (executed below, against
-    the same run without the stopped entry). The direction's v sizes the entries: MOVING_BETA_STEP_BOUND is stated."""
+    (b1 / sqrt(b2))^k, so it takes almost all of ||norm||_F: sqrt(fan) above the entry scale. The control runs the same
+    stopped entry at b1^2 < b2, where its share decays and the step stays at the entry scale: the beta condition, not
+    the stopped entry, makes the spike. The direction's v sizes the entries: MOVING_BETA_STEP_BOUND is stated."""
     graft = Grafted(Identity(), Elementwise())
     assert graft.second_moment_sized
     assert MOVING_BETA_STEP_BOUND in schedule(graft, TrainingScale(Mono.of(tokens=-1))).assumes
-    betas, n = (0.99, 0.9), 32 * 32          # b1^2 = 0.98 >= b2
+    n = 32 * 32
 
-    def peak(stopped: bool) -> float:
+    def peak(betas) -> float:
         state = {}
         for t in range(1, 202):
             g = torch.ones(32, 32, dtype=torch.float64)
-            if stopped and t > 1:
-                g[0, 0] = 0.0
+            g[0, 0] = 1.0 if t == 1 else 0.0        # one entry's gradient stops after the first step
             u = graft.execute(g, state, t, betas, 1e-12)
         return (u.abs().max() / u.square().mean().sqrt()).item()     # largest entry over the entry RMS
 
-    assert peak(stopped=True) > n ** 0.5 / 2
-    assert peak(stopped=False) < 1 + 1e-9
+    assert peak((0.99, 0.9)) > n ** 0.5 / 2          # b1^2 = 0.98 >= b2
+    assert peak((0.9, 0.999)) < 1.01                 # b1^2 = 0.81 < b2
 
 
 def test_graft_executes_both_parts_state_but_its_schedule_is_the_norms():

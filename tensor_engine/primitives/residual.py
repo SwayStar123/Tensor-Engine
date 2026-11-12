@@ -302,7 +302,8 @@ class Residual(Primitive):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 
     def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"}))
+        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
+        return per_entry_support(op, declared)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned

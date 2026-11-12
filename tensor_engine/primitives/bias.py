@@ -9,9 +9,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   pairwise_contractions, param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes,
-                   same_axes, suffix_axes)
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, per_entry_support,
+                   released_zeros_stated, rescaled, pairwise_contractions, param_along, scaled_tail, stored_std,
+                   weight_gradient, weight_std, param_axes, same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -26,10 +26,8 @@ class Bias(Primitive):
     affine = True
 
     def gradient_support(self, op):
-        # an unsliced, ungrouped bias receives the backward signal at every stored coordinate
-        declared = {"uses", "param_slice", "parameter_detached", "input_reads_weight"}
-        whole = set(op.attrs) <= declared and op.attrs.get("param_slice") is None and not op.param.group_dims
-        return "full" if whole else None
+        # an unsliced bias receives the backward signal at every stored coordinate
+        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
     def axis_links(self, op):
         links = same_axes(op, [0])

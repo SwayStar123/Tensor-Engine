@@ -43,6 +43,7 @@ from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
+from .param_geometry import ParamGeometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
@@ -584,16 +585,31 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
-def _verify_rank_one_uses(graph, lifted, values, size) -> None:
-    """Check each proposed lift against gradient-contributing inputs/executions, including copies and tied layers."""
+def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
+    """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
+    `bounds.rank_one_lifts`) or a rank read off the counts (`Optimizer.rank_reading`)."""
+    return {name: r.geometry for name, r in d.params.items()
+            if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
+                                  and optimizer.rank_reading(r.param, r.geometry) is not None)}
+
+
+def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
+    """Each counted parameter's declared outer-product terms per step at these axis ratios."""
+    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+            for name, g in counted.items()}
+
+
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None:
+    """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
+    and tied layers included."""
     from .input_set import further_uses
 
-    for name in lifted:
+    for name, declared in expected.items():
         total = 0
         for op in graph.ops:
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
-            reason = f"{name}: rank-one-use-count: "
+            reason = f"{name}: use-count: "
             if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
                 raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
             x = op.inputs[0]
@@ -612,9 +628,9 @@ def _verify_rank_one_uses(graph, lifted, values, size) -> None:
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
             total += counts[0] * executions if name in graph.depth_tied else counts[0]
-        if total != 1:
-            raise ValueError(f"{name}: rank-one-use-count: executed {total} outer-product terms per step; "
-                             "the derivation's one-use premise does not match")
+        if total != declared:
+            raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
+                             f"declares {declared}")
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -637,8 +653,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`). Proposed first-step rank-one lifts are checked against
-    recorded matrix inputs at every size and seed; mismatched or uncountable executed uses raise."""
+    graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
+    on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
+    inputs at every size and seed; mismatched or uncountable executed uses raise."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -648,6 +665,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+    counted = counted_uses(d, optimizer, lifted)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -688,9 +706,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
-                _verify_rank_one_uses(graph, lifted,
-                                      lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                      lambda dim: shape.size(graph, dim.name))
+                _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
+                                   lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                   lambda dim: shape.size(graph, dim.name))
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -725,7 +743,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `bounds.executed_uses`)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
 
@@ -1111,7 +1129,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    lifted = rank_one_lifts(d, axis, optimizer) if steps == 1 else {}
+    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1156,14 +1174,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
-                        if lifted:
+                        if counted:
                             def input_values(t):
                                 position, role = _structural_position(traced, base_positions, t.name)
                                 return _recorded_values(stepper, t.name, position, role)
 
                             ratios_now = traced.ratios(scale)
-                            _verify_rank_one_uses(d.graph, lifted, input_values,
-                                                  lambda dim: round(dim.base_size * dim.size.value(ratios_now)))
+                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)))
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():

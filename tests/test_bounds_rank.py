@@ -10,6 +10,7 @@ from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Ort
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.rules import update_gains
 from tensor_engine.update_norms import ADAMUON, PostSecondMoment
@@ -445,9 +446,29 @@ def test_measure_validates_executed_uses_of_a_supplied_derivation(batch, seq):
                                      seeds=1, derivation=d)
         assert executed.first_step is LIFTED
     else:
-        with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch * seq} outer-product terms"):
+        with pytest.raises(ValueError, match=f"use-count: executed {batch * seq} outer-product terms"):
             measure(d.graph, LIFTED, "width", (1, 2), base, {}, batch=batch, seq=seq, seeds=1, derivation=d)
     assert d.params["W"].geometry.base_uses == 1
+
+
+@pytest.mark.parametrize("batch", [1, 4])
+def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
+    """A polar step reading its rank off the declared counts gets no lift (it is already read at rank one), but its
+    rule still rests on the count: a supplied derivation declaring one use is checked against the executed batch."""
+    from tensor_engine.validate import counted_uses, measure
+
+    d = derive_for(_copied(None), AUTO_MUON)
+    assert rank_one_lifts(d, "width", AUTO_MUON) == {}
+    assert "W" in counted_uses(d, AUTO_MUON, {})
+    base = {name: dim.base_size for name, dim in d.graph.dims.items()}
+    run = lambda: measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=batch, seq=1,  # noqa: E731
+                          seeds=1, derivation=d)
+    if batch == 1:
+        run()
+    else:
+        with pytest.raises(ValueError, match=f"W: use-count: executed {batch} outer-product terms per step; the "
+                                             "derivation declares 1"):
+            run()
 
 
 @pytest.mark.parametrize("batch", [1, 64])
@@ -480,7 +501,7 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
         _, executed = run()
         assert executed.first_step is LIFTED
     else:
-        with pytest.raises(ValueError, match=f"rank-one-use-count: executed {batch} outer-product terms"):
+        with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
             run()
 
 
@@ -544,16 +565,16 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
     """A detached read changes the forward and its input gradient, but adds no term to the stored W gradient.
     The control activates each independent application separately, giving two independent backward factors."""
     import torch
-    from tensor_engine.bounds import executed_uses
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.validate import _verify_rank_one_uses, measure
+    from tensor_engine.validate import _verify_use_counts, measure
 
     g = _shared_dense_inputs(detached, separate_activations=not detached)
     d = derive_for(g, ADAMUON)
     g = d.graph
     lifted = rank_one_lifts(d, "width", ADAMUON)
-    assert executed_uses(g, "W", {}) == (ONE, 1 if detached else 2)
+    geometry = d.params["W"].geometry
+    assert (geometry.uses, geometry.base_uses) == (ONE, 1 if detached else 2)
     torch.manual_seed(0)
     model = GraphModel(g, d, parameterize(d, ADAMUON), Shape({"n": 32, "out": 8}, {"width": 1}, {})).double()
     inputs = {name: torch.randn(1, 1, 32, dtype=torch.float64) for name in ("x", "z")}
@@ -566,8 +587,8 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         single.freeze("head")
         assert lifted == rank_one_lifts(derive_for(single, ADAMUON), "width", ADAMUON)
         assert bounds(d, d, "width", ADAMUON)["delta", "h"].side == LOWER
-        _verify_rank_one_uses(g, lifted, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                              lambda dim: dim.base_size)
+        _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                           lambda dim: dim.base_size)
         base = {name: dim.base_size for name, dim in g.dims.items()}
         _, _, _, executed = measure(g, ADAMUON, "width", (1, 2), base, {}, batch=1, seq=1,
                                      seeds=1, derivation=d)
@@ -575,10 +596,9 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
     else:
         assert lifted == {}
         assert ("delta", "h") not in bounds(d, d, "width", ADAMUON)
-        with pytest.raises(ValueError, match="rank-one-use-count: executed 2 outer-product terms"):
-            _verify_rank_one_uses(g, {"W": Fraction(1, 2)},
-                                  lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                  lambda dim: dim.base_size)
+        with pytest.raises(ValueError, match="use-count: executed 2 outer-product terms"):
+            _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                               lambda dim: dim.base_size)
 
 
 def test_an_unknown_use_count_refuses_a_lift():
@@ -633,20 +653,20 @@ def test_measure_validates_executed_tied_layers_of_a_supplied_derivation(layers)
                                      batch=1, seq=1, seeds=1, derivation=d)
         assert executed.first_step is LIFTED
     else:
-        with pytest.raises(ValueError, match=f"W: rank-one-use-count: executed {layers} outer-product terms"):
+        with pytest.raises(ValueError, match=f"W: use-count: executed {layers} outer-product terms"):
             measure(d.graph, LIFTED, "width", (1, 2), base, {"stream": layers},
                     batch=1, seq=1, seeds=1, derivation=d)
 
 
 @pytest.mark.parametrize("layers", [1, 4])
 def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layers):
-    """Even one layer at the base becomes several on the joint width/depth ray. A representative use count of one
-    cannot certify a rank-one gradient of the shared W on that ray."""
+    """Even one layer at the base becomes several on the joint width/depth ray: the shared W's use count grows there
+    with its layers, so no rank-one gradient is certified on that ray."""
     g = _tied_block({"stream": layers})
     g.freeze("A", "B", "head")
     joint = g.along({"width": Fraction(1), "depth": Fraction(1)})
     d = derive_for(joint, LIFTED)
-    assert d.params["W"].geometry.base_uses == 1
+    assert d.params["W"].geometry.base_uses == layers        # one per executed layer (`ParamGeometry.uses`)
     assert rank_one_lifts(d, "t", LIFTED) == {}
     assert bounds(d, d, "t", LIFTED) == bounds(d, d, "t", None)
 
@@ -654,6 +674,76 @@ def test_depth_tied_executions_on_a_joint_axis_do_not_get_a_rank_one_bound(layer
     if layers == 1:
         fixed_depth = derive_for(g.along({"width": Fraction(1)}), LIFTED)
         assert rank_one_lifts(fixed_depth, "t", LIFTED)["W"] > 0
+
+
+def _looped(layers: int, tokens: int, width: int) -> Graph:
+    """A looped block: one W shared by every layer (`Graph.tie_depth`) of a residual stream, ``tokens`` positions per
+    step, measured counts declared (`at_measurement`)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=width)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(h, n, "W"), "tanh", "t"), n, "B"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
+                          seq=tokens)
+
+
+AUTO_MUON = MUON.with_settings(rank="auto")     # Muon reading its rank off the declared counts (`calculus.read_rank`)
+
+
+def test_a_tied_parameter_counts_every_layer_it_runs_in():
+    """A looped transformer (24 tied layers, 512 tokens per step, width 1024): the shared W's gradient sums L T outer
+    products, so its rank is read at min(L T, fans) = 1024, the fan. Counting one layer (T = 512) read rank 512: Muon's
+    entry n^-1 against the executed full-rank n^-1/2, and Shampoo's entry below its executed one."""
+    from dataclasses import replace
+    from tensor_engine.calculus import read_rank
+
+    g = _looped(24, 512, 1024)
+    geometry = param_geometry(g)["W"]
+    assert (geometry.uses, geometry.base_uses) == (Mono.of(depth=1), 24 * 512)
+    reading = read_rank(geometry, AUTO_MUON.transform)
+    assert (reading.rank, reading.base, reading.chosen.input) == ("full", min(24 * 512, 1024), "fan_in")
+    one_layer = replace(geometry, uses=ONE, base_uses=512)
+    w = g.params["W"]
+    for optimizer, entry, under in ((AUTO_MUON, Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1)),
+                                    (SHAMPOO2, Mono.of(width=-1), Mono.of(width=-2))):
+        def read(at):
+            return optimizer.transform_for(w, at).entry(ONE, at.read_fan_in, at.fan_out)
+        assert (read(geometry), read(one_layer)) == (entry, under)
+
+
+def test_a_tied_parameters_executed_update_matches_its_layer_counted_rank():
+    """Executed control: 4 tied layers, 128 positions (L T = 512 above every fan, T alone below the larger ones). Muon's
+    executed step on the shared W's summed gradient has entry RMS slope -1/2 along width, the rank read from L T
+    (full); the one-layer count's rank T reading gives -1."""
+    import torch
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    layers, tokens, widths = 4, 128, (64, 128, 256)
+    d = derive_for(_looped(layers, tokens, widths[0]), AUTO_MUON)
+    r = d.params["W"]
+    entry = AUTO_MUON.transform_for(r.param, r.geometry).entry(ONE, r.geometry.read_fan_in, r.geometry.fan_out)
+    assert entry == Mono.of(width=Fraction(-1, 2))
+    rms = []
+    for n in widths:
+        torch.manual_seed(0)
+        model = GraphModel(d.graph, d, parameterize(d, AUTO_MUON),
+                           Shape({"n": widths[0], "out": 8}, {"width": n / widths[0], "depth": 1.0},
+                                 {"stream": layers})).double()
+        (out,), _ = model(None, inputs={"x": torch.randn(1, tokens, n, dtype=torch.float64)})
+        out.square().sum().backward()
+        weight = model.params["W__0"]
+        assert torch.linalg.matrix_rank(weight.grad).item() == n        # L T terms: full rank at every width
+        before = weight.detach().clone()
+        step = EngineOptimizer([{**update_config(AUTO_MUON, r.param, r.geometry), "params": [weight], "lr": 1.0,
+                                 "betas": (0.9, 0.95), "eps": 1e-8}])
+        step.step()
+        rms.append((weight.detach() - before).square().mean().sqrt().item())
+    slope = np.polyfit(np.log(widths), np.log(rms), 1)[0]
+    assert abs(slope - float(entry.get("width"))) < 0.05
 
 
 def _overlapping_streams():
@@ -698,7 +788,7 @@ def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():
     d = derive_for(g.along({"width": Fraction(1), "outer_depth": Fraction(1)}), LIFTED)
     use = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W")
     assert [name for name, block in blocks(d.graph).items() if use in block.ops] == ["outer", "inner"]
-    assert d.params["W"].geometry.base_uses == 1
+    assert d.params["W"].geometry.base_uses is None          # nested blocks: the walk's repeats are not counted
 
     for ratio in (1, 2, 4):
         torch.manual_seed(0)

@@ -22,7 +22,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, stored_std, weight_gradient, weight_std)
+                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -169,9 +169,8 @@ class Linear(Primitive):
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = {"transpose", "factor", "free_axes", "positions", "uses", "parameter_detached",
-                    "input_reads_weight"}
-        if len(op.inputs) != 1 or op.param.group_dims or not set(op.attrs) <= declared:
+        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
             return "columns" if not self.param_transposed(op) else None

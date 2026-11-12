@@ -797,12 +797,12 @@ PATH_CURVATURE = Stated(
 # What reads a parameter's declared gradient support (full, or a lookup's columns) rests on (`param_geometry`).
 DENSE_GRADIENT_SUPPORT = Stated(
     "dense gradient support",
-    "Every coordinate of the parameter's gradient (of a column lookup's: of its read columns) receives signal: no "
-    "coordinate of what its declared applications pair it with is structurally zero (the input a weight or gain "
-    "multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it is added to), "
-    "and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate structural "
-    "zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by the "
-    "entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
+    "Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) "
+    "receives signal: no coordinate of what its declared applications pair it with is structurally zero (the input a "
+    "weight or gain multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it "
+    "is added to), and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate "
+    "structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by "
+    "the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
@@ -926,9 +926,8 @@ MOVING_BETA_STEP_BOUND = Stated(
     "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
     "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
     "the separate representable second moment premise), for the gradients training produces. Proved over every "
-    "gradient "
-    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
-    "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
+    "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
+    "eps > 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
     "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
     "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
     "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "

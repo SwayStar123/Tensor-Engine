@@ -142,6 +142,24 @@ def test_per_entry_maps_declare_full_support_unless_sliced():
     assert param_geometry(hdit)["map_in"].gradient_support is None
 
 
+@pytest.mark.parametrize("change", ["unknown attribute", "silent", "routed member", "grouped bias"])
+def test_unread_applications_declare_no_support(change):
+    """`per_entry_support` is an allow-list: an attribute it has not read, a silent op (no output change though the
+    parameter moves), a routed member's application (`support_over`) and a grouped parameter declare none."""
+    from tensor_engine.primitives import of
+
+    graph = M.mlp()
+    name = "b_h1" if change == "grouped bias" else "W_h1"
+    op = next(op for op in graph.ops if op.param is not None and op.param.name == name)
+    assert of(op).gradient_support(op) == "full"
+    if change == "grouped bias":
+        op.param.group_dims = (graph.dims["hidden"],)
+    else:
+        op.attrs[{"unknown attribute": "unread", "silent": "silent", "routed member": "support_over"}[change]] = True
+    assert of(op).gradient_support(op) is None
+    assert param_geometry(graph)[name].gradient_support is None
+
+
 def test_adapters_and_routers_by_their_fans():
     """LoRA's A (d -> r) has a fixed fan-out, B (r -> d) a fixed fan-in; a router (d -> experts) a fixed fan-out:
     their geometry is that of a head / a stem, and an assignment treats them so."""

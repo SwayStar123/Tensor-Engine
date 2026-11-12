@@ -8,10 +8,10 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step (no history) of a matrix with one declared outer-product use (`executed_uses`: batch x sequence x broadcast
-    copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain differs from its
-    resolved gain it moves above or below its rule by that ratio; its output's change and every change downstream are
-    lower or upper bounds respectively.
+  * a first step (no history) of a matrix with one declared outer-product use (`ParamGeometry.uses`: batch x sequence x
+    broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
+    differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
+    change downstream are lower or upper bounds respectively.
 """
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from fractions import Fraction
 from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .exponents import ONE, Mono
-from .param_geometry import summed
 from .rules import Channel, update_gains
 from .sde import Undetermined
 from .solve import unattained_below, unattained_gradients
@@ -132,7 +131,7 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     for name, r in d.params.items():
         if r.mu is None or not r.param.is_matrix:
             continue
-        one, unknown = _one_use_at(d.graph, name, axis)
+        one, unknown = _one_use_at(d, name, axis)
         if one is False:
             continue        # several outer products: no rank-one first step
         if one is None:
@@ -155,18 +154,23 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
     return lifted
 
 
-def _one_use_at(graph, name: str, axis: str) -> tuple[bool | None, str]:
-    """`_one_use` at ``graph``'s counts, and why it is undecided where it is None."""
-    in_blocks = {}
-    for stream, block in roles.blocks(graph).items():
+def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
+    """`_one_use` at the parameter's executed use count (`ParamGeometry.uses` / ``base_uses``, tied layers included),
+    and why it is undecided where it is None. Refuses a use in overlapping blocks: the executor's walk can repeat it
+    through a different containing stream."""
+    containing: dict[int, list[str]] = {}
+    for stream, block in roles.blocks(d.graph).items():
         for op in block.ops:
-            in_blocks.setdefault(op, []).append(stream)
-    try:
-        return _one_use(executed_uses(graph, name, in_blocks), axis), (
-            f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry.base_uses`, "
-            "`Graph.base_depths`), so whether its first gradient is rank one is not decided")
-    except ValueError as error:         # overlapping blocks or incomparable counts: not derived
-        return None, str(error)
+            containing.setdefault(id(op), []).append(stream)
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached"):
+            if len(streams := containing.get(id(op), ())) > 1:
+                return None, (f"{name}: overlapping-stream-blocks: use {op.output.name!r} belongs to streams "
+                              f"{', '.join(streams)}; its executed-use count is not derived")
+    geometry = d.params[name].geometry
+    return _one_use((geometry.uses, geometry.base_uses), axis), (
+        f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry.base_uses`, "
+        "`Graph.base_depths`), so whether its first gradient is rank one is not decided")
 
 
 def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
@@ -203,29 +207,6 @@ def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
         raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                          "gradient; its first-step rank-one lift is not derived")
     return lift
-
-
-def executed_uses(graph, name: str, in_blocks) -> tuple[Mono, int | None]:
-    """Outer-product terms in ``name``'s gradient, excluding parameter-detached applications
-    (``in_blocks``: op -> containing streams). Refuse overlapping
-    blocks: the executor's walk can repeat a use through a different containing stream. Otherwise multiply each
-    use by its stream's depth when tied (`Graph.tie_depth`), then sum; base None where a count is not recorded."""
-    counts = []
-    for op in graph.ops:
-        if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
-            continue
-        streams = in_blocks.get(op, ())
-        if len(streams) > 1:
-            raise ValueError(f"{name}: overlapping-stream-blocks: use {op.output.name!r} belongs to streams "
-                             f"{', '.join(streams)}; its executed-use count is not derived")
-        count, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
-        if name in graph.depth_tied and streams:
-            start = graph.tensors[streams[0]].producer
-            blocks = graph.base_depths.get(streams[0])
-            count += primitives.of(start).stream_depth(start)
-            base = None if None in (base, blocks) else base * blocks
-        counts.append((count, base))
-    return summed(f"parameter {name!r}: executed use counts", counts or [(ONE, None)])
 
 
 def _one_use(uses: tuple[Mono, int | None], axis: str) -> bool | None:
