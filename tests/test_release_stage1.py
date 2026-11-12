@@ -10,6 +10,8 @@ import json
 import math
 from pathlib import Path
 import threading
+import time
+import tracemalloc
 
 from mpmath import iv, libmp, mp
 import numpy as np
@@ -22,7 +24,7 @@ from experiments.release import arms, check_env, collect, coord, seeds, sweep, t
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
 
@@ -382,7 +384,7 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
     args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu",
             *seeding]
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in patches.items():
+        for name, value in {"LOOKS_PENDING": (), **patches}.items():    # looks registered unless a test says otherwise
             patch.setattr(coord, name, value)
         patch.setattr(coord.design, "refusal", lambda *refused: None)    # these runs' widths and seeds are not the design's
         patch.setattr("sys.argv", ["coord", *args])
@@ -1411,7 +1413,8 @@ def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
 def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic(family):
     """`coord.lack_of_fit` on mixed rows near and past their threshold (the tie times n^-d at 10 seeds, d swept, both
     models, against ``family``'s null cone): it never rejects where the numerical inner cone's T± is within the
-    threshold; every rejection's certified D² is at most n min over the sides of `_outer_two_cone` (an outer cone at
+    threshold (there it reports the screen's T± against the outer wedge `coord.outer_section`, at most the inner
+    cone's); every rejection's certified D² is at most n min over the sides of `_outer_two_cone` (an outer cone at
     50 digits, so at most the exact T±), where the reference resolves the family, else at most the numerical T± (the
     inner cone's, at least the exact); where it resolves it, every row whose outer T± clears the threshold by 1 % is
     rejected (the certificate loses little); some rejections occur. Where it does not (the cycle's four half-integer
@@ -1431,7 +1434,9 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
             numerical = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], generators))
             assert found["D2_rejects"] is (found["D2_reading"] == "certified lower bound")
             if numerical <= found["D2_threshold"]:
-                assert not found["D2_rejects"] and found["D2"] == pytest.approx(numerical, rel=1e-12)
+                screened = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], coord.outer_section(fit)))
+                assert not found["D2_rejects"] and found["D2"] == pytest.approx(screened, rel=1e-12)
+                assert screened <= numerical * (1 + 1e-9)
                 continue
             sides = _outer_two_cone(fit)
             if sides is None:      # the numerical T±, its float rounding
@@ -1538,22 +1543,31 @@ def test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_o
     decayed = _fit_on("llama", np.sqrt(law * ratios ** (-2 * 0.3) * noise), FAMILIES["tie"])
     held = _fit_on("llama", np.sqrt(law * noise), FAMILIES["tie"])
     assert coord.lack_of_fit(decayed, 0.05)["D2_reading"] == "certified lower bound"
-    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+    _starve_certificates(monkeypatch, decayed)
     assert coord.fit_passes(decayed, 0.05, 0.05) is False
     assert decayed["D2_undetermined"] is True and decayed["D2_rejects"] is False
     assert decayed["D2_reading"].startswith("undetermined")
     assert coord.fit_passes(held, 0.05, 0.05) is True and held["D2_undetermined"] is False
 
 
+def _starve_certificates(monkeypatch, fit):
+    """No support splits for the certificates (SUPPORT_SPLITS 0), the screen's outer wedge kept at the shipped budget
+    (`coord.outer_section` of ``fit``'s design; at 0 splits it widens and the screen passes more)."""
+    shipped = coord.outer_section(fit)
+    monkeypatch.setattr(coord, "outer_section", lambda found: shipped)
+    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+
+
 def test_null_calibration_counts_an_exhausted_certificate_as_a_failure(monkeypatch):
     """A level calibration counts what the gate fails (`_lack_of_fit_failures`): with no support splits, null rows of a
-    tie past the numerical threshold leave their certificate undecided, which certifies no rejection but fails the
-    gate (`coord.fit_passes`); the count equals the gate's failures, more than its certified rejections."""
-    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+    tie past the outer wedge's threshold (`coord.outer_section`) leave their certificate undecided, which certifies no
+    rejection but fails the gate (`coord.fit_passes`); the count equals the gate's failures, more than its certified
+    rejections."""
     rng = np.random.default_rng(21)
     cov = _cov("llama", True)
     fits = [_mixed_fit("llama", np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=10))))
             for mean in (_null_point("llama", rng, 2) for _ in range(400))]
+    _starve_certificates(monkeypatch, fits[0])
     (counted,) = _lack_of_fit_failures(fits, (0.05,)).values()
     assert all(fit["t"] >= fit["threshold"] for fit in fits)
     assert counted == sum(not fit["passed"] for fit in fits) > sum(fit["D2_rejects"] for fit in fits)
@@ -1587,30 +1601,80 @@ def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_ca
     assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
 
 
+def test_mix_atoms_refuses_nine_distinct_reaches_before_allocating_their_grid():
+    """Nine distinct crossovers (3^9 = 19,683 atoms, 22,428,179 grid columns: ~1.08 GB of floats at six widths) are
+    refused with that count, quickly and allocating little; `family_atoms` checks the same way."""
+    reaches = [r for k in range(coord.MAX_FACTORS)
+               for r in _tied_branches(1, ratio=MIX_CROSSOVER * (1 + k))]
+    tracemalloc.start()
+    start = time.perf_counter()
+    found = coord.mix_atoms(tuple(reaches))
+    elapsed, (_, peak) = time.perf_counter() - start, tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert found == (f"its null family has up to 19683 atoms and 22428179 grid columns at 6 widths, past the "
+                     f"{coord.FAMILY_BYTES} bytes of floats one copy of them may take")
+    assert elapsed < 10 and peak < 50 * 2 ** 20
+    assert 22428179 * 6 * 8 > 1.0e9 > coord.FAMILY_BYTES
+    fit = {"ratios": _ratios("llama"), "mix": {"rate": "1", "lead": "0", "atoms": [[("1/2", 1.0)] * 9] * 19683}}
+    with pytest.raises(ValueError, match="grid columns"):
+        coord.family_atoms(fit)
+
+
+def _end_looks(arch):
+    """The seeds of ``arch``'s first and last registered looks (`coord.LOOKS`): the gate's smallest and largest counts."""
+    looks = coord.look_schedule(*coord.LOOKS[arch])
+    return sorted({looks[0], looks[-1]})
+
+
+def _skipped_screen_bound(cov, seeds):
+    """A bound on the probability that `coord.lack_of_fit` skips its float screen at ``seeds`` Gaussian seeds of
+    population covariance ``cov`` (2 x 2): λ_min(S) ≤ 2 ε tr S needs r = λ_min(W) / tr W ≤ 2 ε κ (W = Σ^-½ S Σ^-½
+    Wishart, κ = cond Σ), and for p = 2 r has density ∝ (r (1 − r))^((m − 3) / 2) (1 − 2 r) on [0, ½], m = seeds − 1,
+    independent of tr W."""
+    eigenvalues = np.linalg.eigvalsh(cov)
+    x = mp.mpf(2 * np.finfo(float).eps * eigenvalues[-1] / eigenvalues[0])
+    with mp.workdps(30):
+        density = lambda r: (r * (1 - r)) ** (mp.mpf(seeds - 4) / 2) * (1 - 2 * r)     # noqa: E731
+        return float(mp.quad(density, [0, x]) / mp.quad(density, [0, mp.mpf(1) / 2]))
+
+
 @pytest.mark.slow
 @EACH_MODEL
-@pytest.mark.parametrize("family", ["tie", "two reaches"])
-def test_coord_mixed_lack_of_fit_holds_its_level_with_its_exhaustion_on_its_cones_edges(arch, family):
-    """Certificate exhaustion at the gate's split budget (SUPPORT_SPLITS): rows on each edge of ``family``'s null cone
-    (`_boundary`), 10 seeds of strongly correlated noise, 1000 draws per edge, fail the lack of fit (a certified
-    rejection or an undetermined certificate, `coord.lack_of_fit_fails`) at most at the level within four binomial
-    standard errors, at 0.05 and about the registered per-test level; none is undetermined. The cycle's five paths
-    exhaust some (3 of 100 at 0.05 on Llama's low edge), counted by its level test."""
-    draws, levels = 1000, (0.05, REGISTERED_LEVEL)
+@pytest.mark.parametrize("family", ["tie", "two reaches", "cycle"])
+def test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge(arch, family):
+    """The failure event, certificate exhaustion included, at the registered looks' ends (`_end_looks`) and levels: the
+    gate fails a mix (a certified rejection or a run-out certificate, `coord.lack_of_fit_fails`) only where T± against
+    the certified outer wedge K⁺ ⊇ K (`coord.outer_section`) passes the threshold, or where it skips its float screen.
+    K⁺'s T± is at most K's, so P(fail) ≤ α (p37 Theorem 9, any count and covariance) plus the skipped screen's
+    probability, bounded at the rows' covariance (`_skipped_screen_bound`) below 10⁻⁶ α. Checked: K⁺ holds the
+    reference section where `_slope_range` resolves the family; on each edge of the null cone (`_boundary`), strongly
+    correlated noise, 60 draws at 0.05 and the registered level, every failing fit is past K⁺'s threshold, and the
+    failures at 0.05 are within four binomial standard errors of the level."""
+    draws, levels = 60, (0.05, REGISTERED_LEVEL)
     rng, cov = np.random.default_rng(7), _cov(arch, True)
-    for end in (0, 1):
+    for n, end in product(_end_looks(arch), (0, 1)):
         mean = np.array([_boundary(arch, FAMILIES[family], end)(r) ** 2 for r in _ratios(arch)])
-        failed, undetermined = dict.fromkeys(levels, 0), 0
-        for _ in range(draws):
-            fit = _fit_on(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=10))),
+        failed = dict.fromkeys(levels, 0)
+        for draw in range(draws):
+            fit = _fit_on(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=n))),
                           FAMILIES[family])
+            if draw == 0:
+                section = coord.outer_section(fit)[1]
+                if max(len(atom) for atom in fit["mix"]["atoms"]) <= REFERENCE_FACTORS:
+                    low, high = _slope_range(fit)
+                    assert section[0] <= float(low) + 1e-15 and section[1] >= float(high) - 1e-15, (section, low, high)
+                mapping = np.asarray(fit["map"])
+                population = mapping.T @ (np.outer(mean, mean) * cov) @ mapping
+                assert _skipped_screen_bound(population, n) < 1e-6 * REGISTERED_LEVEL
+            outer = coord.outer_section(fit)
+            past = n * min(coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], outer)[0]
+                           for sign in (1, -1))
             for level in levels:
                 found = coord.lack_of_fit(fit, level)
                 failed[level] += coord.lack_of_fit_fails(found)
-                undetermined += found["D2_undetermined"]
-        assert undetermined == 0
-        for level, hits in failed.items():
-            assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws), (end, level, hits)
+                assert not coord.lack_of_fit_fails(found) or past > coord.lack_of_fit_threshold(level, 1, n), (
+                    n, end, level, found, past)
+        assert failed[0.05] / draws <= 0.05 + 4 * math.sqrt(0.05 * 0.95 / draws), (n, end, failed)
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -1984,19 +2048,45 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         assert on_cycle == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, on_cycle)
 
 
-def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
-    """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
-    the other quantities are still compared."""
-    traced, derivation = _derivation("mup")
-    logits = traced.graph.loss_inputs[0].name
-    derivation.crossover_reach("width")     # read off the rows as derived, before one is replaced
-    derivation.delta[logits] = Mono.of(width=119205)
-    rows = _criteria("mup", derivation)
-    row = rows["delta", logits]
-    assert "no finite value" in row["undetermined"] and row["passed"] is False
-    assert row["measured"] == pytest.approx(1.0, abs=0.02)        # three seeds with 1% noise (`_criteria`)
-    assert rows["forward", logits]["undetermined"] is None
-    assert rows["forward", logits]["predicted"] == pytest.approx(-0.5)
+def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined():
+    """DeepSeek's SP arm: each sweep multiplies its streams' changes by a width factor (a growth proved constant,
+    `solve._jump`), so the evaluation has no fixed point and is refused (`solve.Unsettled`). Every row is undetermined
+    with the refusal's own reasons and fails (not a violated requirement: not reported); its slope is still measured."""
+    widths = [128, 256]
+    cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", widths[0], 1, widths)
+    traced, refusal = coord.reading(cfg)
+    assert isinstance(refusal, solve.Unsettled)
+    assert any(why.startswith("residual stream changes diverge") for why in refusal.unsettled)
+    keys = [(quantity, name) for quantity in coord.QUANTITIES for name in coord.gated_positions(cfg, traced)]
+    rng = np.random.default_rng(0)
+    rms = {width: {key: _seeds(float(width), rng) for key in keys} for width in widths}
+    rows = _judged("sp", refusal, widths, rms)
+    assert list(rows) == keys
+    ratios = np.log([width / widths[0] for width in widths])
+    for key, row in rows.items():
+        assert row["undetermined"].startswith("an evaluation did not settle; no reading is taken off it: ")
+        assert row["undetermined"].endswith("; ".join(refusal.unsettled))
+        assert row["predicted"] is None and row["passed"] is False and row["reported"] is False
+        # the planted RMS's own log-log slope (the undetermined row's estimator), exactly
+        assert row["measured"] == float(np.polyfit(ratios, np.log([np.mean(rms[w][key]) for w in widths]), 1)[0])
+
+
+def test_a_design_with_an_arm_whose_evaluation_outgrows_the_scale_cap_is_refused(monkeypatch):
+    """An arm whose evaluation outgrows the scale cap (`ScaleTooComplex`) is refused as one that does not settle
+    (`coord.REFUSALS`): `design.trace_arms` records the cap's reason for it and derives the other arms, and the
+    certificate has no rows for it, so `coord.main` refuses the run before any seed (`design.refusal`)."""
+    cap = ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+
+    def capped(cfg):
+        if cfg.arm == "sp":
+            raise cap
+        return predicted(cfg)
+
+    monkeypatch.setattr(coord, "predicted", capped)
+    widths = [128, 256]
+    derived = coord.design.trace_arms(_coord_args(steps=1), "llama", widths)
+    assert derived["sp"] == str(cap) and all(not isinstance(derived[arm], str) for arm in ("mup", "engine"))
+    assert coord.design.refusal(derived, widths, 1) == f"sp - -: not derived: {cap}"
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
@@ -2180,6 +2270,18 @@ def test_coord_refuses_gate_seeds_reaching_the_selectors(tmp_path):
 
 def _unreachable(*args):
     raise AssertionError("measured after a refusal")
+
+
+def test_coord_refuses_the_gate_of_a_model_whose_looks_are_pending(tmp_path, capsys):
+    """A model in `coord.LOOKS_PENDING` holds stand-in looks: `--gate` is refused before any measurement, a check
+    included; its selector pilot and a diagnostic still run."""
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--gate"], LOOKS_PENDING=("llama",), measure=_unreachable)
+    assert exit_info.value.code == 2 and "llama's looks are not registered" in capsys.readouterr().err
+    assert not (tmp_path / "coord.json").exists()
+    _, result = _run_coord(tmp_path / "diagnostic", "128,256", 1, 3, LOOKS_PENDING=("llama",), ARMS=("engine",),
+                           skip_conformance=True)
+    assert result["kind"] == "diagnostic"
 
 
 def test_a_diagnostic_reads_no_seed_of_the_gate_or_the_selector(tmp_path):

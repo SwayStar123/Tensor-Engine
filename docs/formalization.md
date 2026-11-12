@@ -155,6 +155,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
   radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
+- [x] norm backward (centred; differential-tested for LayerNorm): `Ops.layernormVjp` = centre ∘ rmsnormVjp(·, centre x)
+  is the VJP (`layer_norm_backward_adjoint`); exact mean(dx²), ≤ mean(u²)/R², a constant u gives dx = 0, and
+  ≥ (1 − c) mean(u²)/R² when u's share in span{1, centre x} is ≤ c (`layer_norm_backward`); at init
+  E ms(dx) = (1 − (1 + r(2 − r))/n) s²/R² (`layer_norm_backward_lower_init`)
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
@@ -367,7 +371,14 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size. `Optimizer.weight_decay` and `sde_weight_decay` read it
+  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it
+- [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
+  gradients; one-pole linear momentum at fixed beta in [0, 1) with |m_t|^2 -> U^2, or its expectation, has
+  K = (1+a beta)/(1-a beta), proved per use as `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ),
+  `decay_coherence_certificate` (energy balance, c_eff from K, K's attained bounds, the biased-sign numeric witness),
+  `decay_radius_branches` (radius with a radial share, target-decay roots, the - root negative),
+  `decay_adam_tangent_orbit` (exact stationary-buffer positive-eps Adam orbit on a scale-invariant loss, its H and b
+  exist: tangency does not protect Adam)
 - Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
   claim, so `tests/test_claims*.py` are unaffected):
   - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row
@@ -1975,7 +1986,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
-   sup is 1; that sup is proved t-uniformly only for β1 = β2 (`adam_direction_bound`).
+   sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
+   (`adam_clock_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
    a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
@@ -2058,8 +2070,9 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
-    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for
-    a spike after zeros); product change moments, both directions, for every product (`product change moments`);
+    proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
+    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0);
+    product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
 - **Pinned-override certificates:** extend beyond the adapter residual / init: certify the per-parameter structures of
@@ -2481,8 +2494,9 @@ growth", not as a long-training result.
   (`grown-map near identity`) from the residual transform; a two-amplitude recurrence (init maps' part feeding the grown
   maps' part) so `streamClaims_of_blocks` / `ngpt_sphere_bounds_blocks` cover a nonzero head / input prop part (they
   assume it zero; the engine's nGPT prop is depth^-1/2); derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from the strict
-  run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which sum
-  grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond one step;
+  run's `GROWN_RESPONSE` require (it is re-decided there); hyper_residual now checks it (its nonexpansive-transport
+  Gronwall bound is not formalised); depth_push has no check (`grown response unchecked`: a uniform mixture compounds
+  as L^(a - 1)); the propagated-channel policy for gradient histories beyond one step;
   attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The residual's near-identity
   row bounds the action by the incoming stream change, which the LP holds only as an upper bound: the row binds exactly
   in the evaluation pass, not in the LP. Validation only: the cross-layer coherence of grown-map propagation on a small
@@ -2634,8 +2648,6 @@ The map is done 2026-10-04 (`docs/formalization_map.md`, `tools/formalization_ma
 - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) are about `PNTf` (fixed H,
   head size ∝ width), not `Deep.ops` (heads ∝ width): missing ops lists, builtins and `evaluates` lemmas for
   `deep_transformer(scale_heads=False)` and a ChangeQ of the stream;
-- LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
-  `positivity.rms_norm_backward_lower_init`; positivity area);
 - the gain theorems (`prenorm_gain_*`) bound the absorbed network (gain folded into W_a, W_out); the gain network's own
   channels are unproved (needs a gain-norm op in `Rules/`);
 - `DEPTH_COHERENCE` is proved only for the gain-free sign-symmetric stacks (`prenorm_stream_init_part_one`);

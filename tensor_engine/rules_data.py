@@ -7,20 +7,21 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
-from .parameterization import Gauge, MultiplierFree, Rule, Status, parameterize
+from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
+                               parameterize)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
-from .solve import Derivation, Violation, derive, resolve_assumptions
+from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -32,6 +33,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_decided: tuple[Decided, ...]     # `Derivation.decided`
     derivation_assumed: tuple[str, ...]
     diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
     unsound: dict[tuple[str, str], tuple[Violation, ...]]    # `Derivation.unsound`
@@ -40,6 +42,8 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
+    factors: dict[str, Mono | Envelope]     # `Derivation.factors`
+    premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
 
 
 def _mono_data(value: Mono) -> dict:
@@ -59,21 +63,51 @@ def _expression(value: Mono | Envelope) -> dict:
 
 
 def _stated(item: Stated) -> dict:
+    irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
+                                        "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases), "proved": list(item.proved), "check": item.check,
-            "irreducible": item.irreducible}
+            "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
+            "irreducible": irreducible}
+
+
+def _tuples(value):
+    return tuple(map(_tuples, value)) if isinstance(value, list) else value
 
 
 def _load_stated(item, where: str) -> Stated:
     """The one place a `Stated` is built with a computed name: a serialised assumption (`_stated`)."""
-    if (not isinstance(item, Mapping) or any(not isinstance(item.get(key), str)
-                                             for key in ("name", "statement", "check", "irreducible"))
+    if (not isinstance(item, Mapping)
+            or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "proved"))):
-        raise ValueError(f"{where}: each stated premise must contain string name, statement, check and irreducible "
-                         "and the claim-name lists consequence, special_cases and proved")
-    return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                  proved=tuple(item["proved"]), check=item["check"], irreducible=item["irreducible"])
+                   for key in ("consequence", "special_cases", "references"))
+            or "irreducible" not in item):
+        raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
+                         "lists consequence, special_cases and references, and irreducible")
+    stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
+                    references=tuple(item["references"]), check=item["check"])
+    record = item["irreducible"]
+    if record is None:
+        return stated
+    owners = [t for t in INPUT_TYPES if isinstance(record, Mapping) and t.__qualname__ == record.get("owner")]
+    if (not owners or set(record) != {"owner", "values"} or not isinstance(record["values"], Mapping)
+            or set(record["values"]) != set(owners[0].declares.get(stated.name, ()))):
+        raise ValueError(f"{where}.irreducible: expected null or {{owner, values}}: an `INPUT_TYPES` name declaring "
+                         f"{stated.name!r} and the values of the fields deciding it")
+    # re-decided from the recorded input: it must supply every field deciding this assumption (`assumptions.supplied`)
+    decided = supplied(owners[0](**{name: _tuples(v) for name, v in record["values"].items()}), stated)
+    if decided.irreducible is None:
+        raise ValueError(f"{where}.irreducible: the recorded {record['owner']} does not supply {stated.name!r}")
+    return decided
+
+
+def _decided(item: Decided) -> dict:
+    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+
+
+def _load_decided(item, where: str) -> Decided:
+    if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
+        raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
+    return Decided(item["name"], item["outcome"], item["reason"])
 
 
 def _rational(value, field: str) -> Fraction:
@@ -84,7 +118,9 @@ def _rational(value, field: str) -> Fraction:
 
 
 def _decode_mono(value, field: str) -> Mono:
-    exponents = value["exponents"]
+    exponents = value.get("exponents")
+    if not isinstance(exponents, Mapping):
+        raise ValueError(f"{field}: expected an exponents mapping")
     return Mono.from_dict({axis: _rational(power, f"{field}.{axis}") for axis, power in exponents.items()})
 
 
@@ -95,13 +131,13 @@ def _decode_monomial_expression(value, field: str) -> Mono:
 
 
 def _decode_expression(value, field: str) -> Mono | Envelope:
-    kind = value["kind"]
+    kind = value.get("kind") if isinstance(value, Mapping) else None
     if kind == "mono":
         return _decode_mono(value, field)
     if kind in ("min", "max"):
-        terms = value["terms"]
-        if not terms:
-            raise ValueError(f"{field}: envelope must contain at least one term")
+        terms = value.get("terms")
+        if not isinstance(terms, list) or not terms:
+            raise ValueError(f"{field}: envelope must contain a nonempty list of terms")
         decoded = [_decode_expression(term, f"{field}.terms[{i}]") for i, term in enumerate(terms)]
         return (mono_min if kind == "min" else mono_max)(decoded)
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
@@ -329,6 +365,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
+    used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
@@ -341,9 +378,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if include_provenance:
         provenance, requires = _provenance(
             derivation, rules, optimizer, gauge, training, decay_radius)
-    parameters = {}
+    parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
+        kinds = [item.name for item in rule.product_kept]
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
             if value is None:
@@ -353,6 +391,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
+            elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.product_kept`)
+                entries[coefficient] = {"status": "per_axis_product", "expression": _expression(value),
+                                        "premises": kinds, "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
@@ -367,6 +408,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                       "denominator": rule.exposure.constant.denominator}},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
+            "decided": [_decided(item) for item in rule.decided],
+            "premises": [_stated(item) for item in rule.product_kept],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "offset_certificate_status": (None if rule.offset_certificate_status is None else
@@ -388,10 +431,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "derivation_rests_on": rests_on, "derivation_decided": [_decided(item) for item in derivation.decided],
+            "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
-            "numeric_scales": numeric_scales, "parameters": parameters}
+            "numeric_scales": numeric_scales, "parameters": parameters,
+            "factors": {name: {"expression": _expression(factor),
+                               "premises": [_stated(item) for item in qualified_by[name]]}
+                        for name, factor in sorted(derivation.factors.items())}}
 
 
 def _capture(c: Capture) -> dict:
@@ -446,7 +493,8 @@ def _load_capture(data, name: str) -> Capture | None:
 
 
 def load_rules(data: Mapping) -> LoadedRules:
-    """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately."""
+    """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
+    checked against their parameters' entries and rests_on; a factor's are taken as stored."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
@@ -457,6 +505,10 @@ def load_rules(data: Mapping) -> LoadedRules:
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
+        kept = _load_premises(parameter, name)
+        if not set(kept) <= set(assumes):
+            raise ValueError(f"{name}.premises: not among its rests_on")
+        kinds = [item.name for item in kept]
         try:
             rule_status = Status(parameter["status"])
         except ValueError:
@@ -466,7 +518,13 @@ def load_rules(data: Mapping) -> LoadedRules:
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
-            if status == "exponent":
+            qualified = bool(kinds) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.product_kept`
+            if status == ("per_axis_product" if qualified else "exponent"):
+                if qualified and "premises" not in entry:
+                    raise ValueError(f"{name}.{coefficient}: missing premises")
+                if qualified and entry["premises"] != kinds:
+                    raise ValueError(f"{name}.{coefficient}: premises {entry['premises']!r} are not its parameter's "
+                                     f"{kinds!r}")
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
@@ -523,6 +581,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
+                            decided=tuple(_load_decided(item, f"{name}.decided[{i}]")
+                                          for i, item in enumerate(parameter["decided"])),
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
@@ -534,6 +594,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],
+                            product_kept=kept,
                             status=rule_status)
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
@@ -549,8 +610,15 @@ def load_rules(data: Mapping) -> LoadedRules:
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
+    factors = {name: _decode_expression(entry["expression"], f"factors.{name}.expression")
+               for name, entry in data["factors"].items()}
+    used |= {axis for factor in factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
+    if not isinstance(data["derivation_decided"], list):
+        raise ValueError("derivation_decided: expected a list")
+    decided = tuple(_load_decided(item, f"derivation_decided[{i}]")
+                    for i, item in enumerate(data["derivation_decided"]))
     notes = {}
     for key in ("derivation_assumed", "diagnostics"):
         raw = data[key]
@@ -559,6 +627,21 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
+    premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    if differ := sorted(name for name in premises.keys() & result.keys()
+                        if premises[name] != result[name].product_kept):
+        raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
+    premises |= {name: rule.product_kept for name, rule in result.items()}
+    return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales)
+                       metadata["computed"], requires, numeric_scales, factors, premises)
+
+
+def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:
+    """A coefficient owner's premises (`coefficient_premises`), each of a `PRODUCT_KEPT_KINDS` kind."""
+    if not isinstance(data["premises"], list):
+        raise ValueError(f"{where}.premises: expected a list")
+    premises = tuple(_load_stated(item, f"{where}.premises") for item in data["premises"])
+    if wrong := [item.name for item in premises if item.name not in PRODUCT_KEPT_KINDS]:
+        raise ValueError(f"{where}.premises: {wrong} are not per-axis product premises")
+    return premises

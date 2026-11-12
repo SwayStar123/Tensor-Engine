@@ -188,10 +188,10 @@ theorem noncancel_strict_dominance_scaling_holds : noncancel_strict_dominance_sc
 
 /-! ### Norms -/
 
-theorem rms_norm_output_lower_identity_holds : rms_norm_output_lower_identity := by
-  intro n eps lo g x heps hms hle hlo
-  refine ⟨fun hg => Positivity.rms_lower n eps lo g x heps hms hle hlo hg, fun c => ?_⟩
-  exact Positivity.rms_lower n eps (c ^ 2) (fun _ => c) x heps hms hle (sq_nonneg c) (fun _ => le_rfl)
+theorem rms_norm_output_lower_identity_holds : rms_norm_output_lower_identity :=
+  ⟨fun n eps lo g x heps hms hlo hg => ⟨Positivity.rms_lower_min n eps lo g x heps hms hlo hg,
+      fun hle => Positivity.rms_lower n eps lo g x heps hms hle hlo hg⟩,
+    fun n eps lo g X heps hlo hg hm hM hout => Positivity.rms_lower_moment n eps lo g X heps hlo hg hm hM hout⟩
 
 theorem rms_norm_output_lower_scaling_holds : rms_norm_output_lower_scaling := by
   intro N γ ξ c eps hN hc heps hξ
@@ -216,11 +216,21 @@ theorem l2_norm_output_lower_scaling_holds : l2_norm_output_lower_scaling := by
   rw [← Real.rpow_sub hN]
   congr 2; ring
 
-theorem rms_norm_backward_lower_init_identity_holds : rms_norm_backward_lower_init_identity := by
-  intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
-  exact Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
+theorem rms_norm_backward_lower_init_identity_holds : rms_norm_backward_lower_init_identity :=
+  ⟨fun n eps s x u hn heps hD hL2 horth hvar => Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2 horth hvar,
+    fun n eps X heps hm hinv => Positivity.inv_moment_jensen n eps X heps hm hinv⟩
 
 theorem rms_norm_backward_lower_init_scaling_holds : rms_norm_backward_lower_init_scaling := by
+  intro N β γ ξ hN
+  simp only [rpow_sq_eq hN]
+  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 2; ring
+
+theorem layer_norm_backward_lower_init_identity_holds : layer_norm_backward_lower_init_identity := by
+  intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
+  exact Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
+
+theorem layer_norm_backward_lower_init_scaling_holds : layer_norm_backward_lower_init_scaling := by
   intro N β γ ξ hN
   simp only [rpow_sq_eq hN]
   rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
@@ -334,6 +344,16 @@ theorem rms_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (meanSquare n x + eps))
       ≤ ∫ ω, meanSquare n (rmsnormVjp eps (fun j => u j ω) x) :=
   (Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2
+    (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
+
+/-- `layer_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/
+theorem layer_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ)
+    (hn : 0 < n) (heps : 0 ≤ eps) (hD : 0 < meanSquare n (centre n x) + eps) (hL2 : ∀ j, MemLp (u j) 2)
+    (hind : iIndepFun u) (hmean : ∀ j, ∫ ω, u j ω = 0) (hvar : ∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) :
+    (1 - 2 / (n : ℝ)) * (s ^ 2 / (meanSquare n (centre n x) + eps))
+      ≤ ∫ ω, meanSquare n (layernormVjp eps (fun j => u j ω) x) :=
+  (Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2
     (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
 
 /-- `l2_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/

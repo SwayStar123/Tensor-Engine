@@ -3,7 +3,6 @@ import csv
 import json
 import math
 import random
-import re
 import shutil
 import statistics
 from pathlib import Path
@@ -650,15 +649,18 @@ def test_gate_1a1_fails_a_gate_result_run_from_uncommitted_code(tmp_path, change
     assert "llama: run from commit" in _gate_line(tmp_path) and "not a committed checkout" in _gate_line(tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="pending the selector pilot: the lead registers coord.LOOKS and the cell together")
-def test_the_registered_looks_are_the_protocol_cells():
-    """`coord.LOOKS` is what PROTOCOL's gate 1a.1 table cell registers ("looks Llama n₀ = A, cap = B; DeepSeek n₀ =
-    C, cap = D")."""
+def test_protocol_registers_each_models_looks_or_names_them_pending():
+    """PROTOCOL's gate 1a.1 table cell and its "Looks" bullet state, per model, `coord.LOOKS` ("Llama n₀ = A, cap =
+    B") or, for a model in `coord.LOOKS_PENDING`, that its looks are pending: the code and the registration move
+    together, and no stand-in is written as registered."""
     protocol = (Path(sweep.__file__).parent / "PROTOCOL.md").read_text(encoding="utf-8")
     cell = next(line for line in protocol.splitlines() if line.startswith("| 1a.1 coordinates |"))
-    found = re.search(r"looks Llama n₀ = (\d+), cap = (\d+); DeepSeek n₀ = (\d+), cap = (\d+)", cell)
-    assert found, "the cell registers no looks"
-    assert coord.LOOKS == {"llama": (int(found[1]), int(found[2])), "deepseek": (int(found[3]), int(found[4]))}
+    assert set(coord.LOOKS_PENDING) <= set(coord.LOOKS) == set(coord.ARCHS)
+    names = {"llama": "Llama", "deepseek": "DeepSeek"}
+    stated = "; ".join(f"{names[arch]} pending" if arch in coord.LOOKS_PENDING else f"{names[arch]} n₀ = {n0}, cap = {cap}"
+                       for arch, (n0, cap) in coord.LOOKS.items())
+    assert f"looks {stated}" in cell
+    assert f"Registered: {stated}" in " ".join(protocol.split())
 
 
 def test_gate_1a1_fails_a_gate_result_at_other_than_its_registered_widths(tmp_path):

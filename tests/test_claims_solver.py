@@ -446,16 +446,17 @@ def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
     x, absent = Var("mu", "x"), Var("mu", "absent")
     item = solve.Desideratum("stability", (Affine.var(x), Affine.var(absent)), "complete union")
 
-    monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, axis, pinned, desiderata=(): {x: F(0)})
+    monkeypatch.setattr(solve, "_solve_axis_unlogged",
+                        lambda rows, variables, order, axis, pinned, desiderata=(): {x: F(0)})
 
-    def fake_solve(*args, couplings=False, **kwargs):
+    def fake_solve(*args, couplings=False, **kwargs):     # the logged solve's body (`solve._solve`)
         solve._solve_axis([], [x], [x], "width", {})
         pruning = solve.Pruning((item,), (item,), ())
         return SimpleNamespace(desiderata=(item,), pruning=pruning, graph=SimpleNamespace(loss_inputs=()), reads=())
 
-    monkeypatch.setattr(solve, "_solve", fake_solve)
+    monkeypatch.setattr(solve, "_solve_rows", fake_solve)
     with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):
-        sc.capture(lambda: solve._solve(couplings=True))
+        sc.capture(lambda: solve._solve(*(None,) * 8, couplings=True))
 
 
 def test_selected_piece_is_not_a_union_optimum():

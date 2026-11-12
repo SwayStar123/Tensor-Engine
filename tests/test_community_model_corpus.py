@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -12,12 +12,14 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
+from tensor_engine.parameterization import coefficient_premises
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
 from tests.cached import copied
 
@@ -495,5 +497,27 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     assert len(groups) == len(list(model.parameters()))
     assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                            numeric_scales=derivation.numeric_scales).groups
+                            premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)
+
+
+@pytest.mark.slow
+def test_gemma3_eps_dominated_norms_read_width_constant_moments():
+    """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
+    init on its example ids, which the test declares the data (`validate.norm_eps_dominance` refutes there; undeclared,
+    the norms after attention are unmeasured: the ids' joint law decides them); each refuted norm's moment has symbolic
+    exponent 0 on every axis and no eps crossover, so its eps regime does not change along the family. Whether the
+    forward attains its scale without dominance is not checked (no moment control; findings 2026-11-09)."""
+    case = next(case for case in CASES if case.name == "hf_gemma3")
+    require_pinned(case.package)
+    traced = traced_case(case.name)
+    d = derive_for(traced.graph, ADAM)
+    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    found = validate.norm_eps_dominance(module, seeds=1)
+    ops = {op.output.name: op for op in d.graph.ops}
+    assert found.refuted and not found.unmeasured
+    undeclared = validate.norm_eps_dominance(replace(module, inputs_are_data=False), seeds=1)
+    assert set(found.refuted) <= set(undeclared.unmeasured) and not undeclared.refuted
+    for name in found.refuted:
+        moment, _ = of(ops[name]).eps_moment(ops[name], [d.forward[t.name] for t in ops[name].inputs])
+        assert not moment.axes and not {tensor for tensor, _ in d.eps_crossovers()} & {name}

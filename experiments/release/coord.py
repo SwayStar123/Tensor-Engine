@@ -24,15 +24,17 @@ from tensor_engine import Mono, crossover
 from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.claims import SPENT_LEVEL
+from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import _symbolic_trace
-from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
-                                    _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
+from tensor_engine.solve import Unsettled
+from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
+                                    _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
 from . import design
-from .arms import _builders, _engine_key, build, engine_conformance, predicted
+from .arms import _builders, _engine, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -58,8 +60,10 @@ STEPS = 10    # PROTOCOL 1a.1
 # then the diagnostics' (`--seeds`) from DIAGNOSTIC_FIRST_SEED, so no diagnostic reads a seed the gate or the selector reads
 SELECTOR_FIRST_SEED = 10 ** 6
 DIAGNOSTIC_FIRST_SEED = 3 * 10 ** 6
-# PROTOCOL 1a.1, per model: the registered looks' first size n0 and cap (`look_schedule`)
-LOOKS = {"llama": (8, 256), "deepseek": (8, 256)}    # placeholders: the lead registers them from the selector pilot
+# PROTOCOL 1a.1, per model: the registered looks' first size n0 and cap (`look_schedule`). A model in LOOKS_PENDING
+# holds a stand-in until its selector pilot registers them (PROTOCOL 1a.1, selector pilot): `--gate` refuses it
+LOOKS = {"llama": (8, 256), "deepseek": (8, 256)}
+LOOKS_PENDING = ("llama", "deepseek")
 # PROTOCOL 1a.1: the decay the low side must exclude, RMS ~ its law times n^-DECAY (`decay_exclusion`)
 DECAY = Fraction(3, 10)
 BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its factors' betas, both ends included
@@ -68,6 +72,9 @@ SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose m
 SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
 # `mix_atoms`' most factors per atom: halving each of an atom's d betas once takes `polar_support` 2^d − 1 splits
 MAX_FACTORS = (SUPPORT_SPLITS + 1).bit_length() - 1
+# the float memory one copy of `family_atoms`' columns (widths x grid points, 8 bytes each) may take: the pipeline holds
+# about three (the columns, their concatenation, the mapped generators), so ~200 MB; it admits six distinct reaches
+FAMILY_BYTES = 2 ** 26
 HOTELLING_BITS = (128, 512, 2048, 8192)    # `exact_hotelling`'s interval precisions, tried in turn
 CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
@@ -260,11 +267,24 @@ def run_sample(args, cfg, traced, positions):
     return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
 
 
-def _evaluable(exponent, ratios):
+REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
+
+
+def refusal_reasons(refusal) -> list[str]:
+    """A `REFUSALS` refusal's reasons: an unsettled evaluation's each, the cap's message."""
+    return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
+
+
+def reading(cfg):
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
+    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
     try:
-        return all(math.isfinite(exponent.value(_ratios("width", ratio))) for ratio in ratios)
-    except OverflowError:
-        return False
+        traced, derivation = predicted(cfg)
+    except REFUSALS as refusal:
+        return _engine(cfg)[0], refusal
+    derivation = held_reading(derivation)
+    derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
+    return traced, derivation
 
 
 def _violations(unsound):
@@ -294,6 +314,17 @@ def lack_map(q, normaliser, mixed):
     return (np.column_stack([np.eye(len(q))[-1], q]) if mixed else q) / normaliser[:, None]
 
 
+def family_refusal(atoms_by_factors, widths):
+    """Why a family of ``atoms_by_factors`` ({factor count: atoms}, at ``widths`` widths) is refused (a string), or
+    None: its `beta_grid` columns (at least one per atom, so this bounds the atoms too) would take more than
+    FAMILY_BYTES. Closed form, so nothing is allocated before the check."""
+    columns = sum(count * (max(2, round(BETA_POINTS ** (1 / d))) ** d if d else 1)
+                  for d, count in atoms_by_factors.items())
+    if columns * widths * 8 > FAMILY_BYTES:
+        return (f"its null family has up to {sum(atoms_by_factors.values())} atoms and {columns} grid columns at "
+                f"{widths} widths, past the {FAMILY_BYTES} bytes of floats one copy of them may take")
+
+
 def mix_atoms(reached):
     """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
     "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
@@ -301,8 +332,9 @@ def mix_atoms(reached):
     An atom is f = r^lead prod_k (1 + beta_k u)^(s_k kappa_k / p), u = r^-rate, each 0 ≤ beta_k ≤ ratio_k^rate on its
     own (`low_side` adds lead = power e). Equal factors are combined first: per distinct factor, how many of its
     copies are read once and twice. Why the family is refused instead (a string): a reaching crossover's ratio is
-    unknown, or an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
-    beta once within SUPPORT_SPLITS)."""
+    unknown, an atom reading every reach has more than MAX_FACTORS factors (`polar_support` could not halve each
+    beta once within SUPPORT_SPLITS), or its grid columns, counted before any is built (`family_refusal`, at the
+    most registered widths), pass FAMILY_BYTES."""
     if any(r.crossover.crossover is None for r in reached):
         return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
                 "(`crossover.PATH_MIX`)")
@@ -313,6 +345,11 @@ def mix_atoms(reached):
     copies = Counter((Fraction(r.coefficient) / r.crossover.power, float(r.crossover.crossover)) for r in reached)
     choices = [[((str(kappa), ratio),) * once + ((str(2 * kappa), ratio),) * twice
                 for once in range(m + 1) for twice in range(m + 1 - once)] for (kappa, ratio), m in copies.items()]
+    sizes = Counter({0: 1})
+    for options in choices:
+        sizes = sum((Counter({d + len(option): n for d, n in sizes.items()}) for option in options), Counter())
+    if refusal := family_refusal(sizes, max(map(len, WIDTHS.values()))):
+        return refusal
     atoms = {tuple(sorted(sum(picked, ()))) for picked in product(*choices)}
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
@@ -333,8 +370,16 @@ def beta_grid(factors):
     return np.stack(np.meshgrid(*[side] * factors, indexing="ij"), axis=-1).reshape(-1, factors)
 
 
+def check_family(fit):
+    """Raise `family_refusal`'s reason if a mixed ``fit``'s family is too large to build (before building any of it)."""
+    sizes = Counter(len(atom) for atom in fit["mix"]["atoms"])
+    if refusal := family_refusal(sizes, len(fit["ratios"])):
+        raise ValueError(refusal)
+
+
 def family_atoms(fit):
     """The y-space atoms (widths x J) of a mixed ``fit``'s family at `beta_grid` times each factor's bound (floats)."""
+    check_family(fit)
     r = np.asarray(fit["ratios"], dtype=float)
     u, atoms = _family(fit)
     lead = r[:, None] ** float(Fraction(fit["mix"]["lead"]))
@@ -539,6 +584,27 @@ def polar_support(c, fit, budget, limit):
 def _endpoint(x, end):
     """An mpmath interval's lower (``end`` 0) or upper (1) end, as an exact mpf."""
     return mp.make_mpf(x._mpi_[end])
+
+
+def outer_section(fit):
+    """Generators (amplitude 1) of a mixed ``fit``'s certified outer wedge K⁺ ⊇ K: the numerical cross-section
+    (`cross_section`) widened on each side by `polar_support`'s certified bound on how far K's slopes pass it, c = M w
+    for w = (−high, 1) and (low, −1) giving c·f / f_W = M_W0 (slope − high) (M's amplitude column is e_W / v_W).
+    Data-free (map, family, ratios), cached; an undecided support search only widens K⁺."""
+    return _outer_section(json.dumps([fit["map"], fit["mix"], fit["ratios"], SUPPORT_SPLITS]))
+
+
+@cache
+def _outer_section(key):
+    """`outer_section` on its fields as JSON."""
+    mapping, mix, ratios, _ = json.loads(key)
+    fit = {"map": mapping, "mix": mix, "ratios": ratios}
+    low, high = cross_section(cone_generators(fit, mapping))
+    amplitude = Fraction(mapping[-1][0])
+    excess = [max(polar_support([sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in mapping],
+                                fit, 0, math.inf)[0], 0) / amplitude for w in ((-high, 1.0), (low, -1.0))]
+    ends = [-_float_above(excess[1] - Fraction(float(low))), _float_above(Fraction(float(high)) + excess[0])]
+    return np.array([[1.0, 1.0], ends])
 
 
 def polar(c, fit, budget, limit):
@@ -746,11 +812,13 @@ def lack_of_fit(fit, level):
     (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², decided by `exact_hotelling`'s certified
     lower bound against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9),
     rejected only on a certified lower bound past `certified_threshold`. Levels: `claims.CERTIFIED_REJECTION_LEVEL`, an
-    exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. The numerical cone's T± (an
-    upper bound) within the threshold passes ("numerical"), where its float covariance is well conditioned (else the
-    screen is skipped); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its
-    numerical direction) ("certified lower bound", their smaller); no certified rejection passes where each certificate
-    decided (`polar_support`) and is undetermined where one ran out undecided."""
+    exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. T± against the certified outer
+    wedge K⁺ ⊇ K (`outer_section`; at most K's T±, floats) within the threshold passes ("numerical"), where its float
+    covariance is well conditioned (else the screen is skipped): so a failure, a certificate run out included, needs
+    K's T± past the threshold, level ≤ α (Theorem 9) up to the screen's rounding and a skipped screen; else each
+    side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified
+    lower bound", their smaller); no certified rejection passes where each certificate decided (`polar_support`) and
+    is undetermined where one ran out undecided."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
@@ -764,8 +832,7 @@ def lack_of_fit(fit, level):
     cov = np.asarray(fit["cov"], dtype=float)
     numerical, ws = math.nan, [None, None]
     if np.linalg.eigvalsh(cov)[0] > len(cov) * np.finfo(float).eps * np.trace(cov):    # the float screen is trusted
-        generators = cone_generators(fit, fit["map"])
-        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, generators) for sign in (1, -1)]
+        sides = [cone_distance(sign * np.asarray(fit["centre"]), cov, outer_section(fit)) for sign in (1, -1)]
         numerical, ws = n * min(float(d2) for d2, _ in sides), [w for _, w in sides]
         if numerical <= threshold:
             return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False,
@@ -780,9 +847,12 @@ def lack_of_fit(fit, level):
                 break
             undecided |= not decided
         else:
-            reading = ("undetermined: a certificate's support search ran out (`polar_support`)" if undecided
-                       else "numerical, its rejection not certified" if ws[0] is not None
-                       else "no certified rejection (an ill-conditioned covariance skips the float screen)")
+            if undecided:
+                reading = "undetermined: a certificate's support search ran out (`polar_support`)"
+            elif ws[0] is None:
+                reading = "no certified rejection (an ill-conditioned covariance skips the float screen)"
+            else:
+                reading = "outer wedge's T± past the threshold, its rejection not certified"
             return {"D2": numerical, "D2_threshold": threshold, "D2_reading": reading, "D2_rejects": False,
                     "D2_undetermined": undecided}
     return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
@@ -918,7 +988,8 @@ def criteria(arm, derivation, widths, rms, steps):
     null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
     and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
     margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
-    Undetermined, not finitely evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
+    Undetermined, its evaluation refused, resting on a rule requirement violated along width,
+    `Derivation.unsound_along`), measured across a
     crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
     one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
     (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
@@ -926,29 +997,33 @@ def criteria(arm, derivation, widths, rms, steps):
     without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. `measure` holds the
-    selections, so every row reads the derivation's `held_reading`."""
-    derivation = held_reading(derivation)
+    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. ``derivation``:
+    `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
+    it."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
-    unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    reach = {key: applying for key, found in derivation.crossover_reach("width").items()
-             if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
-    past = derivation.crossed_along("width", ratios, step=steps)
-    below = {key: tuple(c for c in found if c.holds == "below")
-             for key, found in derivation.crossovers_along("width", step=steps).items()}
+    refused = isinstance(derivation, REFUSALS)
+    if refused:
+        unsound_along_width, reach, past, below = {}, {}, {}, {}
+    else:
+        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+        reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+                 if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+        past = derivation.crossed_along("width", ratios, step=steps)
+        below = {key: tuple(c for c in found if c.holds == "below")
+                 for key, found in derivation.crossovers_along("width", step=steps).items()}
     for quantity, name in keys:
+        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+        if refused:
+            reasons[quantity, name] = str(derivation)
+            continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
-        direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
-        elif isinstance(exponent, Mono) and not _evaluable(exponent, ratios):
-            reasons[quantity, name] = (f"the derivation's {quantity} exponent {exponent} has no finite value at the "
-                                       "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
         elif past.get((quantity, name)):
@@ -1277,6 +1352,9 @@ def main():
         parser.error("the gate runs module_conformance: --skip-conformance is for a check only")
     selector = selector_seeds(len(widths))
     if args.gate:
+        if args.arch in LOOKS_PENDING:
+            parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL "
+                         "1a.1, selector pilot)")
         n0, cap = LOOKS[args.arch]
         if cap >= selector.start:
             parser.error(f"the registered cap {cap} reaches the selector's seeds, from {selector.start}: the gate's "

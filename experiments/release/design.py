@@ -13,8 +13,6 @@ from typing import NamedTuple
 import numpy as np
 
 from tensor_engine import Mono
-from tensor_engine.solve import Unsettled
-from tensor_engine.validate import held_reading
 
 from . import coord
 
@@ -43,20 +41,15 @@ DESIGN = {"llama": Design(1, 64, 64), "deepseek": Design(1, 32, 64)}    # regist
 
 def trace_arms(args, arch, widths, layout=None):
     """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered), as
-    `coord.main` measures them; an arm whose evaluation does not settle (`solve.Unsettled`: DeepSeek's SP, task 102)
-    maps to its reason, which the certificate reports."""
+    `coord.main` measures them (`coord.reading`); an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP,
+    task 102) maps to its reasons, which the certificate reports."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
-        try:
-            traced, derivation = coord.predicted(cfg)
-        except Unsettled as error:
-            derived[arm] = str(error)
-            continue
-        derivation = held_reading(derivation)
-        derivation.crossover_reach("width")     # the probes: a failing derivation stops here
-        derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced))
+        traced, derivation = coord.reading(cfg)
+        derived[arm] = ("; ".join(coord.refusal_reasons(derivation)) if isinstance(derivation, coord.REFUSALS) else
+                        (traced, derivation, coord.gated_positions(cfg, traced)))
     return derived
 
 

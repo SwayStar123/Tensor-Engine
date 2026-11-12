@@ -64,7 +64,7 @@ from .. import lineage, provenance, rules
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Coherence, GradientScale, Stated)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -237,7 +237,8 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
 
@@ -413,9 +414,10 @@ class Primitive:
         applies are `Regime` effects of its rule set."""
         return ()
 
-    def issues(self, op: Op) -> tuple[str, ...]:
-        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
-        reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
+    def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
+        derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
+        set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
@@ -438,6 +440,10 @@ class Primitive:
         or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
+    def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
+        """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
+        return ()
+
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
@@ -447,6 +453,14 @@ class Primitive:
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
+        return None
+
+    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
+        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
+        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
+        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
+        needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
         return None
 
     def floored(self, op: Op) -> bool | None:
@@ -1132,25 +1146,35 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE,
+                    spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
-    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
-    zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
-    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
-    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
+    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
+    training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``, where the
+    primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard
+    count, not the nonzero share, must cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
+    over = op.attrs.get("support_over")
+    if over is not None:
+        share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
+    if spans is not None and not spans.le(batch + sequence_uses(op)):
+        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
+                         f"than the {spans} batch / position slots its statistic spans; declare the uses")
     count, pooled = batch + sequence_uses(op) + share + within, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
+    from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        (TRAINED_GAIN_READING,) if trained else ())
+                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op))
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
@@ -1223,6 +1247,29 @@ def identical_share(op: Op, d: Derivation) -> Mono | None:
     required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
                                                [None] * len(op.inputs))
     return mono_max(required) + d.forward[op.inputs[0].name]
+
+
+BUFFERS_DIFFER = ("the per-layer buffers read as differing across blocks (a sign-symmetric per-block draw): read as "
+                  "coinciding, their part adds coherently, the bound the stability rows read (`per-layer buffers "
+                  "coincide`)")
+
+
+def buffers_differ(op: Op, d: Derivation) -> Derivation | None:
+    """``d`` with the per-layer buffers feeding the stream update ``op``'s writes read as differing across blocks
+    (`Derivation.buffered_means`), the attained reading of its init sum where the coherent one rests on their values
+    coinciding; None where it does not."""
+    from .. import rules
+    name = op.output.name
+    if name not in d.buffered_means:
+        return None
+    means = {k: v for k, v in d.write_means.items() if k != name}
+    if d.buffered_means[name] is not None:
+        means[name] = d.buffered_means[name]
+    a = d.assumptions
+    if rules.stream_depth_tied(op, a):
+        a = replace(a, depth_tied=tuple(n for n in a.depth_tied if n != name))
+    return replace(d, assumptions=a, write_means=means,
+                   buffered_means={k: v for k, v in d.buffered_means.items() if k != name})
 
 
 def derived_factor(op: Op, d: Derivation) -> Mono:

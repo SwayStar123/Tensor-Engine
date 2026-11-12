@@ -50,7 +50,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
 - lr grids are half-octave (×√2).
-- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.issues` is non-empty or
+- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.unresolved` is non-empty or
   any rule it uses is `Undetermined`.
 
 ## Stages of evidence
@@ -208,7 +208,12 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     row: Hotelling's T² of the seeds' residuals off the law (normaliser the law's leading power r^{qe}) against 0,
     bounded below on an enclosed exact annihilator of the law's columns. A mixed row: gpt-6-pro's P37 two-cone
     statistic T± against the exact cone K of `crossover.PATH_MIX`'s family (`coord.mix_atoms`), along certified polar
-    directions. Its a must be significantly positive (one-sided t, seeds − 1 df), and its decay excluded:
+    directions; its float screen measures T± against a certified outer wedge K⁺ ⊇ K (`coord.outer_section`), so a
+    rejection or a run-out certificate needs K's T± past the threshold, up to the screen's rounding and the
+    probability that an ill-conditioned covariance skips the screen (bounded below 10⁻⁶ α at the calibration rows;
+    change log 2026-11-11, outer wedge). Undetermined, so never passing: more reaches than `coord.MAX_FACTORS`, a
+    family whose grid columns pass `coord.FAMILY_BYTES` (counted before any is built), a certificate whose support
+    search runs out undecided. Its a must be significantly positive (one-sided t, seeds − 1 df), and its decay excluded:
     `coord.decay_exclusion` rejects H_dec: E y ∈ d⊙K by the same certified test on the law with its leading exponent
     lowered by 0.3 (d⊙K's image in the shifted coordinates is K's; the statistic is unchanged by the normaliser). A
     fit is refused only on certified degeneracy, never on a numerical rank threshold.
@@ -223,7 +228,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     `sequential_exact_level`), so all looks together stay within each share. At look k (`coord.decide`) the gate fails
     on any α_A rejection, an undetermined or missing row or a conformance error; passes when every row passes and
     module_conformance is powered; else takes the next look; after the cap it fails as underpowered. Registered:
-    {LOOKS}. No option sets them; a run under another schedule, a re-look of a published output and a cap reaching
+    Llama pending; DeepSeek pending (the selector pilot below sets them; `coord.LOOKS_PENDING`, whose models `--gate`
+    refuses). No option sets them; a run under another schedule, a re-look of a published output and a cap reaching
     the selector's seeds are refused.
   - **Planner** (`seeds.plan`; cost only, validity never rests on it). The selector pilot (`coord.py --selector`,
     p_max + 3 seeds from 10⁶) gives point estimates; P_k is a union lower bound on every pass-class test rejecting and
@@ -528,7 +534,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | Every residual stream and loss input of both models, every arm, at init and after 10 steps, over each model's registered widths (`coord.WIDTHS`: Llama 128–4096, DeepSeek 128–2048): its width slope matches the engine's derived exponent (one-sided where crossovers move it, beyond that side its law fitted and tested), and the engine arm passes `validate.module_conformance`. Design, tests and looks: "Gate 1a.1, design, tests and looks" (Noise floor and power). Design (uses per step, vocabulary): Llama 64, 64; DeepSeek 32, 64, certified before any seed. Levels α_A = α_B = 0.025; looks {LOOKS} | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | Every residual stream and loss input of both models, every arm, at init and after 10 steps, over each model's registered widths (`coord.WIDTHS`: Llama 128–4096, DeepSeek 128–2048): its width slope matches the engine's derived exponent (one-sided where crossovers move it, beyond that side its law fitted and tested), and the engine arm passes `validate.module_conformance`. Design, tests and looks: "Gate 1a.1, design, tests and looks" (Noise floor and power). Design (uses per step, vocabulary): Llama 64, 64; DeepSeek 32, 64, certified before any seed. Levels α_A = α_B = 0.025; looks Llama pending; DeepSeek pending (selector pilot) | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -1284,3 +1290,18 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   A mix is declared unpowered only when its decayed mean is confidently inside an inner wedge of K (two atoms'
   certified slopes; the shifted polar rays bound a slightly larger cone, whose strip outside K an independent review
   showed a large pilot would exempt), seven one-sided bounds per mix.
+- 2026-11-11, before any release stage ran (user decision, decay power; task 125 will replace it): a row whose decay
+  the count finds undetectable (`decay_unpowered`: its decayed mean confidently inside an inner wedge of K) is
+  undetermined and fails the gate (`coord.undetectable`; collect fails a result listing any), replacing the count
+  bound's exemption (2026-11-07, count bound: "keeps its tests but sets no decay power"). Reason: a row whose test
+  cannot detect a vanishing update must not pass. Consequence: Llama's multi-reach rows, whose product families hold
+  their decayed means, fail gate 1a.1 until task 125's direct decay test replaces this rule.
+- 2026-11-11, before any release stage ran (lack-of-fit screen; an independent review of #170): the mixed test's float
+  screen measured T± against the numerical inner cone, so a null row past it whose certificate ran out failed outside
+  Theorem 9's event (the cycle's five paths: 3 of 100 at 0.05 on Llama's low edge). The screen now uses a certified
+  outer wedge K⁺ ⊇ K (`coord.outer_section`: the numerical cross-section widened by `polar_support`'s certified excess
+  per side, data-free, cached), whose T± is at most K's: any failure needs K's T± past the threshold, so the level is
+  ≤ α at every count, rejections and exhaustion together, beside the skipped screen's probability (a Wishart
+  eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
+  tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
+  power rests on the recorded functionals, tried before the screen.

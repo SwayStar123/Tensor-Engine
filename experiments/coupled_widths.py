@@ -17,9 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments import coupling_stats as cs
 from experiments.release import arms, coord
 from experiments.release import seeds as release_seeds
-from experiments.release.arms import predicted
 from experiments.release.coord import (ARCHS, ARMS, LOG2_LR, STEPS, WIDTHS, _config, _publish, append_sample,
-                                       criteria, gated_positions, load_checkpoint, run_sample)
+                                       criteria, gated_positions, load_checkpoint, reading, run_sample)
 from tensor_engine.validate import fit as slope_fit
 from experiments.release.train import git_commit, git_edits
 from tensor_engine.frontend import original_parameter_name
@@ -122,7 +121,7 @@ def measure_designs(args, widths, seeds, designs, checkpoint, done):
     rows = {design: [] for design in designs}
     for arm in ARMS:
         args.log2_lr = LOG2_LR[arm]
-        traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        traced, derivation = reading(_config(args, args.arch, arm, widths[0], 1, widths))
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         for design in designs:
             rms = {}

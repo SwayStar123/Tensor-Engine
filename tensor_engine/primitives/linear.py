@@ -7,7 +7,7 @@ from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT)
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -203,8 +203,16 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
-        return self.assumes + forward + update + rows
+        forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
+        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        return self.assumes + forward + undrawn + update + rows
+
+    def decided(self, op, assumptions=None):
+        if (provenance.zero_at_init(op.param) or not drawn(op.param) or _selects(op)
+                or input_may_depend_on_weight(op)):
+            return ()
+        return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
+                        f"{op.param.name}: independent of its input at init"),)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -415,17 +423,16 @@ class Linear(Primitive):
         routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
-            p = d.params[op.param.name]
-            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
+            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
-            sums.append(replace(gradient, assumes=gradient.assumes + routed))
+            sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))
         return tuple(sums)
 
     def base_counts(self, op, graph):
@@ -574,6 +581,19 @@ class Linear(Primitive):
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
+def drawn(p) -> bool:
+    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    return p.init_law in (None, "normal")
+
+
+def input_may_depend_on_weight(op) -> bool:
+    """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
+    data), or another use of it lies upstream of the input, through streams too (tied, recurrent, a stream written with
+    it, or a depth-tied block's earlier layers: `roles.refresh_weight_reads`; unmarked: may). Otherwise W is independent
+    of x, so the CLT reading of W x at init is exact at every width (`VANISHING_Z_DOT`)."""
+    return bool(op.param.pretrained) or op.attrs.get("input_reads_weight", True)
+
+
 def _selects(op) -> bool:
     """Whether the op's input is a one-hot graph input, so the map selects one weight column."""
     return is_lookup_input(op.inputs[0])
@@ -608,6 +628,12 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
+    from .route import selects_every_member       # cycle: route imports base
+    if "support_over" in op.attrs and not selects_every_member(op):
+        raise NotImplementedError(
+            f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
+            "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
+            "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

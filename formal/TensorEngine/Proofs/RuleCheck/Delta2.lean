@@ -19,15 +19,15 @@ variable {A : Finset String} {r : String → ℝ}
     the gain's own step mu. The quantities: qrel the output change from the input change, with qrel · qx ≤ K1 qg qdx
     (g |dx| / |x|: the relative change, which needs a LOWER bound on the input, `hx`, the exact scale `ctx.exact`) and
     qrel ≤ K2 qg (saturation); qmu the gain step's contribution. Both branches are sound for every ray. -/
-theorem delta_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
-    (x : Exp) (xr : List Exp) (d : Exp) (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx)
+theorem delta_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hzg : op.zeroGain = false)
+    (hl : op.normKind ≠ "l2") (x : Exp) (xr : List Exp) (d : Exp) (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx)
     (xe : Exp) (hxe : ctx.exact = some xe) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (some d :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (qdy qrel qmu qg qdx qx : ℝ → ℝ) (hg : Upper A r qg σ) (hdx : Upper A r qdx d) (hx : Lower A r qx xe)
     (hmu : OptScale A r qmu mu) (h0 : Nonneg qg ∧ Nonneg qdx ∧ Nonneg qrel ∧ Nonneg qmu) (K1 K2 : ℝ)
     (hrel1 : ∀ N : ℝ, 1 ≤ N → qrel N * qx N ≤ K1 * (qg N * qdx N)) (hrel2 : ∀ N : ℝ, 1 ≤ N → qrel N ≤ K2 * qg N)
     (hid : ∀ N : ℝ, 1 ≤ N → qdy N ≤ qrel N + qmu N) : UpperSum A r qdy ts := by
-  rw [delta_norm_rms op hk hl x xr d dr σ mu gr ctx xe hxe] at h
+  rw [delta_norm_rms op hk hzg hl x xr d dr σ mu gr ctx xe hxe] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   -- the change term: either branch of the rule
   have hrel : Upper A r qrel (if ((((one.add σ).add one).add d).sub xe).le ((one.add σ).add one) = true

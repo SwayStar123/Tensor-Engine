@@ -119,6 +119,14 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 126 | crossover law family from graph paths (path composition) |
 | 127 | audit fixes 1 (cl-linus-audit): isinstance patch, Lean require switch, honest formalisation credit, goldens, tp refusals |
 | 128 | audit fixes 2, after the merge queue: measured pass bands to undetermined, typed notes, generic solver, solve.py split |
+| 129 | P51 Theorem 1B / sum lemma in Lean: random backward independence on residual nets |
+| 130 | local Codex swarm: write-only audit leftovers and follow-ups, draft PRs for cloud verify |
+| 131 | ablation-transfer demos (QK-norm, GDN vs KDA, MoE granularity): models, pre-registered predictions, vast.ai bundle; start now |
+| 132 | MoE granularity: route √k, joint-ray built shares, Llama-MoE conformance; start now |
+| 133 | delta-rule mixers: GDN and KDA derived, conformant, P52-P54 acted on; start now |
+| 134 | cross-architecture architecture part: first-step κ for seven primitives, shares, role matching, Theorem S export; route after 132 |
+| 135 | open-source release readiness: public-tree export, docs/papers licence audit, quickstart as tests, release checklist; start now |
+| 136 | the complete Tensor Programs Master Theorems in Lean: gap table against each paper, then close the gaps; start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
