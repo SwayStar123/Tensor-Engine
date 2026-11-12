@@ -595,6 +595,10 @@ class Primitive:
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
     first_step_profile: str | None = None
+    # whether its first-step rule maps a gradient a route's selection supports (`step_constants.Stat.member`): its
+    # backward multiplies by factors independent of the member factor or sums a member's own coordinates through
+    # `within_member`, and its gradient law reads the routed signal's moments; False: such a gradient is refused
+    first_step_routed: bool = False
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)

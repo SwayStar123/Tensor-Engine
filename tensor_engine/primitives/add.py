@@ -16,6 +16,7 @@ from .dependence import pointwise
 class Add(Primitive):
     kind = "add"
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
+    first_step_routed = True
     elementwise = True
     layout_preserving = True
     equivariant = True

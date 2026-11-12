@@ -18,6 +18,7 @@ from .dependence import pointwise
 class Mul(Primitive):
     kind = "mul"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
+    first_step_routed = True        # the other factor is independent of a member's routing factor
     elementwise = True
     layout_preserving = True
     equivariant = True

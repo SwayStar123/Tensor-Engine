@@ -1424,9 +1424,15 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
 def _backward(op, g: Stat, rule: StepRule, sc: StepContext) -> Sequence[Stat]:
     """The input gradients of ``op`` from its output's ``g``: on a route's scores path, the route's draw's
-    (`Routed.chain`); else its rule's, a profiled ``g`` as its primitive declares (`_profiled`)."""
+    (`Routed.chain`); else its rule's, a routed ``g`` only where its primitive maps one, a profiled ``g`` as its
+    primitive declares (`_profiled`)."""
+    from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     if g.member is not None and op.output.name in g.member.chain:
         return (g.member.chain[op.output.name],)
+    if g.member is not None and not of(op).first_step_routed:
+        raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient a route's "
+                                                     "selection supports (`Stat.member`, `Primitive.first_step_routed`)")
     return rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)
 
 

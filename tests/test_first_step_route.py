@@ -152,19 +152,31 @@ def test_a_rank_reading_step_on_a_routed_gradient_is_refused():
         predict(moe("2/8 normalised"), MUON, base("2/8 normalised"), {}, BATCH, SEQ)
 
 
-def test_a_router_with_a_bias_is_refused():
-    """A per-member bias between the router's map and the scores: the ranking tensor is not a random map's own rows."""
+def routed_variant(bias=False, dropout=False):
+    """`topk_moe` at 2 / 8 normalised with a per-member bias on the router's logits, or a dropout on the experts'
+    hidden units."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
     experts, topk = g.dim("experts", base_size=8), g.dim("topk", base_size=2)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
-    scores = g.act(g.bias(g.linear(x, experts, "gate"), "b_gate"), "sigmoid", "scores")
-    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
-    h = g.add(h, g.route(scores, values, experts, topk, "routed", normalize=True), "res")
+    logits = g.linear(x, experts, "gate")
+    scores = g.act(g.bias(logits, "b_gate") if bias else logits, "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden")
+    hidden = g.dropout(hidden, 0.1, "drop") if dropout else hidden
+    h = g.add(h, g.route(scores, g.grouped(hidden, experts, d, "expert_down"), experts, topk, "routed",
+                         normalize=True), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
-    with pytest.raises(FirstStepRefused, match="not a random map's own rows"):
-        predict(g, ADAM, base("2/8 normalised"), {}, BATCH, SEQ)
+    return g
+
+
+@pytest.mark.parametrize(("variant", "reason"), [
+    ({"bias": True}, "not a random map's own rows"),        # the ranking tensor is not i.i.d. across the members
+    ({"dropout": True}, "dropout.*declares no map of a gradient a route's selection supports"),
+])
+def test_a_route_outside_the_rules_is_refused(variant, reason):
+    with pytest.raises(FirstStepRefused, match=reason):
+        predict(routed_variant(**variant), ADAM, base("2/8 normalised"), {}, BATCH, SEQ)
 
 
 # ----- Theorem S: a dense MLP against its routed twin -----------------------------------------------------------------

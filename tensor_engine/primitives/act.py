@@ -155,6 +155,7 @@ def _registered() -> rulelang.RuleSet:
 class Act(Primitive):
     kind = "act"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
+    first_step_routed = True        # its derivative's factor is independent of a member's routing factor
     elementwise = True
     equivariant = True
     unit_constant = True
