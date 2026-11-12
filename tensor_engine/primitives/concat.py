@@ -14,7 +14,7 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
+from .base import (MAPS, HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
                    rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import Gather
@@ -50,6 +50,7 @@ ALONG = get_args(Along)
 
 class Concat(Gather, Primitive):
     kind = "concat"
+    first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True
@@ -306,18 +307,17 @@ class Concat(Gather, Primitive):
         return StepRule(backward, uses=uses, positions=total, rms=rms)
 
     def _features_first_step(self, op, xs, sc):
-        """The parts side by side: each coordinate keeps its part's law, so the output's is their size-weighted mixture,
-        one law when the parts' mean squares agree (else its features differ in scale at every use: a law per feature,
-        or column, that no consumer reads); the backward hands each part its coordinates of the gradient (with their
-        profile, `Stat.profile`)."""
+        """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its
+        coordinates of the gradient (`Stat.profile`)."""
         from ..step_constants import StepRule, with_profile
         from ..use_kernels import Uses
         dims = op.output.dims
         axis = dims.index(op.attrs["axis"])
         ms = [x.rms ** 2 for x in xs]
         if any(not math.isclose(m, ms[0], rel_tol=1e-9) for m in ms):
-            raise UnsupportedFirstStepError(self.kind, op, f"feature parts of mean squares {ms}: its features differ "
-                                                           "in scale at every use, a law per feature not derived")
+            raise UnsupportedFirstStepError(self.kind, op, f"feature parts of mean squares {ms}, not equal to rel_tol "
+                                                           "1e-9: its features differ in scale at every use, a law per "
+                                                           "feature (column) not derived")
         if len({x.positions for x in xs}) > 1 or any(x.score_classes is not None for x in xs):
             raise UnsupportedFirstStepError(self.kind, op, "feature parts with different position extents or score "
                                                            "classes")

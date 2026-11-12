@@ -28,7 +28,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -58,6 +58,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True
 

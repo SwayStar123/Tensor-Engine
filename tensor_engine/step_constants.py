@@ -128,7 +128,7 @@ class Stat:
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
-    # variable with this Stat's other moments. None: alike. Random linear maps flatten it (`mixed_gaussian`)
+    # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
     profile: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -721,7 +721,8 @@ def _draw(law: GradientLaw, rng: np.random.Generator):
         if not cols:
             return None, None
         scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
-        return rng.standard_normal((m, len(cols))) * scale * np.sqrt(_row_scale(law))[:, None], None
+        rows = 1.0 if law.delta.profile is None else np.sqrt(law.delta.profile)[:, None]
+        return rng.standard_normal((m, len(cols))) * scale * rows, None
     if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
@@ -1291,9 +1292,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             totals.append(g)
             if g.rms == 0.0:
                 continue
-            for i, x, gi in zip(ins, op.inputs, rules_[iid].backward(g)):
+            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is not None:
-                    grads[i].append(_profiled(op, x, g, gi, sc))
+                    grads[i].append(gi)
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1344,26 +1345,27 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                          betas=tuple(betas))
 
 
-PROFILE_CARRIED = Stated(
-    "carried coordinate profile",
-    "a backward rule that keeps a tensor's dims carries its gradient's per-coordinate scale (`Stat.profile`: a feature "
-    "slice's zero padding) unchanged: exact for maps elementwise in the features or mixing only positions; a rule that "
-    "mixes a few features (rope's rotated pairs, a normalisation's centring and projection) is read as elementwise")
-
-
-def _profiled(op, x, g: Stat, gi: Stat, sc: StepContext) -> Stat:
-    """``gi``, a backward rule's gradient of the input ``x`` from the output's ``g``: a coordinate profile must lie over
-    ``x``'s features, and one carried unchanged needs ``x`` to have the output's dims (`PROFILE_CARRIED`)."""
-    if gi.profile is None:
-        return gi
-    carried = gi.profile is g.profile
-    if (carried and x.dims != op.output.dims) or len(gi.profile) != sc.ctx.numel(x.dims):
-        from .primitives.base import UnsupportedFirstStepError
-        raise UnsupportedFirstStepError(op.kind, op, f"{x.name}'s gradient carries a coordinate profile "
-                                                     "(`Stat.profile`) that is not over its features")
-    if carried:
-        sc.state(PROFILE_CARRIED)
-    return gi
+def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
+    """The input gradients of ``rule`` handed a profiled ``g`` (`Stat.profile`), as its primitive declares
+    (`Primitive.first_step_profile`): carried onto inputs of the output's dims, or its rule's own, over each input's
+    features. A primitive that declares nothing refuses."""
+    from .primitives import of
+    from .primitives.base import CARRIES, MAPS, UnsupportedFirstStepError
+    mode = of(op).first_step_profile
+    if mode not in (CARRIES, MAPS):
+        raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient's per-coordinate "
+                                                     "scale (`Stat.profile`, a feature slice's zero padding)")
+    out = []
+    for x, gi in zip(op.inputs, rule.backward(g)):
+        if mode == CARRIES:
+            if x.dims != op.output.dims:
+                raise UnsupportedFirstStepError(op.kind, op, f"{x.name} has other features than its output: the "
+                                                             "gradient's profile is not carried onto it")
+            gi = replace(gi, profile=g.profile)
+        if gi.profile is not None and len(gi.profile) != sc.ctx.numel(x.dims):
+            raise UnsupportedFirstStepError(op.kind, op, f"{x.name}'s gradient profile is not over its features")
+        out.append(gi)
+    return out
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,

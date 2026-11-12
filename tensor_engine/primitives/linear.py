@@ -19,7 +19,7 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
                    passes, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
@@ -160,6 +160,7 @@ def spatial(op, ctx) -> dict:
 
 class Linear(Primitive):
     kind = "linear"
+    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
     sums = Sums.DECLARED
     equivariant = True
     affine = True
@@ -565,7 +566,7 @@ class Linear(Primitive):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
+            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None) if selects else
                     mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
 
         def gradient(g):

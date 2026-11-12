@@ -4,8 +4,9 @@ shipped execution (`validate.measure_first_step`, float64, hashed seeds).
 A slice's backward pads the gradient with zeros: its mean square is diluted by the kept fraction (claim
 `reshape_backward_scatter`) and the zero rows are the same at every use (`Stat.profile`), which a sign step reads (a
 linear whose output keeps a quarter has 3/4 zero gradient rows: its Adam gain is half of a flat signal's of the same
-mean square). Error budget: the module's MLP budgets (`tests/step_constants_cases.py`), 15% for Adam and 30% for SGD,
-plus the sampling margin of the seeds (`sampling_sds`).
+mean square, its step a quarter of the entries). Error budget, for the gain and the step's Frobenius norm alike: the
+module's MLP budgets (`tests/step_constants_cases.py`), 15% for Adam and 30% for SGD, plus the sampling margin of the
+seeds (`sampling_sds`).
 """
 import dataclasses
 import functools
@@ -21,34 +22,50 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.concat import Concat
-from tensor_engine.step_constants import PROFILE_CARRIED, Stat, scaled
+from tensor_engine.primitives.norm import NORM_PROFILE_FLOOR
+from tensor_engine.step_constants import Stat, scaled
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
+from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 4          # `hashed_seeds` block (0-3: the attention, selection and signal tests')
-SEEDS = 30
-BASE = {"in": 32, "in2": 32, "hidden": 64, "quarter": 16, "rest": 48, "narrow": 16, "joined": 80, "classes": 10}
+SEEDS = 50
+BASE = {"in": 32, "in2": 32, "hidden": 64, "quarter": 16, "rest": 48, "narrow": 16, "joined": 80, "classes": 10,
+        "heads": 8, "head_dim": 8, "half": 4}
 TOLERANCE = {"adam": 0.15, "sgd": 0.30}
 SHAPES = [(1, 1), (4, 4)]           # one use; 16 correlated uses
+QUARTER = {0: (Fraction(0), Fraction(1, 4))}
+KINDS = ["sliced", "joined", "split", "rms", "layer", "rope_heads"]
 
 
 def _graph(kind):
     """``sliced``: W_in's output keeps its first quarter; ``joined``: two linears concatenated (16 + 64 features) before a
-    tanh; ``split``: W_in's output cut in a quarter and the rest, concatenated swapped, the quarter also read by W_side."""
+    tanh; ``split``: W_in's output cut in a quarter and the rest, concatenated swapped, the quarter also read by W_side;
+    ``rms`` / ``layer``: a normalisation (no gain) between W_in and the quarter; ``rope_heads``: rope over the head dim,
+    then half the heads (each rotated pair one scale); ``rope_dim``: rope, then half the head dim (pairs straddle)."""
     g = Graph()
     hidden, classes = g.dim("hidden", width=1), g.dim("classes")
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in")
-    quarter = {0: (Fraction(0), Fraction(1, 4))}
-    if kind == "sliced":
-        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=quarter), classes, "W_out"))
+    x = g.input("x", g.dim("in"), encoding="dense")
+    if kind.startswith("rope"):
+        heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+        h = g.rope(g.linear(x, (heads, head_dim), "W_in"), "roped", over=head_dim)
+        half = g.dim("half", width=int(kind == "rope_heads"))
+        dims, select = ((half, head_dim), {0: (Fraction(0), Fraction(1, 2))}) if kind == "rope_heads" else \
+            ((heads, half), {1: (Fraction(0), Fraction(1, 2))})
+        g.loss(g.linear(g.slice(h, dims, "kept", select=select), classes, "W_out"))
+        return g
+    h = g.linear(x, hidden, "W_in")
+    if kind in ("rms", "layer"):
+        h = g.norm(h, "normed", kind=kind, gain=False)
+    if kind in ("sliced", "rms", "layer"):
+        g.loss(g.linear(g.slice(h, (g.dim("quarter", width=1),), "kept", select=QUARTER), classes, "W_out"))
         return g
     if kind == "joined":
         a = g.linear(g.input("x2", g.dim("in2"), encoding="dense"), g.dim("narrow", width=1), "W_a")
         g.loss(g.linear(g.act(g.concat([a, h], (g.dim("joined", width=1),), "joined"), "tanh", name="act"), classes,
                         "W_out"))
         return g
-    a = g.slice(h, (g.dim("quarter", width=1),), "a", select=quarter)
+    a = g.slice(h, (g.dim("quarter", width=1),), "a", select=QUARTER)
     b = g.slice(h, (g.dim("rest", width=1),), "b", select={0: (Fraction(1, 4), Fraction(1))})
     joined = g.act(g.concat([b, a], (g.dim("joined", width=1),), "joined"), "tanh", name="act")
     g.loss(g.add(g.linear(joined, classes, "W_out"), g.linear(a, classes, "W_side"), "logits"))
@@ -67,23 +84,44 @@ def _measured(kind, optimizer, batch, seq):
 
 
 def _check(kind, optimizer, batch, seq):
+    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
     sc = predict(_graph(kind), optimizer, _base(kind), {"width": 1.0}, batch, seq)
-    assert_gains_within(sc, _measured(kind, optimizer, batch, seq), lambda key: True,
-                        lambda key: TOLERANCE[optimizer.name])
+    ms = _measured(kind, optimizer, batch, seq)
+    k = sampling_sds(len(ms), 2 * len(sc.params))
+    failures = []
+    for key, p in sc.params.items():
+        for name, predicted in (("gain", p.gain), ("step_fro", p.step_fro)):
+            values = np.array([getattr(m, name)[key] for m in ms])
+            ratio, se = predicted / values.mean(), values.std() / math.sqrt(len(values)) / values.mean()
+            if k * se > TOLERANCE[optimizer.name]:
+                failures.append((key, name, "underpowered", se))
+            elif abs(ratio - 1) > TOLERANCE[optimizer.name] + k * se:
+                failures.append((key, name, "off", ratio, se))
+    assert not failures, failures
     return sc
 
 
 @pytest.mark.parametrize("batch,seq", SHAPES)
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-@pytest.mark.parametrize("kind", ["sliced", "joined", "split"])
-def test_gains_through_a_feature_slice_and_concat_match_the_executed_step(kind, optimizer, batch, seq):
+@pytest.mark.parametrize("kind", KINDS)
+def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(kind, optimizer, batch, seq):
     sc = _check(kind, optimizer, batch, seq)
-    law = sc.params[("W_in", 0)].law
+    profile = sc.params[("W_in", 0)].law.delta.profile
     if kind == "sliced":            # 48 of 64 rows identically zero, the rest at 4x the diluted mean square
-        np.testing.assert_array_equal(law.delta.profile, np.repeat([4.0, 0.0], [16, 48]))
-    if kind == "split":             # the quarter's rows also carry W_side's signal: the slices' pads add per row
-        assert law.delta.profile[:16].min() > 1.0 > law.delta.profile[16:].max()
-    assert PROFILE_CARRIED not in sc.stated
+        np.testing.assert_array_equal(profile, np.repeat([4.0, 0.0], [16, 48]))
+    if kind == "split":             # the slices' pads add per row: the quarter's gradient, then the rest's
+        rows = np.repeat([sc.backward["a"][0], sc.backward["b"][0]], [16, 48])
+        np.testing.assert_allclose(profile, rows / rows.mean(), rtol=1e-12)
+    if kind in ("rms", "layer"):    # the projection's floor fills the padded rows
+        assert profile[16:].min() > 0.0
+        assert NORM_PROFILE_FLOOR in sc.stated
+
+
+def test_rope_pairs_straddling_a_slice_are_refused():
+    """Rope then half the head dim: each rotated pair (i, i + d/2) has a kept and a zero coordinate, mixed by angles that
+    vary with the position (no fixed profile)."""
+    with pytest.raises(UnsupportedFirstStepError, match="rotated pairs of different gradient scales"):
+        predict(_graph("rope_dim"), ADAM, BASE, {"width": 1.0}, 2, 4)
 
 
 def _flattened(stat, ms):
@@ -96,6 +134,11 @@ def _undiluted(stat, ms):
     return stat
 
 
+def _every_row_active(stat):
+    """Mutant: the zero rows counted as stepping."""
+    return 1.0
+
+
 def _split_by_size(original):
     """Mutant: each concat part takes its size's share of the gradient's energy instead of its coordinates' own."""
     def first_step(self, op, xs, y, sc):
@@ -106,14 +149,26 @@ def _split_by_size(original):
     return first_step
 
 
+def _no_floor(original):
+    """Mutant: the normalisation's projection keeps the zero rows zero."""
+    def floor(self, op, g, kind, r, n):
+        return g.profile * float(np.mean(original(self, op, g, kind, r, n)))
+    return floor
+
+
 @pytest.mark.parametrize("kind,optimizer,target,mutant", [
     ("sliced", ADAM, "with_profile", _flattened),
     ("sliced", SGD, "with_profile", _undiluted),
+    ("sliced", ADAM, "profile_active", _every_row_active),
     ("joined", ADAM, "concat", _split_by_size),
-], ids=["zero-rows-forgotten", "undiluted", "concat-by-size"])
+    ("rms", ADAM, "norm", _no_floor),
+], ids=["zero-rows-forgotten", "undiluted", "zero-rows-step", "concat-by-size", "norm-without-floor"])
 def test_backward_mutants_fail_the_executed_comparison(monkeypatch, kind, optimizer, target, mutant):
     if target == "concat":
         monkeypatch.setattr(Concat, "first_step", mutant(Concat.first_step))
+    elif target == "norm":
+        norm = type(PRIMITIVES["norm"])
+        monkeypatch.setattr(norm, "_profile_floor", mutant(norm._profile_floor))
     else:
         monkeypatch.setattr(sc_module, target, mutant)
     with pytest.raises(AssertionError, match="'off'"):
@@ -189,7 +244,7 @@ def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_ref
     a, b = graph.dim("a"), graph.dim("b")
     op = graph.concat([graph.input("xa", a, encoding="dense"), graph.input("xb", b, encoding="dense")],
                       (graph.dim("ab"),), "ab").producer
-    with pytest.raises(UnsupportedFirstStepError, match="feature parts of mean squares"):
+    with pytest.raises(UnsupportedFirstStepError, match="feature parts of mean squares .* not equal to rel_tol 1e-9"):
         Concat().first_step(op, [Stat(1.0), Stat(2.0)], None, None)
     width = graph.dim("width")
     x = graph.input("x", width, encoding="dense")
@@ -198,19 +253,24 @@ def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_ref
         Concat().first_step(positions, [Stat(1.0, positions=2)] * 2, None, SimpleNamespace())
 
 
-def test_a_profile_through_a_feature_permutation_or_a_mismatched_rule_is_refused():
-    """An axis order moves coordinates the profile does not follow; a rule that carries a profile onto an input of other
-    dims (a broadcast, a sum) is caught by the sweep."""
+def test_a_profiled_gradient_needs_its_primitives_declared_map():
+    """A primitive that declares no map of a profile refuses it (an expand: its copies' sum, not composed), a carrying
+    one refuses an input of other features, and a regroup through an axis order refuses it."""
     graph = Graph()
     a, b = graph.dim("a"), graph.dim("b")
-    x = graph.input("x", (a, b), encoding="dense")
-    op = graph.reshape(x, (b, a), "moved", order=(0, 1, 3, 2)).producer
-    rule = PRIMITIVES["reshape"].first_step(op, [Stat(1.0)], None, SimpleNamespace())
-    with pytest.raises(UnsupportedFirstStepError, match="coordinate profile through"):
-        rule.backward(Stat(1.0, profile=np.array([2.0, 0.0, 1.0, 1.0])))
     y = graph.input("y", a, encoding="dense")
-    expanded = graph.expand(y, (a, b), "expanded", new=(1,)).producer
     g = Stat(1.0, profile=np.array([2.0, 0.0, 1.0, 1.0]))
-    with pytest.raises(UnsupportedFirstStepError, match="not over its features"):
-        sc_module._profiled(expanded, y, g, dataclasses.replace(g, rms=2.0),
-                            SimpleNamespace(ctx=_context({"a": 2, "b": 2})))
+    step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}))
+    expanded = graph.expand(y, (a, b), "expanded", new=(1,)).producer
+    identity = SimpleNamespace(backward=lambda g: (g,))
+    with pytest.raises(UnsupportedFirstStepError, match="declares no map of a gradient's per-coordinate scale"):
+        sc_module._profiled(expanded, g, identity, step)
+    z = graph.input("z", (a, b), encoding="dense")
+    added = SimpleNamespace(kind="add", attrs={}, inputs=(z, y), output=z)      # a broadcast add (`Graph.add` refuses)
+    with pytest.raises(UnsupportedFirstStepError, match="y has other features than its output"):
+        sc_module._profiled(added, g, SimpleNamespace(backward=lambda g: (g, g)), step)
+    x = graph.input("x", (a, b), encoding="dense")
+    moved = graph.reshape(x, (b, a), "moved", order=(0, 1, 3, 2)).producer
+    rule = PRIMITIVES["reshape"].first_step(moved, [Stat(1.0)], None, step)
+    with pytest.raises(UnsupportedFirstStepError, match="coordinate profile through"):
+        rule.backward(g)

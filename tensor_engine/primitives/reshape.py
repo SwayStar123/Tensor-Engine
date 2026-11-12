@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -14,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
+from .base import (MAPS, KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -90,6 +89,7 @@ def _keeps_positions(op) -> bool:
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
+    first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
@@ -436,10 +436,8 @@ class Reshape(Gather, Primitive):
         return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
 
     def first_step(self, op, xs, y, sc):
-        """A regroup keeps every entry (row-major: the same coordinate order). A feature selection keeps its features'
-        laws (independent alike features) and scatters the gradient back with zeros elsewhere: a profile over the input's
-        features (`Stat.profile`), its mean square diluted by the kept fraction, its use structure the output's. A
-        position selection restricts the uses and scatters the signals onto the selected positions."""
+        """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
+        with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
         from ..step_constants import StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -451,7 +449,7 @@ class Reshape(Gather, Primitive):
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                return g if g.profile is None else replace(g, profile=g.profile.copy())     # row-major: the same order
+                return g                    # a row-major regroup: the profile's order is the output's
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
@@ -504,7 +502,8 @@ class Reshape(Gather, Primitive):
                 mask[round(start * shape[k]):round(stop * shape[k])] = True        # `run`'s rounding
                 kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
         elif sc.ctx.numel(op.output.dims) != kept.size:
-            raise self._unsupported(op, "a feature slice without `select` is not executed (`run`)")
+            raise self._unsupported(op, f"{sc.ctx.numel(op.output.dims)} output features for {kept.size} input ones "
+                                        "without a recorded selection (`select`): `run` does not execute it")
         if kept.all():
             return None
         if np.count_nonzero(kept) != sc.ctx.numel(op.output.dims):

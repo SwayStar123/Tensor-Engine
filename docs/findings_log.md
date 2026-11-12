@@ -9,9 +9,11 @@ Task 134. A slice's backward is the scatter (`reshape_backward_scatter`: mean sq
 its zeros sit on the same rows at every use, so a linear whose output keeps a quarter has 3/4 zero gradient rows and
 its sign-step gain is √f times a flat signal's of that mean square (Adam, 30 seeds, 1 and 16 uses: predicted over
 executed 1.89-2.01 with the profile dropped, 0.94-1.00 with it). The first step now carries a per-coordinate
-scale profile (`Stat.profile`) from slices through concat's backward and path merges to the gradient law.
-`concat.predict` reads feature parts unweighted although `concat_forward` is size-weighted (open: it feeds the unit
-gauge's op scales; the first step sets its own RMS).
+scale profile (`Stat.profile`); each primitive declares its map (`first_step_profile`), else refuses it. A norm's
+projection fills the zero rows with a floor r²/n (LayerNorm (1 + r²)/n): kept at zero, W_in's Adam gain is 0.80 of
+executed (review), with it 0.95-0.98 at widths 64-256. Rope pairs straddling the slice mix by position: refused.
+`concat.predict` reads feature parts unweighted although `concat_forward` is size-weighted (todo).
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
