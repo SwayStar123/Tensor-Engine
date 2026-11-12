@@ -57,3 +57,29 @@ def test_a_positive_floor_plus_a_growing_relu_keeps_spread_routing_stated():
           f"min S / rms(scores): width 16 {gap_lo:.3f}, 256 {gap_hi:.3f}")
     holds = small_hi <= small_lo + 0.02 and gap_hi >= gap_lo / 2
     assert all(stated.values()) or holds, (stated, small_lo, small_hi, gap_lo, gap_hi)
+
+
+def _sigmoid_of_a_growing_signed_sum():
+    """Scores sigmoid(u) over a FIXED expert count, u_e the signed sum over ff of a gain-less norm (Theta(sqrt(ff))):
+    capped (b = 1) and strictly positive, but with no floor at a positive constant: the selected ratio s_max / s_min
+    grows with width (233 -> 3.8e8 at its 99th percentile, width 16 -> 256)."""
+    g = Graph()
+    d, ff = g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=EXPERTS), g.dim("topk", base_size=TOP)
+    x = g.norm(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), d, "embed"), "ln")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "h"), experts, d, "W_down")
+    z = g.norm(g.grouped(x, experts, ff, "W_r"), "zn", over=(ff,))
+    scores = g.act(g.feature_reduce(z, (ff,), (experts,), "u", "sum", (-1,), False), "sigmoid", "scores")
+    g.loss(g.linear(g.norm(g.route(scores, values, experts, topk, "routed"), "lnf"), g.dim("vocab"), "unembed"))
+    return g
+
+
+def test_a_sigmoid_of_unbounded_logits_keeps_spread_routing_stated():
+    """A strictly positive, capped score with no positive floor (a counterexample to accepting nonnegative
+    noncancelling scores) keeps spread routing stated."""
+    g = _sigmoid_of_a_growing_signed_sum()
+    assert entry_floor(g.tensors["scores"]) != POSITIVE
+    stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}
+    (small_lo, gap_lo), (small_hi, gap_hi) = _route_statistics(g, 16), _route_statistics(g, 256)
+    holds = small_hi <= small_lo + 0.02 and gap_hi >= gap_lo / 2
+    assert all(stated.values()) or holds, (stated, small_lo, small_hi, gap_lo, gap_hi)

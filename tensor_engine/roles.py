@@ -105,47 +105,6 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     return out
 
 
-def refresh_weight_reads(graph: Graph) -> None:
-    """Mark each parameter use with ``input_reads_weight``: whether its input may be computed from another use of its
-    parameter (`linear.input_may_depend_on_weight`). The walk upstream follows streams: a stream-start tensor stands for
-    the stream after any of its blocks, so it depends on every write into the stream (`_upstream`). A use in a block
-    with a per-layer copy of its parameter (`per_block_copy`) reads its own stream at its layer, which earlier layers
-    wrote with other copies: those uses are left out where they are reached only through that stream's writes.
-    `solve.derive` and `solve.evaluate` re-run it, so a later op counts."""
-    stream_blocks = blocks(graph)
-    writes: dict[int, list[Op]] = {}
-    for op in graph.ops:
-        if of(op).stream_role == "update":
-            writes.setdefault(id(graph.stream_of(op.output)), []).append(op)
-    for op in graph.ops:
-        if op.param is None:
-            continue
-        own = per_block_copy(graph, op, stream_blocks)
-        copies = {id(u) for u in stream_blocks[own].ops} if own is not None else set()
-        start = stream_blocks[own].stream if own is not None else None
-        uses = [u for u in _upstream(op.inputs, writes, start) if u.param is not None and u.param.name == op.param.name]
-        uses += [u for u in _upstream(op.inputs, writes) if u.param is not None and u.param.name == op.param.name
-                 and id(u) not in copies]
-        op.attrs["input_reads_weight"] = bool(uses)
-
-
-def _upstream(inputs, writes: dict[int, list[Op]], kept: Tensor | None = None):
-    """The ops ``inputs`` are computed from, each once, a stream-start tensor from every write into its stream (``writes``,
-    by the start's id) except ``kept``'s."""
-    pending, seen = list(inputs), set()
-    while pending:
-        tensor = pending.pop()
-        if id(tensor) in seen:
-            continue
-        seen.add(id(tensor))
-        if tensor is not kept:
-            pending.extend(u.output for u in writes.get(id(tensor), ()))
-        op = tensor.producer
-        if op is not None:
-            yield op
-            pending.extend(op.inputs)
-
-
 def depth_tied_residuals(graph: Graph) -> list[str]:
     """The output names of the stream updates whose L writes are read as one vector, so that their forward sum,
     propagated changes and tied weights' gradients are coherent over depth: those of every depth-tied stream

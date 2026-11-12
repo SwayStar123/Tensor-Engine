@@ -54,7 +54,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, NONNEGATIVE, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (ALL, LOCAL, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -62,10 +62,11 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, for positive scores "
-    "selected without a bias (so s_max is selected), S / s_max in [1, k], s_max over the position's scores' RMS in "
-    "[1, N^1/2] and the weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]) are size-independent; a selection bias may "
-    "select scores far below their RMS, and signed scores' S may cancel",
+    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, scores selected "
+    "without a bias in a bracket [a, b] of fixed ratio (floored at a positive constant and capped) keep every "
+    "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
+    "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
+    "growing signed sum spread the selected ratio with width",
     consequence=("route_normalizer",))
 
 
@@ -75,13 +76,14 @@ def spreads(op: Op) -> tuple[Stated, ...]:
 
 
 def spread_decided(op: Op) -> bool:
-    """Whether route ``op``'s members are fixed in number, its scores positive (a positive floor, or nonnegative and
-    noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
-    from . import of
+    """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
+    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
+    and a cap (`act.capped`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
+    sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
+    from .act import capped
     scores = op.inputs[0]
-    floor, producer = entry_floor(scores), scores.producer
-    positive = floor == POSITIVE or floor == NONNEGATIVE and of(producer).noncancelling(producer)
-    return not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
+    return (not provenance.count_grows(scores.dims[0].size) and not op.attrs["selection_bias"]
+            and entry_floor(scores) == POSITIVE and capped(scores))
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:

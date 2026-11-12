@@ -166,12 +166,13 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     from tensor_engine import ADAM, derive_for, measurable
     build, expected = Z_DOT_CASES[case]
     graph = build()
-    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
+    d = derive_for(graph, ADAM)
+    facts = measurable.analyse(graph)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
     assert stated == expected(graph)
     assert (VANISHING_Z_DOT in d.stated) == bool(stated)
-    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and measurable.decided(op, facts)}
     assert not decided & stated      # a use states it or records it derived, never both
     assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
 

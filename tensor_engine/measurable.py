@@ -247,6 +247,16 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     return tuple(s for s in of(op).stated(op, assumptions) if s not in found)
 
 
+def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
+    """The readings of ``op``'s `stated` its certificates discharge at this use, recorded derived (`Derivation.decided`)."""
+    from .assumptions import Decided, Decision
+    from .primitives import of
+    stated = of(op).stated(op, assumptions)
+    owner = op.output.name if op.param is None else op.param.name
+    return tuple(Decided(s.name, Decision.DERIVED, f"{owner}: `measurable.{holds.__name__}` at {op.output.name}")
+                 for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
+
+
 def independent_of_weight(facts: Facts, op: Op) -> bool:
     """A use's weight is a random draw its input is independent of: W x is exactly the CLT product."""
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)

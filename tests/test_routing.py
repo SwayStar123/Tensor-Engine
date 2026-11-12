@@ -501,14 +501,14 @@ def test_spread_routing_is_stated_for_a_sigmoid_router_at_any_member_count(growi
     assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
     assert SPREAD_ROUTING in derive_for(graph, ADAM).stated
 def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: int) -> Graph:
-    """A routed block over ``members`` experts selecting ``top``: sigmoid scores (``positive``) or the router's signed
-    logits, selected on the scores plus a bias (``bias``) or on the scores."""
+    """A routed block over ``members`` experts selecting ``top``: scores in a positive capped bracket (``positive``:
+    sigmoid(tanh(logits))) or the router's signed logits, selected on the scores plus a bias (``bias``) or on them."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     experts = g.dim("experts", base_size=members, width=1) if growing else g.dim("experts", base_size=members)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
     logits = g.linear(x, experts, "router")
-    scores = g.act(logits, "sigmoid", "scores") if positive else logits
+    scores = g.act(g.act(logits, "tanh", "capped"), "sigmoid", "scores") if positive else logits
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed",
                      selection_bias=bias)
     g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
