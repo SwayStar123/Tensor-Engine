@@ -89,6 +89,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
+  (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
+  rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
+  indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
+- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement: needs (i) the
+  training-scale recurrence proved an upper bound at every step and (ii) a per-primitive Θ(1) lower bound on alignment
+  built k steps after a path's first update, carried by a third recurrence that must reach the aligned fixed point at a
+  width-independent step. Negative controls: fuzz 25 / 34, the log-onset deficits.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
@@ -148,6 +156,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
+  against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
+  non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
+  unshown there. Needs a regression on such a row, or reading the joint rows the held init enters (review of #169).
 - **A declared rank='one' is not checked against the graph.** Muon / SOAP rank='one' on a router over 16 positions
   per step reads aligned (`rank_one_gradient`, stated) and escapes the unsplit-router refusal; its routed change
   rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):
@@ -234,7 +246,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
-  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
+  - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
+    Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
+    energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
+    not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
+  - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
+    though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
+    reachable only via
     `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
     (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
@@ -343,6 +362,15 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
+
+Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
+gate term on one event over depths, and an L⁻¹ check for depth_push (`grown response unchecked`). Two stated flat readings measured
+off at the grown-map operator (executed ||ΔW||_R over μ N^gain): AdaMuon at one use per step, step 2 (two terms in M),
+1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5;
+step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift). Declared counts cannot check it: momentum supplies
+the terms the premise names, so it needs a lag-count threshold for Sign(M)'s spread, a design decision;
+SOAP at a full-rank batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 under `flat_gradient_spectrum` /
+`degenerate eigenbasis` (cause open; a Marchenko–Pastur gradient spectrum is not flat).
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

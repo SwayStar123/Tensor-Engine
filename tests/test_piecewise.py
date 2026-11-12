@@ -324,6 +324,8 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
     d = derive_for(readout_into_stack(final_norm), optimizer)
+    inexact = [s for s in d.stated if s.name == "previous-solve fixed point" and "not exact for" in s.statement]
+    assert bool(inexact) == final_norm and not d.issues     # (tests/test_frozen_reads.py)
     assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
     assert d.params["mid.down"].mu.get("outer") == 0
@@ -451,7 +453,7 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 
     solve._noise_terms = spy
     try:
-        rows = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+        rows = solve.build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
                             {n for n, p in g.params.items() if p.zero_init}, {}).rows
     finally:
         solve._noise_terms = real
@@ -622,7 +624,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
         return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
-    divided = solve._build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
+    divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement

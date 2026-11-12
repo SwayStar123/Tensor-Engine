@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms lp_certificate_identity_holds
 #print axioms envelope_certificate_identity_holds
 #print axioms uniqueness_certificate_identity_holds
+#print axioms fixed_point_certificate_identity_holds
 #print axioms Solver.MlpSgd.lex_max
 #print axioms Solver.MlpSgd.unique
 #print axioms Solver.MlpSgd.pruning_checks
@@ -73,5 +74,17 @@ namespace TensorEngine
 #print axioms Solver.Controls.rejects_merged_split_of_unshifted_disjunctions
 #print axioms Solver.Controls.repeated_search_passes_all_but_shiftedOk
 #print axioms Solver.Controls.rejects_repeated_split_member
+#print axioms Solver.lower_feasible
+#print axioms Solver.Controls.accepts_fixed_point
+#print axioms Solver.Controls.rejects_shrinking_piece
+#print axioms Solver.Controls.rejects_loosening_row
+#print axioms Solver.TransformerAdam.fixed_point_greatest
+#print axioms Solver.TransformerAdam.fixed_point_rejects_flipped
+#print axioms Solver.AttentionScaledAdam.fixed_point_greatest
+#print axioms Solver.AttentionScaledAdam.fixed_point_rejects_flipped
+#print axioms Solver.AttentionUnitScoresAdam.fixed_point_greatest
+#print axioms Solver.AttentionUnitScoresAdam.fixed_point_rejects_flipped
+#print axioms Solver.AdapterPinnedAdam.fixed_point_greatest
+#print axioms Solver.AdapterPinnedAdam.fixed_point_rejects_flipped
 
 end TensorEngine
