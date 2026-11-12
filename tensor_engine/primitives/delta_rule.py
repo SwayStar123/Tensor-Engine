@@ -28,6 +28,7 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
@@ -42,7 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
+                   rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -52,9 +54,11 @@ UNCORRELATED_SCORES = Stated(
     "independent of each other and of the inputs, a fixed unit probe and nonnegative weights, the memory sum's mean "
     "square is n mu, mu = H2 + f (H1^2 - H2) (H1, H2 the weights' sum and sum of squares, f = tr(E[u u^T]^2) over the "
     "input directions u), so the CLT reading is exact in exponent iff (N - 1) f = O(1), N = H1^2 / H2: at a fixed "
-    "memory, or for diffuse inputs (f ~ 1/d) over a memory of at most d (a fixed-rank signal under noise, d >= 9). "
-    "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids "
-    "(f = pi + (1 - pi) / d, pi the ids' collision chance, table independent of the ids) it is coherent, read so "
+    "memory, or for diffuse inputs (f ~ 1/d) over a memory of at most d (d >= 9). A fixed-rank signal under spherical "
+    "noise tau has f = 1/d + (||Sigma_z||_F^2 + o(1)) / tau^4: diffuse only while m_tau = O(1/d), i.e. tau^4 >~ d. "
+    "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (i.i.d. "
+    "spherical rows, i.i.d. ids, the table independent of the ids: f = pi + (1 - pi) / d, pi the ids' collision "
+    "chance) it is coherent, read so "
     "from the graph (`Dependence.across`). A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
@@ -65,15 +69,13 @@ EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
     "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's (P54, "
-    "tests/test_delta_rule_memory_laws.py; h = theta (2 - theta), theta = beta ||k||^2 in (0, 2)): for keys i.i.d. "
-    "across positions and centred, the response R_T to a common value change has E||R_T||^2 -> r / h (r the keys' "
-    "covariance rank), (r / h) [1 - (1 - h / r)^T] for isotropic keys, with a scalar decay rho (1 - gamma^T) / "
-    "(1 - gamma), gamma = rho^2 (1 - h / r); for centrally symmetric isotropic keys the clipped count "
-    "(1 - e^-1) / 4 min(T, r / h) <= E M_clip <= min(T, r / h). Read Theta(dk) (r = dk) at theta bounded away from 0 "
-    "and 2. Not covered: biased keys, a per-channel decay (Kimi Delta Attention's: no rank law), and trained keys "
-    "(no dimension-only ceiling; perpendicular keys reach T); rank-one fair-sign keys give 1 / h, of order 1 / theta "
-    "only for theta <= 1, identical keys min(T, theta^-2). Trained keys are read at the init horizon, not derived",
+    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
+    "(P54, tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
+    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
+    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
+    "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
+    "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
+    "read at the init horizon",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -105,6 +107,14 @@ TRAINED_MEMORY = Stated(
     "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
     "averaged-loss classification is open")
+
+CHANNEL_DECAY_ENERGY = Stated(
+    "per-channel decay energy",
+    "a per-channel decay's init state energy (`DeltaRule.predict`, the init RMS constant) is read at the channels' "
+    "pooled E[alpha^2], exact for channels of one law drawn afresh at each position; with unequal or persistent "
+    "channel laws (Kimi Delta Attention's) the energy is not computed (P54: no rank law) and the constant is low "
+    "(executed 2.12 against 1.60 at rho = (1, 1, 0, 0), tests/test_delta_rule_memory_laws.py::"
+    "test_f_channel_decay_breaks_the_isotropic_rank_law)")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -328,9 +338,11 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
-        bounded = op.attrs["erase"] or "decay" in op.attrs["slots"]
-        return (tuple(a for a in self.assumes if bounded or a is not EFFECTIVE_MEMORY)
-                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ()))
+        decay = "decay" in op.attrs["slots"]
+        channels = decay and not semantics.condition(SCALAR_DECAY, op)
+        return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
+                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+                + ((CHANNEL_DECAY_ENERGY,) if channels else ()))
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
@@ -354,10 +366,13 @@ class DeltaRule(Primitive):
         scalar = "decay" in slots and semantics.condition(SCALAR_DECAY, op)
         value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
         key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
-        gradients = (("state gradient", memory, True), ("value-channel gradient", value_size, value_channels),
+        gradients = (("value-channel gradient", value_size, value_channels),
                      ("key-channel gradient", key_size, key_channels),
                      ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
-        return sums + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
+        state = backward_sum("state gradient", memory, d)
+        if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
+            state = replace(state, assumes=state.assumes + (TRAINED_MEMORY,))     # as `_read_sum`
+        return sums + (state,) + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -632,9 +647,7 @@ class DeltaRule(Primitive):
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
         phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. For fixed gates g is P54's gamma =
         rho^2 (1 - h / r) at r = dk. One E[alpha^2] is read for every channel: exact for a scalar decay (P54's
-        D = rho I) and for channel gates of one E[A^2] drawn afresh at each position (Lean's hypothesis); a per-channel
-        decay with unequal or persistent channel laws (Kimi Delta Attention's) does not inherit this rank law (P54) and
-        is not computed (tests/test_delta_rule_memory_laws.py::test_f_channel_decay_breaks_the_isotropic_rank_law).
+        D = rho I); a per-channel decay's energy is the pooled law's (`CHANNEL_DECAY_ENERGY`).
         The sigma recursion is verified in Lean for random gates and a fixed key
         norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs
         independent across positions, centred values, one E[A^2] per channel); the iterated mean and the aggregation

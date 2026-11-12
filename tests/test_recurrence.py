@@ -30,8 +30,9 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import (TRAINED_MEMORY, DeltaRule, conformance_graph,
+from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
                                                   effective_memory)
+from tensor_engine.rules import aligned_gain
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1052,20 +1053,39 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
     grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
     scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
-    d = derive_for(_ids_graph(own_values), ADAM)
+    graph = _ids_graph(own_values)
+    d = derive_for(graph, ADAM)
+    memory = effective_memory(graph.seq, Mono.of(), False, False)
     assert d.assumptions.coherent_averages == (() if own_values else ("o",))
-    assert d.forward["o"] - d.forward["W_v"] == Mono.of(seq=Fraction(1, 2) if own_values else 1)
+    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
 
 
-def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory():
+@pytest.mark.parametrize("own_values", [False, True])
+def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
     """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
     where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
-    gains the memory's whole derived count over the value's (the aligned reading)."""
-    growing = _ids_graph(False)
+    gains the memory's whole derived count over the value's (the aligned reading), also for values of their own ids,
+    whose init read is the CLT one."""
+    growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
+    memory = effective_memory(growing.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY in derived.stated
-    assert derived.delta["o"] - derived.delta["W_v"] == effective_memory(growing.seq, Mono.of(), False, False)
+    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(
+        memory, "independent" if own_values else "aligned")
+    assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
+
+
+@pytest.mark.parametrize("per_channel", [True, False])
+def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel):
+    """`DeltaRule.predict` reads one E[alpha^2] for every channel: a per-channel decay states that its energy is not
+    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv")
+    q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
+    gate = g.input("decay", (heads, dk) if per_channel else (heads,), encoding="dense")
+    op = g.delta_rule(q, q, v, gate, None, "o").producer
+    assert (CHANNEL_DECAY_ENERGY in of(op).stated(op)) == per_channel
 
 
 # ===== the short convolution ========================================================================================
