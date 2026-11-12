@@ -1,13 +1,14 @@
 """The engine's architecture part (`tensor_engine.cross_arch.architecture_part`) on each pair of the plan (PROTOCOL.md,
 "Arm (d)"): per B group its A match, κ on both sides or why undetermined, the exposure ratio, shares, gates, factorised
-splits and what stays unmatched, at each variant's engine-arm trace. The engine's output only: the conversion is the
-arm's, at analysis time.
+splits and what stays unmatched, at each variant's engine-arm trace; a variant whose engine arm refuses has every κ
+undetermined (the arm cannot run on it). The engine's output only: the conversion is the arm's, at analysis time.
 
     python -m experiments.demos.architecture_part    # every pair's table at the proxy config
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 
 from experiments.demos import plan, predictions
 from experiments.release import arms, sweep
@@ -29,12 +30,21 @@ def graph_model(cfg):
 
 def pair_part(name, configure=predictions.proxy_config):
     """The pair's `ArchitecturePart` from A to B at their configs (``configure``: variant -> its engine RunConfig),
-    read at the first step of B's run."""
+    read at the first step of B's run, each κ of a variant whose engine arm refuses undetermined with the refusal."""
     configs = [configure(variant) for variant in plan.PAIRS[name]]
     a, b = configs
     if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
         raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
-    return architecture_part(*map(graph_model, configs), ADAM, betas=tuple(b.betas), batch=b.batch_seqs, seq_len=b.seq)
+    part = architecture_part(*map(graph_model, configs), ADAM, betas=tuple(b.betas), batch=b.batch_seqs,
+                             seq_len=b.seq)
+    refused = [refusal(cfg) for cfg in configs]
+
+    def held(kappa, why):
+        return kappa if why is None else Undetermined(f"engine arm refuses: {why}")
+    groups = {key: replace(group, kappa=held(group.kappa, refused[1]),
+                            matches=tuple(replace(m, kappa=held(m.kappa, refused[0])) for m in group.matches))
+              for key, group in part.groups.items()}
+    return replace(part, groups=groups)
 
 
 def refusal(cfg):
@@ -46,12 +56,15 @@ def refusal(cfg):
     return None
 
 
-def arm_runs(cfg):
-    """Arm (d)'s runs on B (``cfg``): a replacement run per stepped group, d0 and d1's best over `plan.ARM_D_SEEDS`,
+def arm_runs(name, configure=predictions.proxy_config):
+    """{variant: arm (d)'s runs on it} (PROTOCOL.md "Arm (d)"): on A and B a seed-1 scan of every stepped group over
+    `plan.ARM_D_SCAN`; on B also a, b, d0, d1's best and a replacement run per stepped group over `plan.ARM_D_SEEDS`,
     and d1's grid (seed 1)."""
-    _, _, rules = arms.derived(cfg)
-    stepped = sum(rule.status is Status.STEPPED for rule in rules.values())
-    return (stepped + 2) * len(plan.ARM_D_SEEDS) + plan.POINTS["width"]
+    stepped = {variant: sum(rule.status is Status.STEPPED for rule in arms.derived(configure(variant))[2].values())
+               for variant in plan.PAIRS[name]}
+    a, b = plan.PAIRS[name]
+    scans = {variant: len(plan.ARM_D_SCAN) * count for variant, count in stepped.items()}
+    return {a: scans[a], b: scans[b] + (stepped[b] + 4) * len(plan.ARM_D_SEEDS) + plan.ARM_D_GRID}
 
 
 def render(name, part, configure=predictions.proxy_config):
@@ -84,9 +97,11 @@ def render(name, part, configure=predictions.proxy_config):
     lines += [f"- {difference}" for difference in part.differences]
     lines += [f"- Stated: {', '.join(item.name for item in part.stated)}"]
     lines += [f"- [{i}] {reason}" for i, reason in enumerate(notes, 1)]
-    runs = arm_runs(configure(b))
-    hours = runs * sweep.config_gpu_hours(plan.config(b, "engine", plan.PROXY, 0.0, 1))
-    lines += [f"- Arm (d) on {b}: {runs} proxy runs, {hours:.1f} GPU-h before contingency", ""]
+    runs = arm_runs(name, configure)
+    hours = sum(count * sweep.config_gpu_hours(plan.config(variant, "engine", plan.PROXY, 0.0, 1))
+                for variant, count in runs.items())
+    lines += [f"- Arm (d): {', '.join(f'{count} runs on {variant}' for variant, count in runs.items())}, "
+              f"{hours:.1f} GPU-h at the proxy config before contingency", ""]
     return "\n".join(lines)
 
 

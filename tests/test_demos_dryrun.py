@@ -8,6 +8,7 @@ import math
 import random
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -23,6 +24,10 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import param_groups
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
+from tensor_engine.validate import _draw_inputs, _draw_targets, _mean_loss
+from tests.step_constants_cases import sampling_sds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -81,10 +86,12 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
-# what each variant's first-step constants refuse today, verbatim (the first refusal in graph order; the arm (d) blockers)
-KAPPA_REFUSALS = {**dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm"),
-                  **dict.fromkeys(("moe1", "moe4"), "first-step coefficients of blocks.0.mlp.w1: a transposed (tied), "
-                                                    "convolutional or grouped use")}
+# what the first-step constants of each variant whose engine arm runs refuse today, verbatim (the first refusal in graph
+# order; an arm (d) blocker)
+KAPPA_REFUSALS = dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm")
+KAPPA_SEEDS = 8          # inits and batches of the measured first step
+GAIN_BUDGET = 0.12       # the first-step gain budget of `tests/test_first_step_pool.py`
+EPS_STEP = 1e-6          # base lr of the measured step: small enough that the logits move linearly in it
 
 
 @lru_cache(maxsize=None)
@@ -103,10 +110,11 @@ def _routed_fractions(variant):
 
 
 @pytest.mark.parametrize("name", list(plan.PAIRS))
-def test_architecture_part_reports_every_group_once_kappa_as_step_constants_and_exact_exposures(name):
+def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exact_exposures(name):
     """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why; every A
-    group matched or listed unmatched; κ the step constants' aligned step per unit lr, or their refusal (pinned in
-    KAPPA_REFUSALS); exposure ratios the rules' at the targets, k / N of each routed variant's construction."""
+    group matched or listed unmatched; κ undetermined with the engine arm's refusal (pinned in BLOCKERS), else with the
+    first-step constants' (pinned in KAPPA_REFUSALS), else a positive number (its value: the measured-step test below);
+    exposure ratios the rules' at the targets, k / N of each routed variant's construction."""
     part = _pair_part(name)
     cfgs = {variant: tiny(variant) for variant in plan.PAIRS[name]}
     models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
@@ -124,17 +132,20 @@ def test_architecture_part_reports_every_group_once_kappa_as_step_constants_and_
     kappas = {a: {m.name: m.kappa for group in part.groups.values() for m in group.matches},
               b: {group.name: group.kappa for group in part.groups.values()}}
     for variant, cfg in cfgs.items():
+        refused = architecture_part.refusal(cfg)
+        assert refused == BLOCKERS.get(variant), variant
+        if refused is not None:
+            assert set(kappas[variant].values()) == {Undetermined(f"engine arm refuses: {refused}")}
+            continue
         try:
-            constants = step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs,
-                                       seq_len=cfg.seq)
-        except FirstStepRefused as refused:
-            assert str(refused) == KAPPA_REFUSALS.get(variant), variant
-            assert set(kappas[variant].values()) == {Undetermined(f"first-step constants refused: {refused}")}
+            step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq)
+        except FirstStepRefused as step_refused:
+            assert str(step_refused) == KAPPA_REFUSALS.get(variant), variant
+            assert set(kappas[variant].values()) == {Undetermined(f"first-step constants refused: {step_refused}")}
             continue
         assert variant not in KAPPA_REFUSALS
-        assert kappas[variant].keys() <= {n for n, _ in constants.params}, variant
-        for group, kappa in kappas[variant].items():
-            assert kappa == constants.function_space({group})["aligned"] > 0, (variant, group)
+        assert all(isinstance(kappa, float) and math.isfinite(kappa) and kappa > 0
+                   for kappa in kappas[variant].values()), variant
     fractions = {variant: _routed_fractions(variant) for variant in cfgs}
     for variant, model in models.items():
         for group, rule in model.rules.items():
@@ -144,6 +155,39 @@ def test_architecture_part_reports_every_group_once_kappa_as_step_constants_and_
         for match in group.matches:
             ratio = fractions[b].get(group.name, Fraction(1)) / fractions[a].get(match.name, Fraction(1))
             assert match.exposure == Exposure(ONE, ratio), (group.name, match.name)
+
+
+def _measured_kappa(cfg, group, seed):
+    """The logits' first-order move along -dL/df per unit base lr when only ``group`` takes its first executed engine
+    step (`param_groups`, `EngineOptimizer`), on a fresh init and batch: <Δf, -dL/df> / (lr ||dL/df||)."""
+    torch.manual_seed(seed)
+    model = architecture_part.graph_model(cfg).double()
+    inputs = _draw_inputs(model, cfg.batch_seqs, cfg.seq)
+    (logits,), _ = model(None, inputs=inputs)
+    logits.retain_grad()
+    targets = _draw_targets(None, cfg.batch_seqs, cfg.seq, logits.shape[-1])
+    _mean_loss(model.graph, [logits], targets, cfg.batch_seqs).backward()
+    groups = param_groups(model, EPS_STEP, DEFAULT_EPS, optimizer=ADAM, base_betas=tuple(cfg.betas))
+    EngineOptimizer([{**g, "lr": g["lr"] if g["name"].rsplit("__", 1)[0] == group else 0.0} for g in groups]).step()
+    with torch.no_grad():
+        (after,), _ = model(None, inputs=inputs)
+    return float(-((after - logits.detach()) * logits.grad).sum()) / (EPS_STEP * float(logits.grad.norm()))
+
+
+def test_qk_norm_pair_matches_every_group_at_its_exact_key_and_kappa_is_the_measured_first_step():
+    """The QK-norm pair (no parameter differs) matches every group at its exact key, and the query projection's κ, a
+    group whose κ moves across it, is each side's measured first step within the gain budget and the sampling
+    margin; the key projection's κ (B's) is not."""
+    part = _pair_part("qk_norm")
+    assert {group.agreement for group in part.groups.values()} == {"exact key"} and not part.unmatched_sources
+    group = "blocks.0.mixer.wq.weight"
+    kappas = dict(zip(plan.PAIRS["qk_norm"], (part.groups[group].matches[0].kappa, part.groups[group].kappa)))
+    for variant, kappa in kappas.items():
+        values = np.array([_measured_kappa(tiny(variant), group, seed) for seed in range(KAPPA_SEEDS)])
+        margin = sampling_sds(KAPPA_SEEDS, len(kappas)) * values.std() / np.sqrt(KAPPA_SEEDS) / values.mean()
+        assert abs(kappa / values.mean() - 1) <= GAIN_BUDGET + margin, (variant, kappa, values.mean())
+        other = part.groups["blocks.0.mixer.wk.weight"].kappa    # negative control: another group's κ is told apart
+        assert abs(other / values.mean() - 1) > GAIN_BUDGET + margin, (variant, other, values.mean())
 
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])
