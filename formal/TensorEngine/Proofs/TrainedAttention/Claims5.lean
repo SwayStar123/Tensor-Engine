@@ -4,7 +4,7 @@
    `linQ_dominates`) with `tE_le1` / `tE_le2` / `tE_le_min`. -/
 import TensorEngine.Proofs.TrainedAttention.Claims2
 import TensorEngine.Proofs.TrainedAttention.Claims3
-import TensorEngine.Proofs.TrainedAttention.Claims4Basic
+import TensorEngine.Proofs.TrainedAttention.Final
 import TensorEngine.Proofs.TrainedAttention.ModelHd
 
 set_option linter.unusedSimpArgs false
@@ -169,16 +169,50 @@ theorem q10_fwd_le : ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → (q10 A r p V H D T ne
     have := hCs 1 le_rfl
     have h1 : 0 ≤ p.sO 1 ^ 2 * NW A r 1 := mul_nonneg (sq_nonneg _) (NW_pos 1 le_rfl).le
     linarith
-  refine ⟨Ck * CS * Cs * (KZ * C5), fun N hN => ?_⟩
+  obtain ⟨Kκ, hKκ0, hKκ⟩ := kappaD_le S
+  set B := C5 + C5 * (KS * Kκ ^ 2 * (C5 * C5)) with hB
+  refine ⟨Ck * CS * Cs * (KZ * B), fun N hN => ?_⟩
   have hT1 := size_one_le S.sT N hN
+  have hD1 := size_one_le S.sD N hN
   have hZ := R.fZ N hN
-  have hq5 := (hC N hN).2.2.2.1
+  obtain ⟨-, hq3, hq4, hq5, -⟩ := hC N hN
+  have hq30 : 0 ≤ (q3 A r p V H D).1 N := (prefix_nonneg S).1.1 N hN
+  have hq40 : 0 ≤ (q4 A r p V H D).1 N := (prefix_nonneg S).2.1.1 N hN
   have hq50 : 0 ≤ (q5 A r p V H D).1 N := (prefix_nonneg S).2.2.1 N hN
   have hZ0 : 0 ≤ Zf V H D T net E N := Zf_nonneg N hN
-  have hZle : Zf V H D T net E N ≤ KZ * C5 := by
-    calc Zf V H D T net E N ≤ KZ * (q5 A r p V H D).1 N / T N := hZ
-      _ ≤ KZ * (q5 A r p V H D).1 N := div_le_self (mul_nonneg R.hKZ hq50) hT1
-      _ ≤ KZ * C5 := mul_le_mul_of_nonneg_left hq5 R.hKZ
+  -- the covariance term: κ² D ≤ (|κ| D)² ≤ Kκ², N^(2 width^-1/2) ≤ 1
+  have hκ : p.κ N ^ 2 * D N ≤ Kκ ^ 2 := by
+    have h := pow_le_pow_left₀ (by positivity) (hKκ N hN) 2
+    rw [mul_pow, sq_abs] at h
+    have hDD : (D N : ℝ) ≤ (D N : ℝ) ^ 2 := by nlinarith
+    exact (mul_le_mul_of_nonneg_left hDD (sq_nonneg _)).trans h
+  have hv : 0 ≤ val A r (Attn.width 1) := Finset.sum_nonneg fun x _ => by
+    rw [Attn.width, get_cons]
+    by_cases h : "width" = x <;> simp [h, get_nil, hr x]
+  have hNe : N ^ (2 * val A r (Attn.width (-1/2))) ≤ 1 :=
+    Real.rpow_le_one_of_one_le_of_nonpos hN (by rw [val_width]; push_cast; linarith)
+  have hNe0 : 0 ≤ N ^ (2 * val A r (Attn.width (-1/2))) := Real.rpow_nonneg (by linarith) _
+  have h6 : KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) ≤ KS * Kκ ^ 2 * (C5 * C5) := by
+    have hKS := R.hKS.le
+    have h34 := mul_le_mul hq3 hq4 hq40 hC5
+    have := mul_le_mul hκ h34 (mul_nonneg hq30 hq40) (sq_nonneg _)
+    nlinarith
+  have hZB : zBound A r p V H D T β KS N ≤ B := by
+    have h60 : 0 ≤ KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by
+      have := R.hKS.le
+      positivity
+    have h1 : (q5 A r p V H D).1 N / T N ≤ C5 := (div_le_self hq50 hT1).trans hq5
+    have h2 : (q5 A r p V H D).1 N * (KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N))
+        * N ^ (2 * val A r (Attn.width (-1/2))) ≤ C5 * (KS * Kκ ^ 2 * (C5 * C5)) := by
+      have := mul_le_mul hq5 h6 h60 hC5
+      have := mul_le_mul this hNe hNe0
+        (mul_nonneg hC5 (mul_nonneg (mul_nonneg R.hKS.le (sq_nonneg _)) (mul_nonneg hC5 hC5)))
+      linarith
+    show (q5 A r p V H D).1 N / T N + (q5 A r p V H D).1 N
+      * (KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N))
+      * N ^ (2 * val A r (Attn.width (-1/2))) ≤ B
+    linarith
+  have hZle : Zf V H D T net E N ≤ KZ * B := hZ.trans (mul_le_mul_of_nonneg_left hZB R.hKZ)
   have hρ := hCS N hN
   have hk2 := hCk N hN
   have hs2 := hCs N hN
@@ -193,12 +227,11 @@ theorem q10_fwd_le : ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → (q10 A r p V H D T ne
   have h2 : 0 ≤ p.sO N ^ 2 * NW A r N := mul_nonneg (sq_nonneg _) hNW.le
   have h3 : 0 ≤ p.ko N ^ 2 * rho (PS H D) (NW A r) N := mul_nonneg (sq_nonneg _) hr0
   calc (p.ko N ^ 2 * rho (PS H D) (NW A r) N) * (p.sO N ^ 2 * NW A r N) * Zf V H D T net E N
-      ≤ (Ck * CS) * Cs * (KZ * C5) := by
+      ≤ (Ck * CS) * Cs * (KZ * B) := by
         have hCS0 : 0 ≤ CS := le_trans zero_le_one (hρ.1.trans hρ.2)
-        have hKC : 0 ≤ KZ * C5 := mul_nonneg R.hKZ hC5
         exact mul_le_mul (mul_le_mul h1 hs2 h2 (mul_nonneg hCk0 hCS0)) hZle hZ0
           (mul_nonneg (mul_nonneg hCk0 hCS0) hCs0)
-    _ = Ck * CS * Cs * (KZ * C5) := by ring
+    _ = Ck * CS * Cs * (KZ * B) := by ring
 
 end Rand
 

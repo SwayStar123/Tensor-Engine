@@ -136,13 +136,13 @@ theorem baseFwd_of {β KS KZ KU : ℝ} (S : Scales A r p V H D T ed hk)
     _ = _ := by ring
 
 /-- The base point's forward claims, the integrability of the downstream mean squares and the constants (what an event E
-    carries besides `Cond`): the scores' CLT bound `fS`, the attention output's value independence `fZ`, the logits'
-    CLT bound `fU`. -/
+    carries besides `Cond`): the scores' CLT bound `fS`, the attention output's common part and score-value covariance
+    `fZ` (`zBound`), the logits' CLT bound `fU`. -/
 structure BaseOnly (A : Finset String) (r : String → ℝ) (p : Par) (V H D T : ℝ → ℕ)
     (net : ∀ N, Ω N → Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ) : Prop where
   fS : ∀ N : ℝ, 1 ≤ N → tE E (fun N ω => msHT (net N ω).S) N
     ≤ KS * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N)
-  fZ : ∀ N : ℝ, 1 ≤ N → Zf V H D T net E N ≤ KZ * (q5 A r p V H D).1 N / T N
+  fZ : ∀ N : ℝ, 1 ≤ N → Zf V H D T net E N ≤ KZ * zBound A r p V H D T β KS N
   fU : ∀ N : ℝ, 1 ≤ N → tE E (fun N ω => meanSquare (V N) (net N ω).lg) N
     ≤ KU * p.ku N ^ 2 * p.sU N ^ 2 * (nd H D N : ℝ) * p.γf N ^ 2
   iZ : ∀ N, Integrable ((E N).indicator fun ω => meanSquare (H N * D N) (net N ω).Z)

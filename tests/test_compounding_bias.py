@@ -345,3 +345,28 @@ def test_onsets_solve_their_conditions():
                                                                                       "accumulate"}
     with pytest.raises(ValueError):
         onsets(e, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)
+
+
+
+def _flushed_step_ratio(transform) -> float:
+    """A first fp16 step's entry whose stored second moment flushes to zero, at eps over at 2 eps (2: m / eps)."""
+    g = torch.full((4, 6), 1e-4, dtype=torch.float16)
+    g[0, 0] = 1.0           # an unflushed entry beside it
+    steps = [transform.execute(g.clone(), {}, 1, (0.9, 0.999), eps) for eps in (1e-3, 2e-3)]
+    return float(steps[0][1, 1] / steps[1][1, 1])
+
+
+def test_the_flush_and_eps_onsets_read_m_over_eps_only_where_it_executes():
+    """`entry_root_law` admits a transform only where a flushed entry's executed step is m / eps (halving with each
+    doubling of eps); Shampoo, refused, damps its Grams (step ~ eps^-1/2 at a flushed gradient) and the onsets leave
+    its flush and eps conditions undetermined."""
+    from tensor_engine.calculus import SHAMPOO, executed_transforms
+    from tensor_engine.compounding import entry_root_law
+    admitted = [t for t in executed_transforms() if t.second_moment_normalised and entry_root_law(t) is None]
+    assert admitted
+    for t in admitted:
+        assert _flushed_step_ratio(t) == 2.0, t.name
+    assert entry_root_law(SHAMPOO.transform) is not None and _flushed_step_ratio(SHAMPOO.transform) != 2.0
+    e = exponents(derive_for(gpt(), SHAMPOO), SHAMPOO)["W_q0"]
+    assert e.freeze is not None and isinstance(e.flush, Undetermined) and isinstance(e.eps, Undetermined)
+    assert "damps 2 quantities" in str(e.eps)

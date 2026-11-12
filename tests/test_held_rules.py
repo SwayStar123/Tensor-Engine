@@ -43,8 +43,8 @@ def test_every_verdict_is_stated_for_its_parameters():
                 Verdict(Checked.KEPT, ("W_b",), "mu[W_b]: inner, outer coupled but pieces not identified"),
                 Verdict(Checked.KEPT, ("W_a",), "alpha[W_a]: coupled in axis groups that do not add up")]
     d = SimpleNamespace(joint_optimality_unchecked=verdicts, coupled={}, held_inits=("W_in", "split", "W_out"),
-                        params={name: SimpleNamespace(sigma=Mono()) for name in graph.params}, evaluated_factors={},
-                        factors={})
+                        held_maximal=(), params={name: SimpleNamespace(sigma=Mono()) for name in graph.params},
+                        evaluated_factors={}, factors={})
     items, by_param, issues = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["inits held on joint rays", "per-axis product kept"]
     held, kept = items
@@ -60,7 +60,7 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert own["merge"] == [f"merge: {group}" + kept.statement[kept.statement.index(". The joint"):]]
     assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
-                            coupled={}, held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={},
+                            coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params), evaluated_factors={},
                             factors={"gain": Mono()})
     items, by_param, issues = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == {*graph.params, "gain"}
@@ -149,9 +149,11 @@ def test_a_coupled_init_whose_evaluation_fails_is_held_and_stated(monkeypatch):
 
 
 def test_held_inits_name_only_the_inits_not_solved_jointly():
-    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held, stated by name."""
+    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held, stated by name (its built
+    shares are derived at them: tests/test_held_init_certificates.py)."""
     d = derive_for(hourglass(), ADAM)
     assert not crossed(d)
+    assert d.held_inits == ("W_a", "W_b", "W_in", "W_out") and d.floated_inits == ("merge", "split")
     assert stated(d, "inits held on joint rays").statement.startswith("W_a, W_b, W_in, W_out: ")
 
 

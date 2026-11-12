@@ -1,4 +1,7 @@
 # Done
+- **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
+  -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
+  descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
@@ -31,6 +34,10 @@
   (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
   Review fixes: i.i.d. gradients give K_a = Theta(1) only when mean zero; `decay_adam_tangent_orbit` proves its loss's
   gradient and runs on the shipped Adam step from stationary buffers.
+- **Adam's step through the run's own steps (the envelope (10), (11) P59 takes as given, 2026-11-12).**
+  `adam_horizon_bound` (Lean, on `Ops.adamUpdate`): |step| ≤ (1 + c₁) e^(c₂) for betas 1 − c_i h ≥ ½ and t h ≤ 1, no
+  relation between the betas: size-uniform, possibly astronomical. Past the horizon it fails at every ε ≥ 0. `sde.schedule` decides `moving-beta step bound` by it on the step clock where b1 > b2
+  (`horizon_bound_record`); `param_groups` refuses rendered betas below ½ and clocks other than B/D.
 - **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
   exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
   μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
@@ -1625,6 +1632,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
   scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
+- **Task 105 engine (2026-11-10):** attend reads its score-value covariance, o ~ max(m^½, sd(logits)·P^½) v, over one
+  normed shared input of fresh Gaussian q, k, v maps, on an allow-list: every op from the input declares an exact carry
+  (`Primitive.overlap_carry`, `overlap.overlap`; `Assumptions.across_overlaps`, `RuleSet.reads_logits`); the #147 issues
+  vanish where it decides, at the exponent level (lower bound verified on paper, P36 E1; not certified).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT
