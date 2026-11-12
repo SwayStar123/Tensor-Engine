@@ -376,6 +376,40 @@ def test_writes_align_by_structure_not_by_place(target_order, layers):
             in part.differences) == bool(extra)
 
 
+def _mixer_and_mlp(mixer_gate: str, gated_mlp: bool) -> Graph:
+    """A gated mixer mx_o((mx_a x) * ``mixer_gate``(mx_g x)), then a ReLU MLP, or (``gated_mlp``) a GELU MLP multiplied
+    by a sigmoid of its own projection W_gate, on one skip-add stream."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d", width=1), g.dim("ff", width=1)
+    h = g.linear(g.input("tok", vocab), d, "embed")
+    x = g.norm(h, "n_mix")
+    h = g.add(h, g.linear(g.mul(g.linear(x, d, "mx_a"), g.act(g.linear(x, d, "mx_g"), mixer_gate), "mxm"), d, "mx_o"),
+              "r_mix")
+    x = g.norm(h, "n_mlp")
+    if gated_mlp:
+        u = g.mul(g.act(g.linear(x, ff, "W_up"), "gelu"), g.act(g.linear(x, ff, "W_gate"), "sigmoid"), "glm")
+    else:
+        u = g.act(g.linear(x, ff, "W_up"), "relu")
+    h = g.add(h, g.linear(u, d, "W_down"), "r_mlp")
+    g.loss(g.linear(g.norm(h, "lnf"), vocab, "head"))
+    return g
+
+
+def test_writes_left_two_a_side_are_ambiguous_not_aligned_by_a_lone_nesting():
+    """Both writes change: the source mixer {sigmoid, mul} nests only in the target's gated MLP {gelu, sigmoid, mul},
+    which once aligned the mixer with the MLP. Two writes left on each side are ambiguous: no group of either block
+    is matched, and the ambiguity is reported."""
+    part = _part(_mixer_and_mlp("sigmoid", gated_mlp=False), _mixer_and_mlp("silu", gated_mlp=True),
+                 {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
+    for name in ("n_mix", "mx_a", "mx_g", "mx_o", "n_mlp", "W_up", "W_gate", "W_down"):
+        assert (part.groups[name].matches, part.groups[name].unmatched) == ((), "no candidate"), name
+    assert [d for d in part.differences if d.startswith("ambiguous by structure")] == [
+        "ambiguous by structure: source writes ['stream:ancestors:-;outputs:1:write{act[0]=relu}', "
+        "'stream:ancestors:-;outputs:1:write{act[0]=sigmoid,mul[0],mul[1]}'] <-> target writes "
+        "['stream:ancestors:-;outputs:1:write{act[0]=gelu,act[0]=sigmoid,mul[0],mul[1]}', "
+        "'stream:ancestors:-;outputs:1:write{act[0]=silu,mul[0],mul[1]}']"]
+
+
 def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
     """W_fu touches no stream, so its own side is the dim fallback's "out"; the chain W_fu W_fd reads the stream as
     W_a does, so it is an in-side map like W_a and matches it, split flat over its factors."""

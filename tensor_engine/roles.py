@@ -56,7 +56,9 @@ def product_labels(graph: Graph) -> frozenset[str]:
 class Write:
     """A stream write or the outputs as a path's destination names it by structure: ``terminal`` (the stream, or
     "output") and ``structure``, the sorted primitive labels of everything feeding the write's branch (or the output),
-    back to the streams and the graph's inputs (`_RoleStructure.structure`)."""
+    back to the streams and the graph's inputs (`_RoleStructure.structure`). Equal writes of one model are one value:
+    per-block identity is not kept, so a group reaching several equal writes reads as reaching one, and the groups of
+    identical blocks at different depths are told apart only by graph order (`cross_arch._paired`) or not at all."""
     terminal: str
     structure: tuple[str, ...]
 

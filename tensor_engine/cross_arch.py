@@ -75,10 +75,11 @@ class ArchitecturePart:
 @dataclass(frozen=True, order=True)
 class _Reach:
     """One of a group's `ParamRole.paths` into one write (or the outputs): ``write`` the id `_align` gives it (one id
-    for two aligned writes), -1 for an input entry; ``structure`` its own model's `roles.Write.structure`, not compared."""
+    for two aligned writes), -1 for an input entry; ``reached`` its own model's `roles.Write` (None for an input
+    entry), not compared."""
     path: str
     write: int
-    structure: Counter = field(compare=False)
+    reached: Write | None = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -111,8 +112,8 @@ class _Model:
         graph = model.graph
         self.graph, self.rules, self.roles = graph, model.rules, roles
         self.reaches = {name: tuple(sorted(
-            [_Reach(path, ids[write], Counter(write.structure)) for path, writes in reached[name].items()
-             for write in writes] + [_Reach(path, -1, Counter()) for path in role.paths if path not in reached[name]]))
+            [_Reach(path, ids[write], write) for path, writes in reached[name].items()
+             for write in writes] + [_Reach(path, -1, None) for path in role.paths if path not in reached[name]]))
             for name, role in roles.items()}
         geometry = param_geometry(graph)
         order = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
@@ -150,29 +151,30 @@ def _compatible(a: _Unit, b: _Unit) -> bool:
 
 
 def _align(source: set[Write], target: set[Write]) -> tuple[dict[Write, int], dict[Write, int], list[str]]:
-    """Each model's writes (and outputs) by id, aligned by structure: an equal write shares its id, else the one write
-    of the other model on the same terminal whose structure nests with it (one's labels the other's with some
-    inserted), when that pair is a component of its own; every other write gets an id of its own and is reported."""
+    """Each model's writes (and outputs) by id, aligned by structure: an equal write shares its id; of the rest, a
+    terminal (stream, or the outputs) with one write left on each side aligns them when their structures nest (one's
+    labels the other's with some inserted). Every other write gets an id of its own and is reported: as ambiguous where
+    both sides keep several on its terminal, else as without a counterpart."""
     fresh = count()
     ids: tuple[dict[Write, int], dict[Write, int]] = ({}, {})
     for write in sorted(source & target):
         ids[0][write] = ids[1][write] = next(fresh)
-    edges = {(x, y) for x in source - target for y in target - source if x.terminal == y.terminal
-             and (Counter(x.structure) <= Counter(y.structure) or Counter(y.structure) <= Counter(x.structure))}
-    components = _components(edges)
     found = []
-    for xs, ys in components:
-        if len(xs) == len(ys) == 1:
-            ids[0][next(iter(xs))] = ids[1][next(iter(ys))] = next(fresh)
+    for terminal in sorted({w.terminal for w in source ^ target}):
+        xs, ys = (sorted(w for w in writes - set(ids[side]) if w.terminal == terminal)
+                  for side, writes in ((0, source), (1, target)))
+        if len(xs) == len(ys) == 1 and (Counter(xs[0].structure) <= Counter(ys[0].structure)
+                                        or Counter(ys[0].structure) <= Counter(xs[0].structure)):
+            ids[0][xs[0]] = ids[1][ys[0]] = next(fresh)
+            continue
+        if xs and ys and len(xs) + len(ys) > 2:
+            found.append(f"ambiguous by structure: source writes {[_shown(w) for w in xs]} <-> target writes "
+                         f"{[_shown(w) for w in ys]}")
         else:
-            found.append(f"ambiguous by structure: source writes {sorted(map(_shown, xs))} <-> target writes "
-                         f"{sorted(map(_shown, ys))}")
-    nested = {write for xs, ys in components for write in xs | ys}
-    for side, writes, label in ((0, source, "source"), (1, target, "target")):
-        for write in sorted(writes - set(ids[side])):
-            ids[side][write] = next(fresh)
-            if write not in nested:
-                found.append(f"{label} write without a structural counterpart: {_shown(write)}")
+            found += [f"{label} write without a structural counterpart: {_shown(w)}"
+                      for label, writes in (("source", xs), ("target", ys)) for w in writes]
+        for side, writes in ((0, xs), (1, ys)):
+            ids[side].update((w, next(fresh)) for w in writes)
     return *ids, found
 
 
@@ -191,7 +193,7 @@ def _embedded(short: _Unit, long: _Unit) -> list[tuple[tuple[str, ...], tuple[st
             (x, u), (y, v) = split_path(r.path), split_path(q.path)
             rest = iter(v)
             if r.write == q.write >= 0 and x == y and u != v and all(label in rest for label in u) and (
-                    Counter(v) - Counter(u) <= q.structure - r.structure):
+                    Counter(v) - Counter(u) <= Counter(q.reached.structure) - Counter(r.reached.structure)):
                 found.append((u, v))
     return found
 
