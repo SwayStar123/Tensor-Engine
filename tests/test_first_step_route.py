@@ -5,12 +5,14 @@ carries; and `architecture_part` on a dense MLP against its routed twin, whose k
 sqrt(exposure) (Adam) and exposure (SGD) once the uses are many and incoherent.
 """
 import functools
+import math
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, architecture_part, derive_for, parameterize
+from tensor_engine.constants import act_derivative_abs, act_derivative_kurtosis, act_derivative_rms
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.model_zoo.models import topk_moe
@@ -295,6 +297,32 @@ def test_a_sum_of_routed_paths_keeps_its_member_factor():
     assert delta.member.over.name == "experts" and delta.kurt > 3 * 3
     with pytest.raises(FirstStepRefused, match="misses its members' masks"):
         predict(two_paths(), MUON, base("2/8 normalised"), {}, BATCH, SEQ)
+
+
+def factor_moments(law):
+    """The draw's values' factor r: (kurtosis, E|r| / sqrt(E r^2))."""
+    f = law.factors[WEIGHTS]
+    return f.kurt, f.abs / math.sqrt(f.ms)
+
+
+def test_a_batched_group_and_a_sum_of_paths_keep_the_member_factor_moments(monkeypatch):
+    """`within_member` against the draw: a batched group's backward (topk_moe's expert_down, then the relu to
+    expert_up's signal) and a sum of two such paths (`two_paths`' up) are the draw's factor r times a Gaussian sum:
+    kurtosis 3 E r^4 / (E r^2)^2 and E|.| / RMS = sqrt(2 / pi) E|r| / sqrt(E r^2), times the relu's derivative
+    moments (`constants.act_derivative_*`) where one follows."""
+    laws = drawn_laws(monkeypatch)
+    sc = predicted("adam", "1/4 unnormalised")
+    kurt, ratio = factor_moments(laws[-1])
+    delta, hidden = sc.params[("expert_up", 0)].law.delta, sc.forward["expert_up"][0]
+    relu = (act_derivative_kurtosis("relu", hidden.rms),
+            act_derivative_abs("relu", hidden.rms) / act_derivative_rms("relu", hidden.rms))
+    assert delta.kurt == pytest.approx(3 * kurt * relu[0], rel=1e-9)
+    assert delta.abs / delta.rms == pytest.approx(math.sqrt(2 / math.pi) * ratio * relu[1], rel=1e-9)
+    sc = predict(two_paths(), ADAM, base("2/8 normalised"), {}, BATCH, SEQ)
+    kurt, ratio = factor_moments(laws[-1])
+    delta = sc.params[("up", 0)].law.delta
+    assert delta.kurt == pytest.approx(3 * kurt, rel=1e-9)
+    assert delta.abs / delta.rms == pytest.approx(math.sqrt(2 / math.pi) * ratio, rel=1e-9)
 
 
 def stacked(grouped: bool):
