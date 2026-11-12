@@ -73,6 +73,19 @@ def unsettle(self, why):
 
 solve._EvalContext.unsettle = unsettle
 
+BYPASSED = []       # DIAGNOSTIC BYPASS: derive_for on this branch raises here for g=1 and g=4 (also with no probe patches)
+_verify = solve._verify_sampled_rules
+
+
+def verify(derivation, certificates):
+    try:
+        _verify(derivation, certificates)
+    except solve.CertificateValidationError as error:
+        BYPASSED.append(str(error))
+
+
+solve._verify_sampled_rules = verify
+
 _BuiltPart = provenance.BuiltPart
 
 
@@ -95,7 +108,9 @@ for g in (int(a) for a in sys.argv[2:]) or (1, 4):
                    lambda model: (torch.randint(0, 64, (8, 32)),), None, {"idx": "BT"},
                    axes={"width": [32, 64], "depth": [1, 2], "granularity": [1, 2]},
                    scale_bases={"batch": 4, "tokens": 256})
+    BYPASSED.clear()
     d = derive_for(traced.graph, ADAM)
+    print("sampled-rule CertificateValidationErrors swallowed by the probe:", BYPASSED)
     wall = time.time() - start
     print(f"wall time (trace + derive_for): {wall:.1f} s")
     print("unresolved:", d.unresolved)
