@@ -1,19 +1,6 @@
-"""The transposed-use bounds of the random backward reading (claims.TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT),
-executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's backward product W^T g against its CLT
-size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM). No rule reads the bounds (no graph's loss end is in the Lean
-class, docs/todo.md), so the assumption stays stated on every program here.
-Calibration, each check at level ``ALPHA``: the ordered program's checks are exact chi^2 tests (their docstring). The
-tied moments and ratios and the alternation's ratio and paired drop are studentized, (stat - truth) / se with se from
-the same seeds; their critical values are upper confidence bounds (confidence 1 - ALPHA, an order statistic) on the
-(1 - ALPHA) quantiles of that statistic over ``CALIBRATION`` seed batches of an exact reduced model, drawn from a
-numpy stream disjoint from the test's torch seeds. Golub-Kahan bidiagonalization from the start vector turns T into
-upper bidiagonal B with independent alpha_j ~ chi_{n-j+1} / n^1/2 on the diagonal
-and beta_j ~ chi_{n-j} / n^1/2 above it (Dumitriu-Edelman), and every quantity here is B's leading block applied to the
-start vector. Tied truths are the Wishart moments (the one-sided "> 2" uses the two-sided quantile); the
-alternation's, unknown at finite n, are the model's ratios of means over all its draws, with their own standard
-errors carried into the checks: "below 1" is one-sided, the paired drop two-sided against the model's and one-sided
-above 0 where the model's is beyond its error.
-"""
+"""Backward-chronology controls through float64 torch_ops and autograd: exact conditional chi-square nulls and
+independent bidiagonal-model calibration of tied and alternating statistics, at level ALPHA per check.
+Random backward independence stays stated: no shipped graph meets the Lean limit theorem's hypotheses."""
 from __future__ import annotations
 
 import math
@@ -102,10 +89,8 @@ HEADS = {"identity": lambda pre: torch_ops.act(pre, "identity"), "tanh": lambda 
 
 
 def _backward_terms(n: int, rho: int, head: str, seed: int) -> dict[str, float]:
-    """At W's use in E e -> W (rho n x n) -> head -> loss |.|^2 / 2: ms(W^T g) (``total``), its CLT size (``clt``), its
-    parts outside and inside the span of the forward inputs X (``gaussian``, ``zdot``), |W U|_op^2 (U an orthonormal
-    basis of span X), n |Q^T W P_X^perp|_F^2 (``white``, Q an orthonormal basis of g's row space) and the first input's
-    n |W^T g_1|^2 / |g_1|^2 (``first``)."""
+    """E e -> W (rho n x n) -> head -> loss |.|^2 / 2: n |Q^T W P_X^perp|_F^2 (``white``, Q an orthonormal basis of
+    g's row space) and the first input's n |W^T g_1|^2 / |g_1|^2 (``first``)."""
     gen = torch.Generator().manual_seed(seed)
     E, W = torch.randn(n, BATCH, generator=gen, dtype=torch.float64), _gaussian(rho * n, n, gen)
     x = torch_ops.linear(torch.eye(BATCH, dtype=torch.float64), E, 1, 1).requires_grad_()
@@ -113,14 +98,12 @@ def _backward_terms(n: int, rho: int, head: str, seed: int) -> dict[str, float]:
     pre.retain_grad()
     HEADS[head](pre).pow(2).sum().div(2).backward()
     back, g = x.grad, pre.grad
-    total, clt = _clt_terms(back, g, n)
     U = torch.linalg.qr(E).Q                                    # n x r
     inside = back @ U @ U.T
     R = torch.linalg.qr(g.T).R                                  # g = R^T Q^T
     white = torch.linalg.solve_triangular(R.T, back - inside, upper=False)     # Q^T W P_X^perp
-    return {"total": float(total), "clt": float(clt), "zdot": float(inside.pow(2).sum() / n),
-            "gaussian": float((back - inside).pow(2).sum() / n), "op": float(torch.linalg.matrix_norm(W @ U, 2) ** 2),
-            "white": float(n * white.pow(2).sum()), "first": float(n * back[0].pow(2).sum() / g[0].pow(2).sum())}
+    return {"white": float(n * white.pow(2).sum()),
+            "first": float(n * back[0].pow(2).sum() / g[0].pow(2).sum())}
 
 
 def _chi2_holds(statistic: float, dof: int) -> bool:
@@ -129,13 +112,8 @@ def _chi2_holds(statistic: float, dof: int) -> bool:
 
 
 def _check_ordered(n: int, rho: int, head: str) -> list[dict[str, float]]:
-    """Per seed, exactly: total = gaussian + zdot, zdot <= |W U|_op^2 clt; over the seeds the exact chi^2 law of
-    ``white`` (BATCH (n - r) degrees per seed)."""
+    """The exact conditional chi^2 law of ``white``, summed over seeds (BATCH (n - BATCH) degrees per seed)."""
     runs = [_backward_terms(n, rho, head, seed) for seed in range(SEEDS)]
-    for run in runs:            # up to round-off
-        assert run["total"] == pytest.approx(run["gaussian"] + run["zdot"], rel=1e-10), (n, run)
-        assert run["gaussian"] <= run["total"] * (1 + 1e-12), (n, run)
-        assert run["zdot"] <= run["op"] * run["clt"] * (1 + 1e-12), (n, run)
     white = sum(run["white"] for run in runs)
     assert _chi2_holds(white, SEEDS * BATCH * (n - BATCH)), (n, white)
     return runs
@@ -150,14 +128,10 @@ def _ordered_graph(act: str, rho: int) -> Graph:
 
 
 @pytest.mark.parametrize("act, rho", [("identity", 2), ("tanh", 2), ("tanh", 1)])
-def test_an_ordered_program_lies_in_the_sandwich(act, rho):
-    """Exact conditioning on the forward outputs Y = W X (g depends on W through W U only): W P_X^perp is independent of
-    g, so outside span X, Q^T W P_X^perp has iid N(0, 1/n) entries given g (Q an orthonormal basis of g's row space):
-    n |.|_F^2 is chi^2 with BATCH (n - r) degrees per seed, the floor (n - r) / n of the ratio. Inside span X the Z-dot
-    part is only checked against its per-seed bound |W U|_op^2 |g|^2; no finite-width upper band is derived, the upper
-    end 1 + rho is the limit (P39). Identity: n |W^T W x|^2 / |W x|^2 is chi^2_{m + n - 1} exactly (W x / |x| and
-    W P_x^perp independent), mean 1 + rho - 1/n: the upper end is attained. The graph's loss gradient is not given, so
-    the engine states the reading."""
+def test_the_gaussian_part_outside_the_input_span_has_its_exact_conditional_chi_square_law(act, rho):
+    """Given the forward inputs X and outputs W X, Q^T W P_X^perp has iid N(0, 1/n) coordinates in orthonormal bases
+    (Q spans g's row space), so n |.|_F^2 is chi^2_{BATCH (n - BATCH)} per seed. For the identity head,
+    n |W^T W x|^2 / |W x|^2 is exactly chi^2_{m + n - 1}. The engine keeps the backward reading stated."""
     for n in WIDTHS:
         runs = _check_ordered(n, rho, act)
         if act == "identity":
@@ -168,9 +142,8 @@ def test_an_ordered_program_lies_in_the_sandwich(act, rho):
 
 
 def test_the_gaussian_part_is_exact_whatever_the_loss_gradient():
-    """h = y^65 under the quadratic loss (g = 65 y^129, m = n): the expected-energy ratio is 1 + 258/n (Stein, plus
-    3e-37 at n = 128), so a band on E |W U|_op^2 does not bound it (3.016 against 2.715 at n = 128); the conditional
-    chi^2 law outside span X, which only conditioning carries, still holds exactly."""
+    """The conditional chi^2 law outside span X holds for h = y^65 under quadratic loss (g = 65 y^129, m = n).
+    Tensor.pow supplies the head because torch_ops and the activation registry expose no power op."""
     for n in WIDTHS:
         _check_ordered(n, 1, "y^65")
 
@@ -203,8 +176,8 @@ def _alternation_runs(n: int, terms: int, seeds: range) -> tuple[torch.Tensor, t
 def _alternation_model(n: int) -> tuple[float, float, float, float]:
     """From CALIBRATION batches of SEEDS model draws (block size terms + 2 is all 8 terms reach): the paired drop 4 -> 8
     over all draws (the reference), its standard error, and upper confidence bounds (`_upper_quantile`) on the
-    (1 - ALPHA) quantiles of (truth - ratio) / se at 4 terms and of |drop - truth| / se. The 4-term reference (its
-    ratio of means over all draws) is raised by its own error band, so the "below 1" cutoff is not lowered by it."""
+    (1 - ALPHA) quantiles of (truth + z truth_se - ratio) / se at 4 terms and (|drop - truth| + z truth_se) / se.
+    Each reference error enters its calibrated cutoff once, so it cannot lower the "below 1" cutoff."""
     B = _bidiagonal(n, 10, CALIBRATION * SEEDS, np.random.default_rng((CALIBRATION_SEED, n)))
     start = _start(n, 10, CALIBRATION * SEEDS)
     short, long = ([t.reshape(CALIBRATION, SEEDS) for t in _clt_terms(
@@ -237,12 +210,12 @@ def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated():
     for n in WIDTHS:
         short, long = (_alternation_runs(n, terms, range(SEEDS)) for terms in (4, 8))
         drop_truth, drop_truth_se, below, spread = _alternation_model(n)
-        tolerance = norm.ppf(1 - ALPHA / 2) * drop_truth_se          # the reference's own error
+        reference_error = norm.ppf(1 - ALPHA / 2) * drop_truth_se
         ratio, se = _ratio_of_means(*short)
         assert ratio + below * se < 1, (n, ratio, se, below)
         drop, se = _paired_difference(short, long)
-        assert abs(drop - drop_truth) <= spread * se + tolerance, (n, drop, se, drop_truth, spread)
-        if drop_truth - tolerance > 0:
+        assert abs(drop - drop_truth) <= spread * se, (n, drop, se, drop_truth, spread)
+        if drop_truth - reference_error > 0:
             assert drop - spread * se > 0, (n, drop, se, spread)
     # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]

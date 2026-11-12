@@ -781,9 +781,8 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "ActLower": ("activation lower bounds cited by `positivity.ATTAINS` behind a \"lower\" status; the solver reads the "
-                 "status only, never the claim's constants (a table citation), and each scaling reading (via "
-                 "`ActLower.sym_scaling`) is used by no engine root"),
+    "ActLower": ("activation moment lemmas used by the rule model's `AbsInt/Kinds/Act.lean` "
+                 "(`gauss_sq_le`, `gauss_of_sym`, `sq_le_one_mul`); table citations are described under Positivity"),
     "TransposeBounds": ("the P39 transposed-use and radial-share bounds (Hilbert-space cores, and the ordered sandwich "
                         "for the engine's limit row map) behind the stated random backward independence and bounded "
                         "radial share, not a shipped rule"),
