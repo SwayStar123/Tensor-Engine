@@ -35,6 +35,7 @@ import functools
 import math
 from dataclasses import dataclass
 
+from .errors import FirstStepRefused
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
@@ -508,7 +509,7 @@ class SignOrthogonal(Orthogonal):
         gradient's draw (`drawn_step`)."""
         from .step_constants import StepResponse, drawn_step
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+            raise FirstStepRefused("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()

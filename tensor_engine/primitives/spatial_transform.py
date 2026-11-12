@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -122,7 +123,7 @@ class SpatialTransform(Gather, Primitive):
         raise NotImplementedError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: spatial transform requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]

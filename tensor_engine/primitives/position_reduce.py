@@ -4,6 +4,7 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
+from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
@@ -197,7 +198,7 @@ class PositionReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)

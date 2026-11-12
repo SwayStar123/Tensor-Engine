@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import FirstStepRefused
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, PositionMap, Primitive, Sums, passes
@@ -108,7 +109,7 @@ class Unfold(Reshape):
         raise NotImplementedError(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: unfold requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         raise NotImplementedError(f"{name}: unfold TP requires sliding-window position covariance statistics")

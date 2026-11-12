@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim
@@ -151,7 +152,7 @@ class Scan(Primitive):
         raise NotImplementedError(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
+        raise FirstStepRefused(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

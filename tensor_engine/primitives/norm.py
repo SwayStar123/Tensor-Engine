@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
                            NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
@@ -400,7 +401,7 @@ class Norm(Primitive):
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: an L2 norm")
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
