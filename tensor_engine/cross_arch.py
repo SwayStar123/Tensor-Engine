@@ -153,8 +153,9 @@ def _compatible(a: _Unit, b: _Unit) -> bool:
 def _align(source: set[Write], target: set[Write]) -> tuple[dict[Write, int], dict[Write, int], list[str]]:
     """Each model's writes (and outputs) by id, aligned by structure: an equal write shares its id; of the rest, a
     terminal (stream, or the outputs) with one write left on each side aligns them when their structures nest (one's
-    labels the other's with some inserted). Every other write gets an id of its own and is reported: as ambiguous where
-    both sides keep several on its terminal, else as without a counterpart."""
+    labels the other's with some inserted), a pairing by elimination that assumes no block was both dropped and added
+    there. Every other write gets an id of its own and is reported: as ambiguous where both sides keep several on its
+    terminal, else as without a counterpart."""
     fresh = count()
     ids: tuple[dict[Write, int], dict[Write, int]] = ({}, {})
     for write in sorted(source & target):
