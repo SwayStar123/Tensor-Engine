@@ -10,9 +10,11 @@ noncomputable section
 
 namespace TensorEngine.TransposeBounds
 
-/-- Equal forward inputs, followed by two supported inputs with moment feedback. -/
+/-- A fixed forward input, a forward input read from the first output, then two supported inputs with moment
+    feedback. -/
 def sumWitX : InMap := fun {_} a G i =>
-  if a = 0 ∨ a = 1 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
+  if a = 0 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
+  else if a = 1 then (if (i : ℕ) < 2 ^ 19 then Real.sin (wcol G 0 i) else 0)
   else if a = 2 then
     (if (i : ℕ) < 2 ^ 15 then wcol G 0 i * wipn (wcol G 0) (wcol G 0) else 0)
   else if a = 3 then
@@ -33,6 +35,7 @@ lemma measSumWitX : Meas sumWitX := by
   split_ifs
   all_goals first
     | exact measurable_const
+    | exact Real.measurable_sin.comp (hci _)
     | exact (hci _).mul (hip _)
     | exact (Real.measurable_sin.comp (hci _)).mul (hip _)
 
@@ -41,7 +44,8 @@ def sumWitMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 3 then 1 else 0
 def sumWitTr : ℕ → Bool := fun t => decide (t = 2 ∨ t = 3)
 
 /-- Two certified sources, one forward and one transposed use each, and one site summing the transposed uses.
-    Here N = 2^20, m = 2^15, d = 2^19, R = 1/8, cap = 1, capS = J = 2, u = 7, ε = δ = 1/2. -/
+    Here N = 2^20, m = 2^15, d = 2^19, R = 1/8, cap = 1, capS = J = 2, u = 7, ε = δ = 1/2; the second forward
+    input is random (sin of the first output). -/
 theorem sum_program_witness :
     matsLaw 2 (2 ^ 20) {W | ∃ _v : Fin 1, ¬ (
       (1 - (1 / 2 : ℝ)) *
@@ -87,17 +91,10 @@ theorem sum_program_witness :
       simp only [sumWitTr, decide_eq_false_iff_not] at hts
       simp only [sumWitTr, decide_eq_true_eq] at htt
       omega)
-    (fun v G k hk => by
-      have hk' : k = (2 : Fin 4) ∨ k = (3 : Fin 4) := by
-        simpa only [mem_insert, mem_singleton] using hk
-      rcases hk' with rfl | rfl
-      · exact ⟨0, mem_image.2 ⟨2, by decide, by decide⟩, by decide, rfl⟩
-      · refine ⟨1, mem_image.2 ⟨3, by decide, by decide⟩, by decide, ?_⟩
-        funext i
-        simp [xin, sumWitX])
+    (fun v G _ => ⟨0, mem_image.2 ⟨2, by decide, by decide⟩, by decide, rfl⟩)
     2 2 (fun _ => by decide) (fun _ => by decide) (by norm_num)
     (u := 7) (ε := 1 / 2) (δ := 1 / 2)
-    (by norm_num) (by norm_num) (by norm_num) (by norm_num) ?_ ?_
+    (by norm_num) (by norm_num) (by norm_num) ?_ ?_
   · simpa only [hRho] using h
   · have he : (1000 : ℝ) ≤ Real.exp 7 := by
       have h1 := Real.exp_one_gt_d9
@@ -108,9 +105,9 @@ theorem sum_program_witness :
       rw [h4]
       norm_num at h27
       linarith
-    -- The union-bound coefficient is 2 * (4 * 9) + 1 * (4 * 81) = 396.
-    have hcount : ((univ : Finset (Fin 2)).card : ℝ) * (4 * 9 ^ (1 : ℕ)) +
-        (1 : ℕ) * (4 * 9 ^ (2 : ℕ)) = (396 : ℝ) := by norm_num
+    -- The union-bound coefficient is 2 * (2 * 9) + 1 * (4 * 81) = 360.
+    have hcount : ((univ : Finset (Fin 2)).card : ℝ) * (2 * 9 ^ (1 : ℕ)) +
+        (1 : ℕ) * (4 * 9 ^ (2 : ℕ)) = (360 : ℝ) := by norm_num
     rw [hcount, Real.exp_neg, ← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 7)]
     nlinarith
   · intro v

@@ -29,11 +29,6 @@ lemma projS_apply (z : Fin N → ℝ) (i : Fin N) :
   rw [sum_comm]
   exact sum_congr rfl fun t _ => sum_congr rfl fun j _ => by ring
 
-/-- crop_d − `projC` = `projS`. -/
-lemma projC_add_projS (d : ℕ) (i j : Fin N) :
-    projC F q d i j + projS F q i j = if i = j ∧ (i : ℕ) < d then 1 else 0 := by
-  simp only [projC, projS, sub_add_cancel]
-
 /-- The span projection of an orthonormal-or-zero family has rank at most the size of the family. -/
 lemma isProjLe_projS (hon : ∀ t ∈ F, ∀ t' ∈ F, ∑ i, q t i * q t' i = if t = t' ∧ q t ≠ 0 then 1 else 0) :
     IsProjLe F.card (projS F q) := by

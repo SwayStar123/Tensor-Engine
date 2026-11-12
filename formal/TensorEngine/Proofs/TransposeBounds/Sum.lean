@@ -68,12 +68,14 @@ lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a
     blocks, forward inputs supported on the first d_w coordinates, transposed ones on the first m_w, at most `cap`
     forward uses). Sites v: transposed uses `site v` of distinct sources with d_w = dv v, whose consumer set is
     globally ordered (`GOrdered`), with at most `capS` forward and `capS` transposed uses in all, and a target
-    y = x̃^(a v) that is a forward input of some consumer. If u ≥ cap, capS,
-    (|Wc| 4·9^cap + V 4·9^capS) e^{-u} ≤ δ and u/dv ≤ ε²/(1024 J² (1 + R_v)) with |site v| ≤ J, then with probability
-    ≥ 1 − δ every site has (1 − ε) D_v ≤ ‖g_v‖² ≤ (1 + R_v + ε) D_v and
-    ⟨y_v, g_v⟩² ≤ (1 − (1 − ε)/(1 + R_v)) ‖y_v‖² ‖g_v‖², for g_v = `siteGrad`, D_v = `siteIn`, R_v = `siteRho`.
-    Not covered: copies or fold sums, cotangents not of the form Σ Tᵀδ, repeated uses of one source at a site
-    (`hdist`), trained matrices. -/
+    y = x̃^(a v) that is a forward input of some consumer. If u ≥ capS, (|Wc| 2·9^cap + V 4·9^capS) e^{-u} ≤ δ and
+    u/dv ≤ ε²/(1024 J (1 + R_v)) with |site v| ≤ J, then with probability ≥ 1 − δ every site has
+    (1 − ε) D_v ≤ ‖g_v‖² ≤ (1 + R_v + ε) D_v and ⟨y_v, g_v⟩² ≤ (1 − (1 − ε)/(1 + R_v)) ‖y_v‖² ‖g_v‖², for
+    g_v = `siteGrad`, D_v = `siteIn`, R_v = `siteRho`. capS counts every use of every consumer (each token and batch
+    row), so the width needed grows with them. Not covered: a skip connection's identity term and norm Jacobians in
+    pre-norm residual blocks (cotangents not of the form Σ Tᵀδ), copies and fold sums, stored batch and position sums,
+    a source used twice at one site (`hdist`), tied embeddings and multi-step programs (`GOrdered` fails), trained
+    matrices. -/
 theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → xin X G t i = 0)
@@ -85,15 +87,15 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
     (hsW : ∀ v, ∀ k ∈ site v, mat k ∈ Wc ∧ tr k = true ∧ d (mat k) = dv v)
     (hdist : ∀ v, Set.InjOn (fun k : Fin K => mat k) (site v : Set (Fin K)))
     (hG : ∀ v, GOrdered mat tr (consumers mat (site v)) K)
-    (hy : ∀ v, ∀ G : Fin N → Fin K → ℝ, ∀ k ∈ site v,
+    (hy : ∀ v, ∀ G : Fin N → Fin K → ℝ, (site v).Nonempty →
       ∃ f : Fin K, mat f ∈ consumers mat (site v) ∧ tr f = false ∧ xin X G f = xin X G (a v))
     (capS J : ℕ)
     (hcapS : ∀ v, (∑ w ∈ consumers mat (site v), (uses mat tr w false K).card) ≤ capS ∧
       (∑ w ∈ consumers mat (site v), (uses mat tr w true K).card) ≤ capS)
     (hJ : ∀ v, (site v).card ≤ J) (hJ1 : 1 ≤ J)
-    {u ε δ : ℝ} (hu : (cap : ℝ) ≤ u) (huS : (capS : ℝ) ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hδ : ((Wc.card : ℝ) * (4 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ)
-    (hsite : ∀ v, u / dv v ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + siteRho mat m (dv v) (site v)))) :
+    {u ε δ : ℝ} (huS : (capS : ℝ) ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
+    (hδ : ((Wc.card : ℝ) * (2 * 9 ^ cap) + V * (4 * 9 ^ capS)) * Real.exp (-u) ≤ δ)
+    (hsite : ∀ v, u / dv v ≤ ε ^ 2 / (1024 * J * (1 + siteRho mat m (dv v) (site v)))) :
     matsLaw M N {W | ∃ v, ¬ (
       (1 - ε) * siteIn mat tr X m (site v) W ≤ ∑ j, siteGrad mat tr X m (dv v) (site v) W j ^ 2 ∧
       ∑ j, siteGrad mat tr X m (dv v) (site v) W j ^ 2
@@ -103,7 +105,7 @@ theorem transpose_sum_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M �
           * (∑ j, topV (dv v) (xin X (gvarsT mat tr X N K W) (a v)) j ^ 2)
           * ∑ j, siteGrad mat tr X m (dv v) (site v) W j ^ 2)}
       ≤ ENNReal.ofReal δ := by
-  have hu0 : 0 ≤ u := (Nat.cast_nonneg cap).trans hu
+  have hu0 : 0 ≤ u := (Nat.cast_nonneg capS).trans huS
   have hCW : ∀ v, ∀ w ∈ consumers mat (site v), w ∈ Wc ∧ d w = dv v := by
     intro v w hw
     obtain ⟨k, hk, rfl⟩ := mem_image.1 hw

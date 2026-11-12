@@ -1,6 +1,6 @@
 /- Arithmetic and finite-sum steps of P51 §4.5 (a sum of transposed vectors): a symmetric idempotent matrix contracts
    (`proj_sq_le`), vectors with ‖b_k‖² ≤ c_k² Δ_k sum to ‖Σ b_k‖² ≤ (Σ c_k²)(Σ Δ_k) (`sum_family_sq_le`), and the site
-   arithmetic under u/d ≤ ε²/(1024 J² (1 + R)) (`site_arith`). -/
+   arithmetic under u/d ≤ ε²/(1024 J (1 + R)) (`site_arith`). -/
 import TensorEngine.Proofs.TransposeBounds.Event
 
 open Finset
@@ -84,7 +84,7 @@ theorem sum_family_sq_le {ι : Type*} {N : ℕ} (S : Finset ι) (b : ι → Fin 
 theorem site_arith {ι : Type*} (S : Finset ι) (mm : ι → ℝ) {d u ε D r a b : ℝ} {J : ℕ}
     (hd : 0 < d) (hm : ∀ k ∈ S, 0 ≤ mm k) (hJ : S.card ≤ J) (hJ1 : 1 ≤ J) (hr0 : 0 ≤ r) (hru : r ≤ u)
     (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + ∑ k ∈ S, mm k / d)))
+    (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + ∑ k ∈ S, mm k / d)))
     (hD : 0 ≤ D) (hb0 : 0 ≤ b)
     (ha : |a - (d - r) * D| ≤ (4 * √(d * u) + 4 * u) * D)
     (hb : b ≤ (∑ k ∈ S, (√(mm k) + 5 * √u) ^ 2) * D) :
@@ -100,15 +100,13 @@ theorem site_arith {ι : Type*} (S : Finset ι) (mm : ι → ℝ) {d u ε D r a 
   have hJ1' : (1 : ℝ) ≤ J := by exact_mod_cast hJ1
   have hJpos : (0 : ℝ) < J := by linarith only [hJ1']
   have hcard : (S.card : ℝ) ≤ J := by exact_mod_cast hJ
-  have hJ2 : (J : ℝ) ≤ (J : ℝ) ^ 2 := by
-    nlinarith [mul_nonneg hJ0 (sub_nonneg.2 hJ1')]
-  have hfactor1 : 1 ≤ (J : ℝ) ^ 2 * (1 + R) := by
-    nlinarith [mul_nonneg (sq_nonneg (J : ℝ)) hR0]
-  have hfactorJ : (J : ℝ) ≤ (J : ℝ) ^ 2 * (1 + R) := by
-    nlinarith [mul_nonneg (sq_nonneg (J : ℝ)) hR0]
-  have hfactorRJ : R * J ≤ (J : ℝ) ^ 2 * (1 + R) := by
-    nlinarith [mul_nonneg (sub_nonneg.2 hJ2) hR0, sq_nonneg (J : ℝ)]
-  have hsite' : x * (1024 * (J : ℝ) ^ 2 * (1 + R)) ≤ ε ^ 2 :=
+  have hfactor1 : 1 ≤ (J : ℝ) * (1 + R) := by
+    nlinarith [mul_nonneg hJ0 hR0]
+  have hfactorJ : (J : ℝ) ≤ (J : ℝ) * (1 + R) := by
+    nlinarith [mul_nonneg hJ0 hR0]
+  have hfactorRJ : R * J ≤ (J : ℝ) * (1 + R) := by
+    nlinarith [hJ0]
+  have hsite' : x * (1024 * (J : ℝ) * (1 + R)) ≤ ε ^ 2 :=
     (le_div_iff₀ (by positivity)).1 hsite
   have hxe2 : x ≤ ε ^ 2 / 1024 := by
     nlinarith only [hsite', mul_le_mul_of_nonneg_left hfactor1 hx0]

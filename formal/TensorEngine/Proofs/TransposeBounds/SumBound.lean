@@ -510,7 +510,7 @@ private lemma site_target_orth (S : Finset (Fin K)) (G : Fin N → Fin K → ℝ
     (z : Fin K → Fin N → ℝ) {d a : ℕ}
     (hx : ∀ t < K, mat t ∈ consumers mat S → tr t = false →
       ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0)
-    (hy : ∀ k ∈ S, ∃ f : Fin K, mat f ∈ consumers mat S ∧ tr f = false ∧ xin X G f = xin X G a) :
+    (hy : S.Nonempty → ∃ f : Fin K, mat f ∈ consumers mat S ∧ tr f = false ∧ xin X G f = xin X G a) :
     ∑ i, xin X G a i * (∑ j, projC (usesC mat tr (consumers mat S) false K)
       (fun t => qd (cls (mmat mat tr (consumers mat S)) mtr) X G t) d i j * ∑ k ∈ S, z k j) = 0 := by
   have hsum : ∀ i, (∑ j, projC (usesC mat tr (consumers mat S) false K)
@@ -528,7 +528,7 @@ private lemma site_target_orth (S : Finset (Fin K)) (G : Fin N → Fin K → ℝ
     rw [hsum i, mul_sum]
   rw [sum_congr rfl fun i _ => hmul i, sum_comm]
   refine sum_eq_zero fun k hk => ?_
-  obtain ⟨f, hm, htf, hyf⟩ := hy k hk
+  obtain ⟨f, hm, htf, hyf⟩ := hy ⟨k, hk⟩
   have hkill : ∀ i : Fin N, ∑ j, projC (usesC mat tr (consumers mat S) false K)
       (fun t => qd (cls (mmat mat tr (consumers mat S)) mtr) X G t) d i j * xin X G a j = 0 := by
     intro i
@@ -588,7 +588,7 @@ private lemma site_angle (y Γ A B : Fin N → ℝ) {d : ℕ} {ε R : ℝ} (hR :
 private lemma site_assemble (S : Finset (Fin K)) (mm : Fin K → ℝ) {d J : ℕ} {u ε D r : ℝ}
     (y Γ A B : Fin N → ℝ) (hd : 0 < d) (hm : ∀ k ∈ S, 0 ≤ mm k)
     (hJ : S.card ≤ J) (hJ1 : 1 ≤ J) (hr0 : 0 ≤ r) (hru : r ≤ u) (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + ∑ k ∈ S, mm k / d))) (hD : 0 ≤ D)
+    (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + ∑ k ∈ S, mm k / d))) (hD : 0 ≤ D)
     (hdec : ∀ i, Γ i = A i + B i) (hAB : ∑ i, A i * B i = 0) (hyA : ∑ i, y i * A i = 0)
     (hΓs : ∀ i : Fin N, d ≤ (i : ℕ) → Γ i = 0) (hAs : ∀ i : Fin N, d ≤ (i : ℕ) → A i = 0)
     (ha : |∑ i, A i ^ 2 - (d - r) * D| ≤ (4 * √(d * u) + 4 * u) * D)
@@ -663,12 +663,12 @@ theorem site_resampled (S : Finset (Fin K)) (m : Fin M → ℕ) {d : ℕ} (hdN :
       ∀ i : Fin N, d ≤ (i : ℕ) → xin X G t i = 0)
     (hpB : ∀ w ∈ consumers mat S, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = true →
       ∀ i : Fin N, m w ≤ (i : ℕ) → xin X G t i = 0)
-    {a : ℕ} (hy : ∀ G : Fin N → Fin K → ℝ, ∀ k ∈ S,
+    {a : ℕ} (hy : ∀ G : Fin N → Fin K → ℝ, S.Nonempty →
       ∃ f : Fin K, mat f ∈ consumers mat S ∧ tr f = false ∧ xin X G f = xin X G a)
     {u ε : ℝ} {J cS : ℕ} (hJ : S.card ≤ J) (hJ1 : 1 ≤ J)
     (hcS : (usesC mat tr (consumers mat S) false K).card ≤ cS) (hcSu : (cS : ℝ) ≤ u)
     (hε : 0 < ε) (hε1 : ε ≤ 1)
-    (hsite : u / d ≤ ε ^ 2 / (1024 * J ^ 2 * (1 + siteRho mat m d S)))
+    (hsite : u / d ≤ ε ^ 2 / (1024 * J * (1 + siteRho mat m d S)))
     (E : Fin N → Fin K → ℝ)
     (h1 : ∀ w ∈ consumers mat S, ¬ GramBad (4 * √(m w * u) + 4 * u) (projC (∅ : Finset (Fin 0)) 0 (m w))
       (fun i l => E i (enum (uses mat tr w false K) l)))
