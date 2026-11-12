@@ -31,14 +31,14 @@ NETSOR_GENERAL_MODES = Claim(
     statement=("TP3 `thm:NetsorTMeanConvergence`, `thm:NetsorTConvergenceInDistribution`, "
                "`thm:NetsorTMultiConvergenceInDistribution` for the program of `netsor_general_master_as` (φ_k "
                "pseudo-Lipschitz, limit Z). (1) Rows are exchangeable (permuting coordinates preserves their law). "
-               "For pseudo-Lipschitz ψ: (2) the average → E ψ(Z) in every L^r; (3) E ψ(row_β) → E ψ(Z) uniformly in "
-               "β; (4) under any coupling of the widths and any sub-σ-algebra B, E[average | B] → E ψ(Z) in L¹, and "
-               "a.s. for bounded ψ. (5) One row → Z in distribution (bounded continuous tests), uniformly in the "
-               "row. (6) r distinct rows: E ∏_i f_i(row_(β_i)) → ∏_i E f_i(Z) for bounded pseudo-Lipschitz f_i, "
-               "uniformly over injective β. Proof: the program is the one-class VarDim program (L^r from "
-               "`netsor_master_vardim_real_pl`; its equivariance gives (1)); conditional Jensen, dominated "
-               "convergence of tail suprema; Portmanteau; n^r − n(n−1)…(n−r+1) = o(n^r). Open: discontinuous ψ (G5); "
-               "(6) for all bounded continuous tests of the r rows."),
+               "For pseudo-Lipschitz ψ: (2) the average → E ψ(Z) in every L^r (the PL case of TP3's "
+               "`conj:NetsorTMeanConvergence`); (3) E ψ(row_β) → E ψ(Z) uniformly in β; (4) under any coupling of "
+               "the widths and any sub-σ-algebra B, E[average | B] → E ψ(Z) in L¹, and a.s. for bounded ψ. (5) For "
+               "every r, r distinct rows → r iid copies of Z in distribution (all bounded continuous tests of the "
+               "r×k matrix), uniformly over injective tuples; r = 1 is one row. Proof: the program is the one-class "
+               "VarDim program (L^r from `netsor_master_vardim_real_pl`; its equivariance gives (1)); conditional "
+               "Jensen, dominated convergence of tail suprema; exchangeable sampling (o(n^r) coincidences) on "
+               "products of bounded PL tests, tightness and a point-separating algebra. Open: discontinuous ψ (G5)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -59,13 +59,10 @@ NETSOR_GENERAL_MODES = Claim(
         Tendsto (fun n => ∫ ω, |condExp B P (fun ω => {_AVGW}) ω - {_LIM}| ∂P) atTop (𝓝 0) ∧
         ((∃ C, ∀ x, |ψ x| ≤ C) →
           ∀ᵐ ω ∂P, Tendsto (fun n => condExp B P (fun ω => {_AVGW}) ω) atTop (𝓝 ({_LIM}))))) ∧
-  (∀ (f : BoundedContinuousFunction (Fin K → ℝ) ℝ) (ε : ℝ), 0 < ε → ∀ᶠ n in atTop, ∀ β : Fin n,
-    |∫ Ws, f ({_ROW.format("β")}) {_LAW} - ∫ ξ, f ({_Z}) ∂(Programs.stdPi K)| < ε) ∧
-  (∀ (r : ℕ) (f : Fin r → (Fin K → ℝ) → ℝ),
-    (∀ i, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (f i) L p) → (∀ i, ∃ C, ∀ x, |f i x| ≤ C) →
-    ∀ (ε : ℝ), 0 < ε → ∀ᶠ n in atTop, ∀ β : Fin r → Fin n, Function.Injective β →
-      |∫ Ws, ∏ i, f i ({_ROW.format("(β i)")}) {_LAW}
-        - ∏ i, ∫ ξ, f i ({_Z}) ∂(Programs.stdPi K)| < ε)
+  (∀ (r : ℕ) (F : BoundedContinuousFunction (Fin r → Fin K → ℝ) ℝ) (ε : ℝ), 0 < ε →
+    ∀ᶠ n in atTop, ∀ β : Fin r → Fin n, Function.Injective β →
+      |∫ Ws, F (fun i => {_ROW.format("(β i)")}) {_LAW}
+        - ∫ ξ, F (fun i => {_Z.replace(" ξ", " (ξ i)")}) ∂(Measure.pi fun _ : Fin r => Programs.stdPi K)| < ε)
 """,
 )
 

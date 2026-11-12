@@ -3,7 +3,7 @@
    identified with `zG`'s by uniqueness of limits in probability), and the mean of one row converges, uniformly in the
    row (`row_mean`: rows are exchangeable, so E ψ(row_β) is the mean of the average). -/
 import TensorEngine.Proofs.ProgramsModes.Bridge
-import TensorEngine.Proofs.Programs
+import TensorEngine.Proofs.NormLimit.Scale
 import TensorEngine.Proofs.VardimPL.Master
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -44,28 +44,6 @@ theorem plProgram (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
     (single_le_sum (f := fun k => |σ k| * |L k|) (fun _ _ => by positivity) hk'))
     (single_le_sum (f := p) (fun _ _ => Nat.zero_le _) hk')
 
-/-- Limits in probability are unique. -/
-lemma cvp_unique {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {a b : ℝ} (ha : CvP μ X a) (hb : CvP μ X b) : a = b := by
-  by_contra h
-  have hε : 0 < |a - b| / 2 := by
-    have := abs_pos.2 (sub_ne_zero.2 h)
-    linarith
-  have hs := (ha _ hε).add (hb _ hε)
-  rw [add_zero] at hs
-  have h1 : ∀ n, (1 : ENNReal) ≤ μ n {ω | |a - b| / 2 ≤ |X n ω - a|} + μ n {ω | |a - b| / 2 ≤ |X n ω - b|} := by
-    intro n
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n ({ω | |a - b| / 2 ≤ |X n ω - a|} ∪ {ω | |a - b| / 2 ≤ |X n ω - b|}) := by
-        refine measure_mono fun ω _ => ?_
-        by_contra hω
-        simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hω
-        have := abs_sub_le a (X n ω) b
-        rw [abs_sub_comm a (X n ω)] at this
-        linarith [hω.1, hω.2]
-      _ ≤ _ := measure_union_le _ _
-  exact absurd (ge_of_tendsto' hs h1) (by norm_num)
-
 variable {mat tr σ φ K}
 
 /-- **L^r convergence** of the test average to E ψ(Z), with the convergence in probability. -/
@@ -90,8 +68,8 @@ theorem master_lr (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
     simp only [hav]
     exact (toIdx_measurePreserving mat tr σ φ n).measure_preimage_emb (toIdx_measurableEmbedding mat tr σ φ n)
       {Ws | ε ≤ |avgT mat tr σ φ K ψ n Ws - c|}
-  have hlim : c = limT mat tr σ φ K ψ := cvp_unique hcv' fun ε hε =>
-    netsor_general_master_theorem_identity_holds mat tr σ φ hφ K ψ Lψ pψ hψ ε hε
+  have hlim : c = limT mat tr σ φ K ψ := NormNet.cvp_unique hcv' fun ε hε =>
+    netsorGen_master_free mat tr σ φ hφ K ψ Lψ pψ hψ ε hε
   rw [hlim] at hcv' hr
   refine ⟨hcv', fun r hr1 => ⟨(hr r hr1).1.mono fun n h => ?_, (hr r hr1).2.congr fun n => ?_⟩⟩
   · simp only [hav] at h
@@ -109,22 +87,16 @@ lemma measurable_phi (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschi
 lemma pl_abs {ψ : (Fin K → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     Limits.PseudoLipschitz (fun u => |ψ u|) Lψ pψ := fun u v => (abs_abs_sub_abs_le _ _).trans (hψ u v)
 
-/-- Rows have equal means (exchangeability). -/
-lemma integral_row_eq (hφm : ∀ k, Measurable (φ k)) {f : (Fin K → ℝ) → ℝ} (hf : Measurable f) {n : ℕ}
-    (α β : Fin n) :
-    ∫ Ws, f (gvarsT mat tr σ φ n K Ws α) ∂matsLaw M n = ∫ Ws, f (gvarsT mat tr σ φ n K Ws β) ∂matsLaw M n := by
+/-- The law of the rows is invariant under coordinate permutations, as integrals. -/
+lemma integral_perm (hφm : ∀ k, Measurable (φ k)) {n : ℕ} {F : (Fin n → Fin K → ℝ) → ℝ} (hF : Measurable F)
+    (π : Equiv.Perm (Fin n)) :
+    ∫ Ws, F (fun i => gvarsT mat tr σ φ n K Ws (π i)) ∂matsLaw M n =
+      ∫ Ws, F (gvarsT mat tr σ φ n K Ws) ∂matsLaw M n := by
   have hm := measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) hφm (n := n) K
-  have hex := rows_exchangeable mat tr σ φ hφm (Equiv.swap α β) K
-  have hF : Measurable fun G : Fin n → Fin K → ℝ => f (G α) := hf.comp (measurable_pi_apply α)
-  have hp : Measurable (fun Ws i => gvarsT mat tr σ φ n K Ws (Equiv.swap α β i)) :=
+  have hp : Measurable (fun Ws i => gvarsT mat tr σ φ n K Ws (π i)) :=
     measurable_pi_iff.2 fun i => (measurable_pi_apply _).comp hm
-  calc ∫ Ws, f (gvarsT mat tr σ φ n K Ws α) ∂matsLaw M n
-      = ∫ G, f (G α) ∂(matsLaw M n).map (gvarsT mat tr σ φ n K) :=
-        (integral_map hm.aemeasurable hF.aestronglyMeasurable).symm
-    _ = ∫ G, f (G α) ∂(matsLaw M n).map (fun Ws i => gvarsT mat tr σ φ n K Ws (Equiv.swap α β i)) := by rw [hex]
-    _ = _ := by
-        rw [integral_map hp.aemeasurable hF.aestronglyMeasurable]
-        simp only [Equiv.swap_apply_left]
+  rw [← integral_map hp.aemeasurable hF.aestronglyMeasurable, rows_exchangeable mat tr σ φ hφm π K,
+    integral_map hm.aemeasurable hF.aestronglyMeasurable]
 
 /-- Eventually every row's test value is integrable. -/
 lemma integrable_row (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) {ψ : (Fin K → ℝ) → ℝ}
@@ -161,10 +133,14 @@ theorem row_mean (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (
   have hn0 : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos β).ne'
   have hav : Integrable (avgT mat tr σ φ K ψ n) (matsLaw M n) :=
     (integrable_finsetSum _ fun α _ => hint α).div_const _
+  have hrow : ∀ α, ∫ Ws, ψ (gvarsT mat tr σ φ n K Ws α) ∂matsLaw M n =
+      ∫ Ws, ψ (gvarsT mat tr σ φ n K Ws β) ∂matsLaw M n := fun α => by
+    simpa using integral_perm (mat := mat) (tr := tr) (σ := σ) hφm (F := fun G => ψ (G β))
+      (hψ.continuous.measurable.comp (measurable_pi_apply β)) (Equiv.swap α β)
   have hmean : ∫ Ws, avgT mat tr σ φ K ψ n Ws ∂matsLaw M n = ∫ Ws, ψ (gvarsT mat tr σ φ n K Ws β) ∂matsLaw M n := by
     simp only [avgT]
     rw [integral_div, integral_finsetSum _ fun α _ => hint α,
-      sum_congr rfl fun α _ => integral_row_eq hφm hψ.continuous.measurable α β, sum_const, card_univ,
+      sum_congr rfl fun α _ => hrow α, sum_const, card_univ,
       Fintype.card_fin, nsmul_eq_mul, mul_div_cancel_left₀ _ hn0]
   have hsub : ∫ Ws, (avgT mat tr σ φ K ψ n Ws - limT mat tr σ φ K ψ) ∂matsLaw M n =
       ∫ Ws, avgT mat tr σ φ K ψ n Ws ∂matsLaw M n - limT mat tr σ φ K ψ := by

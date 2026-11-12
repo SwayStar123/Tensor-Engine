@@ -25,7 +25,8 @@ variable {Ω : Type*} {B : MeasurableSpace Ω} [mΩ : MeasurableSpace Ω] {P : M
 
 lemma isProbabilityMeasure_coupling (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, P.map (W n) = matsLaw M n) :
     IsProbabilityMeasure P :=
-  ⟨by simpa [Measure.map_apply (hW 0) MeasurableSet.univ] using congrArg (fun μ => μ Set.univ) (hlaw 0)⟩
+  haveI : IsProbabilityMeasure (P.map (W 0)) := hlaw 0 ▸ inferInstance
+  Measure.isProbabilityMeasure_of_map (hW 0).aemeasurable
 
 lemma integral_coupling (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, P.map (W n) = matsLaw M n) {n : ℕ}
     {F : (Idx M n → ℝ) → ℝ} (hF : Measurable F) : ∫ ω, F (W n ω) ∂P = ∫ Ws, F Ws ∂matsLaw M n := by

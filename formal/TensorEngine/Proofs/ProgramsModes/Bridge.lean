@@ -110,18 +110,11 @@ theorem empiricalAverage_eq (n K : ℕ) (W : WIdx (uSpec mat tr σ φ) (wd n) �
       (∑ i, ψ (gvarsT mat tr σ φ n K (toIdx mat tr σ φ n W) i)) / n := by
   simp only [empiricalAverage, history_execute]
 
-/-- Coordinate permutations act on the rows. -/
-def permIdx {n : ℕ} (π : Equiv.Perm (Fin n)) (Ws : Idx M n → ℝ) : Idx M n → ℝ :=
-  fun x => Ws (x.1, π x.2.1, π x.2.2)
-
 /-- **Row equivariance**: permuting the coordinates of every matrix permutes the rows. -/
-theorem gvarsT_permIdx {n : ℕ} (π : Equiv.Perm (Fin n)) (Ws : Idx M n → ℝ) (K : ℕ) (i : Fin n) :
-    gvarsT mat tr σ φ n K (permIdx π Ws) i = gvarsT mat tr σ φ n K Ws (π i) := by
-  set e := idxEquiv mat tr σ φ n
-  set W : WIdx (uSpec mat tr σ φ) (wd n) → ℝ := fun x => Ws (e x)
-  have hW : toIdx mat tr σ φ n W = Ws := rfl
-  have hP : toIdx mat tr σ φ n (permuteWeights (uSpec mat tr σ φ) (fun _ => π) W) = permIdx π Ws := rfl
-  rw [← hP, ← history_execute, execute_permute, ← hW, ← history_execute]
+theorem gvarsT_permute {n : ℕ} (π : Equiv.Perm (Fin n)) (W : WIdx (uSpec mat tr σ φ) (wd n) → ℝ) (K : ℕ)
+    (i : Fin n) : gvarsT mat tr σ φ n K (toIdx mat tr σ φ n (permuteWeights (uSpec mat tr σ φ) (fun _ => π) W)) i =
+      gvarsT mat tr σ φ n K (toIdx mat tr σ φ n W) (π i) := by
+  rw [← history_execute, execute_permute, ← history_execute]
   funext t
   simp [history, permuteHistory, coordinateMap]
 
@@ -129,22 +122,16 @@ theorem gvarsT_permIdx {n : ℕ} (π : Equiv.Perm (Fin n)) (Ws : Idx M n → ℝ
 theorem rows_exchangeable (hφ : ∀ k, Measurable (φ k)) {n : ℕ} (π : Equiv.Perm (Fin n)) (K : ℕ) :
     (matsLaw M n).map (fun Ws i => gvarsT mat tr σ φ n K Ws (π i)) =
       (matsLaw M n).map (gvarsT mat tr σ φ n K) := by
-  have hp : MeasurePreserving (permIdx (M := M) π) (matsLaw M n) (matsLaw M n) := by
-    have he : (MeasurableEquiv.piCongrLeft (fun _ : Idx M n => ℝ)
-        ((Equiv.refl (Fin M)).prodCongr ((π.prodCongr π))).symm : (Idx M n → ℝ) → (Idx M n → ℝ)) =
-        permIdx π := by
-      funext Ws x
-      have h := MeasurableEquiv.piCongrLeft_apply_apply (β := fun _ : Idx M n => ℝ)
-        ((Equiv.refl (Fin M)).prodCongr ((π.prodCongr π))).symm Ws
-          (((Equiv.refl (Fin M)).prodCongr ((π.prodCongr π))) x)
-      rw [Equiv.symm_apply_apply] at h
-      exact h
-    simpa only [he, matsLaw] using measurePreserving_piCongrLeft (fun _ : Idx M n => gaussianReal 0 1)
-      ((Equiv.refl (Fin M)).prodCongr ((π.prodCongr π))).symm
   have hm := measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) hφ (n := n) K
-  have he : (fun Ws i => gvarsT mat tr σ φ n K Ws (π i)) = gvarsT mat tr σ φ n K ∘ permIdx π := by
-    funext Ws i
-    exact (gvarsT_permIdx mat tr σ φ π Ws K i).symm
-  rw [he, ← Measure.map_map hm hp.measurable, hp.map_eq]
+  have hπ : Measurable fun Ws i => gvarsT mat tr σ φ n K Ws (π i) :=
+    measurable_pi_iff.2 fun i => (measurable_pi_apply _).comp hm
+  have hT := toIdx_measurePreserving mat tr σ φ n
+  have hP := permuteWeights_measurePreserving (uSpec mat tr σ φ) (N := wd n) fun _ => π
+  have he : (fun Ws i => gvarsT mat tr σ φ n K Ws (π i)) ∘ toIdx mat tr σ φ n =
+      (gvarsT mat tr σ φ n K ∘ toIdx mat tr σ φ n) ∘ permuteWeights (uSpec mat tr σ φ) (fun _ => π) := by
+    funext W i
+    exact (gvarsT_permute mat tr σ φ π W K i).symm
+  rw [← hT.map_eq, Measure.map_map hπ hT.measurable, he, ← Measure.map_map (hm.comp hT.measurable) hP.measurable,
+    hP.map_eq, Measure.map_map hm hT.measurable]
 
 end TensorEngine.ProgramsModes
