@@ -418,11 +418,14 @@ def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected()
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 
-def test_sink_attention_has_no_first_step():
-    from tensor_engine.primitives.sink_softmax import conformance_graph
-    with pytest.raises(NotImplementedError, match=r"sink attention needs the joint per-key attention-mass moments"):
-        predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
-                2, 4)
+def test_sink_attention_has_first_step_constants():
+    """Measured in tests/test_first_step_softmaxes.py; here: every parameter, the sink included, gets a gain."""
+    from tensor_engine.primitives.sink_softmax import SINK_ROWS, conformance_graph
+    sc = predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
+                 2, 4)
+    assert {name for name, _ in sc.params} == {"W_in", "W_q", "W_k", "W_v", "W_out", "sink"}
+    assert all(math.isfinite(p.gain) and p.gain > 0 for p in sc.params.values())
+    assert SINK_ROWS in sc.rules_stated
 
 
 def _block_local(queries, keys, size):
@@ -1399,10 +1402,11 @@ def test_merged_gradients_preserve_and_validate_the_position_extent():
         _total([with_kernel, source])
 
 
-def test_sink_attention_rejects_missing_joint_attention_mass_law():
-    assert "joint per-key attention-mass moments" in PRIMITIVES["sink_softmax"].first_step_excluded
-    with pytest.raises(NotImplementedError, match=r"sink_softmax.*joint per-key attention-mass moments"):
-        PRIMITIVES["sink_softmax"].first_step(None, [], None, None)
+def test_softmax_exclusions_name_only_what_is_not_derived():
+    """A sink softmax has a rule (its refusals are per graph: tests/test_first_step_softmaxes.py); a feature softmax
+    refuses only its grouped (position-axis) variant."""
+    assert PRIMITIVES["sink_softmax"].first_step_excluded is None
+    assert "groups of a position axis" in PRIMITIVES["feature_softmax"].first_step_excluded
 
 
 def test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_moments():
