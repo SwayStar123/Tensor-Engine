@@ -1299,14 +1299,14 @@ class SpectralProbe:
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 def desideratum_outcomes(open_members, failed) -> str:
-    """"open: ...; failed: ...": members holding only through an unattained bound, and members the derived point
+    """"open: ...; failed: ...": members not shown to hold (`solve._decide_desiderata`), and members the derived point
     violates."""
     return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
                     (("open", open_members), ("failed", failed)) if members)
 
 
 def nondegenerate_reads(open_reads, failed) -> Stated:
-    """Enforced reads `regimes` leaves "unknown" (open) or finds vanishing (failed)."""
+    """Enforced reads not shown nondegenerate (open: `solve._decide_desiderata`) or found vanishing (failed)."""
     return Stated(
         "nondegenerate reads",
         f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
@@ -1315,7 +1315,7 @@ def nondegenerate_reads(open_reads, failed) -> Stated:
 
 
 def non_lazy_tensors(open_names, failed) -> Stated:
-    """Tensors non-lazy only through an unattained bound (open) or `Derivation.lazy` (failed)."""
+    """Tensors not shown non-lazy (open: `solve._decide_desiderata`) or `Derivation.lazy` (failed)."""
     return Stated(
         "non-lazy tensors",
         f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "

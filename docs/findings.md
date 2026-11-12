@@ -555,6 +555,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores](findings_log.md#2026-11-09--vanishing-z-dot-was-over-stated-spread-routing-is-decided-only-over-fixed-members-with-positive-unbiased-selected-scores)
 - [Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping](findings_log.md#2026-11-09--step-damping-and-sgds-lr-sizing-read-a-state-at-no-one-time-a-true-init-step-1-gradient-alone-does-not-fix-damping)
 - [A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned](findings_log.md#2026-11-09--a-built-gradient-stops-at-a-fixed-size-tensor-a-deepseek-use-whose-built-share-outgrows-the-cap-is-pinned)
