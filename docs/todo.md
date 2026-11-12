@@ -26,15 +26,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 64 positions, vocabulary 64, certified before any seed; a row passes only with its
-    decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. Open: `coord.LOOKS` is a placeholder until
-    the selector pilot runs (PROTOCOL "Selector pilot"); the 6-seed CPU noise pilot, the calibration simulations and
-    the Lean build of `Proofs/GateLevel/Looks.lean` have not run on the consolidated branch. → PROTOCOL change log
-    2026-11-11 (design, decay test, looks).
+    decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
+    Open, in order: (1) the branch's tests, calibrations and Lean build (`Looks.lean`) have not run since #170's final
+    head was merged in; (2) the selector pilot, then `coord.LOOKS` (pending: `--gate` refuses the model); (3) a decay
+    faster than n^-0.3 is outside the exclusion's null, so no level bounds passing it: its controls at δ = 0.6, 0.9
+    are tests, and a test of the whole family δ ≥ 0.3 is underived (a one-sided test along the certificate's
+    separating functional is the candidate; the family's image in the test's two coordinates need not be a wedge).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
-    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 55920-seed pilot (planned count 6758, ≈ 2.1 GPU-h with the gate; set by Engine keymask_1's decayed
-    mean ≈ 0.02 per seed inside K: resolving it with probability 0.95 is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
-    pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
+    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; every coord run of it,
+    the selector pilot included, is refused while its SP arm's evaluation is (`design.refusal`); the experts' and hc's
+    splits do not move with uses, so one reaching a gated row at or above width 128 refuses its design (1 × 32,
+    vocabulary 64; its derived arms' certificate not re-checked since task 125's merge); its module_conformance needs
+    more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
     reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
