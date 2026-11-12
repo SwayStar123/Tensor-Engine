@@ -1,2 +1,2091 @@
 
 ================ granularity 1 ================
+sampled-rule CertificateValidationErrors swallowed by the probe: ["[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[blocks.0.mlp.w2]: rendered -5/32, certified -1/8", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[blocks.0.mlp.w2]: rendered -5/32, certified -1/8", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -27/128, certified -13/64", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -27/128, certified -13/64", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[blocks.0.mlp.w2]: rendered -5/32, certified -1/8", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[blocks.0.mlp.w2]: rendered -5/32, certified -1/8", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -27/128, certified -13/64", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -27/128, certified -13/64", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -117/512, certified -29/128", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight]: rendered -117/512, certified -29/128", "[{'granularity': Fraction(9, 8), 'width': Fraction(1, 1)}] sampled rule mu[tok.weight], mu[blocks.0.attn_norm.weight], mu[blocks.0.mixer.wq.weight], mu[blocks.0.mixer.wk.weight], mu[blocks.0.mixer.wv.weight], mu[blocks.0.mixer.wo.weight], mu[blocks.0.mlp_norm.weight], mu[blocks.0.mlp.w2]: certified ray does not reproduce the full returned rule vector"]
+wall time (trace + derive_for): 1352.5 s
+unresolved: ['the built shares of the changes did not settle (Propagation(blocks.0.mlp.router.weight: granularity^(-87/512), blocks.0.mlp.w1: min(granularity^(-1/4) n^(85/512), granularity^(-63/256) n^(81/512), granularity^(-11/64) n^(17/512), granularity^(-39/256) n^(1/512), granularity^(-77/512)), blocks.0.mlp.w3: min(granularity^(-1/4) n^(85/512), granularity^(-63/256) n^(81/512), granularity^(-11/64) n^(17/512), granularity^(-39/256) n^(1/512), granularity^(-77/512)); default 1)): read as the whole change built (the operator-norm bound)']
+issues: ['the built shares of the changes did not settle (Propagation(blocks.0.mlp.router.weight: granularity^(-87/512), blocks.0.mlp.w1: min(granularity^(-1/4) n^(85/512), granularity^(-63/256) n^(81/512), granularity^(-11/64) n^(17/512), granularity^(-39/256) n^(1/512), granularity^(-77/512)), blocks.0.mlp.w3: min(granularity^(-1/4) n^(85/512), granularity^(-63/256) n^(81/512), granularity^(-11/64) n^(17/512), granularity^(-39/256) n^(1/512), granularity^(-77/512)); default 1)): read as the whole change built (the operator-norm bound)', "blocks.0.mlp.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.mlp.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-1 granularity^(-5/2) n^(3/2), L^-1 granularity^(1/2)), min(L^-1 granularity^(-1/2) n^(1/2), L^-1 granularity^(5/2) n^-1))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-3 granularity^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), n^-1)})): below the largest init its uses' fans keep stable, min(granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"]
+capped_shares: {}
+joint_optimality_unchecked: [Verdict(kind=<Checked.HELD: "crossed fan's init held">, owners=('blocks.0.mlp.router.weight',), reason="every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-1 granularity^(-5/2) n^(3/2), L^-1 granularity^(1/2)), min(L^-1 granularity^(-1/2) n^(1/2), L^-1 granularity^(5/2) n^-1))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-3 granularity^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), n^-1)})", rule=None)]
+
+--- (1) sites that raised ScaleTooComplex, per use (events before each use's marker) ---
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 20 groups / 203 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 37 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 37 monomials (more than 32); the operation's input had 21 groups / 114 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 37 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 37 monomials (more than 32); the operation's input had 25 groups / 131 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 37 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 37 monomials (more than 32); the operation's input had 21 groups / 114 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 37 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 37 monomials (more than 32); the operation's input had 25 groups / 131 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 34 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 34 monomials (more than 32); the operation's input had 18 groups / 264 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 23 groups / 156 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 23 groups / 156 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 18 groups / 264 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 23 groups / 80 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+      tensor_engine/solve.py:5245 _sweep
+      tensor_engine/solve.py:5240 round_
+      tensor_engine/solve.py:5355 _sweep_changes
+      tensor_engine/solve.py:5283 sweep
+      tensor_engine/solve.py:5541 _pass
+      tensor_engine/solve.py:6772 _propagate
+      tensor_engine/exponents.py:172 run
+      tensor_engine/exponents.py:519 mono_max
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 23 groups / 80 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+      tensor_engine/solve.py:5245 _sweep
+      tensor_engine/solve.py:5240 round_
+      tensor_engine/solve.py:5355 _sweep_changes
+      tensor_engine/solve.py:5283 sweep
+      tensor_engine/solve.py:5541 _pass
+      tensor_engine/solve.py:6772 _propagate
+      tensor_engine/exponents.py:172 run
+      tensor_engine/exponents.py:519 mono_max
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5203 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 19 groups / 140 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:234 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:103 _claim
+      tensor_engine/rulelang/semantics.py:95 _claim_combinations
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:245 _eval_Sub
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:244 terms
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 19 groups / 133 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:234 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:103 _claim
+      tensor_engine/rulelang/semantics.py:95 _claim_combinations
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:245 _eval_Sub
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:244 terms
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 19 groups / 140 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:234 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:103 _claim
+      tensor_engine/rulelang/semantics.py:95 _claim_combinations
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:245 _eval_Sub
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:244 terms
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 19 groups / 133 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:234 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:103 _claim
+      tensor_engine/rulelang/semantics.py:95 _claim_combinations
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:245 _eval_Sub
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:244 terms
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 34 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 34 monomials (more than 32); the operation's input had 18 groups / 264 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 34 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 34 monomials (more than 32); the operation's input had 18 groups / 264 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 9 groups / 116 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 38 groups / 416 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 14 groups / 225 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:268 _eval_Cat
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:232 terms
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:299 _eval_Claim
+      tensor_engine/rulelang/semantics.py:106 _claim
+      tensor_engine/rules.py:419 _present
+      tensor_engine/rules.py:426 _present_terms
+      tensor_engine/claims/core.py:347 exponent
+      tensor_engine/claims/core.py:461 _reading
+      tensor_engine/claims/core.py:426 _evaluate
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 35 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 35 monomials (more than 32); the operation's input had 12 groups / 43 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 38 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 38 monomials (more than 32); the operation's input had 18 groups / 198 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 19 groups / 240 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 12 groups / 37 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5167 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 12 groups / 37 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+use blocks.0.mlp.router.weight (param blocks.0.mlp.router.weight); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 39 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 39 monomials (more than 32); the operation's input had 19 groups / 240 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:410 _eval_Do
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:128 run
+      tensor_engine/rulelang/semantics.py:355 _eval_Require
+      tensor_engine/rule_memo.py:183 require_le
+      tensor_engine/rule_memo.py:168 _effect
+      tensor_engine/solve.py:4918 require_le
+      tensor_engine/exponents.py:453 __sub__
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w1 (param blocks.0.mlp.w1); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 12 groups / 37 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+
+use blocks.0.mlp.w3 (param blocks.0.mlp.w3); capped=None
+  RAISED at site (2) solve._sweep (budget None, seeded=False): a reduced scale of 33 monomials (more than 32)
+    traceback through the engine (outer -> inner):
+      tensor_engine/solve.py:3318 held
+      tensor_engine/solve.py:5205 _derived_propagation
+      tensor_engine/solve.py:5191 iterate
+      tensor_engine/solve.py:5144 evaluate
+      tensor_engine/solve.py:3315 implied
+      tensor_engine/rule_memo.py:271 once
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/solve.py:3315 <lambda>
+      tensor_engine/provenance.py:1413 derive_propagation
+      tensor_engine/provenance.py:1292 built_parts
+      tensor_engine/provenance.py:1320 _coarsened
+      tensor_engine/provenance.py:1286 built_sweep
+      tensor_engine/rule_memo.py:237 recorded
+      tensor_engine/provenance.py:1287 <lambda>
+    offending scale: a reduced scale of 33 monomials (more than 32); the operation's input had 12 groups / 37 monomials; formed in (outer -> inner, last = the sum/max/min/neg op):
+      tensor_engine/rules.py:545 delta
+      tensor_engine/primitives/base.py:558 delta
+      tensor_engine/rulelang/semantics.py:605 delta
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:312 _eval_If
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:338 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:335 _eval_Let
+      tensor_engine/rulelang/semantics.py:513 evaluate
+      tensor_engine/rulelang/semantics.py:237 _eval_Sum
+      tensor_engine/rulelang/semantics.py:224 _used
+      tensor_engine/rulelang/semantics.py:235 terms
+      tensor_engine/exponents.py:442 __add__
+
+use out.weight (param out.weight); capped=None
+
+--- (2) every unsettle message with 'residual stream gradients change by' (full, unelided) ---
+residual stream gradients change by {'blocks.stream': max(1, min(L^-1 granularity^(-5/2) n^(3/2), L^-1 granularity^(1/2)), min(L^-1 granularity^(-1/2) n^(1/2), L^-1 granularity^(5/2) n^-1))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-3 granularity^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), n^-1)} 
+
