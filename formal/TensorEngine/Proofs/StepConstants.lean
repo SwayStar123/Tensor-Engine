@@ -4,7 +4,7 @@
    The lemmas (`Proofs/StepConstants/`): `Gain` (the exact first-order gains and step sizes of SGD, sign and Muon for a
    rank-one gradient), `Expect` (Gaussian expectations of the gains, the function-space step of a sign update through the
    `AdamPositions` model with the roles of positions and logits exchanged, the norm mean), `Softmax` (the softmax backward
-   map's second moment), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance), `Wishart` (the second
+   map's second moment, and a sink row's), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance), `Wishart` (the second
    moments of a Gaussian map composed after a fixed Jacobian, through the fourth-moment identity of Gaussian coordinates). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StepConstants
@@ -55,6 +55,11 @@ theorem step_norm_mean_identity_holds : step_norm_mean_identity := by
 theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_moment_identity := by
   intro Ω _ _ T q s σ dP hL2 horth hmean hvar k
   exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hmean hvar k
+
+theorem sink_softmax_backward_second_moment_identity_holds : sink_softmax_backward_second_moment_identity := by
+  intro Ω _ _ n s b σ dP hL2 horth _hmean hvar
+  exact StepConstants.weighted_backward_moment (fun k => Real.exp (s k) / (∑ i, Real.exp (s i) + Real.exp b))
+    (Real.exp b / (∑ i, Real.exp (s i) + Real.exp b)) σ dP hL2 horth hvar
 
 theorem step_function_space_coherent_identity_holds : step_function_space_coherent_identity := by
   intro Ω _ _ K R n m A q J g Z hZ hind hw
