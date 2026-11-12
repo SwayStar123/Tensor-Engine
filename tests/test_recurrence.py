@@ -30,7 +30,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
+from tensor_engine.primitives.delta_rule import DeltaRule, conformance_graph, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1028,6 +1028,40 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
     assert d.assumptions.coherent_averages == ("o",) and d.issues == []
     assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
+
+
+def _ids_graph(own_values: bool) -> Graph:
+    """Linear attention (memory = seq) over embedded one-hot ids of a fixed vocabulary; values of the same ids or of
+    ids of their own."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d, heads, dk, dv = (g.dim(s) for s in ("vocab", "d", "heads", "dk", "dv"))
+
+    def embedded(name):
+        return g.norm(g.linear(g.input(name, vocab, encoding="one_hot"), d, f"E_{name}"), f"h_{name}")
+    h = embedded("x")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
+                     erase=False)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
+    """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
+    grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
+    scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
+    d = derive_for(_ids_graph(own_values), ADAM)
+    assert d.assumptions.coherent_averages == (() if own_values else ("o",))
+    assert d.forward["o"] - d.forward["W_v"] == Mono.of(seq=Fraction(1, 2) if own_values else 1)
+
+
+def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory():
+    """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
+    where its aligned and CLT readings agree in exponent."""
+    from tensor_engine.primitives.delta_rule import TRAINED_MEMORY
+    assert TRAINED_MEMORY in derive_for(_ids_graph(False), ADAM).stated
+    assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
 
 
 # ===== the short convolution ========================================================================================
