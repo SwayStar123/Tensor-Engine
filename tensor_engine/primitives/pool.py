@@ -302,8 +302,8 @@ class Pool(Primitive):
         out_kurt, value_kurt, logit_kurt = _slot_kurtoses(law, np.diag(within), values.kurt)
         sc.state(SCORE_ROWS)
         sc.state(POOLED_FIRST_STEP)
-        if _graph_inputs(op.inputs[0]) & _graph_inputs(op.inputs[1]):
-            sc.state(POOLED_SHARED_INPUT)
+        if rows is not None and _graph_inputs(op.inputs[0]) & _graph_inputs(op.inputs[1]):
+            sc.state(POOLED_SHARED_INPUT)       # one slot per output (r = 1): the logits' gradient is zero
 
         def to_values(w, a):            # dv_s = p_s g: the attend's transport of its query signals onto its keys
             return attend_value_covariance(law, w), attend_between_sequence_covariance(law, a)
@@ -499,6 +499,9 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     from .softmax import softmax_draws
     fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula
     moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
+    if law.constant.any():
+        raise ValueError("constant keys are not exchangeable with the Gaussian ones: the slots' variances cannot be "
+                         "sorted")
     rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
     for ((gaussian, constant, rms), row_variances), count in rows.items():
         p = softmax_draws(gaussian, rms, constant)
