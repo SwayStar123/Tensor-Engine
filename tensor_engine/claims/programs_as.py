@@ -23,10 +23,13 @@ AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
                                  "TensorEngine.Proofs.NetLaw.Transport",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.Programs.General.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.YangDefs")
-LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+                                 "TensorEngine.Proofs.ProgramsAS.YangDefs",
+                                 "TensorEngine.Proofs.Programs.Initial.Defs",
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _IDEAL = ("A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed "
@@ -221,6 +224,58 @@ NETSOR_GENERAL_MASTER_AS = Claim(
     ({_coupling("M")}
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
         (nhds ({_GEN_LIM})))
+""",
+)
+
+_BP_L = "Programs.limStage (Programs.cls mat tr) σ φ K"
+_BP_LIM = f"∫ ξ, ψ (Programs.mv ({_BP_L}) ξ) ∂(Programs.stdPi K)"
+
+NETSOR_BPLIKE_MASTER_AS = Claim(
+    name="netsor_bplike_master_as",
+    used_by=("the gradient-independence assumption behind the engine's backward rules at init, now for BP-like "
+             "programs (TP2's NETSOR⊤ master theorem) with pseudo-Lipschitz φ (not relu backprop, whose step φ′ is "
+             "not PL; not readouts or embeddings tied to forward weights): `netsor_general_master_as` with its Ż "
+             "terms shown to vanish; previously only the FwdThenBwd class (`netsor_transpose_master_theorem` (2))"),
+    statement=("TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k "
+               "pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs.BPLike` with readout "
+               "matrices rd, a sufficient G-var-level form of `defn:BPlike`: as an identity of φ_k on all of ℝ^k, "
+               "negating the odd G-vars (readouts, transposed uses) jointly negates each transposed use's input and "
+               "fixes each forward use's input; readout matrices only forward. Then "
+               "(1) every Ż coefficient c* of the limit is 0, by the sign symmetry of the readouts; (2) the limit "
+               "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
+               "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
+               "`eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to "
+               "E ψ(Z). Not covered: nonzero input means, polynomially bounded φ, ψ (G1, G5)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
+  ∀ (K : ℕ), Programs.BPLike mat tr φ rd K →
+    (∀ s t, Programs.pg (Programs.thetaStarG mat tr σ φ K K) 2 s t = 0) ∧
+    (∀ a b : Fin K, ∫ ξ, Programs.mv ({_BP_L}) ξ a * Programs.mv ({_BP_L}) ξ b ∂(Programs.stdPi K)
+      = if Programs.cls mat tr a = Programs.cls mat tr b then Programs.limGram σ φ ({_BP_L}) a b else 0) ∧
+    ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
+      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+        Programs.matsLaw M n {{Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n - {_BP_LIM}|}}
+          ≤ C / (n : ENNReal) ^ 2) ∧
+      ({_coupling("M")}
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
+          (nhds ({_BP_LIM})))
+""",
+)
+
+NETSOR_BPLIKE_WITNESS = Claim(
+    name="netsor_bplike_witness",
+    used_by="non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`",
+    statement=("A `Programs.BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, "
+               "v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its "
+               "transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, "
+               "`witRd`)."),
+    terms=(),
+    lean_identity="""
+Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧
+  ¬ Programs.FwdThenBwd Programs.witMat Programs.witTr 5 ∧
+  ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p
 """,
 )
 
@@ -670,12 +725,123 @@ BLOCK_MASTER_RATE = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_MOMENT_MASTER_RATE,
+_IV_ENC = ("(Programs.IV.encMat mat d) (Programs.IV.encTr tr d) (Programs.IV.encSig σ d) "
+           "(Programs.IV.encPhi μ (CFC.sqrt S) φ) (Programs.IV.encPsi μ (CFC.sqrt S) ψ) (d + K)")
+_IV_G = "Programs.IV.gvarsV mat tr σ φ ψ n {0}.1 K {0}.2"
+_IV_AVG = "(∑ j, f (Fin.append ({0}.1 j) ({1} j))) / n"
+_IV_MOM = "Programs.IV.momV ψ {0}.1 ({1}) b"
+_IV_LIM = "∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))"
+_IV_MLIM = "Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b"
+_IV_TEST = "∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →"
+
+
+def _iv(form: str, q: str) -> str:
+    return form.format(q, _IV_G.format(q))
+
+
+NETSOR_INITIAL_VECTORS = Claim(
+    name="netsor_initial_vectors",
+    used_by=("TP IV Setup 7.2's initial vectors (inputs, embeddings, biases with iid Gaussian rows of any mean and "
+             "covariance) in the master theorem: extends `netsor_moment_master_rate` to programs that read them"),
+    statement=("NETSOR⊤+ with d initial vectors (`Programs.IV.gvarsV`): rows v_j iid N(μ, S) (Mathlib's "
+               "`multivariateGaussian`; S positive semidefinite, otherwise Mathlib's junk value, the point mass at "
+               "μ) independent of the M matrices (`IV.ivLaw`); inputs σ_k φ_k(m; v_j, g_j), moments ψ_b(m; v_j, "
+               "g_j). (1) Exactly at every n: the encoding (d fresh matrices on the input 1, then v = μ + √S ξ "
+               "inside φ, ψ) has G-vars (ξ, g), and (μ + √S ξ, first M matrices) has law `ivLaw`. (2) The limit row "
+               "`IV.zV` (ξ ~ N(0, I)) has v = μ + √S ξ_(<d) and reads ξ_(<d) only through it (the Lean form of Z^v ⊥ Ẑ) "
+               "(TP IV Def 7.3). (3) φ, ψ jointly PL (`IV.JointPLV`), inputs moment-free or the ENCODING `RankStableI "
+               "I` (a hypothesis on the encoded program, not stated natively): PL test averages of (v_j, g_j) and "
+               "the moments have bad events in I; with I = `SummableRate`, a.s. under any coupling of law `ivLaw`. "
+               "Proof: `IV.gvarsT_enc`, `IV.map_encSplit` (orthonormal linear map), `IV.zV_congr`, "
+               "`netsor_moment_master_rate` for the encoding."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ),
+  (∀ n, (Programs.matsLaw (M + d) n).map
+      (fun Ws => (Programs.IV.vOf μ (CFC.sqrt S) Ws, Programs.IV.restr Ws)) = Programs.IV.ivLaw M n μ S) ∧
+  (∀ n (Ws : Programs.Idx (M + d) n → ℝ), Programs.GenX.gvarsT (Programs.IV.encMat mat d) (Programs.IV.encTr tr d)
+      (Programs.GenX.xM (Programs.IV.encSig σ d) (Programs.IV.encPhi μ (CFC.sqrt S) φ)
+        (Programs.IV.encPsi μ (CFC.sqrt S) ψ)) n (d + K) Ws
+    = fun j => Fin.append (Programs.IV.xiOf Ws j)
+        (Programs.IV.gvarsV mat tr σ φ ψ n (Programs.IV.vOf μ (CFC.sqrt S) Ws) K (Programs.IV.restr Ws) j)) ∧
+  (∀ (ξ : Fin (d + K) → ℝ) (i : Fin d), Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ (Fin.castAdd K i)
+    = μ i + ∑ l, CFC.sqrt S i l * ξ (Fin.castAdd K l)) ∧
+  (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) →
+    Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
+      = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l)) →
+    Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ = Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ') ∧
+  (Programs.IV.JointPLV φ → Programs.IV.JointPLV ψ →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+      (Programs.IV.MomentFreeV φ ∨ Rate.RankStableI I {_IV_ENC}) →
+      ({_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+        I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_iv(_IV_AVG, "q")} - {_IV_LIM}|}})) ∧
+      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+        I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_iv(_IV_MOM, "q")} - {_IV_MLIM}|}}))) ∧
+    ((Programs.IV.MomentFreeV φ ∨ Rate.RankStableI Rate.SummableRate {_IV_ENC}) →
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
+        (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
+      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ({_IV_TEST}
+        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_iv(_IV_AVG, "(q n ω)")}) Filter.atTop (nhds ({_IV_LIM}))) ∧
+      ∀ᵐ ω ∂P, ∀ b ≤ K,
+        Filter.Tendsto (fun n => {_iv(_IV_MOM, "(q n ω)")}) Filter.atTop (nhds ({_IV_MLIM}))))
+""",
+)
+
+_S_X = "(ProgramsAS.xS σ φ ψ c)"
+_S_P = "mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K"
+_S_AVG = "(∑ i, f (Programs.GenX.gvarsT mat tr " + _S_X + " n K {0} i)) / n"
+_S_MOM = "Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr " + _S_X + " n K {0}) b"
+_S_LIM = ("∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG " + _S_P + " K) ξ) "
+          "∂(Programs.stdPi K)")
+_S_MLIM = "Programs.GenX.momStar " + _S_P + " b"
+
+NETSOR_INITIAL_SCALARS = Claim(
+    name="netsor_initial_scalars",
+    used_by=("TP IV Setup 7.2's initial scalars in the rank-free master theorem: width-dependent coefficients c n "
+             "→ c₀ (products of n^-a factors with a nonzero limit, schedules); extends "
+             "`netsor_moment_master_stable_as`"),
+    statement=("NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n "
+               "(`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, "
+               "moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` "
+               "for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. "
+               "(0) Witness: c_i · g(u), g PL of degree q, is `StableLipAt q` at every point. (1) For every rate "
+               "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
+               "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
+               "scalar-free case). Not covered: random scalars, the rank-hypothesis (JointPL) route (it needs the "
+               "row-map parameters extended by the scalars), initial vectors on this route."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →
+  ∀ m0 : Fin (r + k) → ℝ, ProgramsAS.StableLipAt q (ProgramsAS.joinS (fun k c _ u => c i * g k u) k) m0) ∧
+∀ {{M r : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → Fin r → ℝ) (c₀ : Fin r → ℝ) (K : ℕ),
+  Filter.Tendsto c Filter.atTop (nhds c₀) →
+  (∀ k < K, ProgramsAS.StableLipAt 0 (ProgramsAS.joinS φ k)
+    (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar {_S_P} b)) →
+  (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
+    (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar {_S_P} b')) →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_AVG.format("Ws")} - {_S_LIM}|}})) ∧
+    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_MOM.format("Ws")} - {_S_MLIM}|}}))) ∧
+  ({_coupling("M")}
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_S_AVG.format("(W n ω)")}) Filter.atTop (nhds ({_S_LIM}))) ∧
+    ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_S_MOM.format("(W n ω)")}) Filter.atTop (nhds ({_S_MLIM})))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_BPLIKE_MASTER_AS,
+                             NETSOR_BPLIKE_WITNESS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_ASRANKSTAB_BRIDGE,
                              NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
                              NETSOR_MLP_TANH_LOGISTIC_AS, NETSOR_MLP_STEP_EXECUTED_FREE_AS,
-                             RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE)
+                             RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE, NETSOR_INITIAL_VECTORS,
+                             NETSOR_INITIAL_SCALARS)
 
 __all__ = claim_exports(globals())

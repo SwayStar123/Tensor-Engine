@@ -183,7 +183,6 @@ theorem rankStableI_summable_of_yang (hφ : JointPL φ) (hψ : JointPL ψ) {K : 
   (summable_iff_ae_product (μ := fun n => matsLaw M n) (fun n => measurableSet_empPivot mat tr σ hφ hψ n u)).1
     (by simpa using ae_eventually_pivot_zero mat tr σ hφ hY (huj.trans hjK) h0)
 
-
 /-! ### TP1/TP2's conditional form, under the product coupling -/
 
 variable (mat tr σ)

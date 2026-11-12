@@ -1755,7 +1755,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.resampleGen_joint", "Programs.resampleGen_law",
     "Programs.rowInv_succ", "Programs.resGen_eq_rowmap", "Programs.locPL_stG", "Programs.cvp_norm_parG",
     "Programs.gramG_stage", "Programs.thetaHatG_cvp", "Programs.netsorGen_master", "Programs.limit_unique",
-    "Programs.cholRec_classmap", "Programs.gvarsT_false", "Programs.zG_false",
+    "Programs.cholRec_classmap", "Programs.gvarsT_false",
     "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
     "Programs.Training.lln_param", "Programs.Training.outLimit_eq_map",

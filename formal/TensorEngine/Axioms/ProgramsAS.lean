@@ -9,6 +9,8 @@ namespace TensorEngine
 #print axioms as_rate_ideals_identity_holds
 #print axioms as_coupling_identity_holds
 #print axioms netsor_general_master_as_identity_holds
+#print axioms netsor_bplike_master_as_identity_holds
+#print axioms netsor_bplike_witness_identity_holds
 #print axioms netsor_moment_master_rate_identity_holds
 #print axioms netsor_moment_master_stable_as_identity_holds
 #print axioms netsor_rank_stability_rate_identity_holds
@@ -23,5 +25,7 @@ namespace TensorEngine
 #print axioms netsor_mlp_step_executed_free_as_identity_holds
 #print axioms rank_stability_witness_identity_holds
 #print axioms block_master_rate_identity_holds
+#print axioms netsor_initial_vectors_identity_holds
+#print axioms netsor_initial_scalars_identity_holds
 
 end TensorEngine
