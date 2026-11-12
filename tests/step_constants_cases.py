@@ -1079,12 +1079,18 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
 def test_two_softmax_reads_summed_directly_refuse():
     """Without the norms each projection's output is, given its read, Gaussian of variance |a_i|^2 / n, and both reads
     are one random average of the values (the softmax weights of one score tensor, Theta(1) at a fixed width): the
-    projections share their reads' norm, so their sum's first-step constant refuses. Executed at the operating point
-    (width 8, 4 positions), E[y0^2 y1^2] / (E[y0^2] E[y1^2]) exceeds 1 beyond its band."""
-    from tests.product_excess import product_excess
+    projections share their reads' norm, so their sum's first-step constant refuses (executed:
+    `test_two_softmax_reads_are_dependent_as_executed`)."""
     with pytest.raises(NotImplementedError, match=r"^summed: add reads W_out0 and W_out1 as independent at init, but "
                                                   r"both read 'W_k', 'W_q', 'W_v'"):
         predict(_two_softmax_reads(normalised=False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+
+
+@pytest.mark.slow
+def test_two_softmax_reads_are_dependent_as_executed():
+    """The refused sum's projections, executed at the operating point (width 8, 4 positions): E[y0^2 y1^2] /
+    (E[y0^2] E[y1^2]) exceeds 1 beyond its band."""
+    from tests.product_excess import product_excess
     excess, band = product_excess(_two_softmax_reads(normalised=False), "W_out0", "W_out1",
                                   Shape(ATTENTION_BASE, _ratios_of({"width": 1}), {}), seeds=256, positions=256, seq=4)
     assert excess - 1 > band, (excess, band)

@@ -1377,15 +1377,85 @@ def test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become():
     assert polyhedron.maximize({0: 1.0}).value == polyhedron.maximize({0: 1.0}, extra=[tautology]).value == 1
 
 
-def test_sampled_envelope_finds_a_piece_binding_between_every_read_point():
-    """V(w) = max(-w1, w1 - 3 w0, -5/4 w0): the last piece binds only for w1 / w0 in (5/4, 7/4), a wedge holding no
-    ray of the grid (1, 2, 4) and none of their 1/8 steps (8/7 and 16/9 the nearest), so the read pieces' envelope
-    max(-w1, w1 - 3 w0) fits every point read. Checked at its own kink ray (2, 3), where V = -5/2 and it is -3, the
-    sampler reads towards it and returns the three pieces."""
-    pieces = [(Fraction(0), Fraction(-1)), (Fraction(-3), Fraction(1)), (Fraction(-5, 4), Fraction(0))]
+# V(w) = max(-w1, w1 - 3 w0, c w0) over (w0, w1[, w2]): with c = -5/4 the last piece binds only for w1 / w0 in
+# (5/4, 7/4), a wedge holding no ray of the grid (1, 2, 4) and none of their 1/8 steps (8/7 and 16/9 the nearest), so
+# the read pieces' envelope max(-w1, w1 - 3 w0) fits every point read; its kink ray w1 / w0 = 3/2 is where V exceeds it.
+HIDDEN = (Fraction(0), Fraction(-1)), (Fraction(-3), Fraction(1)), (Fraction(-5, 4), Fraction(0))
+
+
+def _sampled(pieces, k=2, pick=max, unsolved=None):
+    """`solve._sampled_envelopes` of V = ``pick`` of ``pieces`` (slopes on the first axes, 0 on the others) over k axes,
+    ``unsolved`` a direction where solve has no point."""
+    pieces = [tuple(p) + (Fraction(0),) * (k - len(p)) for p in pieces]
 
     def value(w):
-        return max(sum(p * x for p, x in zip(piece, w)) for piece in pieces)
+        return pick(sum(p * x for p, x in zip(piece, w)) for piece in pieces)
+
+    def solve_at(w):
+        if unsolved is not None and solve._ray_of(w) == unsolved:
+            return None
+        return {"V": value(w)}
+    units = [tuple(Fraction(i == j) for i in range(k)) for j in range(k)]
+    return pieces, solve._sampled_envelopes(k, ["V"], solve_at,
+                                            lambda v, w: sum(value(u) * x for u, x in zip(units, w)))
+
+
+def test_sampled_envelope_finds_a_piece_binding_between_every_read_point():
+    """`HIDDEN`: checked at its envelope's kink ray (2, 3), where V = -5/2 and it is -3, the sampler reads towards it
+    and returns the three pieces (with `_cell_rays` empty it returns the two)."""
+    pieces, envs = _sampled(HIDDEN)
+    assert envs == {"V": ("max", set(pieces))}
+
+
+def test_sampled_envelope_reads_a_missed_vertex_in_a_face_from_the_interior():
+    """`HIDDEN` over three axes (constant in w2): the missed cell ray (2, 3, 0) lies in the face w2 = 0, where no slope
+    is read; the pieces are read at its interior midpoints (2, 3, 1) and found."""
+    pieces, envs = _sampled(HIDDEN, k=3)
+    assert envs == {"V": ("max", set(pieces))}
+
+
+def test_sampled_envelope_reads_a_concave_map_as_a_min():
+    pieces, envs = _sampled([tuple(-x for x in p) for p in HIDDEN], pick=min)
+    assert envs == {"V": ("min", set(pieces))}
+
+
+def test_a_piece_too_narrow_to_read_is_unidentified():
+    """The last piece binding only within 1/1000 of w1 / w0 = 3/2: every step from a ray near it leaves the wedge, so
+    no read finds it in `solve.PIECE_ROUNDS` rounds and V is unidentified, not returned wrong."""
+    _, envs = _sampled(HIDDEN[:2] + ((Fraction(-3, 2) + Fraction(1, 1000), Fraction(0)),))
+    assert envs == {"V": None}
+
+
+def test_no_solution_at_a_cell_ray_is_no_envelope():
+    _, envs = _sampled(HIDDEN[:2], unsolved=(2, 3))
+    assert envs is None
+
+
+def test_a_bump_inside_a_cell_rests_on_the_stated_premise():
+    """V = max(-w1, w1 - 3 w0, min(q, r)), the min a concave bump above the first piece only for w1 / w0 in
+    (1.16, 1.24), inside one cell: V is neither concave nor convex. No read point, step or cell ray falls in the bump,
+    so the two-piece envelope passes every check and is wrong there; it is returned on the premise the sampled rules
+    state (`SAMPLED_COUPLED_RULES`), which names it."""
+    from tensor_engine.assumptions import SAMPLED_COUPLED_RULES
+    a, b = HIDDEN[:2]
+    q, r = (Fraction(-116, 100), Fraction(0)), (Fraction(124, 100), Fraction(-2))
+    rays = ((1, 1), (2, 3), (Fraction(1), Fraction(12, 10)))
+
+    def value(w):
+        return max(sum(p * x for p, x in zip(a, w)), sum(p * x for p, x in zip(b, w)),
+                   min(sum(p * x for p, x in zip(q, w)), sum(p * x for p, x in zip(r, w))))
     envs = solve._sampled_envelopes(2, ["V"], lambda w: {"V": value(w)},
                                     lambda v, w: value((1, 0)) * w[0] + value((0, 1)) * w[1])
-    assert envs == {"V": ("max", set(pieces))}
+    assert envs == {"V": ("max", {a, b})}
+    assert [solve._envelope_at(envs["V"], w) == value(w) for w in rays] == [True, True, False]
+    assert "assumed concave or convex in the rates" in SAMPLED_COUPLED_RULES.statement
+
+
+def test_a_map_equal_to_the_product_on_every_ray_read_is_left_to_the_caller():
+    """V = max(0, min(w1 - 5/4 w0, 7/4 w0 - w1)): 0 on every grid ray, boundary ray and step, 1/4 at w1 / w0 = 3/2. It
+    matches the per-axis product (0) everywhere read, so no envelope is fitted; `_couplings` states it as a sampled rule
+    (the per-axis product on every ray read), on the same premise."""
+    def value(w):
+        return max(Fraction(0), min(w[1] - Fraction(5, 4) * w[0], Fraction(7, 4) * w[0] - w[1]))
+    assert solve._sampled_envelopes(2, ["V"], lambda w: {"V": value(w)}, lambda v, w: Fraction(0)) == {}
+    assert value((2, 3)) == Fraction(1, 2)

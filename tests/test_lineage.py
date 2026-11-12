@@ -1733,19 +1733,39 @@ def test_an_index_pins_its_axis_and_keeps_the_others():
     (("three", "d"), {0: (0, 1, 3)}, (0,)),          # one entry of a fixed axis
     (("three", "d"), {0: (0, 2, 3)}, None),          # two entries: no index
     (("wide", "three"), {0: (0, 1, 8)}, None),       # one entry at the base of a growing axis
+    (("free", "d"), {0: (0, 1, 3)}, None),           # one entry of a fixed axis without a base size
 ])
 def test_an_index_is_read_only_where_it_keeps_one_entry_of_a_fixed_axis(dims, select, indexed):
     from tensor_engine.graph import Graph
     from tensor_engine.primitives import of
     from tensor_engine.primitives.reshape import _kept
     g = Graph()
-    sizes = {"three": g.dim("three", base_size=3), "d": g.dim("d", width=1), "wide": g.dim("wide", base_size=8, width=1)}
+    sizes = {"three": g.dim("three", base_size=3), "d": g.dim("d", width=1), "wide": g.dim("wide", base_size=8, width=1),
+             "free": g.dim("free")}
     x = g.linear(g.input("tokens", g.dim("vocab")), tuple(sizes[d] for d in dims), "W")
     (axis, (lo, hi, n)), = select.items()
     kept_dims = tuple(sizes[d] for k, d in enumerate(dims) if k != axis)
     out = (g.dim("two", base_size=2),) + kept_dims if hi - lo == 2 else kept_dims
     op = g.slice(x, out, "s", select={axis: (Fraction(lo, n), Fraction(hi, n))}).producer
     assert of(op)._indexed(op, _kept(op)) == indexed
+
+
+@pytest.mark.parametrize("swapped, links", [(False, ((0, 2), (1, 1))), (True, ((0, 1), (1, 2)))],
+                         ids=["out_of_order", "unequal_dims"])
+def test_an_index_needs_the_other_axes_linked_in_place(monkeypatch, swapped, links):
+    """`Reshape._indexed`'s last clause, on links the executed index map does not give today (they keep each axis in
+    order, equal): the output's axes must be the input's other axes, in order, of equal dims, else nothing is read
+    per entry."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.reshape import Reshape, _kept
+    g = Graph()
+    three, a, b = g.dim("three", base_size=3), g.dim("a", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", g.dim("vocab")), (three, a, b), "W")
+    op = g.slice(x, (b, a) if swapped else (a, b), "s", select={0: (Fraction(0), Fraction(1, 3))}).producer
+    assert swapped or of(op)._indexed(op, _kept(op)) == (0,)
+    monkeypatch.setattr(Reshape, "axis_links", lambda self, op: [[("out", o), ("in", 0, i)] for o, i in links])
+    assert of(op)._indexed(op, _kept(op)) is None
 
 
 class _Indexed(nn.Module):
@@ -1777,20 +1797,20 @@ class _Indexed(nn.Module):
         return self.out(a if self.mode == "copied" else a * b)
 
 
-def _indexed_excess(mode):
-    """The executed module's `excess` of its two operands over 64 inits, 4096 tokens each."""
-    from tests.product_excess import excess
-
-    def pair(seed):
-        torch.manual_seed(seed)
-        with torch.no_grad():
-            return _Indexed(64, mode).operands(torch.randint(0, VOCAB, (64, 64)))
-    return excess(pair, 64)
-
-
 def _traced_indexed(mode):
     return trace(lambda width: _Indexed(width, mode), lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16),
                  {"x": "BT"})
+
+
+def _indexed_excess(mode) -> tuple[float, float, int]:
+    """The traced graph's operands' `product_excess`, executed by `GraphModel` at its derived init, width 64: (excess,
+    band, width)."""
+    from tests.product_excess import product_excess
+    traced = _traced_indexed(mode)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    shape = Shape(base, traced.ratios({"width": 8}), {})
+    excess, band = product_excess(traced.graph, "a", "b", shape, seeds=64)
+    return excess, band, shape.size(traced.graph, traced.graph.tensors["a"].dims[0].name)
 
 
 def test_rows_indexed_apart_are_read_independent():
@@ -1798,16 +1818,16 @@ def test_rows_indexed_apart_are_read_independent():
     reads no meeting. Executed, independent rows given the embedding row h share only its norm: exactly E[a^2 b^2] /
     (E[a^2] E[b^2]) = E|h|^4 / E[|h|^2]^2 = 1 + 2/n (N(0, 1) entries), which goes to 1 as n grows."""
     assert _found(_traced_indexed("apart")) == []
-    measured, band = _indexed_excess("apart")
-    assert abs(measured - (1 + 2 / 64)) < band, (measured, band)
+    measured, band, n = _indexed_excess("apart")
+    assert abs(measured - (1 + 2 / n)) < band, (measured, band, n)
 
 
 def test_one_row_indexed_twice_is_a_meeting():
     """Just outside: the same row indexed twice reads one entry at one coordinate: stated; executed E[a^4] / E[a^2]^2,
     near 3 (a sum of n terms), not the 1 + 2/n of independent rows."""
     assert _found(_traced_indexed("same")) == [_correlated("mul", "mul", "a", "b", "packed.weight")]
-    measured, band = _indexed_excess("same")
-    assert measured - (1 + 2 / 64) > band, (measured, band)
+    measured, band, n = _indexed_excess("same")
+    assert measured - (1 + 2 / n) > band, (measured, band, n)
 
 
 @pytest.mark.parametrize("mode, message", [
@@ -1815,8 +1835,9 @@ def test_one_row_indexed_twice_is_a_meeting():
     ("growing", r"^a: one entry of axis 0, whose extent scales with a scaling axis"),
 ])
 def test_an_index_after_a_feature_permutation_or_into_a_growing_axis_is_refused(mode, message):
-    """Just outside: the index lands on a permuted feature axis or on one whose extent grows; both are refused (the
-    same row indexed twice there is the meeting above)."""
+    """Just outside: the index lands on a permuted feature axis or on one whose extent grows; the frontend refuses
+    both before `Reshape._indexed` is reached (its own clauses: `test_an_index_needs_the_other_axes_linked_in_place`,
+    `test_an_index_is_read_only_where_it_keeps_one_entry_of_a_fixed_axis`)."""
     from tensor_engine.errors import FrontendError
     with pytest.raises(FrontendError, match=message):
         _traced_indexed(mode)
@@ -1824,7 +1845,8 @@ def test_an_index_after_a_feature_permutation_or_into_a_growing_axis_is_refused(
 
 def test_an_indexed_row_copied_and_summed_over_its_copies_is_coherent():
     """Just outside: rows 0 and 1, each copied n times along a new axis and multiplied, summed over the copies: every
-    term is the same, the sum exactly n q k (executed), read coherent, its exponent mul's times n."""
+    term is the same, the sum exactly n q k, read coherent, its exponent mul's times n. The last assert is the module's
+    identity on one draw (exact, no statistic)."""
     traced = _traced_indexed("copied")
     [summed] = [c for c in provenance.init_coherence(traced.graph) if c.op == "a"]
     assert summed.coherent

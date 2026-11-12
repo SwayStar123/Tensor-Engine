@@ -4906,6 +4906,9 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): "
                                                          f"{unsolved[0]}"))
             continue
+        unchecked += [Verdict(Checked.SAMPLED, _rule_owners(graph, v), f"{v}: the per-axis product on every ray read "
+                                                                         f"over ({', '.join(comp)})", v)
+                      for v in candidates if v not in envs]
         unidentified = [str(v) for v, env in envs.items() if env is None]
         if unidentified:          # the rest alone, with these at the product, is a rule vector no sample certifies
             discarded.append((frozenset(comp), hold))
@@ -4952,7 +4955,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             provenance = "; ".join(f"({', '.join(component)}): {ATLAS if atlas else ''}{checks}"
                                    for component, _, atlas, checks in found)
             sampled[str(v)] = Verdict(Checked.SAMPLED, _rule_owners(graph, v),
-                                      f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
+                                      f"{v}: composed rule in ({', '.join(comp)}), checked at its cell rays' certificates: "
                                       f"{envelope}; {provenance}", v)
     for along, hold, (ray, w, solution, found) in records:
         if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
@@ -5158,25 +5161,27 @@ def _record_gradient_samples(certificate, labels, sample) -> None:
 def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
     """Each candidate's map over a component of ``k`` axes, from ``solve`` (an integer ray -> the solution, None: no
     stable point) and ``product`` (variable, ray -> its per-axis product): the variables whose solution is the product
-    on every ray read are left out (exact); None where a ray has no solution. V is homogeneous of degree 1 (the LP's
-    bounds are linear in the rates), so pieces are linear: slopes are read where every axis grows (on a boundary ray a
-    one-sided difference can mix pieces from both sides of a kink) and kept where piece . w = V(w), and `_envelope`
-    takes V as their min (concave) or max (convex). A fitted envelope E of true pieces bounds V on one side everywhere;
-    on each of E's cells (polyhedral cones, E linear there) the concave / convex V is bounded on the other by its values
-    at the cell's extreme rays, so V = E wherever V = E at every cell ray (`_cell_rays`). Where it is not, pieces are read
-    at the midpoints towards the missed ray, for `PIECE_ROUNDS` rounds; a variable still missing one is None
-    (unidentified)."""
+    on every ray read are left out (the caller states them); None where a ray has no solution. Pieces are slopes read by
+    finite differences at interior rays (on a boundary ray a one-sided difference can mix pieces from both sides of a
+    kink), kept where piece . w = V(w) (V homogeneous of degree 1); `_envelope` fits their min or max, checked at its
+    cell rays (`_cell_rays`). Assumed, not derived (`SAMPLED_COUPLED_RULES`): V is concave or convex in the rates.
+    Then its read pieces bound it on one side and its cell rays' values on the other, so agreement at the cell rays
+    makes the envelope exact; V is a coordinate of the solution each ray selects (disjunctive stability / desiderata,
+    lexicographic components), which can break it. A miss (a cell ray off the envelope, or a sample no envelope fits)
+    reads pieces at the missed ray and at its midpoints to the cell rays sharing a cell with it (else the initial rays),
+    interior ones only, for `PIECE_ROUNDS` rounds; a variable still missing is None (unidentified)."""
     h, solved, pieces = PIECE_STEP, {}, {v: set() for v in candidates}
 
     def at(ray):
+        ray = tuple(map(Fraction, ray))
         if ray not in solved:
-            solved[ray] = solve(tuple(map(Fraction, ray)))
+            solved[ray] = solve(ray)
         return solved[ray]
 
     def read(ray) -> bool:
         base = at(ray)
-        steps = [(solve(tuple(Fraction(x) + h * (i == j) for i, x in enumerate(ray))),
-                  solve(tuple(Fraction(x) - h * (i == j) for i, x in enumerate(ray)))) for j in range(k)]
+        steps = [(at(tuple(x + h * (i == j) for i, x in enumerate(ray))),
+                  at(tuple(x - h * (i == j) for i, x in enumerate(ray)))) for j in range(k)]
         if base is None or None in itertools.chain(*steps):
             return False
         for v in candidates:
@@ -5191,8 +5196,9 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
                     pieces[v].add(tuple(slope))
         return True
 
+    initial = _rays(k, (1, 2, 4))
     boundary = [ray for ray in _rays(k, (0, 1, 2)) if 0 in ray]
-    sampled, pending = set(), _rays(k, (1, 2, 4))
+    sampled, pending, missed = set(), initial, {}
     for _ in range(PIECE_ROUNDS):
         for ray in pending:
             if ray not in sampled:
@@ -5204,18 +5210,36 @@ def _sampled_envelopes(k: int, candidates, solve, product) -> dict | None:
             return None
         envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in points.items()}) for v in candidates
                 if any(s[v] != product(v, ray) for ray, s in points.items())}
-        missed = {}
+        missed, towards = {}, {}
         for v, env in envs.items():
-            for ray in _cell_rays(env[1], k) if env is not None else ():
+            if env is None:                               # the samples no envelope of the pieces read reproduces
+                missed[v] = {ray for ray, s in points.items() for pick in (max, min)
+                             if pick((sum(p * x for p, x in zip(piece, ray)) for piece in pieces[v]),
+                                     default=None) != s[v]}
+                towards[v] = dict.fromkeys(missed[v], initial)
+                continue
+            cells = _cell_rays(env[1], k)
+            for ray in cells:
                 if at(ray) is None:
                     return None
-                if _envelope_at(env, ray) != solved[ray][v]:
+                if _envelope_at(env, ray) != solved[tuple(map(Fraction, ray))][v]:
                     missed.setdefault(v, set()).add(ray)
+            towards[v] = {r: _sharing_a_cell(env, r, cells) for r in missed.get(v, ())}
         if not missed:
             return envs
-        pending = sorted({_ray_of(tuple(a + b for a, b in zip(ray, other)))
-                          for rays in missed.values() for ray in rays for other in [*sampled, *boundary, ray]})
+        pending = sorted({ray for v, rays in missed.items() for r in rays
+                          for ray in (r, *(_ray_of(tuple(a + b for a, b in zip(r, t))) for t in towards[v][r]))
+                          if 0 not in ray})
     return {v: None if v in missed else env for v, env in envs.items()}
+
+
+def _sharing_a_cell(env: tuple[str, set], ray, cells) -> list:
+    """The cell rays (``cells``) other than ``ray`` on a cell with it: some binding piece attains the envelope at both."""
+    def attaining(r):
+        value = _envelope_at(env, r)
+        return {piece for piece in env[1] if sum(p * x for p, x in zip(piece, r)) == value}
+    here = attaining(ray)
+    return [r for r in cells if r != ray and attaining(r) & here]
 
 
 def _envelope_at(env: tuple[str, set], ray) -> Fraction:

@@ -169,7 +169,7 @@ class Contract(Primitive):
             return provenance.par_mul(xs[0], xs[1])
         coherent, reason, partial, unproved = provenance.summed_verdict(
             "operands", a, b, tuple(range(len(op.output.dims), len(a.dims))), xs[0], xs[1], sweep.out)
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
                                                              reason, a is b, lineage=True, copied=partial,
                                                              unproved=unproved))
         return {}                           # an LLN limit is deterministic

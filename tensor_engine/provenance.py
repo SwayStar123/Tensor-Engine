@@ -561,14 +561,14 @@ def unwitnessed(operands, positions, pa: Mapping, pb: Mapping, out: InitProvenan
     fixes T_y, which reads none of them. Along the dims listed that is not proved (a factor read alike along them can
     carry a mean: a_j relu(b_k))."""
     (la, lb) = (out.lineage[t.name] for t in operands)
-    reads = {}                              # witness -> the pieces of it the terms read
+    reads = {}                              # witness key -> the pieces of its source the terms read
     for key in odd_sources(pa, pb):
         name = key.removeprefix(APART).removesuffix(OWN)
         if not key.startswith(APART):
-            reads[name] = lineage.merged([{name: l[name]} for l in (la, lb) if name in l])
+            reads[key] = lineage.merged([{name: l[name]} for l in (la, lb) if name in l])
         elif not any(lineage.meet(p, q) for p in lineage.spread({name: la[name]}, ())[name]
                      for q in lineage.spread({name: lb[name]}, ())[name]):
-            reads[name] = {name: lb[name]}  # b's entries of a source a reads elsewhere, none of them
+            reads[key] = {name: lb[name]}   # b's entries of a source a reads elsewhere, none of them
 
     def witnessed(position):
         return any(read and not lineage.repeated_along(read, position, None, norms=True) for read in reads.values())

@@ -367,8 +367,7 @@ class Linear(Primitive):
         if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
             return None
         moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
-        steady = (ins[0] is not None and not moment
-                  and input_norm_constant(op, out))
+        steady = ins[0] is not None and not moment and input_norm_constant(op, out)
         return "gaussian" if _selects(op) or steady else None
 
     def coherence_sign(self, op, own):

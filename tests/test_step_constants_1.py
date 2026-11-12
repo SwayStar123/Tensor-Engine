@@ -32,6 +32,7 @@ from tests.step_constants_cases import (
     test_each_depth_instance_carries_its_own_score_classes,
     test_scores_read_by_two_softmaxes_merge_without_row_moments,
     test_two_softmax_reads_summed_directly_refuse,
+    test_two_softmax_reads_are_dependent_as_executed,
     test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel,
     test_signal_kernel_mutants_fail_the_executed_comparison,
     test_signal_kernels_hold_across_lengths_masks_and_head_widths,

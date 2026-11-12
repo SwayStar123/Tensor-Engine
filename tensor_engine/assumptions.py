@@ -405,9 +405,11 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 # the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)
 SAMPLED_COUPLED_RULES = Stated(
     "coupled rules sampled",
-    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
-    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
-    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+    ". Each rule is the min or max of linear pieces read by finite differences on sampled rays where no certified "
+    "atlas covers its axes (or the per-axis product where every ray read gives it), or summed from its axis groups' "
+    "rules (certified atlases among them), and checked at its cells' extreme rays' certificates. The joint solution is "
+    "assumed concave or convex in the rates, which disjunctive stability / desiderata and lexicographic components can "
+    "break; under that assumption, agreement at the cell rays makes the rule exact on the cone")
 # decided, never stated (`Derivation.decided`): a held crossed-fan init, a `NotMaximal` (`solve._crossed_init_held`)
 CROSSED_FAN_INITS = Stated(
     "crossed-fan inits held",

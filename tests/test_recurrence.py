@@ -1426,15 +1426,16 @@ def _gated_scores(gated: bool) -> Graph:
 
 
 # Allowance on the gated sum's executed slope (`validate.off`), stated: the power threshold and a mean of logs' Jensen
-# shift; the finite-size departure from slope 1 is the closed form's, not allowed for.
+# shift. Not `test_provenance.EXECUTED_SIZES`, which also admits a finite-size departure: here that is the closed
+# form's, the check's engine slope.
 GATED_SUM_SIZES = 0.03
 
 
 def test_scores_of_gated_operands_are_no_proved_clt_sum():
     """q . k = a_e c_e sum_n relu(b) relu(d): odd in a and c, but they are read alike along n and the gates have a mean,
     so the sum is coherent (Theta(n), not n^1/2). No source odd in the terms is read at distinct entries along n
-    (`provenance.summed_verdict`), so derive refuses; read coherent, the output keeps its scale (exponent 0, the CLT
-    reading's n^-1/2 off (executed: `test_gated_scores_execute_as_a_coherent_sum`). The control's q, k read their
+    (`provenance.summed_verdict`), so derive refuses; read coherent, the output keeps its scale (exponent 0; the CLT
+    reading's n^-1/2 is off; executed: `test_gated_scores_execute_as_a_coherent_sum`). The control's q, k read their
     lookups' entries at distinct coordinates: a CLT sum."""
     g = _gated_scores(gated=True)
     [record] = [c for c in init_coherence(g) if c.op == "out"]
