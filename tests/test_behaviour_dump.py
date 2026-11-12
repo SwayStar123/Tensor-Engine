@@ -36,7 +36,7 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise():
     from tests.derivation_grid import derivation_cases
 
     label = "deep_normalized_alpha_half / sgd / default"
-    _, make, optimizer, assumptions = next(case for case in derivation_cases() if case[0] == label)
+    _, make, optimizer, assumptions, _ = next(case for case in derivation_cases() if case[0] == label)
     derived = derive_for(make(), optimizer, assumptions)
     assert derived.exchange_certificates
     assert derived.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
