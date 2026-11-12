@@ -26,3 +26,8 @@ formal/.lake/
 *.prof
 /prof
 /build/
+
+# codex
+error.log
+
+.env

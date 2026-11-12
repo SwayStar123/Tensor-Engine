@@ -272,7 +272,7 @@ class Mix(Primitive):
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
             repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
                                 for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
-                                                                dim.base_size)}) for t in op.inputs]
+                                                                dim.extent)}) for t in op.inputs]
             correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]
             coherent = not provenance.odd_product(pw, pv) or all(correlated)
             if all(correlated) and any(repeated):

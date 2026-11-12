@@ -68,6 +68,7 @@ import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
+import TensorEngine.Rules.Claims.LayerNormBackward
 import TensorEngine.Rules.Claims.LerpBackward
 import TensorEngine.Rules.Claims.LerpDelta
 import TensorEngine.Rules.Claims.LerpForward
@@ -274,7 +275,7 @@ def hyperResidualDeviationDelta : Expr :=
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) .nil)) [0] [1] false))))
+  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "writes" (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.letE "mixing" (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) (.seq (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.not (.absent (.change 0))))) (.require (.cat (.ref "writes") (.ref "mixing")) (.change 0)) .none) (.cat (.ref "writes") (.acting (.cons hyperResidualThrough (.cons (.ref "mixing") .nil)) [0] [1] false)))))))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
@@ -649,8 +650,8 @@ def sinkSoftmaxWeight : Expr :=
 /-- `norm` -/
 @[simp] def norm : RuleSet where
   forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
-  delta := (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none)))
-  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))]
+  delta := (.ite (.flag .zeroGain) .none (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none))))
+  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false)))]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `offset` -/

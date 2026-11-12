@@ -8,7 +8,7 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, summed_stated, weight_gradient, same_axes)
+                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -68,7 +68,7 @@ class Gain(Primitive):
         law = op.param.init_law
         if op.param.pretrained is not None or law == "rescaled":
             return None
-        if law == "normal":
+        if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 

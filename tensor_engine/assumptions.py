@@ -8,14 +8,15 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -158,11 +159,51 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far a stated assumption is discharged (`Stated.rung`)."""
+    """The evidence a stated assumption carries (`Stated.rung`); only IRREDUCIBLE leaves it unchecked by itself."""
     STATED = "stated"               # taken on trust
-    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
-    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+    REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use
+    CHECKABLE = "checkable"         # a `validate` check exists; only its confirming run on a model discharges it there
+    IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
+
+
+# `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
+CHECKS = {"norm_eps_dominance": ("norm eps dominance",)}
+
+_SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
+
+
+@dataclass(frozen=True)
+class Irreducible:
+    """The record that the user-input type ``owner`` (one of `INPUT_TYPES`) decided the assumption carrying it from
+    the supplied ``values`` ((field, value) of the fields its ``declares`` names). Built by `supplied` only."""
+    owner: type
+    values: tuple[tuple[str, object], ...]
+    token: object = field(default=None, init=False, compare=False, repr=False)     # `supplied`'s; `replace` drops it
+
+
+def _supplied(value, default) -> bool:
+    """A field value the user supplied: not None, not a bool (a switch, not a fact), not empty, not the default."""
+    return (value is not None and not isinstance(value, bool) and not (hasattr(value, "__len__") and not len(value))
+            and value != default)
+
+
+def _declared(owner: type, name: str) -> tuple[str, ...]:
+    """The fields of the user-input type ``owner`` that decide the assumption ``name``; ValueError if none."""
+    if owner not in INPUT_TYPES or not owner.declares.get(name):
+        raise ValueError(f"{name!r}: no user-input type in `INPUT_TYPES` declares it ({owner.__qualname__})")
+    return owner.declares[name]
+
+
+def supplied(source, stated: "Stated") -> "Stated":
+    """``stated`` at a use whose input ``source`` declares it: irreducible where every field deciding it is
+    supplied, unchanged otherwise; ValueError if ``source``'s type does not declare it."""
+    defaults = {f.name: f.default for f in fields(source)}
+    names = _declared(type(source), stated.name)
+    if all(_supplied(getattr(source, name), defaults[name]) for name in names):
+        mark = Irreducible(type(source), tuple((name, getattr(source, name)) for name in names))
+        object.__setattr__(mark, "token", _SUPPLIED)
+        return replace(stated, irreducible=mark)
+    return stated
 
 
 @dataclass(frozen=True)
@@ -181,10 +222,9 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
-    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent.
-    ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
-    `provenance.backward_regimes`); not part of its identity."""
+    Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
+    ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -193,18 +233,66 @@ class Stated:
     trained: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
-    proved: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
     check: str = ""
-    irreducible: str = ""
+    irreducible: Irreducible | None = None
 
     def __post_init__(self):
-        if self.irreducible and (self.proved or self.check):
-            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        if self.irreducible is not None:
+            if not isinstance(self.irreducible, Irreducible):
+                raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
+            if type(self.irreducible) is not Irreducible or self.irreducible.token is not _SUPPLIED:
+                raise ValueError(f"{self.name}: an `Irreducible` is built at the use, by `supplied`")
+            if tuple(name for name, _ in self.irreducible.values) != _declared(self.irreducible.owner, self.name):
+                raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
+        if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
+            raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
+
+    def _validate_evidence(self) -> None:
+        from .claims import CLAIMS
+        for name in self.references:
+            if name not in CLAIMS:
+                raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
+            if self.name not in CLAIMS[name].discharges:
+                raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
+        if self.check and self.name not in CHECKS.get(self.check, ()):
+            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
+                             "assumption")
+        if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
+            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
     @property
     def rung(self) -> Rung:
-        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+        self._validate_evidence()
+        return (Rung.REFERENCED if self.references else Rung.CHECKABLE if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
+
+    def refused_by(self, error: Exception) -> Stated:
+        """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the
+        scale cap, is no derived result)."""
+        return replace(self, statement=f"{self.statement} Read so because an evaluation was refused: "
+                                       f"{type(error).__name__}: {error}")
+
+
+class Decision(Choice):
+    """How the engine decided an obligation in place of stating it (`Decided`)."""
+    DERIVED = "derived"     # derived from the graph and descriptors
+    BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
+    FAILED = "failed"       # the decision failed: counted unchecked
+
+
+@dataclass(frozen=True)
+class Decided:
+    """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
+    derivation, bound or failure)."""
+    name: str
+    outcome: Decision
+    reason: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
+        if not self.name or not self.reason:
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
 @dataclass(frozen=True)
@@ -234,7 +322,16 @@ class NotDerived(ParamIssue):
 
 
 class NotMaximal(ParamIssue):
-    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
+    ``fix``: the design change that attains them."""
+
+    def __new__(cls, text: str, params: tuple[str, ...], fix: str):
+        self = super().__new__(cls, text, params)
+        self.fix = fix
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.params, self.fix
 
 
 @dataclass(frozen=True)
@@ -260,8 +357,8 @@ def attained_divisors(names) -> Stated:
 
 
 def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
-    a description of each read."""
+    """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
+    (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
                   "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
@@ -288,6 +385,59 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
+# decided, never stated (`Derivation.decided`): a held crossed-fan init, a `NotMaximal` (`solve._crossed_init_held`)
+CROSSED_FAN_INITS = Stated(
+    "crossed-fan inits held",
+    "a crossed fan's init held at the product of its per-axis rules is stable and below its joint stable bound: "
+    "decided as that `NotMaximal` gap, or refused (`NotDerived`) where it is not below it")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it, but HELD: a held crossed fan, decided as
+    `CROSSED_FAN_INITS` (`solve._crossed_init_held`)."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = SAMPLED_COUPLED_RULES.name
+    HELD = "crossed fan's init held"
+    KEPT = PER_AXIS_PRODUCT_KEPT.name
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters and factors whose
+    rules rest on it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it
+    returns, if one."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+    rule: Var | None = None
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
 
 
 READOUT_COHERENCE = "readout coherence"
@@ -372,21 +522,17 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Discharged at a use whose W is a random draw x does "
-    "not depend on (`measurable.independent_of_weight`): there the reading is exact. The trained "
-    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
+    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
+    "(`measurable.independent_of_weight`): there the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
-TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
-    "trained random backward independence",
-    "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
-    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
-    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
-    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
-    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
-    "per-use certificate.",
+UNDRAWN_INIT_READING = Stated(
+    "undrawn init read as a draw",
+    "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
+    "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
+    "inputs of nonzero mean.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -439,10 +585,26 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
+    "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
+    "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
+    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
+    "where the two readings rest on a premise (`provenance.gradient_premises`): if it fails, either can be the larger")
+
+# decided, never stated (`Derivation.decided`): the peak convention's other side (`solve.peak_sized_step`)
 TRAINING_GRADIENT_LR = Stated(
     "gradient-linear lr at the training gradient",
-    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
-    "maximal by the ratio of the init-scale to the training-scale gradient")
+    "a step linear in the gradient sized by a training-scale gradient above its init-scale one is below its derived "
+    "update at init by their ratio: decided as that `NotMaximal` gap")
+
+INIT_SIZED_STEP = Stated(
+    "step sized at the init gradient",
+    "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
+    "training-scale gradient of the same parameterization exceeds it on some ray (or does not settle, or the two "
+    "readings rest on a premise: `provenance.gradient_premises`), the same lr over-steps the derived update by their "
+    "ratio once training grows the gradient: the rules hold only before then")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
@@ -486,15 +648,11 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
     "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
     "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
-    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
-    "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); a multi-stream residual requires the "
+    "same, its transport being nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the "
+    "e^K bound by discrete Gronwall is not formalised); an update without the applied check states `grown response "
+    "unchecked`.",
     consequence=("forced_response_near_identity",),
-)
-
-ADAM_EPS_ABOVE_NOISE = Stated(
-    "adam_eps_above_noise",
-    "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
@@ -506,7 +664,10 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle.")
+    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
+    "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
+    "vanish in the state dtype.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -526,9 +687,9 @@ LOSS_INVARIANT_PARAMETER = Stated(
 
 GRADIENT_CUT_PARAMETER = Stated(
     "gradient-cut parameter",
-    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a tensor "
-    "the loss ignores (`onset.gradient_free`): its gradient is exactly zero, so it is not stepped (no lr, eps, decay "
-    "or beta clocks) and keeps its init, as a frozen one.")
+    "Every gradient path from the loss is cut or passes a use or tensor the loss is invariant to, some the latter "
+    "(`onset.gradient_free`): the gradient is zero only in exact arithmetic, so the parameter is not stepped (no lr, "
+    "eps, decay or beta clocks; no step reads the float residue) and keeps its init.")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
@@ -690,9 +851,20 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
-    "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
-    "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",
+    "differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under the separate "
+    "representable second moment premise), for the gradients training produces. Proved over every gradient "
+    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
+    "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
+    "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "
+    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
+    special_cases=("adam_clock_bound",),
+)
+
+REPRESENTABLE_SECOND_MOMENT = Stated(
+    "representable second moment",
+    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
+    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
+    "it after the clock transfer).",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(
@@ -716,9 +888,38 @@ ATTAINED_STEP_MAGNITUDE = Stated(
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
-    "A derived decay coefficient holds the weight's norm at the equilibrium of updates orthogonal to the weight "
-    "(claim `weight_decay_equilibrium`): <W_t, u_t> = 0 (or <W_0, u_j> = 0 with a stationary update Gram) and a "
-    "stationary step size. Training gradients depend on W, so this is assumed, not derived.",
+    "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "
+    "decay-weighted coherence K_a = (1 - a^2) R^2 / (eta U)^2, a = 1 - lr wd, is Theta(1) along every axis, "
+    "equivalently c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) "
+    "(`decay_coherence_certificate`). Proved for an unweighted one-pole linear step at fixed beta on an exactly "
+    "scale-invariant weight (`decay_tangent_momentum`). Not implied by unbiased gradient noise (a sign step's biased "
+    "mean, `decay_coherence_certificate` (d)), by W-independent i.i.d. gradients with a nonzero mean (K_a = 1/(1 - a) "
+    "for uniform {0, 2} under SGD), by scale invariance under Adam updates (a stationary-buffer orbit, "
+    "fixed eps > 0 included, `decay_adam_tangent_orbit`), or by low update rank or Gaussian init (P46's reconciled "
+    "counterexamples, unformalised): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at "
+    "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
+    "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
+    "average is.",
+    special_cases=("decay_tangent_momentum",),
+)
+
+# decided, never stated: `parameterization.parameterize` records it on a rule (`Rule.decided`) where the step is
+# `decay_tangent_momentum`'s
+DECAY_EQUILIBRIUM_TANGENT = Stated(
+    "decay equilibrium on a scale-invariant weight",
+    "`decay equilibrium` where the graph makes the loss exactly invariant under scaling this weight alone, in each "
+    "copy (an exact single-parameter gauge that moves no stream, `rescaling.scale_invariant`), and the optimizer "
+    "steps an unweighted linear filter with one pole, m_t = beta m_{t-1} + c g_t, beta one of its betas in [0, 1) "
+    "(not weight-relative): raw gradients are tangent, so with E|m_t|^2 -> U^2, E<W_t, m_t> -> "
+    "-beta eta U^2 / (1 - a beta) and K_a = (1 + a beta) / (1 - a beta) <= (1 + beta) / (1 - beta).",
+)
+
+DECAY_STEP_STATIONARITY = Stated(
+    "decay step stationarity",
+    "A derived decay's equilibrium reads a stationary update size: E|u_t|^2 -> U^2 at the step's derived scale, "
+    "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
+    "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
+    "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
@@ -778,10 +979,13 @@ BALANCED_EXPOSURE = Stated(
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; "
-    "nothing does for a learned key indexer. Selectors that specialise by sequence or domain, or pick the same keys "
-    "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
-    "lr / eps requirement), not modelled.",
+    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
+    "probability is assumed k / N; no shipped balancer establishes it (realised loads can differ by O(1) under a "
+    "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; exact "
+    "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
+    "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
+    "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.",
     consequence=("routed_effective_positions",))
 
 ROUTED_SELECTION = Stated(
@@ -795,7 +999,9 @@ ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated). It needs the M summands' sizes, "
+    "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
+    "concentrates on a few positions lowers the effective count below M at any member count N")
 
 UNSPLIT_ROUTED_UPDATE = Stated(
     "unsplit routed update",
@@ -811,9 +1017,20 @@ ROUTER_OWN_DESCENT = Stated(
     "comparable, sum c_e ~ k c) and <g^, v_e - u> a CLT sum over the D value coordinates (coefficient-gradient "
     "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
-    "router updates read the same exponents as a bound (`summed router update`) or not at all (`unsplit router "
-    "update`)",
+    "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
+    "at all (their coefficients not derived)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+
+# decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
+ROUTE_CROSSING = Stated(
+    "route crossing",
+    "a step within the margin reverses the cutoff pair with probability bounded below (p22 eq. 19): the flip term's "
+    "lower side, which no rule reads")
+
+EXPERT_CONTRAST = Stated(
+    "expert contrast",
+    "the post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (p22 eq. 13): the flip "
+    "term's lower side, which no rule reads")
 
 ROUTE_MARGIN = Stated(
     "route margin",
@@ -823,20 +1040,6 @@ ROUTE_MARGIN = Stated(
     "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
     "init only: after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
     "contrast can have no power modulus at all, p25); a part common to the members makes sigma over-read",
-    consequence=("route_flip",))
-
-ROUTE_CROSSING = Stated(
-    "route crossing",
-    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
-    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
-    consequence=("route_flip",))
-
-EXPERT_CONTRAST = Stated(
-    "expert contrast",
-    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
-    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
-    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
-    "feature with k >= 1); identical or aligned members jump less",
     consequence=("route_flip",))
 
 ROUTER_MAXIMALITY = Stated(
@@ -876,11 +1079,21 @@ SUMMED_ROUTER_UPDATE = Stated(
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "a router (a trained parameter the route's scores are computed from) whose update has no derived coherent / own "
-    "split (`rules.update_gains` splits only a sign update, and an aligned one is coherent by assumption: here flat, "
-    "independent or a fraction, e.g. Muon's polar update) is not the router's own descent, so the init reading of the "
-    "weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the router-only "
-    "change measures above it (findings 2026-10-31, open; todo P0.10.2)")
+    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
+    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so no reading of "
+    "the weights' change (claims.ROUTE_WEIGHTS_SPLIT at the init reading, the aligned sum otherwise) is derived or a "
+    "bound for it, at any gradient scale (Muon's router-only change measures above it, findings 2026-10-31, "
+    "2026-11-10, 2026-11-11). Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded "
+    "failed (`Derivation.decided`)")
+
+FIXED_COUNT_ROUTER_UPDATE = Stated(
+    "fixed-count router update",
+    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
+    "update) on a route selecting a fixed k of a fixed N members: the weights' change (the init reading, claims."
+    "ROUTE_WEIGHTS_SPLIT at top = 0, or the aligned sum) is the members' term, the coherent sum over the k members up to "
+    "the constant k, "
+    "an upper bound; attained only if the k members' terms do not cancel (along a growing N, at a fixed k, Muon's "
+    "routed change measures above it, so there the coefficients are not derived)")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
@@ -949,10 +1162,17 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
-    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
-    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
+    "stated where `solve._concat_built` does not decide those slices")
 
+
+# stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)
+CONTRACTED_CONCAT_AXIS = Stated(
+    "contracted concat axis",
+    "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
+    "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
+    "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
+    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
@@ -991,12 +1211,19 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
-# claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
+# Stated by every op dividing by sqrt(moment + eps), on every read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms); the eps
+# crossovers (`solve._eps_crossovers`) place where it stops along an axis (findings 2026-11-09).
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
-    "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+    "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
+    "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
+    "structurally.",
+    check="norm_eps_dominance")
+# Its remainder, stated beside it by the same ops (`Primitive.stated`; not in `assumes`, read by the init certificates)
+NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
+    "norm eps dominance beyond the sample",
+    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
+    "least epsilon: an input's change does not cancel its init part below it.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
@@ -1034,14 +1261,6 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
-DETERMINISTIC_LOSS_GRADIENT = Stated(
-    "deterministic loss gradient at init",
-    "a loss input of no growing dim is read as finitely many moments, deterministic in the width limit (the Tensor "
-    "Programs readout), so its gradient flips under no random source: what lets a norm's output gradient be odd "
-    "against its input (`attainment.InitStructure.gradient_odd_against_input`) and its backward lower bound be read "
-    "(`rms_norm_backward_lower_init`); an output fluctuating at Theta(1) makes the loss gradient a random function of "
-    "the readout, outside this reading")
-
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
@@ -1056,8 +1275,27 @@ LAYER_NORM_UNCORRELATED = Stated(
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
-    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
+    "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
+
+BOUNDED_RADIAL_SHARE = Stated(
+    "bounded radial share",
+    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
+    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
+    "its direction (a loss on it) breaks this: over-estimate, stable. At init, in the width limit of a finite "
+    "Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz nonlinearities, fixed length and fan "
+    "ratios) whose output feeds a fixed set of matrices w each used forward before transposed, the share is at most "
+    "1 - prod_w (1 + fan_out_w / fan_in_w)^-1 (sharp); a consumer's backward built from its own forward output (a loss "
+    "on W y) can make it Theta(1), not ~1/n (P39; Lean: the algebraic core)",
+    special_cases=("radial_share_bound",))
+
+BOUNDED_CENTRED_SHARE = Stated(
+    "bounded centred share",
+    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
+    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
+    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
@@ -1112,6 +1350,12 @@ UNIFORM_IDS = Stated(
     "bounds the safe size from above only for a K that is attained")
 
 
+INDEPENDENT_TOKENS = Stated(
+    "independent tokens and targets",
+    "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the "
+    "data, approximate for text, whose next token depends on its context (`DataLaw`)")
+
+
 @dataclass(frozen=True)
 class DataLaw:
     """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
@@ -1122,9 +1366,20 @@ class DataLaw:
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
     shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
-    law does not see, so the measured text law is a bound on how much the target law can matter."""
+    law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
+    targets' law is the tokens' (`from_counts` without target counts), not declared."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
+    targets_filled: bool = False
+    declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
+
+    def __post_init__(self):
+        for name in ("tokens", "targets"):
+            law = getattr(self, name)
+            if law is not None and not (type(law) is tuple and law
+                                        and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
+                                        and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
+                raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -1134,14 +1389,19 @@ class DataLaw:
             total = sum(counts)
             return tuple(c / total for c in counts)
         return cls(None if tokens is None else law(tokens),
-                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None)
+                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
+                   targets_filled=targets is None and tokens is not None)
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
-                                   f"{describe(self.targets)}"),)
+        targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
+        stated = Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}")
+        return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
+
+
+INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
 
 
 @dataclass(frozen=True)
@@ -1165,26 +1425,28 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def nondegenerate_reads(reads) -> Stated:
-    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
-    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+def desideratum_outcomes(open_members, failed) -> str:
+    """"open: ...; failed: ...": members not shown to hold (`solve._decide_desiderata`), and members the derived point
+    violates."""
+    return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
+                    (("open", open_members), ("failed", failed)) if members)
+
+
+def nondegenerate_reads(open_reads, failed) -> Stated:
+    """Enforced reads not shown nondegenerate (open: `solve._decide_desiderata`) or found vanishing (failed)."""
     return Stated(
         "nondegenerate reads",
-        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
-        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
-        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
-        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
-        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
+        "(`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), "
+        "so the op is not linearised in training; not derived here.")
 
 
-def non_lazy_tensors(names) -> Stated:
-    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
-    (`Derivation.unattained_non_lazy`)."""
+def non_lazy_tensors(open_names, failed) -> Stated:
+    """Tensors not shown non-lazy (open: `solve._decide_desiderata`) or `Derivation.lazy` (failed)."""
     return Stated(
         "non-lazy tensors",
-        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
-        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
-        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
+        f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
+        "as its init scale (the layer is not linear in its parameters); not derived here.")
 
 
 @dataclass(frozen=True)

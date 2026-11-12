@@ -1078,13 +1078,14 @@ class StepConstants:
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
-            return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
-                          f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
+            statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
+            return Stated("dense input law" if name not in self.overridden_inputs else "input law override", statement)
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
         betas = Stated("first-step betas",
-                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them")
+                       f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
+                       "step reads them")
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property
@@ -1290,9 +1291,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                           "(`Transform.first_step`)")
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
-            betas = group["betas"]
+            rendered = group["betas"]                       # the user's, by the group's clock rules
             in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
-            response, ratio = transform.first_step(in_context, betas), transform.action_ratio(in_context, betas)
+            response, ratio = transform.first_step(in_context, rendered), transform.action_ratio(in_context, rendered)
             out[key] = ParamStep(op.param.name, layer, law, response, group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  ratio, g.mixed, g.share, law.coherence, transform.spectral,
@@ -1415,6 +1416,8 @@ def _input_stat(t, sc) -> Stat:
     if not is_lookup_input(t):
         return Stat(rms, rho, positions=positions)
     if enc.from_ids and sc.token_probs is not None:
+        if len(sc.token_probs) != n:
+            raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, positions)

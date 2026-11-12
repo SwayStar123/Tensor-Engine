@@ -76,8 +76,8 @@ def engine(model: str, arm: str):
                    {"idx": "BT"}, axes=rep.trace_axes)
     opt = _optimizer(arm)
     d = derive_for(traced.graph, opt)
-    if d.issues:
-        raise RuntimeError(f"{model} / {arm}: derivation issues {d.issues}")
+    if d.unresolved:
+        raise RuntimeError(f"{model} / {arm}: derivation issues {d.unresolved}")
     gauge = PRESETS["hyperp"].gauge if arm == "hyperp" else PRESETS["mup"].gauge
     return traced, parameterize(d, opt, gauge), d
 

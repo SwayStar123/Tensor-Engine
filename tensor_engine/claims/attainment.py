@@ -7,10 +7,10 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..init_law import SIGN_SYMMETRIC_BASE
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -70,9 +70,9 @@ def attains_table() -> Table:
 
 
 def settled(factor: tuple, table: Table) -> bool:
-    """Whether the table classifies every alternative of a factor, none exact or lower: a reading with such a factor is
-    not attained whatever its other factors' keys."""
-    return all(key in table and table[key][0] not in ("exact", "lower") for key in factor)
+    """Whether the table classifies every alternative of a factor upper_only: a reading with such a factor is not
+    attained, even conditionally, whatever its other factors' keys."""
+    return all(key in table and table[key][0] == "upper_only" for key in factor)
 
 
 def missing(readings, table: Table) -> list:
@@ -148,10 +148,10 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
-    """A table entry for one op: a lower entry reads as upper_only where the op misses a structural side condition
-    (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
+    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
     required = STRUCTURAL.get(key, {})
-    if value[0] != "lower" or not required:
+    if value[0] not in ("lower", "conditional") or not required:
         return value
     met = holds()
     missing = [condition for condition in required if condition not in met]
@@ -167,9 +167,7 @@ class InitStructure:
     def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
         self.graph = graph
         self.zero, self.zeros = zero, zeros
-        self.provenance = provenance.init_provenance(graph)
-        self.parity = self.provenance.parity
-        self._gradients: dict[str, provenance.Parity] | None = None
+        self.parity = provenance.init_provenance(graph).parity
         users: dict[str, list[Op]] = {}
         for o in graph.ops:
             if o.param is not None:
@@ -180,7 +178,7 @@ class InitStructure:
             sources = frozenset(name for name, uses in users.items()
                                 if all(o in inside for o in uses) and name not in graph.depth_tied
                                 and self.fresh(uses[0].param)
-                                and not any(primitives.of(o).constant_param for o in uses))
+                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
@@ -190,7 +188,7 @@ class InitStructure:
         failing = True
         while failing:
             failing = {o for o in graph.ops if o in self._renormalising
-                       and not all(holds(o, self) for holds in self._conditions(o, "forward").values())}
+                       and not all(holds(o, self) for holds in self._conditions(o).values())}
             self._renormalising -= failing
 
     def fresh(self, param) -> bool:
@@ -206,7 +204,8 @@ class InitStructure:
     def flip_sources(self, op: Op) -> frozenset[str]:
         """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
         constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law and the block's parities are every layer's."""
+        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
+        their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
@@ -222,47 +221,9 @@ class InitStructure:
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 
-    def gradient_odd_against_input(self, op: Op) -> bool:
-        """Whether the loss gradient at op's output is odd under a random source's flip that leaves op's (nonzero)
-        input even: their moment over a growing dim is zero in the width limit (`provenance.odd_product`)."""
-        g = self._gradient_sweep().get(op.output.name)
-        x = op.inputs[0]
-        return (g is not None and self.nonzero(x) and provenance.odd_product(
-            provenance.summed_parity(g, self.provenance),
-            provenance.summed_parity(provenance.without_own(self.parity[x.name]), self.provenance)))
-
-    def _gradient_sweep(self) -> dict[str, provenance.Parity]:
-        """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
-        back from the loss (`Primitive.backward_parity`). A loss input of no growing dim is finitely many moments,
-        deterministic in the width limit (stated: `DETERMINISTIC_LOSS_GRADIENT`): an even gradient; one that grows has a
-        gradient generic in it. A stream's other layers apply Jacobians generic in it. A parameter is a flip source only
-        where its init law is sign symmetric (a traced base: `SIGN_SYMMETRIC_BASE`); otherwise its Jacobian is even."""
-        if self._gradients is not None:
-            return self._gradients
-        exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
-        grads = {t.name: provenance.par_generic(exact[t.name]) if provenance.grows(t.dims) else provenance.Parity()
-                 for t in self.graph.loss_inputs}
-        for op in reversed(self.graph.ops):
-            g, primitive, p = grads.get(op.output.name), primitives.of(op), op.param
-            if g is None:
-                continue
-            if primitive.stream_role is not None:
-                g = provenance.par_mul(g, provenance.par_generic(exact[op.output.name]))
-            cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
-                                             None if p is None else p.name in self.zero)
-            flips = p is not None and self.fresh(p) and (p.init_law in SIGN_SYMMETRIC_BASE if p.init_law is not None
-                                                          else not primitive.constant_param)
-            param = provenance.without_own(provenance.source(p.name)) if flips else provenance.Parity()
-            parts = primitive.backward_parity(op, g, [exact[t.name] for t in op.inputs], param)
-            for t, zero, part in zip(op.inputs, cut, parts):
-                if not zero:
-                    grads[t.name] = provenance.par_merge(grads[t.name], part) if t.name in grads else part
-        self._gradients = grads
-        return grads
-
-    def _conditions(self, op: Op, direction: str | None = None) -> dict:
-        return {name: holds for key, conditions in STRUCTURAL.items()
-                if key[0] == op.kind and direction in (None, key[1]) for name, holds in conditions.items()}
+    def _conditions(self, op: Op) -> dict:
+        return {name: holds for key, conditions in STRUCTURAL.items() if key[0] == op.kind
+                for name, holds in conditions.items()}
 
     def met(self, op: Op) -> frozenset[str]:
         """The structural side conditions of op's kind that op meets."""

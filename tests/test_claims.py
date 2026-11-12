@@ -49,6 +49,15 @@ def test_generated_lean_is_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
 
 
+def test_generated_layer_norm_backward_states_only_the_centred_share():
+    claim = claims.positivity.LAYER_NORM_BACKWARD_LOWER_INIT
+    assert "span{1, z}" in claim.statement
+    assert "`bounded centred share`" in claim.statement
+    assert "`bounded radial share`" not in claim.statement
+    generated = (FORMAL / "TensorEngine/Generated/Positivity.lean").read_text(encoding="utf-8")
+    assert claim.lean() in generated, "run `python -m tensor_engine.claims --write`"
+
+
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
 
@@ -226,7 +235,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
+    from tensor_engine.model_zoo.models import attention_block, completep_transformer, deep_transformer, hdit_graph
     from tensor_engine.primitives import PRIMITIVES, hyper_residual, of
 
     def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
@@ -249,7 +258,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
             (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
-            (_softplus_mlp(), ADAM)]                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
         with claims_used() as read:

@@ -5,8 +5,9 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance
+from .. import lineage, provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -20,7 +21,15 @@ from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulati
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
+    consequence=("equicorrelated_sum",))
+
+
+INIT_MEAN_READING = Stated(
+    "feature-reduction init mean",
+    "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
+    "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
     consequence=("equicorrelated_sum",))
 
 
@@ -47,8 +56,12 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
-    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    # `init_parity` reads a sum coherent (an upper bound) where its entries may share a source or a mean
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+
+    def stated(self, op, assumptions=None):
+        coherent = assumptions is None or rules.init_coherent(op, assumptions)
+        return super().stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
     def axis_links(self, op):
         x = op.inputs[0]
@@ -190,22 +203,30 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source
-        # makes them odd; a graph input's entries rest on the data law) or read one source entry at several coordinates
+        # Repeated sources establish dependence, not a nonzero conditional mean or pair covariance.
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
             random = read.keys() - sweep.out.inputs
-            repeated = sorted({k for dim in over if provenance.grows((dim,))
-                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+            axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
+            sharing = [frozenset(lineage.repeated_along(read, axis, x.dims[axis].extent))
+                       for axis in axes if provenance.grows((x.dims[axis],))]
+            # One coherence flag cannot represent a source shared over only some growing reduced axes.
+            if any(sources != sharing[0] for sources in sharing):
+                raise DerivationError(
+                    f"mixed_axis_coherence: {op.output.name} reduces axes with different source sharing; "
+                    "the joint init exponent requires per-axis covariance readings")
+            # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
+            # bound (`INIT_MEAN_READING`); independent odd entries are a CLT sum
+            repeated = sorted(set().union(*sharing))
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
                       f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
-                                                                 bool(repeated or even), reason, lineage=True,
-                                                                 operands=(0,)))
+            coherent = bool(repeated or even)
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
+                                                                 reason, lineage=True, operands=(0,)))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

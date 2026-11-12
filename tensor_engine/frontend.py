@@ -73,7 +73,7 @@ from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
-from .exponents import ONE, Mono
+from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
@@ -83,7 +83,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, unreached_stated
+from .parameterization import Rule, Status, product_kept_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -659,6 +659,8 @@ class Traced:
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
+    # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
+    executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
 
@@ -839,8 +841,9 @@ class Traced:
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
-        ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
-        assume (`init_law.stated`, `init_law.plan_stated`).
+        ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
+        and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `product_kept_stated`: the
+        parameters' premises; a factor's are `codegen.generate`'s).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
@@ -865,7 +868,7 @@ class Traced:
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules)
+        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + product_kept_stated(rules)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
@@ -944,7 +947,7 @@ class Traced:
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
-                          factors: Mapping[str, Mono] | None = None) -> list:
+                          factors: Mapping[str, Mono | Envelope] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
         model is built at).
 
@@ -985,7 +988,7 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
@@ -2545,6 +2548,26 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
 
+def stream_inputs(nodes, block_of: Callable) -> dict:
+    """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
+    the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
+    a call of a traced function whose primitive updates a stream, its stream being its first argument)."""
+    leaves, found = _leaf_functions(), {}
+    for n in nodes:
+        key = block_of(n)
+        if key is None or key in found:
+            continue
+        if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
+            outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
+            if len(outside) == 1:
+                found[key] = outside[0]
+        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
+            stream = n.args[0] if n.args else None
+            if isinstance(stream, fx.Node) and block_of(stream) != key:
+                found[key] = stream
+    return found
+
+
 def _own_tensors(module: nn.Module) -> frozenset[str]:
     """The names of the parameters and buffers registered on ``module`` itself."""
     return frozenset(name for name, _ in (*module.named_parameters(recurse=False), *module.named_buffers(recurse=False)))
@@ -3109,22 +3132,8 @@ class _Builder:
                      if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
 
     def find_stream_inputs(self, nodes) -> None:
-        """For each stack, the node whose value enters it as the residual stream: the operand of
-        the stack's first stream update that is computed outside the stack (a residual add, or a call of a
-        traced function whose primitive updates a stream, its stream being its first argument)."""
-        leaves = _leaf_functions()
-        for n in nodes:
-            prefix = self.stack_of(n)
-            if prefix is None or prefix in self.stream_input:
-                continue
-            if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-                outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
-                if len(outside) == 1:
-                    self.stream_input[prefix] = outside[0].name
-            elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
-                stream = n.args[0] if n.args else None
-                if isinstance(stream, fx.Node) and self.stack_of(stream) != prefix:
-                    self.stream_input[prefix] = stream.name
+        """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
+        self.stream_input = {prefix: n.name for prefix, n in stream_inputs(nodes, self.stack_of).items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
@@ -3147,6 +3156,7 @@ class _Builder:
         else:
             self.streams[prefix] = replace(x, tensor=self.g.stream(x.tensor, stack_stream(prefix), depth=depth))
         self.g.base_depths[self.streams[prefix].tensor.name] = 1     # the base build has one block per stack
+        self.record_layout(self.streams[prefix])
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3165,6 +3175,17 @@ class _Builder:
 
     def is_zero(self, name: str) -> bool:
         return self.traced.base_init.get(name) == ("const", 0.0)
+
+    def refuse_zero_gain(self, node: str, name: str, source: fx.Node | None = None) -> None:
+        """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: an entry of it
+        exactly zero at this use (``source``'s traced value, after any selection or map such as 1 + w; None: the
+        module's own parameter) in any traced build gates off what it multiplies (a concatenated branch, a group's
+        statistic) at step 1, which the rules would read as live. Refused until zero support is tracked per entry."""
+        values = ([params[name] for params in self.params] if source is None else
+                  [record[source.name] for record in self.records])
+        if not all(torch.all(value != 0) for value in values):
+            raise FrontendError(f"{node}: learned gain {name!r} has an entry exactly zero at init (not supported: its "
+                                "rule reads the gain at its init scale)")
 
     def record_param(self, name: str, p: torch.Tensor) -> None:
         if name in self.traced.base_init:
@@ -3259,6 +3280,7 @@ class _Builder:
             if isinstance(value, Value) and value.tensor is not None:
                 name = value.tensor.name
                 self.traced.tensor_nodes[name] = n1.name
+                self.record_layout(value)
                 self.observe(name)
         self.current_stack = None
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
@@ -4204,6 +4226,7 @@ class _Builder:
         name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
         if affine:
             self.record_param(name, mod.weight)
+            self.refuse_zero_gain(n.name, name)
         kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
         eps = mod.eps
         default_eps = eps is None
@@ -4290,6 +4313,7 @@ class _Builder:
         name = self.parameter_owner(weight.param, self.params[0][weight.param]) if weight is not None else n.name
         if weight is not None:
             self.record_param(name, self.params[0][name])
+            self.refuse_zero_gain(n.name, name, node_argument(n, "weight", 2) if n.op == "call_function" else None)
         y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=weight is not None, over=over,
                         gain_dims=channels if weight else None, kind="layer", eps=float(epses[0]),
                         param_name=name if weight is not None else None)
@@ -4821,6 +4845,7 @@ class _Builder:
             name = self.parameter_owner(weight.param, self.params[0][weight.param]) if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
+                self.refuse_zero_gain(n1.name, name, weight_node)
             eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
             eps_values = [node_argument(node, "eps", eps_index, eps_default)
                           for node in self.groups[n1.name]]
@@ -5766,6 +5791,12 @@ class _Builder:
             raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
 
+    def record_layout(self, x: Value) -> None:
+        """`Traced.executed_layouts` of ``x``'s tensor, where each torch axis is one executed axis."""
+        roles = [axis.role for axis in x.axes]
+        if list(x.part_roles()) == roles and sorted(x.physical_axes or x.storage_axes) == sorted(roles):
+            self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
+
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:
         """Where each of ``x``'s axes is executed, pairing equal roles in order (a layout keeps the axes of one role in
@@ -5945,6 +5976,8 @@ class _Builder:
                                             "axes of a recorded physical layout is not supported")
                     order = self.physical_token_order(n, x, positions=None)
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
+                self.refuse_zero_gain(n.name, c.param, next(node for node in n.args
+                                                            if isinstance(node, fx.Node) and self.val(node) is c))
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
                 if x.physical_axes is not None and len(dims) == 1:
                     output.producer.attrs["channel_axis"] = varied[0]      # executed in torch's axis order
