@@ -136,24 +136,23 @@ class Add(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import fixed_dims, structured, sum_rms, summed
-        from ..step_constants import StepRule, mix_uses, sum_kurtosis
+        from ..along import elementwise_size, sum_rms, summed
+        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_radial
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
-        def same():
-            return all(t.dims == op.output.dims for t in op.inputs)
-        if not any(structured(x.along) for x in xs):
-            along = summed([(x.along, x.rms) for x in xs], 1)
-        else:
-            along = summed([(x.along, x.rms) for x in xs], sc.ctx.numel(fixed_dims(op.output.dims))) if same() else None
-
-        # derived nonzero means add their cross term to the mean square
         parts = [(x.along, x.rms) for x in xs]
+        size = elementwise_size(op, [a for a, _ in parts], sc.ctx)
+        along = None if size is None else summed(parts, size)
+        # derived nonzero means add their cross term to the mean square
         means = [None if a is None else a.mean for a, _ in parts]
         rms = sum_rms(parts) if None not in means and any(means) else None
 
+        total = (sum(x.rms ** 2 for x in xs) if rms is None else rms ** 2)
+
         def backward(g):                                    # claims.ADD_BACKWARD
-            return (replace(g, radial=1.0, along=g.along if not structured(g.along) or same() else None),) * 2
+            kept = elementwise_size(op, (g.along,), sc.ctx) is not None
+            return tuple(replace(g, radial=summand_radial(g, x.rms ** 2, total), along=g.along if kept else None)
+                         for x in xs)
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):

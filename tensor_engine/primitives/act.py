@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
+
 from .. import claims, provenance, rulelang, rules
+from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
@@ -378,11 +382,6 @@ class Act(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        import numpy as np
-
-        from ..along import Along
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
         from ..step_constants import StepRule, mapped_signal, mapped_uses
@@ -400,16 +399,8 @@ class Act(Primitive):
         # entries along fixed axes, about the activation's mean
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         mean = act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        if correlation is _UNDERIVED:
-            along = None
-        elif correlation is None:
-            along = Along(mean)
-        else:
-            second = h(correlation)
-            np.fill_diagonal(second, 1.0)
-            along = Along(mean, second - mean ** 2)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=along)
+                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
@@ -419,9 +410,9 @@ _UNDERIVED = object()
 
 
 def _input_correlation(along):
-    """The correlation of an activation's zero-mean Gaussian input entries along its fixed axes (None: independent);
-    `_UNDERIVED` where it is not derived or the entries have a nonzero mean or unequal variances (no Mehler map)."""
-    import numpy as np
+    """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
+    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
+    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
     if along is None or along.mean:
         return _UNDERIVED
     if along.cov is None:
@@ -431,17 +422,30 @@ def _input_correlation(along):
     return along.cov
 
 
-def _derivative_along(hd, correlation, g):
-    """The along of fn'(x) g: the gradient's covariance times the backward factors' Mehler map of the input's
-    correlation (independent factors along independent inputs keep only their mean, hd(0))."""
-    import numpy as np
-
-    from ..along import INDEPENDENT, Along
-    if g is None or correlation is _UNDERIVED:
+def _forward_along(along, correlation, h, mean):
+    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input,
+    not derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    if along is None:
         return None
-    if g.cov is None and correlation is None:
+    if along.cov is None:
+        return Along() if along.mean else Along(mean)
+    if correlation is _UNDERIVED:
+        return None
+    second = h(correlation)
+    np.fill_diagonal(second, 1.0)
+    return Along(mean, second - mean ** 2)
+
+
+def _derivative_along(hd, correlation, g):
+    """The along of fn'(x) g: independent where g's entries are (the factors are independent of g), else g's
+    covariance times the factors' Mehler map of the input's correlation (independent inputs: their mean, hd(0))."""
+    if g is None:
+        return None
+    if g.cov is None:
         return INDEPENDENT
-    size = len(g.cov if correlation is None else correlation)
+    if correlation is _UNDERIVED:
+        return None
+    size = len(g.cov)
     factor = hd(np.eye(size) if correlation is None else correlation)
     np.fill_diagonal(factor, 1.0)
-    return Along(0.0, factor * (np.eye(size) if g.cov is None else g.cov))
+    return Along(0.0, factor * g.cov)

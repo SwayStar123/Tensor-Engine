@@ -143,8 +143,8 @@ class Offset(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import Along, fixed_dims, structured, sum_rms, summed
-        from ..step_constants import Stat, StepRule, mix_uses
+        from ..along import Along, elementwise_size, sum_rms, summed
+        from ..step_constants import Stat, StepRule, mix_uses, summand_radial
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -160,11 +160,14 @@ class Offset(Primitive):
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
         parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
-        along = summed(parts, sc.ctx.numel(fixed_dims(op.output.dims)) if structured(x.along) else 1)
+        along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
         # a derived mean of x adds its cross term 2 c E x to the mean square
         rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
-        return StepRule(lambda g: (replace(g, radial=1.0),), abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True,
-                        along=along, rms=rms)
+        total = ms + c * c if rms is None else rms ** 2
+
+        def backward(g):                    # x is one summand of the output, along which g's radial share is
+            return (replace(g, radial=summand_radial(g, ms, total)),)
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         import torch

@@ -6,14 +6,19 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
 Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's
-mean); a normalisation's input gradient carries its orthogonality (`Stat.radial`). Sinkhorn's moments and Jacobian
-are scrambled-Sobol expectations through the executed op over the logits' Gaussian law (init logit RMS ≈ 0.95 in
-`multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry). Block 0 is exact: the read gate (a
-normalised read of copies) and the Sinkhorn logits (a source-constant cotangent) get no gradient, measured
-0 to rounding. Measured / predicted gains (`multi_stream`, 64 seeds, SGD) are within 0.78–1.23 per group; the misses
-are the read gates of later blocks (0.78–0.83: their values' coefficients vary per use, read at the ratio of
-expectations) and `ln_f` (0.79). An unbounded (sigmoid) mixing of streams was ×2–8 off: a normalisation's
-orthogonality passes through mixings with varying column sums, which second moments do not carry; it is refused.
+mean); a normalisation's input gradient carries its orthogonality (`Stat.radial`), each summand of a sum its share of
+it. Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits'
+Gaussian law (init logit RMS ≈ 0.95 in `multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry).
+Block 0 is exact: the read gate (a normalised read of copies) and the Sinkhorn logits (a source-constant cotangent)
+get no gradient, measured 0 to rounding. Measured / predicted (24 seeds): `multi_stream(blocks=3)` Adam 0.80–1.25 per
+group; SGD 0.63–1.50 (`S_post2` 1.50, `W_pre2` 0.63, `S_pre2` 0.62, `S_post0` 0.64, `ln_f` 0.74); independent (not
+copied) streams SGD 0.62–1.41 (`W_post0` 1.41). The later read gates' misses are the ratio-of-expectations reading of
+a normalised read whose values' coefficients vary per use. `ln_f`'s miss is not mHC's: a norm gain feeding the
+readout, embed → norm(gain) → head, measures 0.73 ± 0.06 under SGD. An unbounded (sigmoid) mixing of streams was ×2–8
+off and is refused. Entrywise steps read only each entry's marginal, so correlation along fixed axes changes nothing
+for them; steps that are not entrywise refuse correlated or underived entries. That refuses Muon on heads repeated
+along a fixed axis, a deliberate tightening: the independent reading had measured W_o 1.03, W_v 0.83.
+
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 
 Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within

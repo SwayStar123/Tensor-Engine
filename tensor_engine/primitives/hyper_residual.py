@@ -392,7 +392,7 @@ class HyperResidual(Primitive):
         from dataclasses import replace
 
         from ..along import summed
-        from ..step_constants import StepRule, mix_uses, sum_kurtosis
+        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_radial
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
         stream, mixing, write, branch = xs
@@ -402,15 +402,16 @@ class HyperResidual(Primitive):
         sc.state(STREAM_MOMENTS)
         ctx = sc.ctx
         n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, mixing, stream, n, n, features, 1.0)
-        written, write_back = mixed_stream(sc, write, branch, 1, n, features, ctx.factor(op))
+        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
+        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
+        total = mixed.rms ** 2 + written.rms ** 2
+
         def backward(g):
-            # the two parts are not the tensor a normalisation reads: its orthogonality is not theirs (as `add`'s)
-            g = replace(g, radial=1.0)
-            d_mixing, d_stream = mix_back(g)
-            d_write, d_branch = write_back(g)
+            # each part is one summand of the output, along which g's radial share is (as `add`'s)
+            d_mixing, d_stream = mix_back(replace(g, radial=summand_radial(g, mixed.rms ** 2, total)))
+            d_write, d_branch = write_back(replace(g, radial=summand_radial(g, written.rms ** 2, total)))
             return d_stream, d_mixing, d_write, d_branch
         return StepRule(backward, rms=math.hypot(mixed.rms, written.rms), kurt=sum_kurtosis(mixed, written),
                         uses=mix_uses(sc, parts), structured=True,

@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 from .. import rulelang
-from ..along import ALONG_ENTRIES, fixed_dims
+from ..along import ALONG_ENTRIES, fixed_size
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -144,32 +144,38 @@ class Expand(Gather, Primitive):
         from ..step_constants import StepRule
         from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        x, size = xs[0].along, _fixed_size(op.inputs[0].dims, sc.ctx)
+        x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
-        # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's
-        if x is None or (entries is not None and np.array_equal(entries, np.arange(size))):
+        identity = entries is not None and np.array_equal(entries, np.arange(size)[:, None])
+        # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's, at
+        # one coordinate of the growing axes (one index of an input fixed axis copied into a growing one: averaged)
+        repeats = entries is None or any(len(np.unique(k)) < len(k) for k in entries.T)
+        if x is None or identity or (x.cov is None and not repeats):
             along = x
         elif entries is None or x.mean is None:
-            along = None if structured(x) or entries is None else Along()
+            along = None
         else:
-            along = Along(x.mean, x.second(size)[np.ix_(entries, entries)] - x.mean ** 2)
+            second = x.second(size)
+            along = Along(x.mean, np.mean([second[np.ix_(k, k)] for k in entries.T], axis=0) - x.mean ** 2)
 
         def backward(g):
             # the gradient of a feature sums over its copies' gradients: independent ones add in mean square (claim
             # BROADCAST_BACKWARD_SUM, the independent part), those along fixed axes as their covariance says
             if copies == 1:
                 return (g,)
-            if g.along is None and entries is not None and len(entries) > size:
+            if g.along is None and repeats:
                 raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
                                                 "is not derived (a rule that derives none read a correlated gradient)")
-            if g.along is None or g.along.cov is None or entries is None:
+            if g.along is None or g.along.cov is None:
                 return (replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0, radial=1.0,
                                 along=None if structured(g.along) else INDEPENDENT),)
-            gathered = np.zeros((len(entries), size))
-            gathered[np.arange(len(entries)), entries] = 1.0
-            summed = gathered.T @ g.along.second(len(entries)) @ gathered
+            summed = np.zeros((size, size))
+            for k in entries.T:                     # each index of the axes copied into growing ones: its own entries
+                gathered = np.zeros((len(entries), size))
+                gathered[np.arange(len(entries)), k] = 1.0
+                summed += gathered.T @ g.along.second(len(entries)) @ gathered
             per = float(np.mean(np.diag(summed)))
-            growing = copies * size / len(entries)          # the copies along growing axes, independent
+            growing = copies * size / entries.size          # the copies along growing axes, independent
             return (replace(g, rms=g.rms * math.sqrt(growing * per), abs_mean=None, kurt=3.0, radial=1.0,
                             along=Along(0.0, summed / per)),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along)
@@ -186,27 +192,25 @@ class Expand(Gather, Primitive):
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
 
 
-def _fixed_size(dims, ctx) -> int:
-    return ctx.numel(fixed_dims(dims))
-
-
 def _fixed_map(op, ctx) -> np.ndarray | None:
-    """The flattened input entry over its fixed axes that each flattened output entry over its fixed axes copies (None:
-    an input fixed axis copied into a growing output axis, or more entries than `along.ALONG_ENTRIES`)."""
+    """(output fixed entry, index of the input fixed axes copied into growing output axes) -> the flattened input entry
+    over its fixed axes (None: more entries than `along.ALONG_ENTRIES`)."""
     x, out, sources = op.inputs[0].dims, op.output.dims, op.attrs["sources"]
     out_fixed = [j for j, d in enumerate(out) if not d.size.powers]
-    if _fixed_size(out, ctx) > ALONG_ENTRIES:
+    dropped = [i for i, d in enumerate(x) if not d.size.powers and sources.index(i) not in out_fixed]
+    shape = [ctx.size(out[j]) for j in out_fixed] + [ctx.size(x[i]) for i in dropped]
+    if math.prod(shape) > ALONG_ENTRIES:
         return None
-    grid = np.indices([ctx.size(out[j]) for j in out_fixed], dtype=np.int64)
+    grid = np.indices(shape, dtype=np.int64)
     flat = np.zeros(grid.shape[1:], dtype=np.int64)
     for i, d in enumerate(x):
         if d.size.powers:
             continue
         j = sources.index(i)
-        if j not in out_fixed:
-            return None
-        flat = flat * ctx.size(d) + grid[out_fixed.index(j)] // (ctx.size(out[j]) // ctx.size(d))
-    return flat.reshape(-1)
+        index = (grid[len(out_fixed) + dropped.index(i)] if i in dropped
+                 else grid[out_fixed.index(j)] // (ctx.size(out[j]) // ctx.size(d)))
+        flat = flat * ctx.size(d) + index
+    return flat.reshape(math.prod(shape[:len(out_fixed)]), -1)
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

@@ -8,6 +8,7 @@ zero in both, below `ZERO` of the total measured gain.
 """
 import dataclasses
 import functools
+import importlib
 from fractions import Fraction
 
 import numpy as np
@@ -15,13 +16,13 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
-from tensor_engine.along import INDEPENDENT
-from tensor_engine.model_zoo.models import multi_stream
+from tensor_engine.along import INDEPENDENT, Along
+from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -30,24 +31,64 @@ from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
 BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 24, 5
-BUDGET = {"adam": 0.15, "sgd": 0.30}
-OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
+BUDGET = {"adam": 0.15, "sgd": 0.30, "muon": 0.15}
+OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
 ZERO = 1e-9
+step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
 
-def _graph(case):
-    return conformance_graph() if case == "hyper" else multi_stream(blocks=2)
+def _bias_before_norm():
+    """A read of copies, then a bias of nonzero init, then a norm: the read's gradient is not orthogonal to it."""
+    g = Graph()
+    vocab, d, n, x = _copies(g)
+    gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
+    read = g.bias(g.mix(gate, x, n, "read"), "rb", zero_init=False)
+    g.loss(g.linear(g.norm(read, "ln", gain=False), vocab, "head"))
+    return g
 
 
-def _depth(case):
-    return {"stream": 2} if case == "hyper" else {}
+def _heads_from_fixed_kv(heads_grow):
+    """Key-value heads (a fixed axis) repeated onto the query heads, an activation, an output map: grouped-query
+    attention's value path."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    heads = g.dim("heads", width=1) if heads_grow else g.dim("heads")
+    kv, head_dim = g.dim("kv"), g.dim("hd") if heads_grow else g.dim("hd", width=1)
+    v = g.expand(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (kv, head_dim), "W_v"), (heads, head_dim),
+                 "v_rep", new=())
+    o = g.linear(g.act(v, "relu", name="a"), d, "W_o")
+    g.loss(g.linear(g.norm(o, "lnf", gain=False), vocab, "head"))
+    return g
+
+
+def _offset_act():
+    """A shifted pre-activation: an activation's input with a derived nonzero mean."""
+    g = Graph()
+    i, h, o = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    z = g.offset(g.linear(g.input("x", i, encoding="dense"), h, "W1"), "sh", value=1.0)
+    g.loss(g.linear(g.act(z, "tanh", name="a"), o, "W2"))
+    return g
+
+
+GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
+CASES = {
+    "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
+    "hyper": (conformance_graph, BASE, {"stream": 2}),
+    "bias_before_norm": (lambda: _bias_before_norm(), BASE, {}),
+    "gqa_growing": (lambda: _heads_from_fixed_kv(True), {**GQA_BASE, "kv": 1}, {}),
+    "gqa_fixed": (lambda: _heads_from_fixed_kv(False), GQA_BASE, {}),
+    "offset_act": (_offset_act, {"in": 16, "hidden": 32, "out": 8}, {}),
+    "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
+                                        "head_dim": 8}, {}),
+}
 
 
 def _model(case, optimizer):
-    graph = _graph(case)
+    build, base, depth = CASES[case]
+    graph = build()
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     return GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                      Shape(BASE, _ratios_of({"width": 1}), _depth(case))), derivation
+                      Shape(base, _ratios_of({"width": 1}), depth)), derivation
 
 
 def _predict(case, name):
@@ -59,8 +100,9 @@ def _predict(case, name):
 def _measured(case, name):
     optimizer = OPTIMIZERS[name]
     model, derivation = _model(case, optimizer)
-    runs = [measure_first_step(model.graph, optimizer, BASE, {"width": 1}, batch=BATCH, seq=SEQ, seed=seed,
-                               derivation=derivation, base_depth=_depth(case))
+    _, base, depth = CASES[case]
+    runs = [measure_first_step(model.graph, optimizer, base, {"width": 1}, batch=BATCH, seq=SEQ, seed=seed,
+                               derivation=derivation, base_depth=depth)
             for seed in hashed_seeds(SEEDS, SEED_BLOCK)]
     return {key: np.array([run.gain[key] for run in runs]) for key in runs[0].gain}
 
@@ -257,8 +299,59 @@ def test_copies_through_a_concat_are_refused_under_a_step_that_is_not_entrywise(
         _step(g, MUON)
 
 
-def _step(graph, optimizer):
+def _step(graph, optimizer, base=BASE):
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                       Shape(BASE, _ratios_of({"width": 1}), {}))
+                       Shape(base, _ratios_of({"width": 1}), {}))
     return step_constants(model, optimizer, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+
+
+@pytest.mark.parametrize(("case", "name"), [("bias_before_norm", "sgd"), ("bias_before_norm", "adam"),
+                                            ("offset_act", "muon")])
+def test_rules_near_the_streams_match_the_executed_step(case, name):
+    """A bias of nonzero init passes a normalisation's orthogonality to its input as one summand's share (the read's
+    gate is not annihilated); a shifted activation input keeps independent entries, so Muon is not refused."""
+    assert _misses(case, name, _predict(case, name)) == []
+
+
+@pytest.mark.parametrize("case", ["gqa_growing", "offset_act", "parallel_block"])
+def test_graphs_without_correlated_streams_keep_their_muon_constants(monkeypatch, case):
+    """Without copies along a fixed axis the along changes nothing for Muon: the constants equal those with the law
+    guard switched off, and nothing is refused."""
+    predicted = {key: step.gain for key, step in _predict(case, "muon").params.items()}
+    monkeypatch.setattr(step_constants_module, "_law_entries", lambda op, law, entrywise: None)
+    assert predicted == {key: step.gain for key, step in _predict(case, "muon").params.items()}
+
+
+def test_heads_repeated_along_a_fixed_axis_refuse_a_step_that_is_not_entrywise():
+    """Copies along fixed heads are correlated entries, on which Muon's step is not read (a deliberate tightening: the
+    independent reading measured W_o 1.03, W_v 0.83)."""
+    with pytest.raises(UnsupportedFirstStepError, match="may be correlated along fixed axes.*not entrywise"):
+        _predict("gqa_fixed", "muon")
+
+
+def _shifted_logits():
+    """Sinkhorn logits with a mean every entry shares: a shifted linear regrouped into the matrix."""
+    g = Graph()
+    vocab, d, n, x = _copies(g)
+    flat = g.offset(g.linear(g.norm(x, "xh", gain=False), (g.dim("nn"),), "W_res"), "shift", value=3.0)
+    mixing = g.sinkhorn(g.reshape(flat, (n, n), "square"), n, n, "B")
+    g.loss(g.linear(g.norm(g.mix(mixing, x, n, "mixed"), "ln", gain=False), vocab, "head"))
+    return g
+
+
+def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
+    """The shared mean cancels in the row normalisation: the quadrature reads the fluctuation RMS (predicted against
+    executed B RMS, 8 seeds, budget 2%); a mean not derived is refused, not read as zero."""
+    graph, base = _shifted_logits(), {**BASE, "nn": 16}
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    measured = []
+    for seed in hashed_seeds(8, SEED_BLOCK):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1}), {}))
+        _, recorded = model.double()(torch.randint(0, BASE["vocab"], (BATCH, SEQ)), record=True)
+        measured.append(float(recorded["B"][0].pow(2).mean()))
+    assert _step(graph, ADAM, base).forward["B"][0].rms == pytest.approx(np.sqrt(np.mean(measured)), rel=0.02)
+    op = graph.tensors["B"].producer
+    with pytest.raises(UnsupportedFirstStepError, match="sinkhorn.*mean not derived"):
+        PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)

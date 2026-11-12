@@ -171,6 +171,13 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
 
 
+def summand_radial(g: Stat, part: float, total: float) -> float:
+    """The radial share of ``g`` along one summand of mean square ``part`` of its forward tensor (mean square
+    ``total``), the other summands independent of it: g's lost share along the sum, times the summand's squared cosine
+    with it."""
+    return 1.0 - (1.0 - g.radial) * (part / total if total > 0 else 0.0)
+
+
 def gaussian(ms: float) -> Stat:
     """The statistics of a Gaussian tensor of mean square ``ms`` (a sum over many independent terms)."""
     return Stat(math.sqrt(max(ms, 0.0)))

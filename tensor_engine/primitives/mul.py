@@ -159,7 +159,7 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import fixed_dims, product, structured
+        from ..along import elementwise_size, product
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
@@ -168,10 +168,8 @@ class Mul(Primitive):
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # and so are their second moments along fixed axes, for operands over the output's dims (else not derived)
         def along(p, q):
-            if not (structured(p) or structured(q)):
-                return product(p, q, 1)
-            same = all(t.dims == op.output.dims for t in op.inputs)
-            return product(p, q, sc.ctx.numel(fixed_dims(op.output.dims))) if same else None
+            size = elementwise_size(op, (p, q), sc.ctx)
+            return None if size is None else product(p, q, size)
 
         def backward(g):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other

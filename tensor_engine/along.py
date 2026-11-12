@@ -49,10 +49,19 @@ def fixed_dims(dims) -> tuple:
     return tuple(d for d in dims if not d.size.powers)
 
 
-def checked_size(size: int, what: str) -> int:
-    if size > ALONG_ENTRIES:
-        raise NotImplementedError(f"{what}: a covariance over {size} fixed entries exceeds the cap of {ALONG_ENTRIES}")
-    return size
+def fixed_size(dims, ctx) -> int:
+    """The flattened size of ``dims``' fixed axes at the context's shape."""
+    return ctx.numel(fixed_dims(dims))
+
+
+def elementwise_size(op, alongs, ctx) -> int | None:
+    """The fixed entries an entrywise ``op``'s operand alongs combine over: 1 where none carries a covariance (no matrix
+    is built), the output's where every operand has its dims, None for a covariance broadcast onto other dims."""
+    if not any(structured(a) for a in alongs):
+        return 1
+    if any(t.dims != op.output.dims for t in op.inputs):
+        return None
+    return fixed_size(op.output.dims, ctx)
 
 
 def of_second(second: np.ndarray, mean: float) -> tuple[float, Along]:

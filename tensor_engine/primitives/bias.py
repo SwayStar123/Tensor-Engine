@@ -215,8 +215,10 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
         from ..along import Along, structured
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis, summand_radial
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
@@ -237,7 +239,9 @@ class Bias(Primitive):
         x = xs[0].along
         along = None if structured(x) else Along(None if x.mean is None else
                                                  x.mean * xs[0].rms / math.hypot(xs[0].rms, std))
-        return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], b),
+        # the gradient's radial share is along the output: x is one summand of it
+        return StepRule(lambda g: (replace(g, radial=summand_radial(g, xs[0].rms ** 2, xs[0].rms ** 2 + std ** 2)),),
+                        gradient=gradient, kurt=sum_kurtosis(xs[0], b),
                         uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]), structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):
