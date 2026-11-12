@@ -104,3 +104,4 @@ import TensorEngine.Axioms.SignStein
 import TensorEngine.Axioms.TransposeBounds
 import TensorEngine.Axioms.GrownMap
 import TensorEngine.Axioms.GateLevel
+import TensorEngine.Axioms.AttentionScale

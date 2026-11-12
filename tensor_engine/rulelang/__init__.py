@@ -500,6 +500,8 @@ class RuleSet:
     # selection never changes, `rules.reselects`), ``attrs["top"]`` (how k grows, a `Mono`) and
     # ``attrs["exposure_constant"]`` (k / N at the base build)
     ranks: int | None = None
+    # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
+    reads_logits: bool = False
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:

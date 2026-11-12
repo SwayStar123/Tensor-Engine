@@ -31,7 +31,8 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
-from tensor_engine import ADAM, derive_for, lint, trace
+from tensor_engine import ADAM, derive_for, lint, solve, trace
+from tensor_engine.assumptions import NotMaximal
 from tensor_engine.exponents import Mono
 
 
@@ -469,6 +470,14 @@ def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch, par
     assert finals[1]["test_loss"] == finals[0]["test_loss"]
 
 
+def assert_only_crossed_inits_held(graph, issues):
+    """A crossed fan's init held at its per-axis product is a `NotMaximal` issue (stable, short of its joint bound:
+    `solve._crossed_init_held`); the derivation reports nothing else."""
+    crossed = solve._crossed_fans(graph)
+    assert all(isinstance(issue, NotMaximal) and issue.params[0] in crossed and "init is held" in issue
+               for issue in issues), "\n".join(map(str, issues))
+
+
 def test_release_dims_trace_derives_and_sparse_execution_matches():
     dims = Dims(
         head_dim=64, rotary_dim=16, index_dim=32, index_heads=4,
@@ -483,7 +492,7 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
         axes={"width": [256, 512], "depth": [1, 2], "experts": [4, 8]},
     )
     derivation = derive_for(traced.graph, ADAM)
-    assert derivation.issues == []
+    assert_only_crossed_inits_held(traced.graph, derivation.issues)
     model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
     assert_sparse_matches_dense(model)
 
@@ -1104,7 +1113,9 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     traced, derivation, rules = arms._engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced, derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "starved", "not_maximal"}, "\n".join(map(str, findings))
+    assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
+        str(issue) for issue in derivation.issues if isinstance(issue, NotMaximal)}
     _, groups, _ = arms.build(cfg)
     decays = {}    # every torch group of an engine parameter: one zero-decay group would leave the gauge free
     for group in groups:
@@ -1114,7 +1125,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
             assert all(min(decays[name]) > 0 for name in finding.params), finding
         else:
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
-    assert derivation.issues == []
+    assert_only_crossed_inits_held(traced.graph, derivation.issues)
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])

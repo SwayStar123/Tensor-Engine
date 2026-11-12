@@ -180,6 +180,7 @@ class Check:
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
+    uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
 
     @property
     def error(self) -> float:
@@ -192,9 +193,14 @@ class Check:
             return None if self.expected.bounded else self.expected.side
         return self.bound.side if self.bound else None
 
+    def _require_calibrated(self) -> None:
+        if self.uncalibrated is not None:
+            raise ValueError(f"{self.quantity} {self.name}: uncalibrated: {self.uncalibrated}; no gate")
+
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
         widened to its cap on its side, open on a one-sided gate's side."""
+        self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
             return dev.offset - allowance, dev.offset + allowance
@@ -207,6 +213,7 @@ class Check:
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with n - 1 degrees of
         freedom, one-sided for a bound or a deviation."""
+        self._require_calibrated()
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
@@ -217,6 +224,7 @@ class Check:
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        self._require_calibrated()
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if not allowance > 0:
@@ -253,6 +261,7 @@ class Check:
     def seen(self, allowance: float, level: float) -> bool:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
+        self._require_calibrated()
         side = self.expected.side if self.expected else None
         beyond = self.error < -allowance if side == UPPER else side == LOWER and self.error > allowance
         return beyond and self.seeds_needed(allowance, level) is None
@@ -268,7 +277,7 @@ class Check:
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
-                f"se {self.se:.3f}{side}")
+                f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else ""))
 
 
 def n_tests(checks: Sequence[Check]) -> int:

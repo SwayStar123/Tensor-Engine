@@ -217,6 +217,18 @@ def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     assert set(computed) == {"rules_data._load_stated"}
 
 
+def test_exchange_execution_arithmetic_has_its_published_disposition():
+    """Publishing the real-arithmetic certificate must also publish its numerical limitation."""
+    from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
+
+    name = EXCHANGE_EXECUTION_ARITHMETIC.name
+    published = fm.DOC.read_text(encoding="utf-8").split(
+        "### Flags: the engine relies on it, nothing proves it", 1)[1].split(
+        "### Flags: proved, nothing relies on it", 1)[0]
+    row = next(line for line in published.splitlines() if line.startswith(f"- {name} — "))
+    assert row.startswith(f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}. At ")
+
+
 def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     import ast
     source = '''
@@ -346,7 +358,7 @@ ALSO = Stated("also inline", "s")
 UNUSED = Stated("unused", "s")
 def rule(ds):
     ds.append(Decided(ONLY.name, 1, "r"))
-    _decide(ds, LISTED, 1, "r")
+    decide(ds, LISTED, 1, "r")
     ds += [Decided(s.name, 1, "r") for s in (ALSO,)]
     return (LISTED,)
 class P:
