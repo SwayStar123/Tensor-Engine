@@ -44,7 +44,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
-import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Degenerate.RankAny
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
 import TensorEngine.Proofs.Programs.Examples
