@@ -11,6 +11,7 @@
 import math
 from dataclasses import replace
 from fractions import Fraction
+from itertools import product
 
 import pytest
 import torch
@@ -29,10 +30,11 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
+from tensor_engine.primitives.delta_rule import DeltaRule, EFFECTIVE_MEMORY, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
+from tensor_engine.claims.recurrence import DELTA_RULE_DECAY_WEIGHTS, DELTA_RULE_STATE_CAP
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
@@ -1570,6 +1572,20 @@ def _mean_band(values, comparisons):
 # the two-sided level of the Monte-Carlo comparisons of the delta-rule read tests (stated, under their null)
 LEVEL = 1e-4
 
+
+def _gaussian_square_moment_band(runs, variance_bound=1.0, comparisons=1):
+    """Two-sided finite-sample mean band, Bonferroni level LEVEL, for independent nonnegative X with
+    E[X^p] <= variance_bound^p (2p-1)!!. Applies to squared centred Gaussian mixtures with conditional variance
+    <= variance_bound, and squared convex subaverages of |N(0, variance_bound)| (Jensen).
+
+    For p >= 2, (2p-1)!! <= p! 2^(p-1), by induction. Thus for |lambda| < 1/(2 variance_bound),
+    log E exp(lambda (X-EX)) <= 2 variance_bound^2 lambda^2 / (1-2 variance_bound |lambda|).
+    Chernoff on the independent sum gives each tail <= exp(-t) at the width below. No fitted or asymptotic null.
+    """
+    t = math.log(2 * comparisons / LEVEL)
+    return variance_bound * (math.sqrt(8 * t / runs) + 2 * t / runs)
+
+
 # the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
 # decay or gate-mean term at these laws
 POWER_RESOLUTION = 0.01
@@ -1707,17 +1723,20 @@ def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
     return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2)
 
 
+def _batched_reads(sample, runs, batch=5000):
+    """Keep memory bounded while increasing the precision of a finite-sample band."""
+    return torch.cat([sample(min(batch, runs - start)) for start in range(0, runs, batch)])
+
+
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
     """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is Lemma 12's closed
     form b / N M_T(1 - h b / N) (theta = 1: h = 1), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
     (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
-    `DeltaRule.predict`: 1.016, saturated). Both means within the two-sided 1e-4 normal band of the measured values
-    (the null: the sample sds of the reads over sqrt(runs), the ratio's by the delta method), and the isotropic ratio
-    outside it. Null: 0 of 20 seeds reject (0.006 expected at 1e-4,
-    three comparisons). Mutation: keys drawn at bulk rate 0.2 against the rate-0.1 law (ratio 1.34), 8 of 8 reject."""
-    n, p, runs, rate = 16, 4, 5000, 0.1
+    `DeltaRule.predict`: 1.016, saturated). Conditional on the keys the read is centred Gaussian with variance <= 1
+    by the deterministic energy cap. The finite-sample bands cover both means and their ratio simultaneously with
+    failure probability <= LEVEL; interval division needs no delta method. The isotropic ratio is excluded."""
+    n, p, runs, rate = 16, 4, 160000, 0.1
     lengths = (64, 128)
-    z = stats.norm.isf(LEVEL / 2)
     bulk = n - p
     ratio = 1 - rate / bulk
 
@@ -1735,23 +1754,23 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
         return power(T) - power(T - 1)
 
     gen = torch.Generator().manual_seed(0)
-    reads = [_weak_bulk_reads(T, n, p, rate, runs, gen) for T in lengths]
+    reads = [_batched_reads(lambda count: _weak_bulk_reads(T, n, p, rate, count, gen), runs) for T in lengths]
     means = [r.mean().item() for r in reads]
-    errors = [r.std().item() / runs ** 0.5 for r in reads]
-    for T, mean, error in zip(lengths, means, errors):
-        assert abs(mean - exact(T)) < z * error, (T, mean, exact(T), error)
-    measured = means[1] / means[0]
-    band = z * measured * math.hypot(errors[0] / means[0], errors[1] / means[1])
-    assert abs(measured - exact(lengths[1]) / exact(lengths[0])) < band, (measured, band)
-    assert abs(measured - isotropic(lengths[1]) / isotropic(lengths[0])) > band, (measured, band)
+    band = _gaussian_square_moment_band(runs, comparisons=len(lengths))
+    for T, mean in zip(lengths, means):
+        assert abs(mean - exact(T)) < band, (T, mean, exact(T), band)
+    assert means[0] > band
+    lower = (means[1] - band) / (means[0] + band)
+    upper = (means[1] + band) / (means[0] - band)
+    assert lower < exact(lengths[1]) / exact(lengths[0]) < upper, (lower, upper)
+    assert isotropic(lengths[1]) / isotropic(lengths[0]) < lower, (lower, upper)
 
 
 def test_the_state_covariance_is_capped_whatever_the_keys():
     """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
     Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
-    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)), the read being
-    Gaussian), within the two-sided 1e-4 normal band. Null: 0 of 60 value seeds reject (0.006 expected). Mutation: keys
-    and query redrawn with the spike's weight 2 in place of 3, against the weight-3 prediction, 10 of 10 reject."""
+    (beta r nu)^2 / h |q|^2. With keys fixed and Gaussian values resampled, (runs - 1) sample_var / exact is exactly
+    chi-square(runs - 1); its equal-tail quantiles give a finite-sample test at level LEVEL."""
     n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
     beta, h = theta / r ** 2, theta * (2 - theta)
     gen = torch.Generator().manual_seed(1)
@@ -1773,19 +1792,70 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
     queries[:, -1, 0] = q
     values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
     out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
-    assert out.var().item() == pytest.approx(exact.item(), rel=stats.norm.isf(LEVEL / 2) * (2 / (runs - 1)) ** 0.5)
+    statistic = (runs - 1) * out.var().item() / exact.item()
+    lower, upper = stats.chi2.ppf([LEVEL / 2, 1 - LEVEL / 2], df=runs - 1)
+    assert lower < statistic < upper, (statistic, lower, upper)
     assert exact < cap
 
 
 def test_keys_that_read_the_values_can_exceed_the_state_cap():
     """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
-    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758 (within the two-sided 1e-4
-    normal band of the mean, sd from the sample; null: 0 of 1000 seeds reject, 0.1 expected; mutation: independent keys
-    k = 1, 100 of 100 reject), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of
-    `claims.DELTA_RULE_STATE_CAP`."""
-    runs, T, b = 20000, 40, 0.5
-    v = torch.randn(runs, T, 1, generator=torch.Generator().manual_seed(2), dtype=DT)
-    reads = delta_rule(torch.ones_like(v), torch.sign(v), v, beta=torch.full((runs, T), b, dtype=DT))[:, -1, 0].pow(2)
-    exact = (1 + 4 / math.pi) / 3
-    assert reads.mean().item() == pytest.approx(exact, abs=stats.norm.isf(LEVEL / 2) * reads.std().item() / runs ** 0.5)
-    assert exact > b ** 2 / (b * (2 - b))
+    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758, above the cap
+    b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`. The read is a convex
+    subaverage of absolute Gaussians, so Jensen supplies the moment bound for the finite-sample LEVEL band."""
+    runs, T, b = 1000000, 40, 0.5
+    gen = torch.Generator().manual_seed(2)
+
+    def sample(count):
+        v = torch.randn(count, T, 1, generator=gen, dtype=DT)
+        return delta_rule(torch.ones_like(v), torch.sign(v), v,
+                          beta=torch.full((count, T), b, dtype=DT))[:, -1, 0].pow(2)
+
+    reads = _batched_reads(sample, runs)
+    exact = (1 - 2 / math.pi) * (1 - (1 - b) ** (2 * T)) / 3 + 2 / math.pi * (1 - (1 - b) ** T) ** 2
+    band = _gaussian_square_moment_band(runs)
+    mean = reads.mean().item()
+    assert abs(mean - exact) < band, (mean, exact, band)
+    assert mean - band > b ** 2 / (b * (2 - b))
+
+
+@pytest.mark.parametrize("T", [1, 8])
+def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
+    """Independent N(1, 1) values violate L^2 orthogonality. Two-node Gaussian quadrature per position integrates
+    the squared linear scan exactly: no Monte-Carlo band. At T=1 the variance-based cap fails (1/2 > 1/3);
+    by T=8 even substituting second moment 2 into the cap fails. The limit is 4/3.
+    """
+    g = Graph()
+    shifted = g.offset(g.input("Z", g.dim("scalar"), encoding="dense"), "v", value=1)
+    z = torch.tensor(list(product((-1.0, 1.0), repeat=T)), dtype=DT).reshape(-1, T, 1)
+    v = of(shifted.producer).run(shifted.producer, [z], None, None)
+    q = torch.ones_like(v)
+    beta = torch.full(v.shape[:2], 0.5, dtype=DT)
+    out = delta_rule(q, q, v, beta=beta)[:, -1, 0]
+    centred = delta_rule(q, q, z, beta=beta)[:, -1, 0]
+    variance = (1 - Fraction(1, 4) ** T) / 3
+    mean = 1 - Fraction(1, 2) ** T
+    assert centred.square().mean().item() == float(variance)
+    assert out.square().mean().item() == float(variance + mean ** 2)
+    assert v[:, 0, 0].mean().item() == 1
+    assert v[:, 0, 0].var(unbiased=False).item() == 1
+    assert out.square().mean().item() > 1 / 3
+    if T > 1:
+        assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
+        assert out.square().mean().item() > 2 / 3
+
+    # Guard both the engine's exported premise and the claim's second-moment units.
+    for statement in (EFFECTIVE_MEMORY.statement, DELTA_RULE_STATE_CAP.statement):
+        assert "pairwise orthogonal across positions in L^2" in statement
+        assert "independent mean-zero" in statement
+        assert "second moment" in statement
+        assert "per-entry value variance" not in statement
+
+
+def test_decay_horizon_export_defines_its_gap_without_an_undefined_floor():
+    """The stated horizon uses an explicit contraction gap, with no undefined 'C over its floor'."""
+    for statement in (EFFECTIVE_MEMORY.statement, DELTA_RULE_DECAY_WEIGHTS.statement):
+        assert "C over its floor" not in statement
+        assert "1 / (1 - rho)" in statement
+    assert "0 <= rho < 1" in DELTA_RULE_DECAY_WEIGHTS.statement
+    assert "contraction gap" in EFFECTIVE_MEMORY.statement

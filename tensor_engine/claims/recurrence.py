@@ -508,7 +508,7 @@ DELTA_RULE_STATE_CAP = Claim(
                "the statement, so the weights are), "
                "pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of "
                "second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, "
-               "i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value variance, "
+               "i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value second moment, "
                "w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). "
                "Whatever the key anisotropy or training of the keys; values aligned with the weights (trained "
                "values) are not covered, and value orthogonality fails at init wherever the input Gram across "

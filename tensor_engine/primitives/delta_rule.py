@@ -62,9 +62,11 @@ EFFECTIVE_MEMORY = Stated(
     "at beta ||k||^2 bounded away from 0 and 2. For any keys it bounds the read's energy "
     "(claims.DELTA_RULE_STATE_CAP): with |decay| <= 1 and 0 <= beta_s <= C (2 - beta_s ||k_s||^2) the read's squared "
     "weights sum to at most C ||q||^2 uniformly in T (dk / h random-key positions at a constant beta and ||k||), and "
-    "the read's second moment is nu^2 times that for values of variance nu^2 uncorrelated across positions and "
-    "independent of the keys, queries, decay and beta (keys that read the values, e.g. k = sign(v), break it). The aligned count and a lower bound for trained keys are read, not "
-    "derived; anisotropic trained keys can shorten or lengthen the memory",
+    "the read's second moment is nu^2 times that for values pairwise orthogonal across positions in L^2 "
+    "(E[v_s v_r] = 0 for s != r, e.g. independent mean-zero values), of second moment nu^2 per entry, jointly "
+    "independent of the keys, queries, decay and beta (biased independent values need not be orthogonal; keys "
+    "that read the values, e.g. k = sign(v), can exceed the cap). The aligned count and a lower bound for trained "
+    "keys are read, not derived; anisotropic trained keys can shorten or lengthen the memory",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
