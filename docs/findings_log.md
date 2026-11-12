@@ -3,24 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-12 — The engine's init κ under QK-norm moves the opposite way to the measured first step
+## 2026-11-12 — QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m
 
-Task 134 (demo arm (d), `experiments/demos/architecture_part.py`). On the demo's qk / noqk Llama at CPU sizes (width 32,
-one block, head dim 8, 4 × 32 tokens), the engine's κ (`cross_arch.architecture_part`, the first step's aligned logit
-move per unit base lr) against the executed first step of that group alone (16 paired inits and batches):
-
-| group | κ_qk / κ_noqk (engine) | measured paired ratio | κ_qk / measured |
-|---|---|---|---|
-| W_q | 0.935 | 1.072 ± 0.024 | 0.815 ± 0.030 |
-| W_k | 0.935 | 1.044 ± 0.029 | 0.810 ± 0.032 |
-| W_v | 1.000 | 0.983 ± 0.009 | 1.000 |
-| W_1 | 1.000 | 1.001 ± 0.003 | 1.005 |
-
-The engine reads QK-norm as shrinking the query and key projections' first step; the measurement grows it, and the
-engine's κ_qk sits 18% (about 5 SE) below it, while noqk's is within 7–10%. So the conversion of the qk pair cannot use
-W_q's and W_k's κ until the normalised scores' first-step rule is explained (the controls pass). Pinned as strict
-xfails in `tests/test_demos_dryrun.py`. Also seen at 8 seeds, unpinned: the final norm gain's κ is 0.41 of its
-measurement and the MLP norm gain's 0.87, on noqk.
+Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ
+0.935× lower with QK-norm than without; measured 1.072 ± 0.023 and 1.044 ± 0.028. `Norm.first_step` read the
+backward's 1/(m + eps) at m's mean. Over n i.i.d. Gaussian entries m ~ chi²_n / n and E 1/m = n/(n − 2) / E m (the
+Jensen gap of claim `rms_norm_backward_lower_init`): a third more at n = 8, so the radial loss (7/8) is a net gain
+(7/6). The norm now reads m by a row law derived from structure (`Stat.row`). I.i.d. Gaussian rows: a dense input, or
+a Gaussian-init linear map of a one-hot row or of a row with a fixed statistic; m is averaged over chi² (`chi2_mean`,
+n − 1 for LayerNorm via `centred_mean_square`; E 1/m = ∞ refused). A norm's output has a fixed statistic while
+eps ≤ 1e-3 ms (`FIXED_EPS`), read exactly. Anything else reads m at its mean, stated (`NORM_STATISTIC_AT_MEAN`):
+sums, gates, products, and a Gaussian linear of a dense input (a chi² scale mixture). A norm's signal has no radial
+part along its input (`Stat.removed`), so a norm of a norm projects once (SGD gain 0.98 of measured; twice: 0.86).
+Llama κ A/B is now 1.080 for W_q and W_k (W_q 47.90 / 44.35 vs measured 50.87 / 47.46; was 41.48 / 44.34); W_v and
+w1 stay at 1.000. Zoo `mlp`, `gpt` unchanged; `transformer` moves where its first norm reads the embedding (+1–2%).
+Open: the stream before the mlp / final norms is a sum of independent Gaussian rows in a GPT at init; averaging there
+brought `gpt(1)`'s gradient mean squares to 0.98–1.02 of measured (from 0.91–0.96), but a sum's row law is not derived,
+so it reads at the mean, and Llama's W_q / W_k sit 6% below measured from it. With QK-norm and no positional signal
+(zoo `transformer`, vocab 32 = seq) the query-side signal is 17% low (4% at vocab 1024): repeated tokens' keys make it
+coherent. The radial share at q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% less than an uncorrelated cotangent).
 
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 

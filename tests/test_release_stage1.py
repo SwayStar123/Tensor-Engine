@@ -49,7 +49,6 @@ def test_every_independent_sweep_config_loads(variant, tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path / "root"))
     phases = [(stage, "grid") for stage in ("W", "L", "D", "P")]
     phases += [("1a", phase) for phase in ("tiny", "gpuresume", "parity", "requeue", "smoke", "bench")]
-    phases += [("X", "xglobal")]
     for stage, phase in phases:
         configs = sweep.generate(variant, stage, phase, tmp_path / "results")
         assert configs
@@ -103,7 +102,6 @@ def test_every_config_fills_whole_gpus_with_whole_microbatches(variant, tmp_path
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path / "root"))
     phases = [(stage, "grid") for stage in ("W", "L", "D", "P")]
     phases += [("1a", phase) for phase in ("tiny", "gpuresume", "parity", "requeue", "smoke", "bench")]
-    phases += [("X", "xglobal")]
     configs = [c for stage, phase in phases for c in sweep.generate(variant, stage, phase, tmp_path / "results")]
     for stage in ("T", "XT"):
         for arch in ("llama", "deepseek"):

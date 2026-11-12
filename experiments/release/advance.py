@@ -30,8 +30,6 @@ BASE = (
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
-    Due("xglobal", ("X",), "xglobal"),
-    Due("xglobal-seeds", ("X",), "xglobal-seeds"),
 )
 ROLES = tuple(Due(f"xroles-{role}", ("X",), "xroles") for role in TUNED_ROLES)
 TAIL = (
