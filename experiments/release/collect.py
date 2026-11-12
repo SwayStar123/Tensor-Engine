@@ -14,6 +14,7 @@ import tarfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from . import analyze
 from experiments import verdicts
+from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
@@ -352,6 +353,7 @@ def _arm21(runs, arch, arm):
     note += f", τ {tau:.3g}" if arm == "engine" else ""
     diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
     note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
+    note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
     return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
 
 
@@ -537,13 +539,15 @@ STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 def _coord_passed(result):
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
-    and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
-    one."""
+    and gated tensor, and an empty list of the fits whose decay its count found undetectable (each undetermined:
+    PROTOCOL change log 2026-11-11): an incomplete file is a failed run (coord does not rerun over an existing
+    output), not a missing one."""
     rows = result.get("criteria", [])
     gated = result.get("gated", {})
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
+            and result.get("decay_unpowered") == []
             and result.get("conformance_underpowered") == []
             and all(gated.get(arm) for arm in ARMS) and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
@@ -620,6 +624,13 @@ def gate_rows(stage, root, runs, output):
                     if row is not None
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
+                )
+                + "; decay undetectable (undetermined, fails): "
+                + "; ".join(
+                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} {item['law']} ({item['reason']})"
+                    for row in coords
+                    if row is not None
+                    for item in row.get("decay_unpowered") or []
                 )
                 + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row),
                 coord_status,
