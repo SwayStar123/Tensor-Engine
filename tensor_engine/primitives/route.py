@@ -18,8 +18,8 @@ Theory (claims in `claims/routing.py`):
   output gradient (claims.ROUTE_WEIGHTS_SPLIT), which add as sqrt(k); a normalised weight's change is (score change) / S
   (claims.ROUTE_WEIGHT_CHANGE); a re-selection adds the flip term (claims.ROUTE_FLIP): the routed sum over the
   members that swap, times the root of the fraction that do, min(1, (step / margin)^beta), the step and margin read at
-  the ranking tensor (`rules.ranking_tensor`: the selection and that ratio are invariant under the order-preserving maps
-  between it and the scores; the margin is its forward scale, stated: `route margin`), none where k = N at every size;
+  the ranking tensor (`rules.ranking_tensor`: comparison boundaries pull back through strict increasing or decreasing
+  maps to its ties; the cutoff margin is its forward scale, stated: `route margin`), none where k = N at every size;
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
@@ -95,9 +95,10 @@ def _trained_router(op: Op) -> bool:
 def rows_excluded(op: Op, graph: Graph) -> bool:
     """Whether the graph keeps a never-selected member's ranking row at its init (p34 Lemmas 1 and 5): the ranking
     tensor (`rules.ranking_tensor`) reads each member's own parameter row against a shared input (a use linear in both
-    whose input lacks the member axis), only entrywise maps (`Primitive.scalar_function`) lead from it to the route, no
-    other op or output reads a tensor on that chain, and no other op uses the parameter. A coupling map (a softmax's
-    shared denominator) or another reader gives the unselected rows a gradient."""
+    whose input lacks the member axis), only strictly increasing entrywise maps lead from it to the route, no other
+    op or output reads a tensor on that chain, and no other op uses the parameter. Decreasing maps retain the margin
+    contrast but do not certify positive-orientation two-scale selection. A coupling map (a softmax's shared
+    denominator) or another reader gives the unselected rows a gradient."""
     from . import of                    # cycle: the registry imports this module
     readers: dict[int, list[Op]] = {}
     for o in graph.ops:

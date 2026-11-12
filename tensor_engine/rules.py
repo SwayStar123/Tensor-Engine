@@ -501,9 +501,14 @@ class _Emitted:
 
 
 def ranking_tensor(t: Tensor) -> Tensor:
-    """Where the per-position order of ``t``'s entries along its last dim is formed: back through every map that keeps
-    that order (`Primitive.order_preserving`) to the first tensor not produced by one."""
-    while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+    """The contrast underlying selection: pass strict order-preserving or order-reversing maps to input 0.
+    Reversal changes the winners, but its comparison boundaries still pull back to the input's ties; the margin law
+    is stated there. Positive-orientation two-scale selection separately requires `Primitive.order_preserving`."""
+    while t.producer is not None:
+        primitive = primitives.of(t.producer)
+        if not (primitive.order_preserving(t.producer, t.dims[-1])
+                or primitive.order_reversing(t.producer, t.dims[-1])):
+            break
         t = t.producer.inputs[0]
     return t
 

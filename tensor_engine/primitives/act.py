@@ -269,6 +269,9 @@ class Act(Primitive):
     def order_preserving(self, op, dim):
         return ACTIVATIONS[op.attrs["fn"]].strictly_increasing
 
+    def order_reversing(self, op, dim):
+        return ACTIVATIONS[op.attrs["fn"]].strictly_decreasing
+
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE

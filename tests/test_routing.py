@@ -1383,14 +1383,60 @@ def test_a_decreasing_ranking_map_keeps_boundary_avoidance():
     """Decreasing scores select the bottom logits, so linear top-k's two-scale replacement does not apply."""
     _, d = _traced_derivation(_DecreasingRouterMoE)
     op = next(op for op in d.graph.ops if op.kind == "route")
-    assert rules.ranking_tensor(op.inputs[0]) is op.inputs[0]
+    assert rules.ranking_tensor(op.inputs[0]).name == route_flips.ROUTER
     assert not op.attrs["rows_excluded"]
+    (read, ray), = _margin_reads(d).items()
+    assert read.tensor == route_flips.ROUTER and ray is not None
     names = {s.name for s in d.stated}
     assert "boundary avoidance" in names and "two-scale selection" not in names
     assert BOUNDARY_AVOIDANCE in d.param_stated[route_flips.ROUTER]
     logits = torch.tensor([-3.0, 2.0, 1.0, -0.5], dtype=torch.float64) / 8
     assert set(torch.topk(bounded_decay(logits), 2).indices.tolist()) == {0, 3}
     assert set(torch.topk(logits, 2).indices.tolist()) == {1, 2}
+
+
+@pytest.mark.parametrize("outer", ["identity", "sigmoid"])
+@pytest.mark.parametrize("mu", [Fraction(-3, 2), Fraction(-2)])
+def test_a_decreasing_ranking_map_preserves_the_flip_exponent(outer, mu):
+    """An O(1) score baseline must not hide the n^-1/2 contrast: equal-size steps allow an O(1) flip;
+    smaller steps read the root of their ratio to that contrast, rather than to the baseline."""
+    g = Graph()
+    members, top = g.dim("members", base_size=4), g.dim("top", base_size=2)
+    h = g.input("h", g.dim("hidden", width=1), encoding="dense")
+    z = g.linear(h, members, "U")
+    scores = g.act(g.act(z, "bounded_decay", "decay"), outer, "scores")
+    values = g.input("values", (members, g.dim("features", base_size=4)), encoding="dense")
+    routed = g.route(scores, values, members, top, "routed")
+    g.loss(routed)
+    d = evaluate(g, {"U": rules.ParamScales(Mono.of(width=-1), Mono.of(width=mu), Mono.of(width=mu))})
+    margin, step = Mono.of(width=Fraction(-1, 2)), Mono.of(width=mu + 1)
+    assert d.forward[z.name] == margin and d.delta[z.name] == step
+    assert d.forward[scores.name] == ONE and d.delta[scores.name] == step
+    assert d.delta[routed.name] == (step - margin) / 2
+    assert not routed.producer.attrs["rows_excluded"]
+    names = {s.name for s in d.stated}
+    assert {"route margin", "boundary avoidance"} <= names and "two-scale selection" not in names
+
+
+@pytest.mark.parametrize("n", [256, 4096])
+def test_a_decreasing_router_has_a_nonvanishing_one_step_flip(n):
+    """The review's open-set witness: SGD at n^-3/2 swaps an orthonormal member at contrast n^-1/2."""
+    h = torch.ones(n, dtype=torch.float64)
+    z = torch.tensor([-3.0, 2.0, 1.0, -0.5], dtype=torch.float64) / math.sqrt(n)
+    w = (z[:, None] / n).expand(4, n).clone().requires_grad_()
+    values = torch.eye(4, dtype=torch.float64)
+    coefficients = torch.tensor([1.0, 1.0, 1.0, 9.0], dtype=torch.float64)
+    scores = bounded_decay(w @ h)
+    assert set(scores.topk(2).indices.tolist()) == {0, 3}
+    before = route(scores[None], values[None], 2)[0]
+    (before * coefficients).sum().backward()
+    torch.optim.SGD([w], lr=n ** -1.5).step()
+    scores = bounded_decay(w @ h)
+    assert set(scores.topk(2).indices.tolist()) == {0, 2}
+    after = route(scores[None], values[None], 2)[0]
+    # |(log phi)'| <= 5/4 and the initial logit gap is 2.5/sqrt(n) < log(2)/(5/4), so its weight exceeds 1/3.
+    assert before[3] > 1 / 3 and after[3] == 0
+    assert torch.linalg.vector_norm(after - before) > 1 / 3
 
 
 def test_a_zero_selection_bias_reads_the_scores_contrast():

@@ -842,7 +842,8 @@ ROUTER_OWN_DESCENT = Stated(
 
 ROUTE_MARGIN = Stated(
     "route margin",
-    "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
+    "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`, through strict increasing "
+    "or decreasing maps), at its forward scale sigma, with the cutoff taken in the resulting orientation, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
     "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "

@@ -19,7 +19,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
 * ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
   (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
-  ``strictly_increasing``: phi strictly preserves its inputs' order (`Act.order_preserving`).
+  ``strictly_increasing`` / ``strictly_decreasing``: phi strictly preserves / reverses its inputs' order
+  (`Act.order_preserving`, `Act.order_reversing`); either lets a selection margin read the input's contrast.
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
   0), which the structural-zero analysis reads (`onset`).
@@ -251,6 +252,7 @@ class Activation:
     odd: bool = False
     monotone: bool = False
     strictly_increasing: bool = False
+    strictly_decreasing: bool = False
     one_signed: bool = False
     nonnegative: bool = False
     forward_claim: str | None = None
@@ -452,6 +454,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
+                                strictly_decreasing=True,
                                 one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
