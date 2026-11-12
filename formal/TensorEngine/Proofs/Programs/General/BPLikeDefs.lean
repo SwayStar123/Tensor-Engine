@@ -1,7 +1,7 @@
 /- TP2's BP-like NETSOR⊤ programs (`defn:BPlike`, docs/papers/tp2.md §2.6 [F:157-165]) in the encoding of
    `gvarsT`, where every G-var is a matmul (an input G-var is the use of a matrix on a constant or earlier input).
    The readout matrices `rd` carry the readouts v; a G-var is odd in v iff it is a readout or a transposed use
-   (`oddG`). Also a witness program (`witMat`, …). Imported by `Generated/ProgramsAS.lean`; proofs in
+   (`oddG`). Also two witness programs (`witMat`, …; `wit2Mat`, …). Imported by `Generated/ProgramsAS.lean`; proofs in
    `Degenerate/BPLike.lean`, `Degenerate/BPLikeWitness.lean`. -/
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import TensorEngine.Proofs.Programs.General.Defs
@@ -46,6 +46,20 @@ def witPhi (k : ℕ) : (Fin k → ℝ) → ℝ :=
   if k = 1 then fun u => Real.tanh (eg u 0)
   else if k = 3 then fun u => (1 - Real.tanh (eg u 1) ^ 2) * eg u 2
   else if k = 4 then fun u => Real.tanh (eg u 0) + eg u 3 * eg u 3
+  else fun _ => 1
+
+/-! ### A witness in TP2's literal reading: v = W_r 1, Wᵀ v, h = W_in 1, W tanh h (forward input independent of v) -/
+
+/-- Matrices: W_r = 2 (the readout), W = 1 (transposed, then forward), W_in = 0. -/
+def wit2Mat (k : ℕ) : Fin 3 := if k = 0 then 2 else if k = 1 ∨ k = 3 then 1 else 0
+
+/-- Instruction 1 is the transposed use. -/
+def wit2Tr (k : ℕ) : Bool := k = 1
+
+/-- The nonlinearities: 1, v, 1, tanh h. -/
+def wit2Phi (k : ℕ) : (Fin k → ℝ) → ℝ :=
+  if k = 1 then fun u => eg u 0
+  else if k = 3 then fun u => Real.tanh (eg u 2)
   else fun _ => 1
 
 end TensorEngine.Programs

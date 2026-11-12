@@ -23,10 +23,9 @@ AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
                                  "TensorEngine.Proofs.NetLaw.Transport",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
-                                 "TensorEngine.Proofs.Programs.General.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.StableDefs",
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs",
-                                 "TensorEngine.Proofs.Programs.Initial.Defs",
+                                 "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
                                  "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -244,7 +243,8 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
                "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
                "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
                "`eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to "
-               "E ψ(Z). Not covered: nonzero input means, polynomially bounded φ, ψ (G1, G5)."),
+               "E ψ(Z). Input G-vars with nonzero means and BP-like stated in φ: `netsor_bplike_inputs`. Not covered: "
+               "a parity holding only on reachable G-var values (G2); polynomially bounded φ, ψ (G5)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
@@ -266,15 +266,20 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
 NETSOR_BPLIKE_WITNESS = Claim(
     name="netsor_bplike_witness",
     used_by="non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`",
-    statement=("A `Programs.BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, "
-               "v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its "
-               "transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, "
-               "`witRd`)."),
+    statement=("Two `Programs.BPLike` programs outside FwdThenBwd with pseudo-Lipschitz nonlinear φ. (1) A forward "
+               "use of W after its transposed use on an input that reads the transposed output (even in, not "
+               "independent of, v): h = W_in 1, h² = W tanh h, v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), "
+               "g⁴ = W(tanh h + (g³)²) (`Programs.witMat`, `witTr`, `witPhi`, `witRd`). (2) BP-like in TP2's "
+               "literal reading (forward inputs independent of v): v = W_r 1, Wᵀ v, h = W_in 1, W tanh h "
+               "(`Programs.wit2Mat`, `wit2Tr`, `wit2Phi`, readout W_r)."),
     terms=(),
     lean_identity="""
 Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧
   ¬ Programs.FwdThenBwd Programs.witMat Programs.witTr 5 ∧
-  ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p) ∧
+  Programs.BPLike Programs.wit2Mat Programs.wit2Tr Programs.wit2Phi Programs.witRd 4 ∧
+  ¬ Programs.FwdThenBwd Programs.wit2Mat Programs.wit2Tr 4 ∧
+  ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.wit2Phi k) L p
 """,
 )
 
@@ -758,6 +763,59 @@ NETSOR_INITIAL_VECTORS = Claim(
 """,
 )
 
+_BPI_Z = "Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K"
+_BPI_G = "Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n {0}.1 K {0}.2"
+_BPI_LIM = f"∫ ξ, f ({_BPI_Z} ξ) ∂(Programs.stdPi (d + K))"
+
+
+def _bpi_avg(q: str) -> str:
+    return _IV_AVG.format(q, _BPI_G.format(q))
+
+
+NETSOR_BPLIKE_INPUTS = Claim(
+    name="netsor_bplike_inputs",
+    used_by=("TP2's BP-like master theorem as stated (input G-vars N(μ, Σ), readouts, `eqn:extendedMuSigma`) and "
+             "TP1's NETSOR limit N(μ, Σ) with Gaussian inputs of any mean: `netsor_initial_vectors` composed with "
+             "the BP-like Gaussian limit of `netsor_bplike_master_as`"),
+    statement=("TP2's BP-like NETSOR⊤ master theorem with input G-vars (docs/papers/tp2.md "
+               "`thm:netsorTMasterTheoremFormal`, `defn:BPlike`, `eqn:extendedMuSigma`). Inputs: d G-vars with "
+               "iid N(μ, S) rows, S ⪰ 0, independent of the M matrices (`IV.ivLaw`); readouts marked by ro, mean 0, "
+               "S_ij = 0 if exactly one of i, j is a readout. Program `IV.gvarsV` with φ_k(v_j, g_j) "
+               "pseudo-Lipschitz. BP-like in the user's φ (`IV.BPLikeV`): as an identity on all of ℝ^(d+k), "
+               "negating the readouts and the transposed uses negates φ_k of a transposed use and fixes φ_k of a "
+               "forward use. Then the limit row Z = `IV.zBP` is (μ, 0) + Bξ, ξ ~ N(0, I); "
+               "Cov Z^v = S; Z^v uncorrelated with Z^g; E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) for uses of one matrix "
+               "in one orientation, else 0; PL test averages of (v_j, g_j) have bad events in every rate ideal and "
+               "converge a.s. under any coupling. (0) Transpose-free programs (TP1 NETSOR) are BP-like with no "
+               "readouts. Not covered: a parity holding only on reachable G-var values (G2); polynomially bounded "
+               "φ, ψ (G5)."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{d : ℕ}} (tr : ℕ → Bool) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (K : ℕ), (∀ k, tr k = false) →
+  Programs.IV.BPLikeV tr φ (fun _ => false) K) ∧
+∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → Bool) (K : ℕ),
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → S.PosSemidef →
+  (∀ i, ro i = true → μ i = 0) → (∀ i j, ro i ≠ ro j → S i j = 0) → Programs.IV.BPLikeV tr φ ro K →
+  (∃ B : Fin (d + K) → Fin (d + K) → ℝ, ∀ ξ, {_BPI_Z} ξ = Fin.append μ 0 + Programs.mv B ξ) ∧
+  (∀ i j : Fin d, ∫ ξ, ({_BPI_Z} ξ (Fin.castAdd K i) - μ i) * ({_BPI_Z} ξ (Fin.castAdd K j) - μ j)
+    ∂(Programs.stdPi (d + K)) = S i j) ∧
+  (∀ (i : Fin d) (t : Fin K), ∫ ξ, ({_BPI_Z} ξ (Fin.castAdd K i) - μ i) * {_BPI_Z} ξ (Fin.natAdd d t)
+    ∂(Programs.stdPi (d + K)) = 0) ∧
+  (∀ s t : Fin K, ∫ ξ, {_BPI_Z} ξ (Fin.natAdd d s) * {_BPI_Z} ξ (Fin.natAdd d t) ∂(Programs.stdPi (d + K))
+    = if mat s = mat t ∧ tr s = tr t then σ s * σ t
+      * ∫ ξ, φ s (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
+        * φ t (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
+      else 0) ∧
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → {_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+    I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_bpi_avg("q")} - {_BPI_LIM}|}})) ∧
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
+    (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
+    (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+    {_IV_TEST} ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_bpi_avg("(q n ω)")}) Filter.atTop (nhds ({_BPI_LIM}))
+""",
+)
+
 _S_X = "(ProgramsAS.xS σ φ ψ c)"
 _S_P = "mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K"
 _S_AVG = "(∑ i, f (Programs.GenX.gvarsT mat tr " + _S_X + " n K {0} i)) / n"
@@ -810,6 +868,6 @@ CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,
                              NETSOR_MLP_TANH_LOGISTIC_AS, NETSOR_MLP_STEP_EXECUTED_FREE_AS,
                              RANK_STABILITY_WITNESS, BLOCK_MASTER_RATE, NETSOR_INITIAL_VECTORS,
-                             NETSOR_INITIAL_SCALARS)
+                             NETSOR_BPLIKE_INPUTS, NETSOR_INITIAL_SCALARS)
 
 __all__ = claim_exports(globals())

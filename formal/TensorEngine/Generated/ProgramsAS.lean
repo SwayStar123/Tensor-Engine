@@ -4,10 +4,9 @@ import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Blocks.Block
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
-import TensorEngine.Proofs.Programs.General.BPLikeDefs
 import TensorEngine.Proofs.ProgramsAS.StableDefs
 import TensorEngine.Proofs.ProgramsAS.WitnessDefs
-import TensorEngine.Proofs.Programs.Initial.Defs
+import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 open MeasureTheory
 open ProbabilityTheory
@@ -50,7 +49,7 @@ def netsor_general_master_as_identity : Prop :=
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K))))
 
-/-- TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs.BPLike` with readout matrices rd, a sufficient G-var-level form of `defn:BPlike`: as an identity of φ_k on all of ℝ^k, negating the odd G-vars (readouts, transposed uses) jointly negates each transposed use's input and fixes each forward use's input; readout matrices only forward. Then (1) every Ż coefficient c* of the limit is 0, by the sign symmetry of the readouts; (2) the limit is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's `eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to E ψ(Z). Not covered: nonzero input means, polynomially bounded φ, ψ (G1, G5).
+/-- TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs.BPLike` with readout matrices rd, a sufficient G-var-level form of `defn:BPlike`: as an identity of φ_k on all of ℝ^k, negating the odd G-vars (readouts, transposed uses) jointly negates each transposed use's input and fixes each forward use's input; readout matrices only forward. Then (1) every Ż coefficient c* of the limit is 0, by the sign symmetry of the readouts; (2) the limit is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's `eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to E ψ(Z). Input G-vars with nonzero means and BP-like stated in φ: `netsor_bplike_inputs`. Not covered: a parity holding only on reachable G-var values (G2); polynomially bounded φ, ψ (G5).
     Used by: the gradient-independence assumption behind the engine's backward rules at init, now for BP-like programs (TP2's NETSOR⊤ master theorem) with pseudo-Lipschitz φ (not relu backprop, whose step φ′ is not PL; not readouts or embeddings tied to forward weights): `netsor_general_master_as` with its Ż terms shown to vanish; previously only the FwdThenBwd class (`netsor_transpose_master_theorem` (2)). -/
 def netsor_bplike_master_as_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
@@ -68,12 +67,15 @@ def netsor_bplike_master_as_identity : Prop :=
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
             (nhds (∫ ξ, ψ (Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ) ∂(Programs.stdPi K))))
 
-/-- A `Programs.BPLike` program (its last forward input is even in, not independent of, v) outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, `witRd`).
+/-- Two `Programs.BPLike` programs outside FwdThenBwd with pseudo-Lipschitz nonlinear φ. (1) A forward use of W after its transposed use on an input that reads the transposed output (even in, not independent of, v): h = W_in 1, h² = W tanh h, v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²) (`Programs.witMat`, `witTr`, `witPhi`, `witRd`). (2) BP-like in TP2's literal reading (forward inputs independent of v): v = W_r 1, Wᵀ v, h = W_in 1, W tanh h (`Programs.wit2Mat`, `wit2Tr`, `wit2Phi`, readout W_r).
     Used by: non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`. -/
 def netsor_bplike_witness_identity : Prop :=
   Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧
     ¬ Programs.FwdThenBwd Programs.witMat Programs.witTr 5 ∧
-    ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p
+    (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p) ∧
+    Programs.BPLike Programs.wit2Mat Programs.wit2Tr Programs.wit2Phi Programs.witRd 4 ∧
+    ¬ Programs.FwdThenBwd Programs.wit2Mat Programs.wit2Tr 4 ∧
+    ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.wit2Phi k) L p
 
 /-- NETSOR⊤+ (the program, test functions and limits of `netsor_moment_master_theorem`; φ, ψ jointly pseudo-Lipschitz). (1) For every rate ideal I (`as_rate_ideals`): if the zero-limit-pivot events lie in I (`Rate.RankStableI I`: every use of a matrix used again before K whose limit pivot is 0 has a nonzero empirical pivot only with probabilities in I) then for every pseudo-Lipschitz f and ε > 0 the bad-event probabilities P(|(1/n) Σ_i f(g_i) − E f(Z)| >= ε) and, for every b <= K, P(|m_b − m*_b| >= ε) lie in I. (2) With I = `SummableRate` the averages and all moments converge a.s. A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`; no independence across n), including Yang's product coupling (`as_coupling`), and for each fixed test function (the null set depends on it, as in Yang's statement). The rank hypothesis holds in every I under `NonDegenerateG` or `DegMomentFree` (`netsor_rank_stability_rate`). Under the product coupling, `RankStableI SummableRate` is the zero-pivot part of Yang's a.s. rank stability (`assm:asRankStab`, docs/papers/tp2.md [F:390-394]; equivalent by `as_coupling`); (2) holds under it for jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (Yang's classes are polynomially bounded and broader). It is strictly stronger than `RankStableG` (`rank_stability_witness`: summability of the zero-pivot events is not needed for the a.s. limit there, but some rank condition is needed in general, TP2 [F:395-402]). Without any rank hypothesis `netsor_moment_master_stable_as` gives O(n⁻²) and a.s. for the `StableLipAt` class (degree-1 tests). Open: a.s. under `RankStableG` alone for jointly pseudo-Lipschitz programs outside that class, and tests of degree > 1; the first missing lemma is rated higher-moment closeness of the executed and frozen G-vars: for every r, (1/n) Σ_i |P_i − F_i|^(2r) → 0 with bad events in I. Proof: `thetaHatGM_cvI_deg`, `netsorGenM_master_I`, `netsorGenM_moments_I`, of which the in-probability theorems (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are the instances I = `ProbRate`: they only use exact law identities (every n) and unions of finitely many bad events, and the LLN for pseudo-Lipschitz functions of iid Gaussian rows is the fourth-moment LLN, rate O(n⁻²) (`Programs/Rate/Fourth.lean`). 
     Used by: reading the hidden vectors, outputs, loss derivatives and update inner products of finite-width SGD training steps (NETSOR⊤+) as converging to their μP limits a.s.: strengthens `netsor_moment_master_theorem`; with I = `ProbRate` part (1) is that theorem, I = `InvSqRate` gives O(n⁻²) and I = `SummableRate` a.s. convergence. -/
@@ -425,6 +427,32 @@ def netsor_initial_vectors_identity : Prop :=
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, f (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ φ ψ n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))))) ∧
         ∀ᵐ ω ∂P, ∀ b ≤ K,
           Filter.Tendsto (fun n => Programs.IV.momV ψ (q n ω).1 (Programs.IV.gvarsV mat tr σ φ ψ n (q n ω).1 K (q n ω).2) b) Filter.atTop (nhds (Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b))))
+
+/-- TP2's BP-like NETSOR⊤ master theorem with input G-vars (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`, `defn:BPlike`, `eqn:extendedMuSigma`). Inputs: d G-vars with iid N(μ, S) rows, S ⪰ 0, independent of the M matrices (`IV.ivLaw`); readouts marked by ro, mean 0, S_ij = 0 if exactly one of i, j is a readout. Program `IV.gvarsV` with φ_k(v_j, g_j) pseudo-Lipschitz. BP-like in the user's φ (`IV.BPLikeV`): as an identity on all of ℝ^(d+k), negating the readouts and the transposed uses negates φ_k of a transposed use and fixes φ_k of a forward use. Then the limit row Z = `IV.zBP` is (μ, 0) + Bξ, ξ ~ N(0, I); Cov Z^v = S; Z^v uncorrelated with Z^g; E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) for uses of one matrix in one orientation, else 0; PL test averages of (v_j, g_j) have bad events in every rate ideal and converge a.s. under any coupling. (0) Transpose-free programs (TP1 NETSOR) are BP-like with no readouts. Not covered: a parity holding only on reachable G-var values (G2); polynomially bounded φ, ψ (G5).
+    Used by: TP2's BP-like master theorem as stated (input G-vars N(μ, Σ), readouts, `eqn:extendedMuSigma`) and TP1's NETSOR limit N(μ, Σ) with Gaussian inputs of any mean: `netsor_initial_vectors` composed with the BP-like Gaussian limit of `netsor_bplike_master_as`. -/
+def netsor_bplike_inputs_identity : Prop :=
+  (∀ {d : ℕ} (tr : ℕ → Bool) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (K : ℕ), (∀ k, tr k = false) →
+    Programs.IV.BPLikeV tr φ (fun _ => false) K) ∧
+  ∀ {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+    (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → Bool) (K : ℕ),
+    (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → S.PosSemidef →
+    (∀ i, ro i = true → μ i = 0) → (∀ i j, ro i ≠ ro j → S i j = 0) → Programs.IV.BPLikeV tr φ ro K →
+    (∃ B : Fin (d + K) → Fin (d + K) → ℝ, ∀ ξ, Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ = Fin.append μ 0 + Programs.mv B ξ) ∧
+    (∀ i j : Fin d, ∫ ξ, (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castAdd K i) - μ i) * (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castAdd K j) - μ j)
+      ∂(Programs.stdPi (d + K)) = S i j) ∧
+    (∀ (i : Fin d) (t : Fin K), ∫ ξ, (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castAdd K i) - μ i) * Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.natAdd d t)
+      ∂(Programs.stdPi (d + K)) = 0) ∧
+    (∀ s t : Fin K, ∫ ξ, Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.natAdd d s) * Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.natAdd d t) ∂(Programs.stdPi (d + K))
+      = if mat s = mat t ∧ tr s = tr t then σ s * σ t
+        * ∫ ξ, φ s (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
+          * φ t (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
+        else 0) ∧
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      I (fun n => Programs.IV.ivLaw M n μ S {q | ε ≤ |(∑ j, f (Fin.append (q.1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n q.1 K q.2 j))) / n - ∫ ξ, f (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))|})) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
+      (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
+      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, f (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, f (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))))
 
 /-- NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n (`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. (0) Witness: c_i · g(u), g PL of degree q, is `StableLipAt q` at every point. (1) For every rate ideal I, degree-1 test averages and every moment have bad events in I against the limits of the program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its scalar-free case). Not covered: random scalars, the rank-hypothesis (JointPL) route (it needs the row-map parameters extended by the scalars), initial vectors on this route.
     Used by: TP IV Setup 7.2's initial scalars in the rank-free master theorem: width-dependent coefficients c n → c₀ (products of n^-a factors with a nonzero limit, schedules); extends `netsor_moment_master_stable_as`. -/
