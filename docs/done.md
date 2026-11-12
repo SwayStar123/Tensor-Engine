@@ -10,6 +10,21 @@
   the engine's rules along an axis against SP and the release muP arm. Open: goal 1 (task 131's moe1 / moe4) stays
   blocked (`docs/todo.md`); goal 3, module conformance along g, is not done; the routed-change row at the training
   reading measures -0.32 against the engine's 0, unexplained.
+- **Cross-architecture transfer, the architecture part (task 134, 2026-11-12).** `architecture_part(source, target,
+  ...)` exports Theorem S's κ_h, e_h, the structural group match and the shares for any pair of traced models, theory
+  only. First-step rules for concat / slice (per-coordinate gradient profile), pool, feature and sink softmax,
+  hyper_residual, sinkhorn (quadrature through the executed op), and route on #225 (fixed-seed draw); `roles.shares`,
+  `roles.factor_chains`, the stated first-order split `FACTORISED_RATE_SPLIT`. The norm reads its statistic by a row
+  law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
+  (Proposition 4) and is dropped; arm (d-init) registered. Lean: sink softmax backward, weighted fourth moment.
+- **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
+  sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
+  fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:
+  the init memory read's CLT condition, `TRAINED_MEMORY` (aligned trained memory an upper bound), the erasure horizon's
+  hypotheses and domains (1/θ only on θ ≤ 1; eq. (34) is read nowhere); the refereed laws executed on the shipped scan.
+  Not done: Adam's ε, sized at the trained gradient, leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed
+  step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
+  follow-up task.
 - **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
   -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
