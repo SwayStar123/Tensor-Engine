@@ -1,8 +1,9 @@
 /- `sandwich_limit` is not vacuous: its Z-dot term is nonzero, E Z² strictly above the CLT size r E X², whenever a
-   forward hat of the matrix meets the transposed use's input (`sandwich_limit_lt`). Two witnesses: `tanhSpec`
-   (A tanh 1 forward, then Aᵀ tanh(1 + Z_0)) at the irrational ratios `tanhRatio` (r = 1 / √2), and `reuseSpec`
-   (square A forward on tanh 1 and on tanh(1 + Z_0), then Aᵀ tanh(1 + Z_0)): k = 2 with a non-constant forward input;
-   both earlier uses are forward, so the ordering hypothesis holds vacuously. -/
+   forward hat of the matrix meets the transposed use's input (`sandwich_limit_lt`). Three witnesses: `tanhSpec`
+   (A tanh 1 forward, then Aᵀ tanh(1 + Z_0)) at the irrational ratios `tanhRatio` (r = 1 / √2); `reuseSpec`
+   (square A forward on tanh 1 and on tanh(1 + Z_0), then Aᵀ tanh(1 + Z_0)): k = 2 with a non-constant forward input,
+   both earlier uses forward, so the ordering hypothesis holds vacuously there; and `orderedSpec` (square A used
+   F, T, T, T): k = 3 with X_3 = tanh(1 + Z_0) + Z_2, the ordering hypothesis's antecedent true at (i, j) = (1, 2). -/
 import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.VardimReal.RealWitness
 
@@ -155,5 +156,138 @@ theorem sandwich_limit_reuse_witness :
     rfl
   exact sandwich_limit_lt reuseSpec reuseRatio P hpos (k := 2) (by norm_num) rfl hord (i := 0) (by norm_num) rfl rfl
     (hcross.trans_ne tanhCross_pos.ne')
+
+/-! ### An ordered reuse: forward, then three transposed uses -/
+
+/-- Square A (one class): A tanh 1, Aᵀ tanh 1 twice, then Aᵀ (tanh(1 + Z_0) + Z_2). -/
+def orderedSpec : Spec Unit where
+  M := 1
+  source := fun _ => ()
+  target := fun _ => ()
+  mat := fun _ => 0
+  tr := fun k => decide (1 ≤ k)
+  σ := fun _ => 1
+  φ := fun k _ u => if h : 2 < k then Real.tanh (1 + u ⟨0, by omega⟩) + u ⟨2, h⟩ else Real.tanh 1
+  ψ := fun _ _ _ => 0
+  momentClass := fun _ => ()
+
+theorem ordered_lipschitzProgram : LipschitzProgram orderedSpec 4 2 := by
+  refine ⟨zero_le_two, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩
+  simp only [orderedSpec, one_mul]
+  split_ifs with h
+  · have hk0 : 0 < k := by omega
+    have ht := abs_tanh_sub_le (1 + u ⟨0, hk0⟩) (1 + v ⟨0, hk0⟩)
+    rw [add_sub_add_left_eq_sub] at ht
+    have h0 : |u ⟨0, hk0⟩ - v ⟨0, hk0⟩| ≤ ∑ j, |u j - v j| :=
+      single_le_sum (f := fun j => |u j - v j|) (fun _ _ => abs_nonneg _) (mem_univ (⟨0, hk0⟩ : Fin k))
+    have h2 : |u ⟨2, h⟩ - v ⟨2, h⟩| ≤ ∑ j, |u j - v j| :=
+      single_le_sum (f := fun j => |u j - v j|) (fun _ _ => abs_nonneg _) (mem_univ (⟨2, h⟩ : Fin k))
+    have ht' := abs_le.1 (ht.trans h0)
+    have h2' := abs_le.1 h2
+    rw [abs_le]
+    constructor <;> linarith [ht'.1, ht'.2, h2'.1, h2'.2]
+  · simp only [sub_self, abs_zero]
+    positivity
+
+/-- The inputs of uses 0, 1, 2 are the constant tanh 1. -/
+lemma ordered_rowInput_const {k : ℕ} (z : Fin k → ℝ) {i : ℕ} (hi : i ≤ 2) :
+    orderedSpec.rowInput z i = Real.tanh 1 := by
+  have h : ¬ 2 < i := by omega
+  simp [Spec.rowInput, orderedSpec, h]
+
+lemma ordered_rowInput_zero {k : ℕ} (z : Fin k → ℝ) : orderedSpec.rowInput z 0 = Real.tanh 1 :=
+  ordered_rowInput_const z (Nat.zero_le 2)
+
+/-- The input of use 3 reads rows 0 and 2: X_3 = tanh(1 + Z_0) + Z_2. -/
+lemma ordered_rowInput_three (z : Fin 4 → ℝ) :
+    orderedSpec.rowInput z 3 = Real.tanh (1 + z ⟨0, by norm_num⟩) + z ⟨2, by norm_num⟩ := by
+  simp [Spec.rowInput, orderedSpec, Spec.outputClass, Spec.inputClass]
+
+lemma ordered_row_zero (a : ℕ → ℕ → ℝ) (h : ℕ → ℝ) : orderedSpec.row a h 4 ⟨0, by norm_num⟩ = h 0 := by
+  rw [row_entry orderedSpec a h (by norm_num : 0 < 4)]
+  simp
+
+/-- Row 2 is its hat plus a constant: both earlier inputs are tanh 1. -/
+lemma ordered_row_two (a : ℕ → ℕ → ℝ) (h : ℕ → ℝ) :
+    orderedSpec.row a h 4 ⟨2, by norm_num⟩ = h 2 + (∑ i : Fin 2, a 2 i) * Real.tanh 1 := by
+  rw [row_entry orderedSpec a h (by norm_num : 2 < 4), Finset.sum_mul]
+  congr 1
+  exact sum_congr rfl fun i _ => by rw [ordered_rowInput_const _ i.isLt.le]
+
+/-- The witness at k = 3, one square matrix used F, T, T, T: the ordering hypothesis holds with its antecedent true
+at (i, j) = (1, 2) (uses 1 and 2 are transposed uses of the matrix of use 3), X_3 = tanh(1 + Z_0) + Z_2 reads the
+earlier transposed row Z_2, r = 1, and r E X² < E Z². -/
+theorem sandwich_limit_ordered_witness :
+    orderedSpec.tr 0 = false ∧ orderedSpec.tr 1 = true ∧ orderedSpec.tr 2 = true ∧ orderedSpec.tr 3 = true ∧
+    orderedSpec.mat 1 = orderedSpec.mat 3 ∧ orderedSpec.mat 2 = orderedSpec.mat 3 ∧
+    (∀ i j, i < j → j < 3 → orderedSpec.mat i = orderedSpec.mat 3 → orderedSpec.mat j = orderedSpec.mat 3 →
+      orderedSpec.tr i = true → orderedSpec.tr j = true) ∧
+    (∀ z : Fin 4 → ℝ, orderedSpec.rowInput z 3 = Real.tanh (1 + z ⟨0, by norm_num⟩) + z ⟨2, by norm_num⟩) ∧
+    orderedSpec.hatScale reuseRatio 3 = 1 ∧
+    orderedSpec.hatScale reuseRatio 3 *
+        orderedSpec.realLimit (T := 4) reuseRatio (orderedSpec.inputClass 3)
+          (fun u => orderedSpec.rowInput u 3 ^ 2) <
+      orderedSpec.realLimit (T := 4) reuseRatio (orderedSpec.outputClass 3) (fun u => u 3 ^ 2) := by
+  have hpos : ∀ c, 0 < reuseRatio c := fun _ => one_pos
+  have hord : ∀ i j, i < j → j < 3 → orderedSpec.mat i = orderedSpec.mat 3 → orderedSpec.mat j = orderedSpec.mat 3 →
+      orderedSpec.tr i = true → orderedSpec.tr j = true := fun i j hij _ _ _ _ => by
+    simp only [orderedSpec, decide_eq_true_eq]
+    omega
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hord, ordered_rowInput_three, by simp [Spec.hatScale, reuseRatio], ?_⟩
+  have P := ordered_lipschitzProgram.toPL
+  have hS := orderedSpec.stage_posSemidef reuseRatio P hpos (k := 4) le_rfl
+  -- H_0 ~ N(0, tanh² 1)
+  have hvar : (orderedSpec.stage reuseRatio 4).hatCov 4 0 0 = Real.tanh 1 ^ 2 := by
+    have h := hat_inner orderedSpec reuseRatio P hpos (i := 0) (j := 0) (by norm_num) (by norm_num)
+    simp only [padHats, show (0 : ℕ) < 4 by norm_num, dite_true, Fin.zero_eta] at h
+    rw [integral_coord_mul hS] at h
+    simp only [show orderedSpec.sameClass 0 0 from ⟨rfl, rfl⟩, ite_true] at h
+    refine h.trans ?_
+    simp [Spec.hatScale, reuseRatio, ordered_rowInput_zero, sq]
+  have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) hS (i := 0)
+  -- H_0 X_3 in three parts: H_0 tanh(1 + H_0), H_0 H_2 (hats of opposite orientations), H_0 times a constant
+  have hI1 : ∫ ω, padHats ω 0 * Real.tanh (1 + padHats ω 0) ∂hatLaw orderedSpec reuseRatio 4 = tanhCross := by
+    simp only [padHats, show (0 : ℕ) < 4 by norm_num, dite_true, Fin.zero_eta]
+    have hg : Continuous fun x : ℝ => x * Real.tanh (1 + x) :=
+      continuous_id.mul (ActLower.continuous_tanh.comp (continuous_const.add continuous_id))
+    rw [← integral_map hmp.measurable.aemeasurable hg.aestronglyMeasurable, hmp.map_eq, hvar]
+    rfl
+  have hI2 : ∫ ω, padHats ω 0 * padHats ω 2 ∂hatLaw orderedSpec reuseRatio 4 = 0 := by
+    have h := hat_inner orderedSpec reuseRatio P hpos (i := 0) (j := 2) (by norm_num) (by norm_num)
+    rwa [if_neg fun hc : orderedSpec.sameClass 0 2 => Bool.false_ne_true hc.2] at h
+  have hI3 : ∫ ω, padHats ω 0 ∂hatLaw orderedSpec reuseRatio 4 = 0 := by
+    simp only [padHats, show (0 : ℕ) < 4 by norm_num, dite_true, Fin.zero_eta]
+    exact integral_coord 0
+  have hp0 : MemLp (fun ω => padHats ω 0) 2 (hatLaw orderedSpec reuseRatio 4) :=
+    memLp_hat orderedSpec reuseRatio (T := 4) (by norm_num)
+  have hp2 : MemLp (fun ω => padHats ω 2) 2 (hatLaw orderedSpec reuseRatio 4) :=
+    memLp_hat orderedSpec reuseRatio (T := 4) (by norm_num)
+  have hid : Integrable (fun ω => padHats ω 0) (hatLaw orderedSpec reuseRatio 4) := hp0.integrable one_le_two
+  have h1 : Integrable (fun ω => padHats ω 0 * Real.tanh (1 + padHats ω 0)) (hatLaw orderedSpec reuseRatio 4) := by
+    have hc : Continuous fun x : ℝ => Real.tanh (1 + x) :=
+      ActLower.continuous_tanh.comp (continuous_const.add continuous_id)
+    have hb : Integrable (fun ω => Real.tanh (1 + padHats ω 0) * padHats ω 0) (hatLaw orderedSpec reuseRatio 4) :=
+      hid.bdd_mul (c := 1) (hc.comp_aestronglyMeasurable hp0.aestronglyMeasurable)
+        (.of_forall fun ω => (Real.abs_tanh_lt_one _).le)
+    exact hb.congr (.of_forall fun ω => mul_comm _ _)
+  have h2 : Integrable (fun ω => padHats ω 0 * padHats ω 2) (hatLaw orderedSpec reuseRatio 4) :=
+    hp0.integrable_mul hp2
+  obtain ⟨c, hsplit⟩ : ∃ c : ℝ, ∀ ω : EuclideanSpace ℝ (Fin 4),
+      padHats ω 0 * orderedSpec.rowInput (orderedSpec.realRow reuseRatio 4 (orderedSpec.inputClass 3) ω) 3 =
+        padHats ω 0 * Real.tanh (1 + padHats ω 0) + (padHats ω 0 * padHats ω 2 + padHats ω 0 * c) :=
+    ⟨(∑ i : Fin 2, (orderedSpec.stage reuseRatio 4).coef 2 i) * Real.tanh 1, fun ω => by
+      rw [rowInput_realRow, ordered_rowInput_three, ordered_row_zero, ordered_row_two]
+      ring⟩
+  have h3 : Integrable (fun ω => padHats ω 0 * c) (hatLaw orderedSpec reuseRatio 4) := hid.mul_const c
+  have h23 : Integrable (fun ω => padHats ω 0 * padHats ω 2 + padHats ω 0 * c) (hatLaw orderedSpec reuseRatio 4) :=
+    h2.add h3
+  have hcross : ∫ ω, padHats ω 0 *
+      orderedSpec.rowInput (orderedSpec.realRow reuseRatio 4 (orderedSpec.inputClass 3) ω) 3
+      ∂hatLaw orderedSpec reuseRatio 4 = tanhCross := by
+    simp_rw [hsplit]
+    rw [integral_add h1 h23, integral_add h2 h3, hI1, hI2, integral_mul_const, hI3]
+    simp
+  exact sandwich_limit_lt orderedSpec reuseRatio P hpos (k := 3) (by norm_num) rfl hord (i := 0) (by norm_num) rfl
+    rfl (hcross.trans_ne tanhCross_pos.ne')
 
 end TensorEngine.TransposeBounds
