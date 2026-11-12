@@ -2232,12 +2232,16 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
     """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below k ~ D / c) is in
-    `Derivation.stated` exactly on unnormalised weights with a trained router and trained values; a normalised route,
-    whose weights sum to one, does not state it."""
-    name = "aligned routed product"
-    stated = {normalize: {s.name for s in derive_for(moe_block(shared_act=None, normalize=normalize), ADAM).stated}
-              for normalize in (False, True)}
-    assert name in stated[False] and name not in stated[True]
+    `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a normalised
+    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen."""
+    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
+        graph = moe_block(shared_act=None, normalize=normalize)
+        graph.freeze(*frozen)
+        return "aligned routed product" in {s.name for s in derive_for(graph, ADAM).stated}
+    assert stated(False)
+    assert not stated(True)
+    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
+    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
 
 
 def _route_reading(monkeypatch, held) -> None:
