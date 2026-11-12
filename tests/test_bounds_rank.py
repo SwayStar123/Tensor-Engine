@@ -71,7 +71,7 @@ def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
         graph.freeze(*(name for name in graph.params if name != "W_h1"))
         d = derive_for(graph, optimizer)
         r = d.params["W_h1"]
-        assert TANGENT_STEP in optimizer.assumptions_for(r.param, r.geometry, 1)
+        assert TANGENT_STEP in optimizer.assumptions_for(r.param, r.geometry)
         weight = torch.nn.Parameter(torch.eye(16, dtype=torch.float64))
         gradient = torch.zeros_like(weight)
         gradient[0, 1] = 1      # one outer product, already tangent to the Frobenius sphere at I

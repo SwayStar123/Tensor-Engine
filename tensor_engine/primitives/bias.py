@@ -27,7 +27,7 @@ class Bias(Primitive):
 
     def gradient_support(self, op):
         # An unsliced bias receives the backward signal at every stored coordinate.
-        declared = {"uses", "param_slice", "parameter_detached"}
+        declared = {"uses", "param_slice", "parameter_detached", "input_reads_weight"}
         return "full" if set(op.attrs) <= declared and op.attrs.get("param_slice") is None else None
 
     def axis_links(self, op):

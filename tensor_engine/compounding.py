@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
-from scipy import special, stats
+from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import MomentStatistic, Optimizer
@@ -190,7 +190,7 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: Momen
     read, over = _block(statistic)
     if statistic is not None and statistic.damped:
         raise ValueError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
-    return float(stats.chi2.cdf(over * (flush_gradient(gain, tiny) / gradient_rms) ** 2, read))
+    return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
 
 
 @dataclass(frozen=True)
@@ -352,7 +352,7 @@ def _flush_level(statistic: MomentStatistic | None, level: float) -> float:
     if statistic is None:       # the flush exponent is then undetermined, which `_onset` returns without this value
         return math.nan
     read, over = _block(statistic)
-    return math.sqrt(over / stats.chi2.ppf(level, read))
+    return math.sqrt(over / (2 * special.gammaincinv(read / 2, level)))     # chi2 quantile
 
 
 def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:

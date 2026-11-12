@@ -167,8 +167,9 @@ class Linear(Primitive):
     applies_matrix = True
 
     def gradient_support(self, op):
-        # Only the ordinary, ungrouped matrix application: no kernel, routing or parameter view.
-        declared = {"transpose", "factor", "free_axes", "positions", "uses", "parameter_detached"}
+        # Only the ordinary, ungrouped matrix application: no kernel, routing or parameter view (`input_reads_weight`:
+        # `roles`' annotation of another use upstream, which the use counts read)
+        declared = {"transpose", "factor", "free_axes", "positions", "uses", "parameter_detached", "input_reads_weight"}
         if len(op.inputs) != 1 or op.param.group_dims or not set(op.attrs) <= declared:
             return None
         if is_lookup_input(op.inputs[0]):
