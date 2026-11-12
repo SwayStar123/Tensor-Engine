@@ -5,17 +5,42 @@ beliefs: `docs/findings.md`). The generality rule is CLAUDE.md "Design principle
 never add them. Item numbers are stable because code and docs cite them: cite as P0.7, P1.7, P2.12, "todo 27"
 (numbers 7 and 8 occur in P0 and P1). An item that changes predictions lands with tests and a findings entry.
 
+## Focus: the open-source release (owner, 2026-11-12)
+
+The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
+- **R1 Ablation-transfer demos (tasks 131–133).** Zero-shot lr transfer along width on one Llama skeleton, Engine vs
+  SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
+  Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
+- **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
+  exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
+  then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
+- **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
+  as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
+- **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
+  Claude review and a cloud verification each; the TP-gaps stack #187 → #188 → #191 → #193 → #194 → #195 → #196.
+- **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
+  frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
+
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
-    2026-11-10 (pilot size)
+    2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
+    undetermined (user decision, change log 2026-11-11) until task 125's direct decay test replaces the rule.
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
     get a registered 55920-seed pilot (planned count 6758, ≈ 2.1 GPU-h with the gate; set by Engine keymask_1's decayed
     mean ≈ 0.02 per seed inside K: resolving it with probability 0.95 is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
+  - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
+    reaches of llama's stream change, vs (−0.0017, 0) at one), so a decay there is undetectable and the row
+    fails, undetermined (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run
+    certified no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
+    multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
+    screen reads a certified outer wedge (change log 2026-11-11); it costs power only (four tied reaches of integer
+    exponents: a row at exact T± 108, threshold 5.1, undetermined).
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
@@ -28,6 +53,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
+  - Gate levels in Lean (task 107, on task 104's gates): proved given the Gaussian laws (`assumptions.GAUSSIAN_GATE_SEEDS`
+    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: `polar_support`'s, `exact_hotelling`'s,
+    `experiments.quantiles`' and the t cuts' interval bounds are Python only; `law_fit` floats the drops' gaps.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
@@ -134,6 +162,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
+- **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
+  against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
+  non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
+  unshown there. Needs a regression on such a row, or reading the joint rows the held init enters (review of #169).
 - **A declared rank='one' is not checked against the graph.** Muon / SOAP rank='one' on a router over 16 positions
   per step reads aligned (`rank_one_gradient`, stated) and escapes the unsplit-router refusal; its routed change
   rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):
@@ -329,6 +361,15 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
+
+Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
+gate term on one event over depths, and an L⁻¹ check for depth_push (`grown response unchecked`). Two stated flat readings measured
+off at the grown-map operator (executed ||ΔW||_R over μ N^gain): AdaMuon at one use per step, step 2 (two terms in M),
+1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5;
+step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift). Declared counts cannot check it: momentum supplies
+the terms the premise names, so it needs a lag-count threshold for Sign(M)'s spread, a design decision;
+SOAP at a full-rank batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 under `flat_gradient_spectrum` /
+`degenerate eigenbasis` (cause open; a Marchenko–Pastur gradient spectrum is not flat).
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

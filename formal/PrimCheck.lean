@@ -5,6 +5,7 @@
 
      linear   m n factor W[m*n] x[n]              -> y[m]
      linearT  m n factor W[m*n] x[m]              -> y[n]
+     linearWeightVjp P m n factor dy[P*m] x[P*n]  -> dw[m*n]
      rmsnorm  n eps hasGain(0|1) [g[n]] x[n]      -> y[n]
      contract Tq Tk d factor a[Tq*d] b[Tk*d]      -> S[Tq*Tk]
      softmax  T s[T*T]                            -> P[T*T]   (causal, one head)
@@ -25,6 +26,10 @@ def run : String → Parser (List Float)
     let m ← nat; let n ← nat; let k ← float
     let w ← matrix m n; let x ← vector m
     pure (values (linearT k w x))
+  | "linearWeightVjp" => do
+    let p ← nat; let m ← nat; let n ← nat; let k ← float
+    let dy ← matrix p m; let x ← matrix p n
+    pure (flatten (linearWeightVjp k dy x))
   | "rmsnorm" => do
     let n ← nat; let eps ← float; let hasGain ← nat
     if hasGain == 1 then
