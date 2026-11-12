@@ -10,9 +10,9 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Checked,
-                                       Coherence, DataLaw, Decided, Decision, GradientScale, NORM_EPS_DOMINANCE,
-                                       Verdict)
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+                                       GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
+                                       GradientScale, NORM_EPS_DOMINANCE, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -38,9 +38,9 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the derivation's statements then the decay equilibrium (Adam derives every decay)."""
+    """The export lists exactly the derivation's statements then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_EQUILIBRIUM)
+    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -468,9 +468,9 @@ def test_statuses_required_sizes_and_version():
 
 
 def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
-    from tensor_engine import validate
+    from tensor_engine.assumptions import CHECKS
 
-    monkeypatch.setattr(validate.conformance, "checks", (DECAY_EQUILIBRIUM.name,), raising=False)
+    monkeypatch.setitem(CHECKS, "conformance", (DECAY_EQUILIBRIUM.name,))
     checked = replace(DECAY_EQUILIBRIUM, check="conformance")
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]

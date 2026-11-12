@@ -142,13 +142,16 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
 
 
 def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dict:
-    """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided: a derived or bounded
-    one replaces an inventory assumption (`family` raises otherwise), a decided-only one none."""
-    for o in derivation.decided:
+    """What ``derivation`` and its rules rest on (`describe`), and the obligations it and its rules decided
+    (`Rule.decided`): a derived or bounded one replaces an inventory assumption (`family` raises otherwise), a
+    decided-only one none."""
+    decided = tuple(dict.fromkeys((*derivation.decided, *(o for rules in rules_list for rule in rules.values()
+                                                          for o in rule.decided))))
+    for o in decided:
         if o.outcome is not Decision.FAILED and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
-            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}
+            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]}
 
 
 @cache
