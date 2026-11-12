@@ -1,8 +1,9 @@
 /- The executed attention network and one SGD step, generic over the scalar type and written with the executed ops of
    `TensorEngine.Ops` / `Ops/Attention.lean` only (Lean core: no Mathlib), so that it can be EVALUATED on Float and
-   compared with `tensor_engine.torch_ops` + torch autograd (tests/test_claims_attention_limit.py runs it with
-   `lake env lean --run`). `Net.lean` states the same network over ℝ (the one the proofs are about); `NetGenEq.lean`
-   proves the two agree over ℝ. Input: one line of decimal IEEE-754 bit patterns, output: one line per step.
+   compared with `tensor_engine.torch_ops` + torch autograd (tests/test_claims_attention_limit.py runs it through
+   the `attnnetcheck` executable, `AttnNetCheck.lean`). `Net.lean` states the same network over ℝ (the one the proofs
+   are about); `NetGenEq.lean` proves the two agree over ℝ. Input: one line of decimal IEEE-754 bit patterns,
+   output: one line per step.
 
    Layout of the input: S n T, then η, the labels y (S), the tokens H (S x n), W_Q, W_K, W_V, W_O (n x n each), v (n).
    Output of step t = 0..T: f (S), scores (S x S), attention weights (S x S), dP = attendBackP (S x S). Loss
@@ -77,7 +78,6 @@ end Network
 
 /-! ### Float evaluation -/
 
-private def toF (s : String) : Float := Float.ofBits s.toNat!.toUInt64
 private def fromF (x : Float) : String := toString x.toBits
 
 /-- Run T SGD steps on Float; the output line of step t: f, scores, attention weights, dP. -/
@@ -124,26 +124,3 @@ def runFloat (S n T : Nat) (eta : Float) (y : Array Float) (H : Array Float) (wq
   return out
 
 end TensorEngine.Programs.AttnNet.Gen
-
-open TensorEngine.Programs.AttnNet.Gen in
-def main : IO Unit := do
-  let stdin ← IO.getStdin
-  let line ← stdin.getLine
-  let toks := (line.trimAscii.toString.splitOn " ").filter (· ≠ "")
-  let arr := toks.toArray
-  let S := arr[0]!.toNat!
-  let n := arr[1]!.toNat!
-  let T := arr[2]!.toNat!
-  let eta := toF arr[3]!
-  let fl (off len : Nat) : Array Float := (Array.range len).map fun i => toF arr[off + i]!
-  let y := fl 4 S
-  let H := fl (4 + S) (S * n)
-  let o := 4 + S + S * n
-  let wq := fl o (n * n)
-  let wk := fl (o + n * n) (n * n)
-  let wv := fl (o + 2 * n * n) (n * n)
-  let wo := fl (o + 3 * n * n) (n * n)
-  let v := fl (o + 4 * n * n) n
-  for l in runFloat S n T eta y H wq wk wv wo v do
-    IO.println l
-
