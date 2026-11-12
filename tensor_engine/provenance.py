@@ -1108,7 +1108,7 @@ class BuiltPart:
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
     capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
-    bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point (`fixpoint.bounded`)
+    bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
     truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
     # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
     # (no built part, or no change)
@@ -1244,7 +1244,9 @@ def built_parts(d) -> list[BuiltPart]:
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
-    swept = {}      # scaled scales -> the sweep's settledness, changes and logs (its other inputs are this call's)
+    # scaled scales -> the sweep's settledness, changes and logs, or its `ScaleTooComplex` (its other inputs are this
+    # call's)
+    swept = {}
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1279,12 +1281,18 @@ def built_parts(d) -> list[BuiltPart]:
                 return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
 
             def built_sweep(key, scaled):
+                if isinstance(swept.get(key), ScaleTooComplex):     # outgrew the cap for an earlier use
+                    raise swept[key]
                 if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
                     swept[key][3].replay()
                 else:
-                    with fixpoint.bounded() as raised:
-                        (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                            lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
+                    try:
+                        with fixpoint.bounded() as raised:
+                            (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                                lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
+                    except ScaleTooComplex as error:
+                        swept[key] = error
+                        raise
                     swept[key] = built_ctx.settled, built_change, tuple(raised), logs
                 return swept[key][:3], scaled[1]
 
@@ -1306,16 +1314,14 @@ def built_parts(d) -> list[BuiltPart]:
 
 def _coarsened(read, run, whole):
     """(``run(*read(budget))``, a note or None) at the largest monomial budget, the scale cap halved down to 1, at
-    which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value) read no lower as the budget
-    falls (`_relative`), so each is an upper bound where ``run`` is monotone, noted. A key that outgrew the cap is not
-    run again. The first `ScaleTooComplex` is raised where none is left, or the reading left has the key ``whole``
-    (nothing read below the whole: no bound)."""
+    which ``run`` does not outgrow the cap: ``read(budget)`` returns (a key, a value), each value at least the exact
+    one (`_relative`; not ordered by the budget: its fold is greedy), so an upper bound where ``run`` is monotone,
+    noted. A key that outgrew the cap is not run again, nor, after a refusal, the key ``whole`` (nothing read below
+    the whole: no bound). The first `ScaleTooComplex` is raised where no budget is left."""
     budget, failed, error = exponents.MAX_MONOMIALS, set(), None
-    while True:
+    while budget >= 1:
         key, value = read(budget)
-        if error is not None and (budget < 1 or key == whole):
-            raise error
-        if key not in failed:
+        if key not in failed and (error is None or key != whole):
             try:
                 result = run(key, value)
             except ScaleTooComplex as outgrown:
@@ -1325,6 +1331,7 @@ def _coarsened(read, run, whole):
                 return result, None if error is None else (f"its evaluation outgrew the scale cap ({error}): each "
                                                            f"ratio read within {budget} monomials")
         budget //= 2
+    raise error
 
 
 def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | None = None) -> Scale:
@@ -1398,6 +1405,7 @@ RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
 PRE_FIXED_READ = "read at shares at or above the ones they imply (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
+UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
 
 
 def derive_propagation(d) -> Propagation:

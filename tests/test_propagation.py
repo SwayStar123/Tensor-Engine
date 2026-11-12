@@ -485,7 +485,7 @@ def test_implied_at_most_compares_use_by_use_on_every_ray():
     assert solve._implied_at_most(low, high) and not solve._implied_at_most(high, low)
     assert solve._implied_at_most(Propagation((("u", None),)), low)                     # no built part: below any
     assert not solve._implied_at_most(low, Propagation((("u", None),)))
-    assert not solve._implied_at_most(Propagation(), low)                               # the default 1 against u's share
+    assert not solve._implied_at_most(Propagation(), low)                           # the default 1 against u's share
     crossing = Propagation((("u", Mono.of(depth=F(-1, 2))),))                           # below low along depth only
     assert not solve._implied_at_most(crossing, low) and not solve._implied_at_most(low, crossing)
 
@@ -721,9 +721,9 @@ def test_relative_part_with_a_group_read_from_above_under_states(cap, monkeypatc
 
 def test_an_evaluation_outgrowing_the_cap_is_run_at_coarser_ratios():
     """`_coarsened`: the ratios' budget halves from the cap until the run fits; a reading already refused is not run
-    again; the result is noted with the first refusal and the budget. That refusal is raised where no reading fits,
-    and where the only one left reads nothing below the whole (the pin, not a bound). A run that fits at the cap has
-    no note."""
+    again; the result is noted with the first refusal and the budget. After a refusal the reading of nothing below
+    the whole (the pin, not a bound) is skipped, not run: a smaller budget's reading can still fit. The first refusal
+    is raised where no reading fits. A run that fits at the cap has no note."""
     cap, runs = exponents.MAX_MONOMIALS, []
 
     def read(budget):
@@ -742,14 +742,17 @@ def test_an_evaluation_outgrowing_the_cap_is_run_at_coarser_ratios():
                     f"monomials")
     assert provenance._coarsened(read, run(cap), 0) == (cap // 4, None)
     assert provenance._coarsened(read, run(cap), cap // 4) == (cap // 4, None)      # the whole itself fits: exact
-    for fits, whole in ((0, 0), (cap // 8, cap // 8)):
+    del runs[:]
+    assert provenance._coarsened(read, run(cap // 8), cap // 8)[0] == cap // 16         # the whole skipped
+    assert [key for key, _ in runs] == [cap // 4, cap // 16]
+    for fits, whole in ((0, 0), (1, 1)):
         with pytest.raises(ScaleTooComplex, match=f"^{cap // 4} monomials$"):
             provenance._coarsened(read, run(fits), whole)
 
 
-def test_a_ratio_within_a_budget_is_at_least_the_ratio_within_a_larger_one(monkeypatch):
+def test_a_ratio_within_a_budget_fits_it_and_is_at_least_the_exact_ratio():
     """`_relative` at the budgets `_coarsened` steps through: each reading holds at most its budget of monomials and
-    is at least the exact ratio; at a budget of 1 it is a monomial."""
+    is at least the exact ratio (the readings are not ordered by the budget); at a budget of 1 it is a monomial."""
     part, whole, exact = relative_case()
     budget = exponents.MAX_MONOMIALS
     while budget:
@@ -757,6 +760,38 @@ def test_a_ratio_within_a_budget_is_at_least_the_ratio_within_a_larger_one(monke
         assert exact.le(bound) and sum(map(len, exponents._groups(bound))) <= budget
         budget //= 2
     assert isinstance(provenance._relative(part, whole, [], 1), Mono)
+
+
+def test_a_built_sweep_rerun_at_coarser_ratios_is_noted_on_the_part_and_in_its_verdict(monkeypatch):
+    """`_coarsened`'s note (forced here: `two_heads`' built sweeps fit the cap) reaches `BuiltPart.truncated` and the
+    share's `RATIO_READ` verdict (`tests/test_damping.py` takes it from there to the step's status)."""
+    g, d = audited(W * F(-3, 2))
+    real = provenance._coarsened
+    note = "its evaluation outgrew the scale cap (forced): each ratio read within 1 monomials"
+    monkeypatch.setattr(provenance, "_coarsened", lambda read, run, whole: (real(read, run, whole)[0], note))
+    assert all(p.truncated == (note,) for p in built_parts(d) if p.change is not None)
+    derive_propagation(d)
+    assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
+        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+                f"built share of W_side: a ratio outgrows the scale cap ({note}): {provenance.RATIO_READ}")]
+
+
+def test_a_built_sweep_that_outgrew_the_cap_is_not_run_again_for_another_use(monkeypatch):
+    """Every use's updates scaled alike (each ratio read 1, forced) and the built sweep outgrowing the cap (forced):
+    each use is capped, and the sweep is run once, not once per use."""
+    _, d = audited(W * F(-3, 2))
+    real, runs = solve._sweep, []
+
+    def outgrowing(*args, **kwargs):
+        if "ceiling" not in kwargs:
+            return real(*args, **kwargs)
+        runs.append(args)
+        raise ScaleTooComplex("forced")
+    monkeypatch.setattr(solve, "_sweep", outgrowing)
+    monkeypatch.setattr(provenance, "_relative", lambda part, whole, notes, budget=None: ONE)
+    found = [p for p in built_parts(d) if p.change is not None]
+    assert len(found) > 1 and all(p.capped == "forced" for p in found)
+    assert len(runs) == 1
 
 
 def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):

@@ -13,7 +13,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
-from tensor_engine.provenance import BOUND_READ, WHOLE_CHANGE_READ
+from tensor_engine.provenance import BOUND_READ, RATIO_READ, WHOLE_CHANGE_READ
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -289,8 +289,9 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
 
 
 @pytest.mark.parametrize("read, note", [(dict(settled=False), WHOLE_CHANGE_READ),
-                                        (dict(bounded=("s: a jump",)), BOUND_READ)],
-                         ids=["unsettled: whole change", "a jumping fixed point: bounded"])
+                                        (dict(bounded=("s: a jump",)), BOUND_READ),
+                                        (dict(truncated=("a ratio within 1 monomials",)), RATIO_READ)],
+                         ids=["unsettled: whole change", "a jumping fixed point: bounded", "a ratio past the cap"])
 def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(read, note, monkeypatch):
     """Damping's evaluations whose built shares are read at an upper bound (`provenance.derive_propagation`): the whole
     change built where the evaluation does not settle, a pre-fixed point where its streams jump. The step's changes

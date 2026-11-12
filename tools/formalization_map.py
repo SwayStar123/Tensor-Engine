@@ -349,9 +349,9 @@ ASSUMPTION_DISPOSITIONS = {
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built shares bounded": (
-        "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a ratio "
-        "past the scale cap, the change itself): stable since every size is monotone in a share, its maximality not "
-        "checked"),
+        "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a "
+        "ratio past the scale cap, the change itself, or unsettled shares read jointly at an iterate implying at "
+        "most itself): stable since every size is monotone in a share, its maximality not checked"),
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",

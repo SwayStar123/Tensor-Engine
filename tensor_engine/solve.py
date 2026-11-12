@@ -5109,9 +5109,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
     maps of exponents, whose slopes are -1); where the halved steps' implied shares stop moving (a flat piece of the
     map, which halving only approaches) they are tried themselves. Shares that still do not settle are read at the last
-    iterate at or above the shares it implied (`_implied_at_most`: an upper bound of every size, stated; the whole
-    change built, the larger coherent gain and so the stricter stability constraint, is the first such iterate), or as
-    the whole change built and reported where there is none. A use whose own evaluation outgrows the
+    iterate, other than the start's whole change built, at or above the shares it implied (`_implied_at_most`: an
+    upper bound of every size, stated), or, where there is none, as the whole change built (the larger coherent gain
+    and so the stricter stability constraint) and reported. A use whose own evaluation outgrows the
     scale cap (`Derivation.capped_shares`) is read as the whole change built from then on, reported, and the others are
     iterated to their fixed point: every size is monotone in a share, so the pin only over-estimates (pinned for good:
     a capped use read at the bound can imply the capped share again, a cycle). A pin taken at a transient iterate is
@@ -5196,13 +5196,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             try:
                 if derived == shares:
                     return fixed(derivation)
-                if weight != 1 and derived == last:      # a flat piece of the map: its value is the fixed point
+                if shares != Propagation() and _implied_at_most(derived, shares):
+                    bound = shares, derivation
+                flat, last = weight != 1 and derived == last, derived
+                if flat:        # a flat piece of the map: its value is the fixed point (a new pin there resets `bound`)
                     there, implied_there = evaluate(derived)
                     if implied_there == derived:
                         return fixed(there)
-                last = derived
-                if shares != Propagation() and _implied_at_most(derived, shares):
-                    bound = shares, derivation
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
                             isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
