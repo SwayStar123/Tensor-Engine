@@ -328,6 +328,25 @@ def gamma_root(k: float, rms: float, kurt: float) -> float:
     return rms * gamma_root_var(k, kurt - 1.0)
 
 
+def gamma_mean(h: Callable[[float], float], ms: float, dof: float, kurt: float, pole: bool) -> float:
+    """E h(m) for the mean square m of ``dof`` i.i.d. entries of mean square ``ms`` and kurtosis ``kurt``, Gamma-matched as
+    `gamma_root` (shape dof / (kurt - 1), scale (kurt - 1) ms / dof; m / ms ~ chi^2_dof / dof for Gaussian entries), by
+    quadrature; m = ms for kurt 1. ``pole``: h ~ 1/m at 0, whose mean is infinite for shape <= 1 (refused)."""
+    from scipy import integrate
+    nu = kurt - 1.0
+    if nu <= 1e-12:
+        return h(ms)
+    shape, scale = dof / nu, nu * ms / dof
+    if pole and shape <= 1.0:
+        raise FirstStepRefused(f"E 1/m of a mean square over {dof:g} entries of kurtosis {kurt:g} is infinite "
+                               f"(Gamma shape {shape:g} <= 1)")
+    log_norm, spread = math.lgamma(shape), 40.0 * (math.sqrt(shape) + 1.0)     # the mass beyond 40 sd is < e^-40
+    value, _ = integrate.quad(lambda u: h(scale * u) * math.exp((shape - 1) * math.log(u) - u - log_norm),
+                              max(shape - spread, 0.0), shape + spread, points=(shape,), epsabs=0.0, epsrel=1e-10,
+                              limit=200)
+    return value
+
+
 @dataclass(frozen=True)
 class Column:
     """``count`` input columns of a weight with the same law of their energy X = Sum_u x_uj^2 over the K uses:

@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m
+
+Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ
+0.935× lower with QK-norm than without; measured 1.072 ± 0.023 and 1.044 ± 0.028. `Norm.first_step` took the
+backward's 1/(m + eps) at m's mean (a concentration step). The statistic of n Gaussian entries is chi²_n / n, and
+E 1/m = n/(n − 2) / E m (Jensen's direction, already in claim `rms_norm_backward_lower_init`): a third more energy at
+n = 8, so the radial loss (7/8) became a gain (7/6). The rule now averages over m's law, Gamma-matched to the input's
+mean square and kurtosis (`step_constants.gamma_mean`; stated `NORM_STATISTIC_LAW`; E 1/m = ∞ refused). Llama κ
+A/B now 1.080 for both (W_q 50.07 / 46.36 vs measured 50.87 / 47.45; was 41.48 / 44.34); W_v, w1 unchanged at 1.000.
+Every norm moves (n = 32: +3.4% in rms): the gradient mean squares of a GPT block now match execution at every
+tensor (0.98–1.02, were 0.91–0.96); its W_o, W_v, W_down gains go from +5–7% to +10–11% over measured, an error of
+the gain law the old rule offset. Open: with QK-norm and no positional signal (zoo `transformer`, vocab 32 = seq) the
+query-side signal is 17% low (4% at vocab 1024): repeated tokens' identical keys make it coherent; and the radial
+share at q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% less than an uncorrelated cotangent).
+
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 
 Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within
