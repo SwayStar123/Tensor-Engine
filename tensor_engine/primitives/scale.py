@@ -23,6 +23,10 @@ def _multiplier(primitive, op, step):
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
 
 
+def _nonzero_finite(c: float) -> bool:
+    return c != 0 and math.isfinite(c)
+
+
 class Scale(Primitive):
     kind = "scale"
     elementwise = True
@@ -55,7 +59,11 @@ class Scale(Primitive):
         return laws[0]
 
     def stated(self, op, assumptions=None):
-        return loaded_table_stated(self, op, assumptions) + (MULTIPLIER_SCALE_BOUNDS,)
+        """A constant or derived factor times a recorded table (fixed across builds) of nonzero finite entries
+        has its multipliers' scale by construction; a loaded table or a zero entry leaves the bounds stated."""
+        known = "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
+                                                 for key in ("base_factor", "table_value"))
+        return loaded_table_stated(self, op, assumptions) + (() if known else (MULTIPLIER_SCALE_BOUNDS,))
 
     entry_tail = loaded_table_tail
 

@@ -167,6 +167,13 @@ class _Slot(NamedTuple):
     origin: int
 
 
+def _base(mode: str | _Slot) -> str:
+    """The mode of the value a (possibly nested) literal slot holds."""
+    while isinstance(mode, _Slot):
+        mode = mode.mode
+    return mode
+
+
 class _Flow:
     """Whether a claim (mode "claim") or a value read from one (mode "value") reaches a computation, across the engine:
     a reachability search over successors (`_next`), calls followed only to callees resolved through the module, its
@@ -302,10 +309,7 @@ class _Flow:
             return []
         if isinstance(parent, ast.Return):
             callers = self.callers(node.scope) if node.scope is not None else []
-            base = slot.mode
-            while isinstance(base, _Slot):
-                base = base.mode
-            if base == "value" and (node.scope is None or self.escapes(node.scope) or not callers):
+            if _base(slot) == "value" and (node.scope is None or self.escapes(node.scope) or not callers):
                 return True                     # the entire returned container includes the reading
             return [(call, slot) for call in callers]
         if isinstance(parent, ast.IfExp) and node is not parent.test:
@@ -372,9 +376,16 @@ class _Flow:
         return out
 
     def _loads(self, binding, mode):
+        loads = _reached(binding)
         if isinstance(mode, _Slot) and not self._stable_container(binding, mode, set()):
-            return []
-        return [(load, mode) for load in _reached(binding)]
+            loads = [load for load in loads if self._whole_read(load)]   # a later write cannot change these
+        return [(load, mode) for load in loads]
+
+    def _whole_read(self, load) -> bool:
+        """Whether the container is an argument of an unresolved callee whose result is used (``list(items)``)."""
+        parent = load.parent.parent if isinstance(load.parent, ast.keyword) else load.parent
+        return isinstance(parent, ast.Call) and load is not parent.func and not isinstance(parent.parent, ast.Expr) \
+            and not self.resolve(parent) and _callee(parent) not in _MESSAGES
 
     def _stable_container(self, binding, mode: str | _Slot, seen: set) -> bool:
         """Credit only containers with read-only uses. Writes to any slot, aliases and unresolved escapes invalidate
@@ -431,12 +442,15 @@ class _Flow:
 
     def _argument(self, call: ast.Call, key: int | str, mode: str | _Slot):
         """Where an argument goes: the resolved callees' parameter (or dataclass field). A value passed to an
-        unresolved callee flows into its result, or is used if the call is kept only for its effect; a claim is not
-        followed into one."""
+        unresolved callee flows into its result, or is used if the call is kept only for its effect; a container
+        holding one (``max([v, 1])``) flows whole into the result, but a call kept for its effect may only mutate it;
+        a claim is not followed into one."""
         targets = self.resolve(call)
         if not targets:
-            if mode == "claim" or isinstance(mode, _Slot) or _callee(call) in _MESSAGES:
+            if _base(mode) == "claim" or _callee(call) in _MESSAGES:
                 return []
+            if isinstance(mode, _Slot):
+                return [] if isinstance(call.parent, ast.Expr) else [(call, "value")]
             return True if isinstance(call.parent, ast.Expr) else [(call, "value")]
         out = []
         for target in targets:

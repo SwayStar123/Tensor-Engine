@@ -252,6 +252,31 @@ def kept():
     assert "m.kept" in read["LINEAR_INIT_FORWARD"]
 
 
+@pytest.mark.parametrize("call,computed", [
+    ('max([LINEAR_INIT_FORWARD.coef(0, "x"), 1])', True),
+    ('mono_min((LINEAR_INIT_FORWARD.exponent(x=a), a))', True),
+    ('mono_min(values=[LINEAR_INIT_FORWARD.exponent(x=a)])', True),
+    ('capped(LINEAR_INIT_FORWARD.exponent(x=a), a)', True),     # a resolved helper packs it: `keymask._within`
+    ('capped(*LINEAR_INIT_FORWARD.exponent(x=a))', True),
+    ('engine_min([LINEAR_INIT_FORWARD.exponent(x=a), a])', True),  # copied whole by `list` as `exponents.mono_min`
+    ('engine_min([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])', False),
+    ('print([LINEAR_INIT_FORWARD.coef(0, "x")])', False),       # a message
+    ('max([LINEAR_INIT_FORWARD, ROPE_ROTATION])', False),       # the claims themselves, no reading
+    ('max([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])', False),  # projected away before the call
+])
+def test_a_literal_argument_to_an_unresolved_callee_is_read_whole(call, computed):
+    tree = ast.parse(f"""
+def capped(count, bound): return mono_min([count, bound])
+def engine_min(items):
+    items = list(items)
+    return reduce(lambda x, y: normal(x, y), items[1:], normal(items[0]))
+def reading(a): return {call}
+""")
+    read, named = function_readings({"m": tree})
+    assert ("m.reading" in read.get("LINEAR_INIT_FORWARD", ())) is computed
+    assert ("m.reading" in named.get("LINEAR_INIT_FORWARD", ())) is not computed
+
+
 @pytest.mark.parametrize("setup,mutation,result", [
     ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'self.k = 0', 'self.k'),
     ('self.k = LINEAR_INIT_FORWARD', 'self.k = other', 'self.k.coef(0, "x")'),

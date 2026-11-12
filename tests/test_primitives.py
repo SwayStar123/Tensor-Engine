@@ -111,8 +111,12 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
 
-@pytest.mark.parametrize("kind", ["gain", "scale", "table", "buffer", "add"])
-def test_multiplier_bounds_reach_derivations_using_gain_readings(kind):
+@pytest.mark.parametrize("kind,bounds_stated", [
+    ("gain", True), ("scale", False), ("zero_factor", True), ("table", True), ("nonzero_table", False),
+    ("divided_table", False), ("buffer", True), ("add", False)])
+def test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open(kind, bounds_stated):
+    """A learned gain, a zero entry or a loaded table leaves them open; a constant factor or nonzero recorded
+    entries fix them by construction."""
     from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import LOADED_TABLE_ENTRIES, MULTIPLIER_SCALE_BOUNDS
 
@@ -124,14 +128,17 @@ def test_multiplier_bounds_reach_derivations_using_gain_readings(kind):
     elif kind == "add":
         y = graph.add(x, x, "y")
     else:
-        y = graph.scale(x, Mono(), "y")
+        y = graph.scale(x, Mono(), "y", base_factor=0.0 if kind == "zero_factor" else None)
         if kind == "table":
             y.producer.attrs["table_value"] = [1, 0]
+        elif kind in ("nonzero_table", "divided_table"):
+            y.producer.attrs["table_value"] = [1, -0.5]
+            y.producer.attrs["table_divide"] = kind == "divided_table"
         elif kind == "buffer":
             y.producer.attrs["buffer"] = "fixed_table"
     graph.loss(graph.linear(y, graph.dim("out"), "head"))
     stated = derive_for(graph, ADAM).stated
-    assert (MULTIPLIER_SCALE_BOUNDS in stated) is (kind != "add")
+    assert (MULTIPLIER_SCALE_BOUNDS in stated) is bounds_stated
     assert (LOADED_TABLE_ENTRIES in stated) is (kind == "buffer")
 
 
