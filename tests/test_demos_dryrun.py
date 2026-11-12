@@ -89,8 +89,7 @@ def test_variant_derives_builds_and_steps(variant):
 # what the first-step constants of each variant whose engine arm runs refuse today, verbatim (the first refusal in graph
 # order; an arm (d) blocker)
 KAPPA_REFUSALS = dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm")
-KAPPA_SEEDS = 8          # inits and batches of the measured first step
-GAIN_BUDGET = 0.12       # the first-step gain budget of `tests/test_first_step_pool.py`
+KAPPA_SEEDS = 16         # inits and batches of the measured first step
 EPS_STEP = 1e-6          # base lr of the measured step: small enough that the logits move linearly in it
 
 
@@ -174,20 +173,29 @@ def _measured_kappa(cfg, group, seed):
     return float(-((after - logits.detach()) * logits.grad).sum()) / (EPS_STEP * float(logits.grad.norm()))
 
 
-def test_qk_norm_pair_matches_every_group_at_its_exact_key_and_kappa_is_the_measured_first_step():
-    """The QK-norm pair (no parameter differs) matches every group at its exact key, and the query projection's κ, a
-    group whose κ moves across it, is each side's measured first step within the gain budget and the sampling
-    margin; the key projection's κ (B's) is not."""
+def test_qk_norm_pair_matches_every_group_at_its_exact_key():
     part = _pair_part("qk_norm")
     assert {group.agreement for group in part.groups.values()} == {"exact key"} and not part.unmatched_sources
-    group = "blocks.0.mixer.wq.weight"
-    kappas = dict(zip(plan.PAIRS["qk_norm"], (part.groups[group].matches[0].kappa, part.groups[group].kappa)))
-    for variant, kappa in kappas.items():
-        values = np.array([_measured_kappa(tiny(variant), group, seed) for seed in range(KAPPA_SEEDS)])
-        margin = sampling_sds(KAPPA_SEEDS, len(kappas)) * values.std() / np.sqrt(KAPPA_SEEDS) / values.mean()
-        assert abs(kappa / values.mean() - 1) <= GAIN_BUDGET + margin, (variant, kappa, values.mean())
-        other = part.groups["blocks.0.mixer.wk.weight"].kappa    # negative control: another group's κ is told apart
-        assert abs(other / values.mean() - 1) > GAIN_BUDGET + margin, (variant, other, values.mean())
+
+
+_QK_CONTRADICTED = pytest.mark.xfail(strict=True, reason=(
+    "findings 2026-11-12 'The engine's init κ under QK-norm moves the opposite way to the measured first step'"))
+QK_GROUPS = ["blocks.0.mixer.wv.weight", "blocks.0.mlp.w1.weight",
+             *(pytest.param(f"blocks.0.mixer.{w}.weight", marks=_QK_CONTRADICTED) for w in ("wq", "wk"))]
+
+
+@pytest.mark.parametrize("group", QK_GROUPS)
+def test_qk_norm_kappa_ratio_is_the_measured_paired_first_step_ratio(group):
+    """κ_A / κ_B of a qk_norm group (what the conversion reads) against the ratio of the measured first steps on the
+    same init and batch (the two variants have the same parameters), within the sampling margin of the paired ratios'
+    mean over the QK_GROUPS comparisons."""
+    part = _pair_part("qk_norm")
+    a, b = plan.PAIRS["qk_norm"]
+    engine = part.groups[group].matches[0].kappa / part.groups[group].kappa
+    ratios = np.array([_measured_kappa(tiny(a), group, seed) / _measured_kappa(tiny(b), group, seed)
+                       for seed in range(KAPPA_SEEDS)])
+    se = ratios.std(ddof=1) / np.sqrt(KAPPA_SEEDS)
+    assert abs(engine - ratios.mean()) <= sampling_sds(KAPPA_SEEDS, len(QK_GROUPS)) * se, (engine, ratios.mean(), se)
 
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])

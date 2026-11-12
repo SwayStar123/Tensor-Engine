@@ -574,6 +574,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The engine's init κ under QK-norm moves the opposite way to the measured first step](findings_log.md#2026-11-12--the-engines-init-κ-under-qk-norm-moves-the-opposite-way-to-the-measured-first-step)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)
 - [A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain](findings_log.md#2026-11-12--a-feature-slices-zero-padding-is-a-per-row-law-the-diluted-mean-square-alone-doubles-adams-gain)

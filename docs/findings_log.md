@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — The engine's init κ under QK-norm moves the opposite way to the measured first step
+
+Task 134 (demo arm (d), `experiments/demos/architecture_part.py`). On the demo's qk / noqk Llama at CPU sizes (width 32,
+one block, head dim 8, 4 × 32 tokens), the engine's κ (`cross_arch.architecture_part`, the first step's aligned logit
+move per unit base lr) against the executed first step of that group alone (16 paired inits and batches):
+
+| group | κ_qk / κ_noqk (engine) | measured paired ratio | κ_qk / measured |
+|---|---|---|---|
+| W_q | 0.935 | 1.072 ± 0.024 | 0.815 ± 0.030 |
+| W_k | 0.935 | 1.044 ± 0.029 | 0.810 ± 0.032 |
+| W_v | 1.000 | 0.983 ± 0.009 | 1.000 |
+| W_1 | 1.000 | 1.001 ± 0.003 | 1.005 |
+
+The engine reads QK-norm as shrinking the query and key projections' first step; the measurement grows it, and the
+engine's κ_qk sits 18% (about 5 SE) below it, while noqk's is within 7–10%. So the conversion of the qk pair cannot use
+W_q's and W_k's κ until the normalised scores' first-step rule is explained (the controls pass). Pinned as strict
+xfails in `tests/test_demos_dryrun.py`. Also seen at 8 seeds, unpinned: the final norm gain's κ is 0.41 of its
+measurement and the MLP norm gain's 0.87, on noqk.
+
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 
 Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within
