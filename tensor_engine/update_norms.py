@@ -116,6 +116,10 @@ class UnitRMS(Wrapper):
         return () if self.by == "actual" or self._shape_fixed else (NOMINAL_SHAPE_RMS,)
 
     @property
+    def fixed_multiple(self) -> bool:
+        return self.by == "shape"             # gamma / rho at the matrix's shape, not read off the step
+
+    @property
     def _shape_fixed(self) -> bool:
         # `Transform.full_rank_rms` is None at every shape or at none: (1, 1) probes all
         return self.inner.full_rank_rms(1, 1) is not None

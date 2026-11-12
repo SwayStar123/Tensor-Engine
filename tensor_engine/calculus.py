@@ -480,6 +480,12 @@ class Transform:
         that premise for an upper bound; entry exponents do not certify cached history (`with_rank_premise`)."""
         return self.structure == Structure.FLAT and self.cap != ONE
 
+    @property
+    def fixed_multiple(self) -> bool:
+        """Its step is a fixed (gradient-free) multiple of its inner part's, so its coefficients rest on that part's
+        rank exactly as the part's own do: a wrapper adds no counted-rank premise (`with_rank_premise`)."""
+        return False
+
     def operator_bound(self, fi: Mono, fo: Mono) -> Mono | None:
         """A rank-independent RMS operator upper-bound exponent per unit lr, for every input and history.
         None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
@@ -763,7 +769,8 @@ class Wrapper(Transform):
 
     def assumptions_for(self, first_update):
         inner = self.inner.assumptions_for(first_update)
-        return reduced(with_rank_premise(self, inner + tuple(self.own_assumptions), inner))
+        own = inner + tuple(self.own_assumptions)
+        return reduced(own if self.fixed_multiple else with_rank_premise(self, own, inner))
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -2623,7 +2630,8 @@ class Grafted(Transform):
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
         direction = self.direction.assumptions_for(first_update)
-        return reduced(with_rank_premise(self, norm + direction + shared, direction))
+        own = norm + direction + shared
+        return reduced(own if self.fixed_multiple else with_rank_premise(self, own, direction))
 
     @property
     def structure(self):
@@ -2651,9 +2659,12 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
+    @property
+    def fixed_multiple(self) -> bool:
+        return self.norm == self.direction        # equal parts execute the same step: the graft adds no scale
+
     def operator_bound(self, fi, fo):
-        # Equal transforms execute the same step on their equal histories; the graft adds no scale.
-        return self.direction.operator_bound(fi, fo) if self.norm == self.direction else None
+        return self.direction.operator_bound(fi, fo) if self.fixed_multiple else None
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
