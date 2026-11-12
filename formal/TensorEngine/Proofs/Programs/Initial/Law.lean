@@ -24,18 +24,6 @@ section Meas
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-lemma measurable_append {a b : ℕ} {x : Ω → Fin a → ℝ} {y : Ω → Fin b → ℝ} (hx : Measurable x)
-    (hy : Measurable y) : Measurable fun ω => Fin.append (x ω) (y ω) := by
-  rw [measurable_pi_iff]
-  intro c
-  induction c using Fin.addCases with
-  | left i =>
-    simp only [Fin.append_left]
-    exact (measurable_pi_apply i).comp hx
-  | right i =>
-    simp only [Fin.append_right]
-    exact (measurable_pi_apply i).comp hy
-
 lemma momV_eq (V : Fin n → Fin d → ℝ) {a : ℕ} (G : Fin n → Fin a → ℝ) (b : ℕ) :
     momV ψ V G b = if h : b ≤ a then
       (∑ j, ψ b (fun c : Fin b => momV ψ V G c) (Fin.append (V j) fun c => G j (Fin.castLE h c))) / n
@@ -46,9 +34,7 @@ lemma momV_eq (V : Fin n → Fin d → ℝ) {a : ℕ} (G : Fin n → Fin a → �
 lemma measurable_of_jointPLV (hψ : JointPLV ψ) (k : ℕ) :
     Measurable fun p : (Fin k → ℝ) × (Fin (d + k) → ℝ) => ψ k p.1 p.2 := by
   obtain ⟨L, p, h⟩ := hψ k
-  have happ : Measurable fun q : (Fin k → ℝ) × (Fin (d + k) → ℝ) => Fin.append q.1 q.2 :=
-    measurable_append measurable_fst measurable_snd
-  convert h.continuous.measurable.comp happ using 1
+  convert h.continuous.measurable.comp (Fin.continuous_append k (d + k)).measurable using 1
   funext q
   simp only [Function.comp_apply, Fin.append_left, Fin.append_right]
 
@@ -70,8 +56,8 @@ lemma measurable_momV {a : ℕ} {V : Ω → Fin n → Fin d → ℝ} {G : Ω →
     have hm : Measurable fun ω => fun c : Fin b => momV ψ (V ω) (G ω) c :=
       measurable_pi_iff.2 fun c => ih c c.isLt
     have hr : Measurable fun ω => Fin.append (V ω j) fun c : Fin b => G ω j (Fin.castLE h c) :=
-      measurable_append ((measurable_pi_apply j).comp hV)
-        (measurable_pi_iff.2 fun c => (measurable_pi_apply _).comp ((measurable_pi_apply j).comp hG))
+      (Fin.continuous_append _ _).measurable.comp (((measurable_pi_apply j).comp hV).prodMk
+        (measurable_pi_iff.2 fun c => (measurable_pi_apply _).comp ((measurable_pi_apply j).comp hG)))
     exact (hψ b).comp (hm.prodMk hr)
   · simp only [dif_neg h]
     exact measurable_const
@@ -85,8 +71,8 @@ lemma measurable_inpV {k : ℕ} {V : Ω → Fin n → Fin d → ℝ} {G : Ω →
   intro j
   have hm : Measurable fun ω => fun b : Fin k => momV ψ (V ω) (G ω) b :=
     measurable_pi_iff.2 fun b => measurable_momV hψ hV hG b
-  exact ((hφ k).comp (hm.prodMk (measurable_append ((measurable_pi_apply j).comp hV)
-    ((measurable_pi_apply j).comp hG)))).const_mul _
+  exact ((hφ k).comp (hm.prodMk ((Fin.continuous_append _ _).measurable.comp
+    (((measurable_pi_apply j).comp hV).prodMk ((measurable_pi_apply j).comp hG))))).const_mul _
 
 /-- The program with initial vectors is a measurable function of (V, matrices). -/
 lemma measurable_gvarsV : ∀ k,

@@ -99,13 +99,9 @@ lemma iv_rankStableI_of_momentFree {I : (ℕ → ℝ≥0∞) → Prop} (hI : Rat
 
 /-! ### The master theorem -/
 
-lemma measurableSet_bad {Ω : Type*} [MeasurableSpace Ω] {X : Ω → ℝ} (hX : Measurable X) (ε c : ℝ) :
-    MeasurableSet {ω | ε ≤ |X ω - c|} :=
-  measurableSet_le measurable_const (hX.sub_const c).abs
-
 /-- **Master theorem with initial vectors, bad events in a rate ideal.** Initial vectors with iid N(μ, S) rows
-    (any S; √S = `CFC.sqrt S`) independent of the matrices, φ and ψ jointly pseudo-Lipschitz in (moments, v, g),
-    the encoding rank stable in I. Then the test averages over the rows (v_j, g_j) and every moment have bad
+    (S positive semidefinite, √S = `CFC.sqrt S`) independent of the matrices, φ and ψ jointly pseudo-Lipschitz in (moments, v, g),
+    the encoding (not the program itself) rank stable in I. Then the test averages over the rows (v_j, g_j) and every moment have bad
     events in I against the encoding's limits. -/
 theorem iv_master_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) (hφ : JointPLV φ) (hψ : JointPLV ψ)
     (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ)
@@ -130,9 +126,9 @@ theorem iv_master_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) (hφ 
     have hX : Measurable fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) =>
         (∑ j, f (Fin.append (q.1 j) (gvarsV mat tr σ φ ψ n q.1 K q.2 j))) / n :=
       (Finset.measurable_sum _ fun j _ => hf.continuous.measurable.comp
-        (measurable_append ((measurable_pi_apply j).comp measurable_fst)
-          ((measurable_pi_apply j).comp (hg n)))).div_const _
-    rw [ivLaw_apply μ S (measurableSet_bad hX _ _)]
+        ((Fin.continuous_append _ _).measurable.comp (((measurable_pi_apply j).comp measurable_fst).prodMk
+          ((measurable_pi_apply j).comp (hg n))))).div_const _
+    rw [ivLaw_apply μ S (measurableSet_le measurable_const (hX.sub_const _).abs)]
     congr 1
     ext Ws
     simp only [Set.mem_setOf_eq, Set.mem_preimage]
@@ -140,7 +136,8 @@ theorem iv_master_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) (hφ 
     rfl
   · have h := netsorGenM_moments_I _ _ _ hI hφE hψE (d + K) hOK (b := d + b) (by omega) ε hε
     refine (congrArg I (funext fun n => ?_)).mpr h
-    rw [ivLaw_apply μ S (measurableSet_bad (measurable_momV hψm measurable_fst (hg n) b) _ _)]
+    rw [ivLaw_apply μ S (measurableSet_le measurable_const
+      ((measurable_momV hψm measurable_fst (hg n) b).sub_const _).abs)]
     congr 1
     ext Ws
     simp only [Set.mem_setOf_eq, Set.mem_preimage]

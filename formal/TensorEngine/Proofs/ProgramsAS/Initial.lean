@@ -18,7 +18,7 @@ open Rate Programs
 theorem netsor_initial_vectors : netsor_initial_vectors_identity := by
   intro M d mat tr σ φ ψ μ S K
   refine ⟨fun n => ?_, fun n Ws => IV.gvarsT_enc mat tr σ φ ψ μ (CFC.sqrt S) Ws K,
-    IV.zV_init mat tr σ φ ψ μ (CFC.sqrt S) K, fun hφ hψ => ?_⟩
+    IV.zV_init mat tr σ φ ψ μ (CFC.sqrt S) K, IV.zV_congr mat tr σ φ ψ μ (CFC.sqrt S) K, fun hφ hψ => ?_⟩
   · rw [IV.map_encSplit, IV.ivLaw]
     simp only [IV.ivRow_eq]
   have hR : ∀ I, RateIdeal I →

@@ -652,7 +652,7 @@ _IV_TEST = "∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.
 
 
 def _iv(form: str, q: str) -> str:
-    return form.format(q, _IV_G.format(q)) if form != _IV_G else form.format(q)
+    return form.format(q, _IV_G.format(q))
 
 
 NETSOR_INITIAL_VECTORS = Claim(
@@ -660,15 +660,16 @@ NETSOR_INITIAL_VECTORS = Claim(
     used_by=("TP IV Setup 7.2's initial vectors (inputs, embeddings, biases with iid Gaussian rows of any mean and "
              "covariance) in the master theorem: extends `netsor_moment_master_rate` to programs that read them"),
     statement=("NETSOR⊤+ with d initial vectors (`Programs.IV.gvarsV`): rows v_j iid N(μ, S) (Mathlib's "
-               "`multivariateGaussian`, any S, singular allowed) independent of the M matrices (`IV.ivLaw`); inputs "
-               "σ_k φ_k(m; v_j, g_j) and moments ψ_b(m; v_j, g_j). (1) Exactly at every n: the encoding (d fresh "
-               "matrices on the input 1, then v = μ + √S ξ inside φ, ψ) has G-vars (ξ, g) with (μ + √S ξ, first "
-               "M matrices) of law `ivLaw`; the limit row's first d coordinates are μ + √S ξ_(<d). (2) φ, ψ jointly PL (`IV.JointPLV`), the inputs moment-free or the "
-               "encoding `RankStableI I`: the averages of PL tests of (v_j, g_j) and the moments have bad events in "
-               "I against the encoding's limits (`IV.zV`, ξ ~ N(0, I)). (3) Same "
-               "hypotheses with I = `SummableRate`: a.s. under any coupling of law `ivLaw`. Proof: (1) "
-               "`IV.gvarsT_enc` and a linear map with orthonormal rows (`IV.map_encSplit`); (2), (3) "
-               "`netsor_moment_master_rate` for the encoding. Gaussian rows only."),
+               "`multivariateGaussian`; S positive semidefinite, otherwise Mathlib's junk value, the point mass at "
+               "μ) independent of the M matrices (`IV.ivLaw`); inputs σ_k φ_k(m; v_j, g_j), moments ψ_b(m; v_j, "
+               "g_j). (1) Exactly at every n: the encoding (d fresh matrices on the input 1, then v = μ + √S ξ "
+               "inside φ, ψ) has G-vars (ξ, g), and (μ + √S ξ, first M matrices) has law `ivLaw`. (2) The limit row "
+               "`IV.zV` (ξ ~ N(0, I)) has v = μ + √S ξ_(<d) and reads ξ_(<d) only through it, so Z^v ⊥ Ẑ "
+               "(TP IV Def 7.3). (3) φ, ψ jointly PL (`IV.JointPLV`), inputs moment-free or the ENCODING `RankStableI "
+               "I` (a hypothesis on the encoded program, not stated natively): PL test averages of (v_j, g_j) and "
+               "the moments have bad events in I; with I = `SummableRate`, a.s. under any coupling of law `ivLaw`. "
+               "Proof: `IV.gvarsT_enc`, `IV.map_encSplit` (orthonormal linear map), `IV.zV_congr`, "
+               "`netsor_moment_master_rate` for the encoding."),
     terms=(),
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
@@ -682,6 +683,10 @@ NETSOR_INITIAL_VECTORS = Claim(
         (Programs.IV.gvarsV mat tr σ φ ψ n (Programs.IV.vOf μ (CFC.sqrt S) Ws) K (Programs.IV.restr Ws) j)) ∧
   (∀ (ξ : Fin (d + K) → ℝ) (i : Fin d), Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ (Fin.castAdd K i)
     = μ i + ∑ l, CFC.sqrt S i l * ξ (Fin.castAdd K l)) ∧
+  (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) →
+    Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
+      = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l)) →
+    Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ = Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ') ∧
   (Programs.IV.JointPLV φ → Programs.IV.JointPLV ψ →
     (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
       (Programs.IV.MomentFreeV φ ∨ Rate.RankStableI I {_IV_ENC}) →
@@ -695,7 +700,8 @@ NETSOR_INITIAL_VECTORS = Claim(
       (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
       ({_IV_TEST}
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_iv(_IV_AVG, "(q n ω)")}) Filter.atTop (nhds ({_IV_LIM}))) ∧
-      ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => {_iv(_IV_MOM, "(q n ω)")}) Filter.atTop (nhds ({_IV_MLIM}))))
+      ∀ᵐ ω ∂P, ∀ b ≤ K,
+        Filter.Tendsto (fun n => {_iv(_IV_MOM, "(q n ω)")}) Filter.atTop (nhds ({_IV_MLIM}))))
 """,
 )
 
@@ -709,18 +715,22 @@ _S_MLIM = "Programs.GenX.momStar " + _S_P + " b"
 
 NETSOR_INITIAL_SCALARS = Claim(
     name="netsor_initial_scalars",
-    used_by=("TP IV Setup 7.2's initial scalars, chiefly the width-dependent factors n^-a of abc-parametrizations "
-             "and schedules (c n → c₀), in the rank-free master theorem: extends `netsor_moment_master_stable_as`"),
+    used_by=("TP IV Setup 7.2's initial scalars in the rank-free master theorem: width-dependent coefficients c n "
+             "→ c₀ (products of n^-a factors with a nonzero limit, schedules); extends "
+             "`netsor_moment_master_stable_as`"),
     statement=("NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n "
                "(`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, "
                "moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` "
                "for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. "
-               "(1) For every rate ideal I, degree-1 test averages and every moment have bad events in I against the "
-               "limits of the program at c₀; (2) a.s. under any coupling. Proof: `frozen_close_I` with the scalar "
-               "errors joined to the moment errors (`scalar_close_I`). Not covered: random scalars, and the "
-               "rank-hypothesis (JointPL) route, which needs the row-map parameters extended by the scalars."),
+               "(0) Witness: c_i · g(u), g PL of degree q, is `StableLipAt q` at every point. (1) For every rate "
+               "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
+               "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
+               "scalar-free case). Not covered: random scalars, the rank-hypothesis (JointPL) route (it needs the "
+               "row-map parameters extended by the scalars), initial vectors on this route."),
     terms=(),
     lean_identity=f"""
+(∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →
+  ∀ m0 : Fin (r + k) → ℝ, ProgramsAS.StableLipAt q (ProgramsAS.joinS (fun k c _ u => c i * g k u) k) m0) ∧
 ∀ {{M r : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → Fin r → ℝ) (c₀ : Fin r → ℝ) (K : ℕ),
   Filter.Tendsto c Filter.atTop (nhds c₀) →
