@@ -116,12 +116,32 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     assert fm.claim_bridge(claim, "RuleCheck", (), set(), uses) == ("conditional", True)
     assert fm.claim_bridge(replace(exact, bounds=Bounds.UPPER), "RuleCheck", (), set(), uses) == ("one-sided", True)
     assert fm.claim_bridge(exact, "RuleCheck", (), set(), uses) == ("rule", True)
-    # a proof serving only demoted roots takes their group (AdamPositions under an undeclared root), or the claim's
-    # own demotion
+
+    # a proof serving only demoted roots (AdamPositions under an undeclared root) serves demoted, whatever the claim
     demoted = fm.Uses({f"TensorEngine.{t}": ("P", 1, ["undeclared", "research"]) for t in claim.theorems()}, {},
                       {"P": "RuleCheck"})
-    assert fm.claim_bridge(exact, "RuleCheck", (), set(), demoted) == ("undeclared", True)
-    assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted) == ("conditional", True)
+    assert fm.claim_bridge(exact, "RuleCheck", (), set(), demoted) == ("serves demoted", True)
+    assert fm.claim_bridge(claim, "RuleCheck", (), set(), demoted) == ("serves demoted", True)
+
+
+def test_use_credit_prefers_engine_roots_then_applied_lemmas_then_demoted_roots():
+    """A theorem a demoted root uses still takes the rule credit of the area lemma its proof applies; a claim mixing
+    an engine-credited and a demoted-only theorem takes the worse (serves demoted); a TP claim keeps TP."""
+    from tensor_engine.claims import SUM_OF_MEAN_PLUS_NOISE as claim
+    identity, scaling = (f"TensorEngine.{t}" for t in claim.theorems())
+    lemma = "TensorEngine.Sums.lemma"
+
+    def bridge(groups, applies=None, category="research"):
+        uses = fm.Uses({identity: ("P", 1, groups[0]), scaling: ("P", 2, groups[1]), lemma: ("P", 3, ["rule"])},
+                       applies or {}, {"P": "Sums"})
+        return fm.use_category(claim, "Sums", category, uses)
+
+    assert bridge((["undeclared"], ["rule"]), {identity: {lemma}}) == "rule"
+    assert bridge((["undeclared"], ["rule"])) == fm.SERVES_DEMOTED
+    assert bridge((["rule"], ["rule"])) == "rule"
+    assert bridge((["undeclared"], ["conditional"])) == fm.SERVES_DEMOTED
+    assert bridge((["undeclared"], ["research"])) is None
+    assert bridge((["undeclared"], ["undeclared"]), category="TP") is None
 
 
 @pytest.mark.parametrize("bounds", [None, Bounds.EXACT, Bounds.UPPER])

@@ -220,7 +220,14 @@ def through_return(): return project(packed())
     ('alias = (d := {"x": LINEAR_INIT_FORWARD.coef(0, "x")})', 'alias["x"] = 0', 'd["x"]'),
     ('d = {"child": {"x": LINEAR_INIT_FORWARD.coef(0, "x")}}',
      'alias = child(d)\n    alias["x"] = 0', 'd["child"]["x"]'),
-])
+] + [(setup, mutation, whole) for whole in ("max(d)", "list(d)[0]") for setup, mutation in (
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'd[0] = 0'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'if flag:\n        d[0] = 0'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'mutate(d)'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'unknown(d)'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'd.clear()'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'alias = d\n    alias[0] = 0'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'del d[0]'))])
 def test_container_mutation_does_not_create_computation_credit(setup, mutation, projection):
     tree = ast.parse(f'''
 def mutate(container): container["x"] = 0
@@ -236,12 +243,14 @@ def discarded():
 
 
 @pytest.mark.parametrize("setup,projection", [
-    ('d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}', '["x"]'),
-    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', '[0]'),
+    ('d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}', 'container["x"]'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'container[0]'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'max(container)'),
+    ('d = [LINEAR_INIT_FORWARD.coef(0, "x")]', 'list(container)[0]'),
 ])
 def test_unmutated_container_slots_keep_computation_credit(setup, projection):
     tree = ast.parse(f'''
-def read(container): return container{projection}
+def read(container): return {projection}
 def kept():
     {setup}
     other = {{}}
@@ -255,19 +264,33 @@ def kept():
 @pytest.mark.parametrize("call,computed", [
     ('max([LINEAR_INIT_FORWARD.coef(0, "x"), 1])', True),
     ('mono_min((LINEAR_INIT_FORWARD.exponent(x=a), a))', True),
-    ('mono_min(values=[LINEAR_INIT_FORWARD.exponent(x=a)])', True),
+    ('mono_min(items=[LINEAR_INIT_FORWARD.exponent(x=a)])', True),
     ('capped(LINEAR_INIT_FORWARD.exponent(x=a), a)', True),     # a resolved helper packs it: `keymask._within`
     ('capped(*LINEAR_INIT_FORWARD.exponent(x=a))', True),
-    ('engine_min([LINEAR_INIT_FORWARD.exponent(x=a), a])', True),  # copied whole by `list` as `exponents.mono_min`
-    ('engine_min([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])', False),
+    ('mono_min([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])', False),
+    ('unknown([LINEAR_INIT_FORWARD.coef(0, "x"), 1])', False),  # an unresolved callee may only hold or mutate it
     ('print([LINEAR_INIT_FORWARD.coef(0, "x")])', False),       # a message
+    *((f'{reader}([LINEAR_INIT_FORWARD.coef(0, "x")])', False)   # structure or identity only
+      for reader in ("len", "isinstance", "type", "id", "bool", "hash")),
+    *((f'{reader}({{"k": LINEAR_INIT_FORWARD.coef(0, "x")}})', False)   # a dict's iteration reads its keys
+      for reader in ("max", "list", "sorted")),
+    ('len(LINEAR_INIT_FORWARD.coef(0, "x"))', False),
+    ('unknown(*[LINEAR_INIT_FORWARD.coef(0, "x"), 1])', True),
+    ('first(*[LINEAR_INIT_FORWARD.coef(0, "x"), a])', True),
+    ('first(*[a, LINEAR_INIT_FORWARD.coef(0, "x")])', False),
+    ('first(**{"p": LINEAR_INIT_FORWARD.coef(0, "x"), "q": a})', True),
+    ('first(**{"q": LINEAR_INIT_FORWARD.coef(0, "x"), "p": a})', False),
+    ('second(*[a], LINEAR_INIT_FORWARD.coef(0, "x"))', True),      # after a spread: counted from the end
+    ('second(*[LINEAR_INIT_FORWARD.coef(0, "x")], a)', False),
     ('max([LINEAR_INIT_FORWARD, ROPE_ROTATION])', False),       # the claims themselves, no reading
     ('max([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])', False),  # projected away before the call
 ])
-def test_a_literal_argument_to_an_unresolved_callee_is_read_whole(call, computed):
+def test_a_literal_argument_is_read_only_where_its_callee_computes_with_it(call, computed):
     tree = ast.parse(f"""
 def capped(count, bound): return mono_min([count, bound])
-def engine_min(items):
+def first(p, q): return p
+def second(p, q): return q
+def mono_min(items):                    # as `exponents.mono_min`: copied whole by `list`
     items = list(items)
     return reduce(lambda x, y: normal(x, y), items[1:], normal(items[0]))
 def reading(a): return {call}

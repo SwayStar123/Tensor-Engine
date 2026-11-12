@@ -33,11 +33,12 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 8. ``undeclared``: would take an engine bridge, but declares no ``bounds``.
 9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-10. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
-11. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
-12. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
-13. ``research``: a claim nothing reads or cites.
-14. ``unreached``: declarations no root uses.
+10. ``serves demoted``: a claim whose proof, via use, serves only demoted (one-sided, conditional, undeclared) roots.
+11. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
+12. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
+13. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
+14. ``research``: a claim nothing reads or cites.
+15. ``unreached``: declarations no root uses.
 
 Claims without declared ``bounds`` are ``undeclared``, outside the engine bridges. An exact declaration qualifies
 only when every attainment premise linked through ``consequence``, ``regime`` or ``identity_under`` is discharged.
@@ -85,7 +86,7 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "conditional", "undeclared", "TP",
-         "named", "cited", "extra", "research", "unreached")
+         "serves demoted", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
@@ -97,7 +98,7 @@ MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run 
 MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
-CONDITIONAL, ONE_SIDED, UNDECLARED = "conditional", "one-sided", "undeclared"
+CONDITIONAL, ONE_SIDED, UNDECLARED, SERVES_DEMOTED = "conditional", "one-sided", "undeclared", "serves demoted"
 UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "TensorEngine.Rules.UpperSum",
                     "TensorEngine.Rules.Actions.OpBound", "TensorEngine.Rules.Trained.OpBound",
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
@@ -125,6 +126,7 @@ BRIDGE_TEXT = {
     "conditional": "would verify the engine, but rests on hypotheses training breaks or a degenerate witness",
     "undeclared": "would verify the engine, but has no declared bounds",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
+    "serves demoted": "its proof serves only demoted engine roots (one-sided, conditional or undeclared)",
     "named": "engine code names it, computes nothing from it",
     "cited": "cited in `used_by` only (at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
@@ -850,8 +852,6 @@ def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[st
                                                                  for t in claim.theorems()):
         category = _demoted(claim, MODEL_BRIDGE)
     used = None if uses is None else use_category(claim, area, category, uses)
-    if used in DEMOTED and _demoted(claim, MODEL_BRIDGE) in DEMOTED:
-        used = _demoted(claim, MODEL_BRIDGE)     # the claim's own demotion, under a demoted root's
     if used is None or _demoted(claim, used) == category:
         return category, False
     return _demoted(claim, used), True
@@ -1027,28 +1027,33 @@ def read_uses(path: Path, areas: dict[str, str]) -> Uses:
 
 def use_category(claim, area: str, category: str, uses: Uses, generated=None) -> str | None:
     """The engine bridge better than ``category`` that credits the claim via use, or None: the worst credit of its
-    theorems (a proof serving only demoted roots takes their group, unless the claim is demoted itself). A theorem
-    used by roots of better engine bridges (other than itself, so a claim is never credited for what it uses) counts
-    for the best of them. Any other counts for the worst credit of the theorems of the claim's area its proof applies,
-    looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several layers, or in a definition:
-    the dump sees through the area's definitions to the theorems their values apply); one applying none counts for
-    nothing, so every piece of the proof must be used. Shared infrastructure (exponent algebra, op bridges) lies
-    outside the area and carries no credit. Only generated modules take the certificate bridge (`line_categories`)."""
+    theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
+    what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
+    area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
+    layers, or in a definition: the dump sees through the area's definitions to the theorems their values apply);
+    one applying none counts for nothing, so every piece of the proof must be used. Only when both give nothing does
+    a theorem used by demoted roots count for `SERVES_DEMOTED`. Shared infrastructure (exponent algebra, op bridges)
+    lies outside the area and carries no credit. Only generated modules take the certificate bridge
+    (`line_categories`)."""
     generated = is_generated if generated is None else generated
     rank = ORDER.index
-    allowed = ENGINE if category in DEMOTED else ENGINE + DEMOTED
     memo: dict[str, str | None] = {}
 
     def credit(name: str) -> str | None:
         if name not in memo:
             module, _, groups = uses.theorems[name]
-            better = [g for g in _bridged(groups, module, generated) if g in allowed and rank(g) < rank(category)]
+            bridged = _bridged(groups, module, generated)
+            better = [g for g in bridged if g in ENGINE and rank(g) < rank(category)]
+            applied = [] if better else [credit(t) for t in uses.applies.get(name, ())
+                                         if uses.areas.get(uses.theorems[t][0]) == area]
             if better:
                 memo[name] = min(better, key=rank)
+            elif applied and None not in applied:
+                memo[name] = max(applied, key=rank)
+            elif any(g in DEMOTED for g in bridged) and rank(SERVES_DEMOTED) < rank(category):
+                memo[name] = SERVES_DEMOTED
             else:
-                applied = [credit(t) for t in uses.applies.get(name, ())
-                           if uses.areas.get(uses.theorems[t][0]) == area]
-                memo[name] = None if not applied or None in applied else max(applied, key=rank)
+                memo[name] = None
         return memo[name]
 
     theorems = [f"TensorEngine.{t}" for t in claim.theorems()]
@@ -1492,7 +1497,7 @@ def uncredited_area_reason(area: str, categories: list[str]) -> str:
     """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
     if area in RESEARCH_AREA_REASONS:
         return RESEARCH_AREA_REASONS[area]
-    demoted = [c for c in DEMOTED if c in categories]
+    demoted = [c for c in (*DEMOTED, SERVES_DEMOTED) if c in categories]
     if not demoted:
         raise ValueError(f"{area}: no audited reason for an area with no engine bridge")
     return "engine bridges demoted: " + "; ".join(f"{c}: {BRIDGE_TEXT[c]}" for c in demoted) + \

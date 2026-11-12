@@ -1,4 +1,6 @@
 """The primitive registry (`tensor_engine.primitives`): one class per op kind holds all of that kind's knowledge."""
+import math
+
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
@@ -112,8 +114,8 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
 
 
 @pytest.mark.parametrize("kind,bounds_stated", [
-    ("gain", True), ("scale", False), ("zero_factor", True), ("table", True), ("nonzero_table", False),
-    ("divided_table", False), ("buffer", True), ("add", False)])
+    ("gain", True), ("scale", False), ("zero_factor", True), ("inf_factor", True), ("nan_factor", True),
+    ("table", True), ("nonzero_table", False), ("divided_table", False), ("buffer", True), ("add", False)])
 def test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open(kind, bounds_stated):
     """A learned gain, a zero entry or a loaded table leaves them open; a constant factor or nonzero recorded
     entries fix them by construction."""
@@ -128,7 +130,8 @@ def test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open(k
     elif kind == "add":
         y = graph.add(x, x, "y")
     else:
-        y = graph.scale(x, Mono(), "y", base_factor=0.0 if kind == "zero_factor" else None)
+        factors = {"zero_factor": 0.0, "inf_factor": math.inf, "nan_factor": math.nan}
+        y = graph.scale(x, Mono(), "y", base_factor=factors.get(kind))
         if kind == "table":
             y.producer.attrs["table_value"] = [1, 0]
         elif kind in ("nonzero_table", "divided_table"):

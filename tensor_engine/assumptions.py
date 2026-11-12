@@ -464,7 +464,8 @@ MULTIPLIER_SCALE_BOUNDS = Stated(
     "backward gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), "
     "with 0 < c <= C < infinity independent of coordinate and scale N. These bounds give the claimed "
     "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
-    "support. This includes learned gains and recorded or loaded tables; the engine leaves the bounds stated.",
+    "support. Stated for learned gains, loaded tables, and a zero or non-finite factor or recorded entry; a "
+    "constant or derived factor times nonzero finite recorded entries meets them by construction (`Scale.stated`).",
     consequence=("gain_forward", "gain_backward"),
 )
 

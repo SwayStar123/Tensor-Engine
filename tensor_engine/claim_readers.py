@@ -155,6 +155,9 @@ def used_by_references(used_by: str) -> list[str]:
 
 COMPUTES = frozenset({"exponent", "coef", "value", "evaluate", "formula"})    # `Claim` (`ConstClaim`) readings
 _MESSAGES = frozenset({"str", "repr", "format", "print", "warn", "warning", "info", "debug", "error", "exception"})
+_STRUCTURE = frozenset({"len", "isinstance", "issubclass", "type", "id", "bool", "hash", "callable"})  # not the value
+_WHOLE_READS = frozenset({"max", "min", "sum", "sorted", "list", "tuple", "set", "frozenset", "abs", "any", "all",
+                          "reversed"})          # read every element of a container argument, mutate nothing
 _CLAIM_CARRIERS = (ast.Tuple, ast.List, ast.Set, ast.Starred, ast.BinOp, ast.BoolOp)    # a claim stays a claim
 _BLOCKS = ("body", "orelse", "finalbody", "handlers")
 
@@ -167,11 +170,33 @@ class _Slot(NamedTuple):
     origin: int
 
 
+def _slots(mode: str | _Slot) -> list[_Slot]:
+    """The nested literal slots holding a value, outermost first."""
+    out = []
+    while isinstance(mode, _Slot):
+        out.append(mode)
+        mode = mode.mode
+    return out
+
+
 def _base(mode: str | _Slot) -> str:
     """The mode of the value a (possibly nested) literal slot holds."""
-    while isinstance(mode, _Slot):
-        mode = mode.mode
-    return mode
+    slots = _slots(mode)
+    return slots[-1].mode if slots else mode
+
+
+def _argument_index(call: ast.Call, node: ast.AST) -> int:
+    """``node``'s positional index in ``call``; after a ``*`` spread, negative: counted from the last argument."""
+    k = call.args.index(node)
+    return k - len(call.args) if any(isinstance(a, ast.Starred) for a in call.args[:k]) else k
+
+
+def _spread(node: ast.AST, mode: str | _Slot, index: type | None) -> bool:
+    """Whether ``node`` is the literal whose slot ``mode`` is, spread into a call: by position (``index`` int) or by
+    keyword (None: a dict literal's string key)."""
+    if not isinstance(mode, _Slot) or mode.origin != id(node):
+        return False
+    return mode.size is not None if index is int else mode.size is None and isinstance(mode.index, str)
 
 
 class _Flow:
@@ -255,9 +280,18 @@ class _Flow:
         if isinstance(parent, ast.Call) and node is not parent.func:
             if mode == "claim" and isinstance(parent.func, ast.Name) and parent.func.id == "getattr":
                 return [(parent, mode)] if node is parent.args[1] else []      # getattr(claims, <claim name>)
-            return self._argument(parent, parent.args.index(node), mode)
+            return self._argument(parent, _argument_index(parent, node), mode)
         if isinstance(parent, ast.keyword):
-            return self._argument(parent.parent, parent.arg, mode) if parent.arg else []
+            if parent.arg is None:              # ``f(**{"a": v})``: a literal's key names the parameter
+                return self._argument(parent.parent, mode.index, mode.mode) if _spread(node, mode, None) else []
+            return self._argument(parent.parent, parent.arg, mode)
+        if isinstance(parent, ast.Starred) and isinstance(parent.parent, ast.Call):
+            call = parent.parent                # ``f(*[v, 1])``: a literal's position after the arguments before it
+            k = call.args.index(parent)
+            if _spread(node, mode, int) and not any(isinstance(a, ast.Starred) for a in call.args[:k]):
+                return self._argument(call, k + mode.index, mode.mode)
+            if isinstance(mode, _Slot):
+                return []
         if isinstance(parent, (ast.Tuple, ast.List, ast.Dict)):
             if isinstance(parent, ast.Dict):
                 if not any(value is node for value in parent.values):
@@ -376,16 +410,17 @@ class _Flow:
         return out
 
     def _loads(self, binding, mode):
-        loads = _reached(binding)
         if isinstance(mode, _Slot) and not self._stable_container(binding, mode, set()):
-            loads = [load for load in loads if self._whole_read(load)]   # a later write cannot change these
-        return [(load, mode) for load in loads]
+            return []
+        return [(load, mode) for load in _reached(binding)]
 
-    def _whole_read(self, load) -> bool:
-        """Whether the container is an argument of an unresolved callee whose result is used (``list(items)``)."""
-        parent = load.parent.parent if isinstance(load.parent, ast.keyword) else load.parent
-        return isinstance(parent, ast.Call) and load is not parent.func and not isinstance(parent.parent, ast.Expr) \
-            and not self.resolve(parent) and _callee(parent) not in _MESSAGES
+    def _reads_whole(self, call: ast.Call, mode: str | _Slot) -> bool:
+        """Whether an unresolved call computes with every value a container argument holds and keeps the result
+        (``max([v, 1])``, ``list(items)``): a pure whole read, so a read-only use. Not of a dict, whose keys it
+        would read."""
+        sequence = all(held.size is not None for held in _slots(mode))
+        return sequence and _callee(call) in _WHOLE_READS and not isinstance(call.parent, ast.Expr) \
+            and not self.resolve(call)
 
     def _stable_container(self, binding, mode: str | _Slot, seen: set) -> bool:
         """Credit only containers with read-only uses. Writes to any slot, aliases and unresolved escapes invalidate
@@ -423,7 +458,9 @@ class _Flow:
                 call = parent.parent if isinstance(parent, ast.keyword) else parent
                 if node is call.func:
                     return False
-                key = parent.arg if isinstance(parent, ast.keyword) else call.args.index(node)
+                if self._reads_whole(call, held):
+                    continue
+                key = parent.arg if isinstance(parent, ast.keyword) else _argument_index(call, node)
                 if key is None:
                     return False
                 targets = self.resolve(call)
@@ -443,14 +480,14 @@ class _Flow:
     def _argument(self, call: ast.Call, key: int | str, mode: str | _Slot):
         """Where an argument goes: the resolved callees' parameter (or dataclass field). A value passed to an
         unresolved callee flows into its result, or is used if the call is kept only for its effect; a container
-        holding one (``max([v, 1])``) flows whole into the result, but a call kept for its effect may only mutate it;
-        a claim is not followed into one."""
+        holding one only into a pure whole read's (`_reads_whole`); one that reads only structure (``len``) uses
+        neither; a claim is not followed into one."""
         targets = self.resolve(call)
         if not targets:
-            if _base(mode) == "claim" or _callee(call) in _MESSAGES:
+            if _base(mode) == "claim" or _callee(call) in _MESSAGES | _STRUCTURE:
                 return []
             if isinstance(mode, _Slot):
-                return [] if isinstance(call.parent, ast.Expr) else [(call, "value")]
+                return [(call, "value")] if self._reads_whole(call, mode) else []
             return True if isinstance(call.parent, ast.Expr) else [(call, "value")]
         out = []
         for target in targets:
@@ -462,7 +499,7 @@ class _Flow:
                     out += self._parameter(init[0], key, True, mode)
                     continue
                 fields = self._fields(target, set())
-                field = key if isinstance(key, str) else fields[key][0] if key < len(fields) else None
+                field = key if isinstance(key, str) else fields[key][0] if 0 <= key < len(fields) else None
                 for home in {id(h): h for f, h in fields if f == field}.values():
                     out += [(load, mode) for load in self.uses.get(field, ()) if load.home is home]
                 if mode == "value":
@@ -482,6 +519,9 @@ class _Flow:
         if isinstance(key, str):
             named = [a for a in params + function.args.kwonlyargs if a.arg == key]
             param = named[0] if named else function.args.kwarg
+        elif key < 0:                           # counted from the end, after a spread: only without defaults or *args
+            plain = not function.args.defaults and function.args.vararg is None
+            param = params[key] if plain and -key <= len(params) else None
         else:
             param = params[key] if key < len(params) else function.args.vararg
         return param
