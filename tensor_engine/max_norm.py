@@ -108,7 +108,9 @@ def step(uses, u, own, eps: float, solve: bool, gap: float, formed):
         g = u[:, lo:hi]
         if solve and span > TOLERANCE:
             damping = _damping(UnitBall.of(lead.kind, lead.flipped), g, eps, formed(lead))
-            piece = (certified(local, _unit_frobenius(g), gap) * damping).to(u.dtype)
+            # a non-finite gradient (factor NaN) steps NaN, as the own step does; the solve's SVDs would refuse it
+            solved = certified(local, _unit_frobenius(g), gap) if damping.isfinite() else torch.full_like(g, math.nan)
+            piece = (solved * damping).to(u.dtype)
         else:
             piece = rescaled(local, own(lead, g))
         pieces += [torch.zeros_like(u[:, at:lo]), piece]
@@ -141,16 +143,19 @@ def rescaled(local, d):
 
 
 def _damping(ball: UnitBall, g, eps: float, formed: Formed | None):
-    """m / (m + eps), m ||g||_F (an operator norm) or the largest line's norm, in the dtype ``formed`` names (the own
-    step's: the solve's eps is added where the own step's is); 1 for the undamped sign. One factor on the whole solved
-    step: the own step damps each line by its own norm and Newton-Schulz takes g / (||g||_F + eps), so the two differ
-    where eps is comparable to ||g|| (a stated deviation of the solve)."""
+    """m / (m + eps), m ||g||_F (an operator norm) or the largest line's norm, in the dtype ``formed`` names: where the
+    governing use's own step forms its one damped quantity, so the solve's eps is added where the own step's is. For
+    an undamped own step (``formed`` None: the sign, the exact polar) 1. A zero gradient gives 0 (a zero step), a NaN
+    one NaN, as through the own step. One factor on the whole solved step: the own step damps each line by its own norm
+    and Newton-Schulz takes g / (||g||_F + eps), so the two differ where eps is comparable to ||g|| (a stated deviation
+    of the solve)."""
     import torch
-    if ball.blocks == "entries":
-        return 1.0
+    if formed is None:
+        m = g.abs().amax()
+        return torch.where(m == 0, torch.zeros_like(m), m / m)
     x = g.to(working_dtype(formed, g.dtype))
     m = x.norm() if ball.blocks == "matrix" else x.norm(dim=ball.axis).max()
-    return m / (m + eps) if m > 0 else torch.zeros_like(m)       # a zero gradient: a zero step
+    return torch.where(m == 0, torch.zeros_like(m), m / (m + eps))
 
 
 def _unit_frobenius(g):

@@ -2507,11 +2507,11 @@ class Rotated(Transform):
         _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         if (t - 1) % self.every == 0:
-            left_eye = torch.eye(g.shape[0], device=g.device, dtype=g.dtype)
-            right_eye = torch.eye(g.shape[1], device=g.device, dtype=g.dtype)
             working = working_dtype(self.eigenbasis_formed, g.dtype)
-            state["QL"] = torch.linalg.eigh((state["L"] + eps * left_eye).to(working))[1].to(g.dtype)
-            state["QR"] = torch.linalg.eigh((state["R"] + eps * right_eye).to(working))[1].to(g.dtype)
+            left_eye = torch.eye(g.shape[0], device=g.device, dtype=working)
+            right_eye = torch.eye(g.shape[1], device=g.device, dtype=working)
+            state["QL"] = torch.linalg.eigh(state["L"].to(working) + eps * left_eye)[1].to(g.dtype)
+            state["QR"] = torch.linalg.eigh(state["R"].to(working) + eps * right_eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
@@ -2695,14 +2695,13 @@ class Grafted(Transform):
         self._executed()
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
-        dtype = working_dtype(Formed.FLOAT32, torch.promote_types(norm.dtype, direction.dtype))
-        requested_norm = scaled_l2(norm.to(dtype))[1]
-        unit, direction_norm = scaled_l2(direction.to(dtype))
+        requested_norm = scaled_l2(norm.to(working_dtype(Formed.FLOAT32, norm.dtype)))[1]
+        unit, direction_norm = scaled_l2(direction.to(working_dtype(Formed.FLOAT32, direction.dtype)))
         if direction_norm == 0:
             if requested_norm == 0:
                 return direction.clone()
             raise ValueError(f"graft {self.name}: zero direction with nonzero requested norm")
-        return (unit * requested_norm).to(direction.dtype)
+        return (unit * requested_norm.to(unit.dtype)).to(direction.dtype)
 
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's

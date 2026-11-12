@@ -17,6 +17,7 @@ from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED
 from .calculus import Optimizer
 from .exponents import Mono
 from .formats import Format
+from .grades import Formed, Grade
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined, parameter_schedules
 from .solve import Derivation
@@ -183,6 +184,21 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction) -> float:
     return math.erf(flush_gradient(gain, tiny) / (gradient_rms * math.sqrt(2)))
 
 
+def entry_root_law(transform) -> str | None:
+    """Why a flushed entry's step is not m / eps (None: it is), the law the flush and eps conditions of `onsets` read:
+    its one damped quantity must be each entry's root stored second moment (grade (0, 1), `entrywise`), formed with
+    its eps in the state's dtype (`grades.Formed`), so a zero stored entry leaves m / eps."""
+    quantities = transform.damped_quantities or ()
+    if len(quantities) != 1:
+        return f"its eps damps {len(quantities)} quantities"
+    ((quantity, formed),) = quantities
+    if formed is not Formed.STATE:
+        return f"its eps is added {formed.value}, not in the store format"
+    if not transform.entrywise or quantity.grades != {Grade(second=1)}:
+        return f"its eps is added to {quantity} (grade {quantity.spread}), not each entry's root second moment"
+    return None
+
+
 @dataclass(frozen=True)
 class GroupExponents:
     """A parameter's exponents of the quantities `onsets` compares with a threshold (None: no running second moment)."""
@@ -250,7 +266,10 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         if optimizer.second_moment_normalised(r.param, r.geometry):
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
+            if (why := entry_root_law(optimizer.transform_for(r.param, r.geometry))) is None:
+                moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
+            else:
+                moments = (decay, *(Undetermined(f"{name}: {why}"),) * 2)
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))

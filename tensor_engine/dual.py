@@ -185,6 +185,15 @@ class Dual(Transform):
         """The step in one use's norm alone."""
         return dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=())
 
+    def _own_formed(self, use) -> Formed | None:
+        """Where the step in ``use``'s norm alone forms its one damped quantity (`grades.Formed`); None: undamped."""
+        quantities = self._of(use).damped_quantities
+        if quantities is None:
+            return None
+        if len(quantities) != 1:
+            raise ValueError(f"dual: {use.kind}'s own step damps {len(quantities)} quantities, not one")
+        return quantities[0][1]
+
     def _block(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
         """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
         return (fi, fo) if self.fan_in is None else (self.fan_in, self.fan_out)
@@ -239,7 +248,7 @@ class Dual(Transform):
         solve where C > 1."""
         if self.uses:
             return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.solve,
-                                 self.gap, lambda use: next((f for _, f in self._of(use).damped_quantities or ()), None))
+                                 self.gap, self._own_formed)
         ball = UnitBall.of(self.kind, self.flipped)
         return self.orthogonaliser(u, eps=eps) * ball.r(*u.shape) if self.kind == "spectral" else ball.lmo(u, eps)
 

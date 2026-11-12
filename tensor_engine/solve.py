@@ -3470,10 +3470,6 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     if not gap:
         given = d.derived_with[1]
         d.held_maximal = tuple(name for name in d.held_inits if name not in d.pretraining or name in given)
-        if d.held_maximal:
-            decide(d, _held_inits(d.held_maximal), Decision.DERIVED,
-                   f"{', '.join(d.held_maximal)}: floated over the cone of ({', '.join(check.axes)}), the certified "
-                   "atlas returns every rule (`solve._float_held`)")
     elif check.held is not None and not check.reads and not moved(check.held):
         owners = {_rule_param(graph, Var(*label[:-1].split("[", 1))) for label in gap}
         d.issues.append(NotMaximal(
@@ -3519,6 +3515,11 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
         notes[Checked.KEPT].setdefault(name, []).extend(why)
     held = [name for name in d.held_inits if name not in notes[Checked.HELD] and name not in d.held_maximal]
+    proved = [name for name in d.held_maximal if name not in notes[Checked.HELD]]
+    if proved:          # the same names the statement would carry
+        decide(d, _held_inits(proved), Decision.DERIVED,
+               f"{', '.join(proved)}: floated over the cone of ({', '.join(d.held_check.axes)}), the certified atlas "
+               "returns every rule (`solve._float_held`)")
     if held:
         add(_held_inits(held), lambda name: _held_inits((name,)), held)
     state(Checked.KEPT)

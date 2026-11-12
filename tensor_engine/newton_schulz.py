@@ -123,7 +123,8 @@ def _rank_tolerance(x, s):
 def _rank_cut_violation(a, b) -> float:
     """2 min(m, n) |tau_A - tau_B|, each tau `polar`'s own (`POLAR_MONOTONICITY`)."""
     import torch
-    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in (_working(a, Orthogonaliser.EXACT_POLAR), _working(b, Orthogonaliser.EXACT_POLAR))]
+    working = [_working(x, Orthogonaliser.EXACT_POLAR) for x in (a, b)]
+    taus = [_rank_tolerance(x, torch.linalg.svd(x, full_matrices=False).S).item() for x in working]
     return 2 * min(a.shape) * abs(taus[0] - taus[1])
 
 
@@ -237,7 +238,9 @@ class OrthogonaliserRules:
     proved_op: bool
     linear_branch: bool             # below a^-K its map is linear (`ORTHOGONAL_LINEAR_BRANCH`)
     eps_inert: bool                 # invariant to a positive scale of its input: the damping eps sets nothing
-    formed: Formed                  # where it normalises (||G||_F + eps) and orthogonalises: what it executes in
+    # where it normalises G by ||G||_F + eps (`_working`); Newton-Schulz then iterates in G's dtype, polar decomposes
+    # in this one
+    formed: Formed
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
 

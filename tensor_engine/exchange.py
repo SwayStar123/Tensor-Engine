@@ -66,7 +66,9 @@ def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) ->
             d.stated = tuple(dict.fromkeys((*[s for s in d.stated if s != exchange.stated],
                                            EXCHANGE_EXECUTION_ARITHMETIC)))
             decide(d, exchange.stated, Decision.DERIVED, f"{', '.join(exchange.params)}: every order's point is the "
-                   "midpoint moved by an exact loss rescaling its steps are covariant with (`exchange.certify`)")
+                   "midpoint moved by an exact loss rescaling its steps are covariant with over real arithmetic "
+                   "(`exchange.certify`); trajectory equality in floating point keeps "
+                   f"`{EXCHANGE_EXECUTION_ARITHMETIC.name}`")
             d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params),
                                                     exchange.stated),)
         else:
