@@ -7,14 +7,15 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
-                   Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
+from .base import (CARRIES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
+                   Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
 
 
 class Add(Primitive):
     kind = "add"
+    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     elementwise = True
     layout_preserving = True
     equivariant = True

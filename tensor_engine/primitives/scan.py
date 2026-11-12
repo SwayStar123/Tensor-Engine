@@ -38,6 +38,7 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+    first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     def axis_links(self, op):
         return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates
@@ -149,9 +150,6 @@ class Scan(Primitive):
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: scan moments require covariance statistics along its axis")
-
-    def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

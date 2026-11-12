@@ -8,6 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence,
                            Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
@@ -19,10 +20,10 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
-                   identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
+                   DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
+                   equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient,
+                   param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -73,6 +74,7 @@ class _DerivedScales(dict):
 
 class Residual(Primitive):
     kind = "residual"
+    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
@@ -403,7 +405,7 @@ class Residual(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
         if _normalized(op):
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
         energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None

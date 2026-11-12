@@ -48,7 +48,6 @@ class RunConfig:
     engine_hold_betas: bool
     nodes: int
     stop_at_step: int | None = None
-    gauge: str = "mup"
     role_lr: dict[str, float] | None = None
     bench: bool = False
     planned_stage: str | None = None
@@ -64,7 +63,6 @@ class RunConfig:
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
-            "gauge": {"mup", "unit"},
         }
         for name, allowed in choices.items():
             if getattr(self, name) not in allowed:
@@ -80,8 +78,8 @@ class RunConfig:
         object.__setattr__(
             self, "role_lr", {} if self.role_lr is None else self.role_lr
         )
-        if self.arm != "engine" and (self.gauge != "mup" or self.role_lr):
-            raise ValueError("gauge and role_lr are engine-arm controls")
+        if self.arm != "engine" and self.role_lr:
+            raise ValueError("role_lr is an engine-arm control")
         if self.stage == "bench" and (
             not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
         ):

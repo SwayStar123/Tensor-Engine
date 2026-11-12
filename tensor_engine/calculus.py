@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from .errors import FirstStepRefused
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
@@ -2117,7 +2118,7 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):
@@ -2357,7 +2358,7 @@ class Kronecker(Transform):
         one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
         e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
-            raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+            raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
         return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
 
@@ -2591,7 +2592,7 @@ class Rotated(Transform):
         filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
         with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
-            raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+            raise FirstStepRefused("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
         return spectral_response(law, 0.0)
 

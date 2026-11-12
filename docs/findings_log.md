@@ -48,6 +48,47 @@ with actual-RMS matching on a rank-one gradient has operator scale mu n, exceedi
 probe or retains the premise. Superseded by the cached-Gram-roots entry above (probes removed);
 `test_rank_retention_is_independent_of_axis_names_and_entry_normalization` keeps the premise at these fans.
 
+## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
+
+Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within
+25% (Adam, SGD; tests/test_first_step_softmaxes.py). The sink logit's gradient -Σ_t p_sink <p_t, dP_t> has a
+population part: the sink shrinks every weight, which lowers the expected loss at init, coherently over all K uses. Read
+as zero-mean signals only, SGD's sink gain was predicted at half the measurement (0.52 at 4 × 8 uses, 0.27 at 16 × 8);
+with the part (`population_gradient`, as lerp's weight) 1.02–1.09. Open: sink rows over keys or values correlated across
+positions (token inputs: their common part moves against the sink logit) and a drawn sink are refused.
+
+## 2026-11-12 — Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff
+
+Task 134. `Pool.first_step` reads each output as a softmax row over its block's slots (overlap: two channel halves,
+block 0 over r slots, the last block's first half unread) and carries the attend's and the score rows' transports.
+With values and logits from independent inputs (`tests/test_first_step_pool.py`, d = 32, r = 4, T = 16, 120 seeds)
+every gain is within 0.95–1.09 of execution for Adam and SGD, plain, overlapped, biased, random or zero logits; the
+overlap's per-position gradient profiles within 2% (block 0 of the logits' 5% low). Adam's W_v, W_z and bias read
++5 to +8% at uniform weights: `expected_l1`'s Gamma root takes one use's kurtosis while a block's r uses share one
+signal (open, in `step_constants`). Values and logits as maps of one input h break two stated independences at
+finite width: the output's mean square is 8% high (h's per-position scale and the maps' row overlap), and the logits'
+gradient p (v − out) g carries v = W_v h, correlated with W_z's input h: W_z's SGD gradient energy is 1 + (r − 1)/D_eff
+times the rule's, D_eff the participation ratio of h, not the head dim (numpy, uniform weights, full-rank h: d_in 128
+r 32 1.24 vs 1.24, d_in 512 r 32 1.06 vs 1.06, d_in 1024 r 128 1.13 vs 1.12; small d_in runs above it, d_in 32 r 4
+1.13–1.16 vs 1.09). The test's 1.33× has h = W_in x of rank 16 (D_eff ≈ 10, simulated 1.37–1.42). DeepSeek-V4's
+compressor maps the full-width stream (the transformers reference: `kv_proj`, `gate_proj` from `hidden_size`, 4096;
+`docs/papers/deepseek_v4.md` does not record the width), so at HCA (r = 128) it is ≈ 127/D_eff, a few percent for a full-rank stream; O(1) only for a stream whose participation
+ratio is O(r) or whose positions are correlated. The rule states it (`pool.POOLED_SHARED_INPUT`) when the values and
+logits read one graph input. `function_space` refuses parameters used at different position extents (a pool's bias,
+or parameters on both sides of a pool: every real pooled model); group constants read the gains alone. The kurtoses
+read each slot's value variance and count every key (an unread one's gradient is exactly zero).
+
+## 2026-11-12 — A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain
+
+Task 134. A slice's backward is the scatter (`reshape_backward_scatter`: mean square times the kept fraction f), but
+its zeros sit on the same rows at every use, so a linear whose output keeps a quarter has 3/4 zero gradient rows and
+its sign-step gain is √f times a flat signal's of that mean square (Adam, 30 seeds, 1 and 16 uses: predicted over
+executed 1.89-2.01 with the profile dropped, 0.94-1.00 with it). The first step now carries a per-coordinate
+scale profile (`Stat.profile`); each primitive declares its map (`first_step_profile`), else refuses it. A norm's
+projection fills the zero rows with a floor r²/n (LayerNorm (1 + r²)/n): kept at zero, W_in's Adam gain is 0.80 of
+executed (review), with it 0.95-0.98 at widths 64-256. Rope pairs straddling the slice mix by position: refused.
+`concat.predict` reads feature parts unweighted although `concat_forward` is size-weighted (todo).
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
