@@ -69,7 +69,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
+from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
 from tests import slope_null
@@ -2118,6 +2118,89 @@ def test_granularity_conformance_scores_frozen():
         aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
     assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
                       ratios, data)
+
+
+def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
+    """The derivation and, per seed, the slope along granularity of half the log effective member count
+    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
+    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step."""
+    calls, executed = [], torch_ops.route
+    with monkeypatch.context() as patch:
+        patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
+                                                                                  v.detach().double(), k))
+                      or executed(s, v, k, *a, **kw))
+        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
+    normalize = next(op for op in d.graph.ops if op.kind == "route").attrs["normalize"]
+    halves = np.empty((len(ratios), seeds))
+    for i, ((s0, v0, k), (s1, v1, _)) in enumerate(zip(calls[::2], calls[1::2])):
+        held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)      # no bias: the executed draw
+        w0, w1 = (s * held / ((s * held).sum(-1, keepdim=True) if normalize else 1) for s in (s0, s1))
+        x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
+        halves.flat[i] = 0.5 * math.log(x.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
+    return d, np.polyfit(np.log(ratios), halves, 1)[0]
+
+
+def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
+    """Why the routed product (MUL_DELTA's da db) stays read aligned: on unnormalised weights at d_model 2 its members'
+    terms correlate at order 1 / D, so its effective member count rises with k (2 to 64) above what a sqrt(k) reading
+    (claims.ROUTE_FORWARD) allows (measured 0.15 +- 0.01 against 0, 24 seeds), and within the aligned bound."""
+    from tensor_engine.claims.routing import ROUTE_FORWARD
+    ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
+    d, slopes = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios, monkeypatch)
+    k = d.graph.dims["topk"].size
+    aligned = max(rules.sum_gains(k, "aligned"), key=lambda m: m.get("granularity")).get("granularity")
+    se = float(slopes.std(ddof=1) / math.sqrt(seeds))
+    rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
+
+    def reading(gain) -> Check:
+        """The count's half-log slope against a sum over the k members of gain k^gain."""
+        return Check("delta", "routed product", float(gain) - 0.5, float(slopes.mean()), se, seeds)
+    uncorrelated, bound = reading(dict(ROUTE_FORWARD.terms[0])["top"]), reading(aligned)
+    assert uncorrelated.error > rise + _band(uncorrelated, seeds, ratios), uncorrelated
+    assert bound.error <= rise + _band(bound, seeds, ratios), bound
+
+
+def _route_reading(monkeypatch, held) -> None:
+    """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    monkeypatch.setattr(module.Route, "rule_set", rulelang.RuleSet(
+        "route", forward=module.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, module.K), module.FLIP),
+        backward=(module.D_SCORES, module.D_VALUES), ranks=0))
+
+
+def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
+    """Normalised routing: every MUL_DELTA term of the routed change read uncorrelated over the k members
+    (claims.ROUTE_FORWARD), or every one aligned, leaves the inits and lrs along granularity and width x granularity (no
+    shared expert; Adam, SGD; both readings) at the shipped rule's, which each member's own update sets. Only the
+    routed change row moves, so the patch bites."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+
+    def uncorrelated(weight, value):
+        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=module.TOP, value=value)
+    readings = {
+        "uncorrelated": rulelang.Cat(uncorrelated(module.DWEIGHT, module.VALUES),
+                                     uncorrelated(module.WEIGHT, module.DVALUES),
+                                     uncorrelated(module.DWEIGHT, module.DVALUES)),
+        "aligned": rulelang.Cat(*(rulelang.Sum(term, module.GAIN) for term in (module.DA_B, module.A_DB, module.DA_DB)))}
+
+    def derived(ray: str, optimizer, reading: str):
+        graph = moe_block(shared_act=None).along({axis: Fraction(1) for axis in ray.split("+")}, axis="t")
+        d = derive_for(graph, optimizer, Assumptions(gradient_scale=reading))
+        return (tuple(d.unresolved), {n: (p.sigma, p.mu) for n, p in d.params.items()}), d.delta["routed"]
+    for ray, optimizer, reading in itertools.product(("granularity", "width+granularity"), (ADAM, SGD),
+                                                    ("init", "training")):
+        shipped, routed = derived(ray, optimizer, reading)
+        assert shipped[0] == (), (ray, optimizer.name, reading)
+        for name, held in readings.items():
+            with monkeypatch.context() as patch:
+                _route_reading(patch, held)
+                patched, moved = derived(ray, optimizer, reading)
+            assert patched == shipped, (ray, optimizer.name, reading, name)
+            assert (moved != routed) == (name == "uncorrelated"), (ray, optimizer.name, reading, name, moved)
 
 
 def _down_projection_block(inputs: str) -> Graph:

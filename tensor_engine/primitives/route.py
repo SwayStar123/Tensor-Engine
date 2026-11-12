@@ -834,12 +834,13 @@ def moe_deviations(graph, kwargs: dict):
                       cap=ROUTER_RANK_CAP))
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
+def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
+              positions: Mono = ONE):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
-    shared expert (``shared_act``), into a residual add and an unembedding. Axes: width (d_model, expert hidden),
-    experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts at a
-    fixed active parameter count); ``positions``: the graph's P_eff."""
+    shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
+    hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
+    at a fixed active parameter count); ``positions``: the graph's P_eff."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -847,7 +848,7 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
     topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
-    shared_ff = g.dim("shared_ff", width=1)
+    shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     logits = g.linear(x, experts, "W_router")
@@ -856,7 +857,9 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
     routed = g.route(scores, y, experts, topk, "routed", normalize=normalize)
-    shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
-    h = g.add(h, g.add(routed, shared, "moe"), "res")
+    if shared_ff is not None:
+        shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
+        routed = g.add(routed, shared, "moe")
+    h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
