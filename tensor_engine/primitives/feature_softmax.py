@@ -24,8 +24,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
-                   own_first, same_axes)
+from .base import (ANY, FEATURES, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
+                   coupled_examples, gradient_formed, own_first, passes, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -99,6 +99,13 @@ class FeatureSoftmax(Primitive):
                          groups=tuple(groups))
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def invariance(self, op, out, copies):
+        # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); over a group of positions,
+        # for c the same at every position (a bias)
+        if "groups" in op.attrs:
+            return [passes(out) | {POSITION}]
+        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
+
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim

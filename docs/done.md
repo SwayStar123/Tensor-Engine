@@ -19,6 +19,26 @@
   per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
   4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
   2026-11-09.
+- **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
+  the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
+  transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
+  steps (`tests/test_sde_refutations.py`).
+- **Decay equilibrium refined (P46, task 114d, 2026-11-10).** `DECAY_EQUILIBRIUM` narrowed to K_a = Theta(1) with its
+  refutations; stationarity split out; proved per use for one-pole linear steps on exact one-parameter gauges
+  (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
+  Review fixes: i.i.d. gradients give K_a = Theta(1) only when mean zero; `decay_adam_tangent_orbit` proves its loss's
+  gradient and runs on the shipped Adam step from stationary buffers.
+- **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
+  exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
+  μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
+  only when base betas and an eps > 0 reach it through `schedule(betas=, eps=)` (at eps = 0 the executed 0/0 is nan):
+  no shipped model path passes them. Numerical representability remains a separate stated premise at rendered
+  betas, eps and state dtype; a base-betas dtype guard cannot establish it. `ademamix slow-moment bound` is carried
+  for alpha > 0 only.
+- **P47 finite-level formalisation (task 114d, 2026-11-10).** Areas FilterKernels (EMA kernel l1 under gap vs power
+  clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
+  bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
+  response from the CDF on concrete laws). No diffusion limit; no discharges attached.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
@@ -34,7 +54,7 @@
   and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
   `HeadScores` on the executed softmax; no discharge.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
-  (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
@@ -54,6 +74,9 @@
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; a lag response refuses (None) unless its filter is fixed; rank-one bounds derive from declared gain rules; duplicate optimizer helpers removed. Review fixes: sphere entry gains, moving rank controls, per-part uncorrected-V damping, non-gradient moments undetermined. Tangent/undeclared constraints refuse transform-derived first-step certificates; running moments refuse range event rates pending their temporal law/clock. O-1a/b/c, O-3, A2-2, O-7 closed within these refusals; O-4 remains task 79.
+- **Assumption reach and triage (task 110, 2026-11-09).** `Stated` evidence (only an assumption its input type declares,
+  supplied at the use, leaves unchecked at this head), `Derivation.decided`, `tools/assumption_reach.py`; triage
+  table in #155.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
   66, DeepSeek 2800 + 17419 → 55920 + 6758).

@@ -541,7 +541,8 @@ before they are relied on.
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
-  finite-size factors (2026-10-31).
+  finite-size factors (2026-10-31); such a router's coefficients are now reported not derived (2026-11-09), at
+  every reading (2026-11-11).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,
@@ -559,6 +560,26 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
+- [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
+- [A router under an unsplit (Muon) update is not derived, no longer stated](findings_log.md#2026-11-09--a-router-under-an-unsplit-muon-update-is-not-derived-no-longer-stated)
+- [A parameter zero only by a cancellation in one use and cut in another was stepped](findings_log.md#2026-11-09--a-parameter-zero-only-by-a-cancellation-in-one-use-and-cut-in-another-was-stepped)
+- [The multi-stream residual now checks its grown response near identity; a depth stack's push states it](findings_log.md#2026-11-09--the-multi-stream-residual-now-checks-its-grown-response-near-identity-a-depth-stacks-push-states-it)
+- [Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide](findings_log.md#2026-11-09--per-layer-buffers-were-read-as-a-clt-sum-over-depth-an-under-estimate-where-their-values-coincide)
+- [Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents](findings_log.md#2026-11-09--gemma-3s-sandwich-norms-run-eps-dominated-at-a-width-constant-moment-base-constants-not-exponents)
+- [Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention](findings_log.md#2026-11-09--three-bounds-the-assumption-triage-tightened-eps-above-the-noise-route-crossings-the-peak-convention)
+- [Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores](findings_log.md#2026-11-09--vanishing-z-dot-was-over-stated-spread-routing-is-decided-only-over-fixed-members-with-positive-unbiased-selected-scores)
+- [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
+- [Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative](findings_log.md#2026-11-10--centring-does-not-make-adams-susceptibility-positive-a-centred-three-point-law-makes-it-negative)
+- [Sign's susceptibility exists iff the filtered state's law has a positive density at zero](findings_log.md#2026-11-10--signs-susceptibility-exists-iff-the-filtered-states-law-has-a-positive-density-at-zero)
+- [A readout's homogeneity does not fix its response degree](findings_log.md#2026-11-10--a-readouts-homogeneity-does-not-fix-its-response-degree)
+- [Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift](findings_log.md#2026-11-10--fixed-memory-and-fast-state-limits-carry-a-nonzero-poisson-corrector-drift)
+- [A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion](findings_log.md#2026-11-10--a-run-clock-tail-carrying-the-filters-dc-gain-blocks-a-parameter-only-diffusion)
+- [A converging Adam run can have a divergent terminal eighth moment](findings_log.md#2026-11-10--a-converging-adam-run-can-have-a-divergent-terminal-eighth-moment)
+- [Slow and hybrid limits read the second moment over its bias correction](findings_log.md#2026-11-10--slow-and-hybrid-limits-read-the-second-moment-over-its-bias-correction)
+- [Step RMS, step diffusion and the beta clock are readings, not identities](findings_log.md#2026-11-10--step-rms-step-diffusion-and-the-beta-clock-are-readings-not-identities)
+- [Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps](findings_log.md#2026-11-10--decay-equilibriums-k_a--theta1-holds-for-tangent-linear-momentum-not-for-unbiased-noise-or-sign-steps)
+- [Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded](findings_log.md#2026-11-10--adams-worst-case-step-is-clock-uniform-only-on-stable-beta-pairs-ademamixs-defaults-are-unbounded)
 - [Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping](findings_log.md#2026-11-09--step-damping-and-sgds-lr-sizing-read-a-state-at-no-one-time-a-true-init-step-1-gradient-alone-does-not-fix-damping)
 - [A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned](findings_log.md#2026-11-09--a-built-gradient-stops-at-a-fixed-size-tensor-a-deepseek-use-whose-built-share-outgrows-the-cap-is-pinned)
 - [Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t)

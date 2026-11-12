@@ -10,8 +10,9 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Checked,
-                                       Coherence, GradientScale, NORM_EPS_DOMINANCE, Verdict)
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+                                       GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
+                                       GradientScale, NORM_EPS_DOMINANCE, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -37,9 +38,9 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the derivation's statements then the decay equilibrium (Adam derives every decay)."""
+    """The export lists exactly the derivation's statements then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_EQUILIBRIUM)
+    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -162,10 +163,10 @@ def _premised_export(monkeypatch):
     from tensor_engine import solve
     original = solve._held_stated
 
-    def noted(d):
+    def noted(graph, d):
         d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
                                                                         "injected"))
-        return original(d)
+        return original(graph, d)
 
     monkeypatch.setattr(solve, "_held_stated", noted)
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
@@ -466,14 +467,34 @@ def test_statuses_required_sizes_and_version():
         load_rules(data)
 
 
-def test_stated_evidence_round_trips():
-    item = replace(DECAY_EQUILIBRIUM, proved=("a",), check="", irreducible="")
-    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-                             "special_cases": list(item.special_cases), "proved": ["a"], "check": "",
-                             "irreducible": ""}
-    for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
-                 replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
-        assert _load_stated(_stated(item), "test") == item
+def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
+    from tensor_engine.assumptions import CHECKS
+
+    monkeypatch.setitem(CHECKS, "conformance", (DECAY_EQUILIBRIUM.name,))
+    checked = replace(DECAY_EQUILIBRIUM, check="conformance")
+    assert checked.rung.value == "checkable"
+    decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
+    assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
+                                "special_cases": [], "references": [], "check": "",
+                                "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
+                                                                               "targets": (0.25, 0.75)}}}
+    for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, DECAY_EQUILIBRIUM):
+        assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
+    law = _stated(decided)
+    for wrong in ({**law, "irreducible": {"owner": "DataLaw", "values": {"tokens": [0.5, 0.5]}}},   # one field
+                  {**law, "irreducible": {"owner": "Assumptions", "values": law["irreducible"]["values"]}},
+                  {**law, "irreducible": "DataLaw"},
+                  {**_stated(DECAY_EQUILIBRIUM), "irreducible": law["irreducible"]}):          # not declared
+        with pytest.raises(ValueError, match="irreducible"):
+            _load_stated(json.loads(json.dumps(wrong)), "test")
+    for values in ({"tokens": [0.5, 0.5], "targets": [0.5]}, {"tokens": [0.5, 0.5], "targets": []}):
+        with pytest.raises(ValueError, match="probability vector"):    # the recorded input is re-validated
+            _load_stated({**law, "irreducible": {"owner": "DataLaw", "values": values}}, "test")
+    derivation = derive(_hand_graph())
+    decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
+    derivation = replace(derivation, decided=decided)
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    assert load_rules(json.loads(json.dumps(data))).derivation_decided == decided
 
 
 def test_malformed_rational_names_coefficient():

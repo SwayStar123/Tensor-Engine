@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, cached_property
+from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -34,9 +35,11 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from .assumptions import GradientScale, Stated
+from . import roles
+from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
+from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
@@ -49,13 +52,9 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member,
-                        stack_stream)
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
+                       stream_inputs)
 from .fused_reference import REFERENCES
-
-
-class UnsupportedMeasurementError(RuntimeError):
-    """A module executor cannot observe a quantity required by the traced graph."""
 
 
 @dataclass(frozen=True)
@@ -912,10 +911,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
         self.positions = _node_positions(self.module, stacks)
-        self.streams = {prefix: [] for prefix in stacks}
-        self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
-                                       if position[0] == "stack" and position[1] == prefix)
-                            for prefix in stacks}
+        self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
+        for node in self.module.graph.nodes:
+            if (found := _block_of(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
+                self.blocks[found[0]].append(found[1])
+        self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: _block_of(n, stacks))
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -942,6 +942,15 @@ class _ModuleRecorder(torch.fx.Interpreter):
         total = (sum(self.values[name].sum() for name in self.returned)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
+
+    def streams(self, prefix: str) -> list:
+        """The stream value entering each block of stack ``prefix``, in execution order."""
+        blocks = self.blocks[prefix]
+        nodes = [self.stream_inputs.get((prefix, block)) for block in blocks]
+        if missing := [block for block, node in zip(blocks, nodes) if node is None or node.name not in self.values]:
+            raise UnsupportedMeasurementError(f"stack {prefix!r}: no floating stream value is identified entering "
+                                              f"blocks {missing}")
+        return [self.values[node.name] for node in nodes]
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -989,17 +998,20 @@ class _ModuleRecorder(torch.fx.Interpreter):
                 raise ValueError("the user's module must return a tensor or a sequence of tensors")
             self.returned = [n.name for n in items]
             return value
-        position = self.positions[node.name]
-        if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
-                and isinstance(value, torch.Tensor) and value.is_floating_point()):
-            if value.requires_grad:
-                value.retain_grad()
-            self.streams[position[1]].append(value)
         if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
+                value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             if value.requires_grad:
                 value.retain_grad()
             self.values[node.name] = value
         return value
+
+
+def _block_of(node, stacks):
+    """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (``stacks``:
+    `Traced.stack_outside`)."""
+    return next((member for path in node.meta.get("nn_module_stack", {})
+                 if (member := stack_member(stacks, path)) is not None), None)
 
 
 def _node_positions(gm, stacks):
@@ -1007,8 +1019,7 @@ def _node_positions(gm, stacks):
     `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
     for node in gm.graph.nodes:
-        found = next((member for path in node.meta.get("nn_module_stack", {})
-                      if (member := stack_member(stacks, path)) is not None), None)
+        found = _block_of(node, stacks)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -1030,9 +1041,9 @@ def _node_positions(gm, stacks):
 
 def _recorded_values(recorder, name, position, role=None):
     """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
-    their reference path's intermediate of that role."""
+    their reference path's intermediate of that role; at a stack's stream, the value entering each block."""
     if position[0] == "stream":
-        return recorder.streams[position[1]]
+        return recorder.streams(position[1])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
@@ -1056,8 +1067,19 @@ def _structural_position(traced, base_positions, name):
     if node is None:
         raise UnsupportedMeasurementError(f"{name}: no traced FX node records it")
     if node not in base_positions:
-        raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+        raise UnsupportedMeasurementError(f"{name}: traced FX node {node!r} is absent from the base build (a "
+                                          "rewrite of the trace, e.g. a refolded convolution, renamed it)")
     return base_positions[node], role
+
+
+def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
+                 init_law: InitLaw | str):
+    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
+    set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
+                           for name in traced.multiplier_names if name in d.graph.tensors})
+    traced.init_(model, rules, scale, init_law=init_law)
+    traced.apply_multipliers(model, rules, scale, d.factors)
+    return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
@@ -1094,14 +1116,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
-                    model = build_at(values).to(device)
                     scale = {**fixed_scale, **values}
-                    marker_ratios = traced.ratios(scale)
-                    set_multiplier_values({name: d.factors[name].value(marker_ratios)
-                                           for name in traced.multiplier_names if name in d.graph.tensors})
-                    traced.init_(model, rules, scale, init_law=init_law)
-                    traced.apply_multipliers(model, rules, scale, d.factors)
-                    inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+                    model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                 device, init_law)
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
@@ -1349,6 +1366,263 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
         else:
             raise ValueError(f"layers must be 'mean' or 'last', not {layers!r}")
     return out
+
+
+# ----- checks of stated assumptions (`Stated.check`): each reads a `ShippedModel` or a `UserModule`, gives a `CheckReading`
+
+@dataclass(frozen=True)
+class CheckReading:
+    """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
+    assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
+    seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
+    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
+    margins: Mapping[str, tuple[float, ...]]
+    unmeasured: Mapping[str, str]
+    partial: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        empty = {name: "no observation" for name, found in self.margins.items() if not found}
+        frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
+                  "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial)}
+        for name, value in frozen.items():
+            object.__setattr__(self, name, MappingProxyType(value))
+
+    @property
+    def observations(self) -> int:
+        """The margins read, over ops and seeds."""
+        return sum(map(len, self.margins.values()))
+
+    @property
+    def refuted(self) -> tuple[str, ...]:
+        return tuple(name for name, found in self.margins.items()
+                     if any(not margin >= 1 for margin in found))       # a NaN margin refutes
+
+    @property
+    def confirmed(self) -> bool:
+        """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
+        return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
+
+
+@dataclass(frozen=True)
+class ShippedModel:
+    """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
+    laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
+    ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
+    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
+    declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
+    reads only what does not depend on their law (`law_free`)."""
+    derivation: Derivation
+    optimizer: object
+    base: Mapping[str, int] | None = None
+    base_depth: Mapping[str, int] | None = None
+    batch: int = BATCH
+    seq: int = SEQ
+    data: object = None
+    init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
+
+    def executions(self, ops, seed: int) -> dict:
+        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+        graph = self.derivation.graph
+        base = {d.name: d.base_size for d in graph.dims.values() if d.base_size is not None} | dict(self.base or {})
+        base_depth = self.base_depth if self.base_depth is not None else graph.base_depths
+        missing = [d for d in graph.dims if d not in base] + [s for s in roles.blocks(graph) if s not in base_depth]
+        if missing:     # the build sizes every dim and block, not only the checked ops' own
+            return {op: f"no base build: no base size for {', '.join(missing)}" for op in ops}
+        independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
+        model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
+                                          base_depth=base_depth, data=self.data, derivation=self.derivation,
+                                          init_independent_of=independent, init_law=self.init_law)
+        model.tape = []
+        try:
+            with torch.no_grad():
+                model(None, inputs=inputs)
+        except NotImplementedError as error:        # an op the executor does not run
+            return {op: f"the shipped model does not execute: {error}" for op in ops}
+        finally:
+            tape, model.tape = model.tape, None
+        return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
+                     for found, layer, xs, _ in tape if found is op] for op in ops}
+
+    def undeclared(self, op) -> str | None:
+        """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
+        return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
+
+@dataclass(frozen=True)
+class UserModule:
+    """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
+    example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
+    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    build: Callable
+    example: Callable
+    traced: object
+    derivation: Derivation
+    rules: Mapping
+    device: str = "cpu"
+    init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
+
+    undeclared = ShippedModel.undeclared
+
+    def _build(self):
+        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
+        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
+
+    @cached_property
+    def _base_positions(self) -> dict:
+        model = self._build()
+        return _node_positions(_symbolic_trace(model, self.example(model)), self.traced.stack_outside)
+
+    def _located(self, op) -> list | str:
+        """Per input of ``op``: (its structural position, its executed layout), or why one is not located."""
+        found = []
+        for t in op.inputs:
+            try:
+                position, role = _structural_position(self.traced, self._base_positions, t.name)
+            except UnsupportedMeasurementError as error:
+                return str(error)
+            if role is not None:
+                return (f"{t.name}: an intermediate ({role}) of a fused node's reference path, not a tensor the "
+                        "module records")
+            layout = self.traced.executed_layouts.get(t.name)
+            if layout is None:
+                return f"{t.name}: no recorded layout maps its module tensor to the executed one"
+            found.append((position, layout))
+        return found
+
+    def executions(self, ops, seed: int) -> dict:
+        """As `ShippedModel.executions`."""
+        located = {op: self._located(op) for op in ops}
+        out = {op: found for op, found in located.items() if isinstance(found, str)}
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            torch.manual_seed(seed)
+            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+            self.traced.hold_modes(model.eval())
+            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside)
+            with torch.no_grad():
+                recorder.run(*inputs)
+        finally:
+            _MULTIPLIERS.clear()
+            _MULTIPLIERS.update(previous_multipliers)
+        for op, found in located.items():
+            if op in out:
+                continue
+            try:
+                values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout)
+                           else None for x in _recorded_values(recorder, t.name, position)]
+                          for t, (position, layout) in zip(op.inputs, found)]
+            except UnsupportedMeasurementError as error:
+                out[op] = str(error)
+                continue
+            if any(x is None for xs in values for x in xs):
+                out[op] = f"{op.output.name}: a module tensor's rank differs from its recorded layout's"
+            elif len({len(xs) for xs in values}) > 1:
+                counts = ", ".join(f"{t.name} {len(xs)}" for t, xs in zip(op.inputs, values))
+                out[op] = f"{op.output.name}: its inputs are recorded at different numbers of executions ({counts})"
+            else:
+                out[op] = [(xs, None, None) for xs in zip(*values)]
+        return out
+
+
+def _executed_upstream(graph, op) -> list:
+    """``op`` and the ops its inputs are computed from at any executed block: a repeated block's ops count upstream of
+    the stream it writes (`roles.blocks`), so of whatever reads that stream or the block's tensors."""
+    from .graph import Graph
+    found = {id(o): o for o in (op, *Graph.upstream_ops(tuple(op.inputs)))}
+    pending = list(roles.blocks(graph).values())
+    while reached := [b for b in pending if id(b.stream) in {id(t) for o in found.values() for t in o.inputs}
+                      or any(id(o) in found for o in b.ops)]:
+        for block in reached:
+            pending.remove(block)
+            inputs = tuple(t for o in block.ops for t in o.inputs)
+            found |= {id(o): o for o in (*block.ops, *Graph.upstream_ops(inputs))}
+    return list(found.values())
+
+
+def law_free(graph, op) -> str | None:
+    """None where ``op``'s inputs at init depend on one graph input at most, ids each selecting its own position's rows
+    (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`) or a position index; else
+    why a drawn law decides them: a dense input, several inputs (ids, position indices: their joint law), or an op
+    mixing positions of ids."""
+    from .torch_ops import ENCODINGS
+    upstream = _executed_upstream(graph, op)
+    leaves = {t.name: ENCODINGS[t.encoding] for o in upstream for t in o.inputs if t.producer is None}
+    if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
+        return f"reads dense input {', '.join(dense)}, whose law is not declared"
+    if len(leaves) > 1:
+        return f"reads inputs {', '.join(sorted(leaves))} together, whose joint law is not declared"
+    ids = [name for name, enc in leaves.items() if enc.from_ids]
+    if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
+        return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
+    return None
+
+
+def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+    """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
+    zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
+    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
+    ratios, rows, zero = [], 0, 0
+    for xs, w, ctx in executions:
+        try:
+            found = of(op).eps_statistic(op, xs, w, ctx)
+        except UnsupportedMeasurementError as error:
+            return str(error)
+        if found is None:
+            raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
+                                      "no epsilon statistic (`Primitive.eps_statistic`)")
+        moment, eps, floor = found
+        if not math.isfinite(eps):
+            return f"a non-finite epsilon {eps}"
+        if not torch.isfinite(moment).all():
+            raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
+        read = moment > floor
+        rows += moment.numel()
+        zero += int((~read).sum())
+        if read.any():
+            ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
+    if not ratios:
+        return "no row with a moment above its rounding floor executed"
+    return min(ratios), rows, zero
+
+
+def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
+    row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
+    d = model.derivation
+    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
+    ops = [op for op in stating if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    zero_rows = {op.output.name: [0, 0] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        try:
+            executed = model.executions(ops, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in ops}
+        if unread := [op.output.name for op in ops if op not in executed]:
+            raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
+        for op in ops:
+            found = executed[op]
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            if isinstance(reading, str):
+                unmeasured.setdefault(op.output.name, reading)
+            else:
+                ratio, rows, zero = reading
+                margins[op.output.name].append(ratio)
+                zero_rows[op.output.name][0] += zero
+                zero_rows[op.output.name][1] += rows
+    partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
+               for name, (zero, rows) in zero_rows.items() if zero}
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+
+
+norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
