@@ -1,0 +1,1 @@
+release DeepSeek trace (d512 L2 E8, seq 1024, vocab 50304, release Dims) killed by OOM (15 GB box) in trace(): at TRACE_BATCH 8 (kernel OOM kill), at 2 (>11 GB), at 1 (>14 GB, in grouped_linear einsum of tensor_engine/torch_ops.py:153 during frontend._record). derive_for never reached.
