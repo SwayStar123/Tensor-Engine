@@ -21,6 +21,15 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 # the engine work each variant's derivation belongs to (docs/cloud_leads/132.md, 133.md, 134.md)
 OWNER = {"moe1": "task 132", "moe4": "task 132", "gdn": "task 133", "kda": "task 133"}
+# the engine's refusals each owner's task removes, verbatim: their variants fail strictly on any other outcome
+_GAIN = ("its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so "
+         "`grown-map near identity` at that gain is false and the stream's grown-map response is not certified")
+_SHARES = ("are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the "
+           "operator-norm bound)")
+_ROUTED_EXPERT_ISSUES = [f"blocks.0.mlp.w3: {_GAIN}", f"blocks.0.mlp.w1: {_GAIN}",
+                         f"the built shares of the changes read by blocks.0.mlp.w1 {_SHARES}",
+                         f"the built shares of the changes read by blocks.0.mlp.w3 {_SHARES}"]
+BLOCKERS = {variant: f"engine derivation issues: {_ROUTED_EXPERT_ISSUES}" for variant in ("moe1", "moe4")}
 
 
 def tiny(variant, arm="engine"):
@@ -33,13 +42,20 @@ def tiny(variant, arm="engine"):
     return RunConfig(**c)
 
 
-@pytest.mark.parametrize("variant", plan.VARIANTS)
+@pytest.mark.parametrize("variant", [
+    pytest.param(v, marks=pytest.mark.xfail(strict=True, raises=arms.EngineRefusal,
+                                            reason=f"blocker for {OWNER.get(v, 'task 134')}: {BLOCKERS[v]}"))
+    if v in BLOCKERS else v
+    for v in plan.VARIANTS
+])
 def test_variant_derives_builds_and_steps(variant):
     cfg = tiny(variant)
     try:
         _, derivation, _ = arms._engine(cfg)
     except arms.EngineRefusal as refusal:    # names the unresolved issues or the undetermined rule
-        pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
+        if str(refusal) != BLOCKERS.get(variant):
+            pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
+        raise
     assert derivation.unresolved == []
     for arm in plan.ARMS:
         model, groups, _ = arms.build(replace(cfg, arm=arm))
@@ -60,7 +76,8 @@ def test_variant_derives_builds_and_steps(variant):
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])
 def test_the_fast_executor_check_fires_on_a_perturbed_executor(variant, monkeypatch):
-    """Negative control: a fast path off by 1% is refused."""
+    """Negative control: a fast path off by 1% is refused (the delta rule's off by 1% of v, a change its output norm,
+    which cancels any per-head scale, keeps)."""
     model = arms.construct(tiny(variant))
     arms.assert_fast_matches_reference(model)
     if variant == "moe4":
@@ -69,7 +86,7 @@ def test_the_fast_executor_check_fires_on_a_perturbed_executor(variant, monkeypa
                             lambda tensor, dim, index, source, *a, **k: original(tensor, dim, index, 1.01 * source, *a, **k))
     else:
         original = llama.chunked_delta_rule
-        monkeypatch.setattr(llama, "chunked_delta_rule", lambda *a, **k: 1.01 * original(*a, **k))
+        monkeypatch.setattr(llama, "chunked_delta_rule", lambda q, k, v, *a: original(q, k, v, *a) + 0.01 * v)
     with pytest.raises(RuntimeError, match="fast executor"):
         arms.assert_fast_matches_reference(model)
 

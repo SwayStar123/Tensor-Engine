@@ -491,8 +491,7 @@ def parameter_counts(model):
 
 
 def flops_per_token(cfg, model):
-    _, nonembedding = parameter_counts(model)
-    active = nonembedding
+    _, active = parameter_counts(model)    # the untied head is a non-embedding matmul: counted once, here
     for module in model.modules():    # the sparse dispatch computes k of the N experts
         if isinstance(module, (MoE, RoutedSwiGLU)):
             routed = sum(parameter.numel() for parameter in module.parameters(recurse=False) if parameter.ndim == 3)
@@ -503,4 +502,4 @@ def flops_per_token(cfg, model):
         sequence = 6 * cfg.depth * cfg.seq * cfg.width
     else:    # `chunked_delta_rule`'s matmuls per position, forward and backward: 3 (8 SCAN_CHUNK + 6 head_dim) width
         sequence = 3 * cfg.depth * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
-    return 6 * active + 6 * cfg.vocab * cfg.width + sequence
+    return 6 * active + sequence

@@ -6,6 +6,7 @@ import random
 import re
 import shutil
 import statistics
+import types
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,7 @@ from experiments.models.llama import Llama
 from experiments.release import (
     advance,
     analyze,
+    arms,
     check_env,
     collect,
     coord,
@@ -160,8 +162,9 @@ def test_parameter_estimate_is_exact_model_count(arch):
 def test_medium_target_resources_follow_time_and_parallel_rules():
     llama = sweep.base_config("medium", "T", "llama", "engine", 2048, 24, -8, 1)
     deepseek = sweep.base_config("medium", "T", "deepseek", "engine", 1536, 6, -8, 1)
-    assert llama["nodes"] == 4
-    assert deepseek["nodes"] == 2
+    for config in (llama, deepseek):    # whole nodes finishing within 10 h at the assumed MFU
+        assert config["nodes"] == math.ceil(sweep.config_gpu_hours(config) / (10 * sweep.GPUS_PER_NODE))
+    assert (llama["nodes"], deepseek["nodes"]) == (4, 1)
     assert llama["parallel"] == "ddp"
     assert deepseek["parallel"] == "ddp"
 
@@ -255,6 +258,17 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
         assert row["tokens"] == round(row["reference"]["tokens"] * row["duration_factor"])
         center = -10.5 + 0.5 * math.log2(row["duration_factor"])
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
+
+
+@pytest.mark.parametrize("granularity, active_ffn", [(0, 3 * 16 * 44), (1, 16 * 8 + 2 * 3 * 22 * 16)])
+def test_flops_per_token_counts_each_matmul_once(granularity, active_ffn):
+    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (wq 256 + wk, wv 128 each + wo 256 + the FFN's active weights + norms
+    32, per block; final norm 16; head 11·16, once) + 6 L T d attention."""
+    with torch.device("meta"):
+        model = Llama(16, 2, 11, 8, 8, False, "attention", granularity)
+    cfg = types.SimpleNamespace(arch="llama", mixer="attention", depth=2, seq=8, width=16, vocab=11)
+    by_hand = 6 * (2 * (768 + active_ffn + 32) + 16 + 11 * 16) + 6 * 2 * 8 * 16
+    assert arms.flops_per_token(cfg, model) == by_hand
 
 
 def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generated_ones(capsys):

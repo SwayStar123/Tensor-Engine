@@ -23,6 +23,9 @@ MIXERS = ("attention", "gdn", "kda")
 KERNEL = 4               # the delta mixers' short-convolution taps
 DECAY_BIAS = -4.0        # the decay logit's constant init: retention exp(-5 sigmoid(-4)) ~ 0.91 per position
 SCAN_CHUNK = 16          # `chunked_delta_rule`'s tile
+# the delta mixers' output norm: a fixed eps, since o = β (q·k) v can vanish (position 0) and the default eps (the
+# dtype's) would make float32 / bf16 training and the float64 check different functions, with gradients ∝ 1/rms(o)
+OUTPUT_NORM_EPS = 1e-6
 if SCAN_CHUNK * -DECAY_LOG_FLOOR >= math.log(torch.finfo(torch.float32).max):
     raise ValueError("a tile's inverse cumulative decay exp(-log Γ) would overflow float32")
 
@@ -90,7 +93,8 @@ class DeltaMixer(nn.Module):
             decay = bounded_decay(self.f_up(self.f_down(z)) + self.decay_bias).view(shape)
         else:
             decay = bounded_decay(self.a_proj(z) + self.decay_bias)
-        o = F.rms_norm((chunked_delta_rule if self.fast else delta_rule)(q, k, v, decay, beta), (self.head_dim,))
+        o = F.rms_norm((chunked_delta_rule if self.fast else delta_rule)(q, k, v, decay, beta), (self.head_dim,),
+                       eps=OUTPUT_NORM_EPS)
         gate = torch.sigmoid(self.g_proj(z)).view(shape)
         return self.wo((gate * o).reshape(batch, seq, -1))
 
