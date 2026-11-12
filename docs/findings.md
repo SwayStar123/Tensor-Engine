@@ -555,6 +555,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents](findings_log.md#2026-11-09--gemma-3s-sandwich-norms-run-eps-dominated-at-a-width-constant-moment-base-constants-not-exponents)
 - [Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention](findings_log.md#2026-11-09--three-bounds-the-assumption-triage-tightened-eps-above-the-noise-route-crossings-the-peak-convention)
 - [Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores](findings_log.md#2026-11-09--vanishing-z-dot-was-over-stated-spread-routing-is-decided-only-over-fixed-members-with-positive-unbiased-selected-scores)
