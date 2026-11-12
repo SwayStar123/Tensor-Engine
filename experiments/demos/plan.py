@@ -213,8 +213,8 @@ def write_jobs(root, phase):
 
 
 def planned():
-    """(phase, config, runs) of every phase before extensions and divergences (CONTINGENCY covers them), X as if none
-    of its runs were on B's grid: its lr only labels the config."""
+    """(phase, config, runs) of every phase before extensions and divergences (CONTINGENCY covers them), X as B at A's
+    proxy optimum off B's grid (B at its own is on it): its lr only labels the config."""
     lr = 0.0
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS]
     for variant, arm in cells():

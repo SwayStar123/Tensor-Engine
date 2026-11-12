@@ -40,7 +40,7 @@ missing):
 torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run smoke
 python -m experiments.demos.plan mfu --root $RELEASE_ROOT       # measured MFU and peak memory; rerun cost with it
 for phase in P Px W1 Wx W2 X; do
-    torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase || break
+    torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase         && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
 done
 python -m experiments.demos.analyze --root $RELEASE_ROOT
 ```

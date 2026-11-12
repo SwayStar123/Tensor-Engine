@@ -6,7 +6,7 @@ Rank 0 first restores from R2 the finished runs ROOT ($RELEASE_ROOT) lacks, uplo
 phase's job list (`plan.write_jobs`). Then every rank repeatedly takes a listed job that has no final record and that no
 live worker holds (an flock, released when its holder dies), trains it on its own GPU (`experiments.release.train`,
 which resumes from the run's checkpoint), and uploads its config, log and final record to R2 under demos/runs/NAME/.
-A job whose trainer fails is marked in ROOT/failed/ and the rank exits 1; an upload error is printed and left to the
+A job whose trainer fails is marked in ROOT/failed/ (every rank still exits 0); an upload error is printed and left to the
 next launch's synchronisation. R2 is reached through R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and
 R2_SECRET_ACCESS_KEY (`tools.lean_cache.Store`), set on the instance; the trainer's environment never holds them.
 """
@@ -108,7 +108,7 @@ def main(phase):
     failed = work(store, root, root / "jobs" / f"{phase}.txt", trainer_env(local_rank))
     if failed:
         print(f"rank {rank}: trainer failed on {', '.join(failed)} (ROOT/failed, the run's log.jsonl)", flush=True)
-    return 1 if failed else 0
+    return 0    # a nonzero exit would make torchrun stop the other ranks' trainings: ROOT/failed decides
 
 
 if __name__ == "__main__":
