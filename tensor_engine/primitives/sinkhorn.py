@@ -293,7 +293,7 @@ class Sinkhorn(Primitive):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
-        from ..along import Along, fixed_dims, fluctuation
+        from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
         from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
@@ -315,14 +315,20 @@ class Sinkhorn(Primitive):
         kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
         spread = None if uz.spread_within is None else kept * uz.spread_within
         rms = math.sqrt(law.ms)
+        n = sc.ctx.size(op.attrs["rows"])
+        exact = np.eye(law.size) - np.kron(np.full((n, n), 1.0 / n), np.eye(n))     # (rows, cols) flattened
 
         def backward(g):
             if g.along is None:
                 raise UnsupportedFirstStepError(self.kind, op, "its cotangent's correlation over the matrix entries "
                                                 "is not derived")
             cotangent = Along(0.0, g.along.cov).second(law.size)
+            if self.fixed_sums(op):     # exact column sums: J^T annihilates a cotangent constant along the rows
+                cotangent = exact @ cotangent @ exact
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
+            if ms == 0.0:                           # annihilated (copies along the rows, exact column sums)
+                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, score_rows=None),)
             transmission = np.vectorize(lambda c: law.transmission(cotangent, c))
             unit = float(transmission(1.0))
             ug = sc.uses_of(g)

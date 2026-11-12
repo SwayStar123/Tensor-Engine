@@ -431,6 +431,15 @@ class Mix(Primitive):
         if op.attrs.get("keys") is not None:
             raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):
+            from . import of
+            producer = op.inputs[0].producer
+            if op.attrs["targets"] and (producer is None or of(producer).mixing_bound(
+                    producer, op.attrs["over"][0].name) is None):
+                from .base import UnsupportedFirstStepError
+                raise UnsupportedFirstStepError(self.kind, op, "streams mixed by weights whose sums over the sources "
+                                                "are not bounded (`Primitive.mixing_bound`): the streams' coefficients "
+                                                "vary per use, and a later normalisation's orthogonality reaches the "
+                                                "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
             out, backward = mixed_stream(sc, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),

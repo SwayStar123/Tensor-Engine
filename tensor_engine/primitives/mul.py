@@ -166,11 +166,11 @@ class Mul(Primitive):
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # and so are their second moments along fixed axes, for operands over the output's dims (else not derived)
-        same = all(t.dims == op.output.dims for t in op.inputs)
-        size = sc.ctx.numel(fixed_dims(op.output.dims))
-
         def along(p, q):
-            return product(p, q, size) if same or not (structured(p) or structured(q)) else None
+            if not (structured(p) or structured(q)):
+                return product(p, q, 1)
+            same = all(t.dims == op.output.dims for t in op.inputs)
+            return product(p, q, sc.ctx.numel(fixed_dims(op.output.dims))) if same else None
 
         def backward(g):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other

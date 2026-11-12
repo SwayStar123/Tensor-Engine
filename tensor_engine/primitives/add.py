@@ -139,13 +139,15 @@ class Add(Primitive):
         from ..step_constants import StepRule, mix_uses, sum_kurtosis
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
-        same = all(t.dims == op.output.dims for t in op.inputs)
-        flat = not any(structured(x.along) for x in xs)
-        along = (summed([(x.along, x.rms) for x in xs], sc.ctx.numel(fixed_dims(op.output.dims))) if same or flat
-                 else None)
+        def same():
+            return all(t.dims == op.output.dims for t in op.inputs)
+        if not any(structured(x.along) for x in xs):
+            along = summed([(x.along, x.rms) for x in xs], 1)
+        else:
+            along = summed([(x.along, x.rms) for x in xs], sc.ctx.numel(fixed_dims(op.output.dims))) if same() else None
 
         def backward(g):                                    # claims.ADD_BACKWARD
-            return (replace(g, radial=1.0, along=g.along if same or not structured(g.along) else None),) * 2
+            return (replace(g, radial=1.0, along=g.along if not structured(g.along) or same() else None),) * 2
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):

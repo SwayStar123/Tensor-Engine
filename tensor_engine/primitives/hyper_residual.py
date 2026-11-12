@@ -389,6 +389,8 @@ class HyperResidual(Primitive):
         """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
         (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
         targets), independent (the branch reads the stream through fresh weights), added."""
+        from dataclasses import replace
+
         from ..along import summed
         from ..step_constants import StepRule, mix_uses, sum_kurtosis
         from .base import UnsupportedFirstStepError
@@ -405,6 +407,8 @@ class HyperResidual(Primitive):
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
         def backward(g):
+            # the two parts are not the tensor a normalisation reads: its orthogonality is not theirs (as `add`'s)
+            g = replace(g, radial=1.0)
             d_mixing, d_stream = mix_back(g)
             d_write, d_branch = write_back(g)
             return d_stream, d_mixing, d_write, d_branch
