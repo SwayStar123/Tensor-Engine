@@ -213,7 +213,7 @@ class Linear(Primitive):
                 or input_may_depend_on_weight(op)):
             return ()
         return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
-                        f"{op.param.name}: independent of its input at init"),)
+                        f"{op.output.name} (weight {op.param.name}): independent of its input at init"),)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

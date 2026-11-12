@@ -114,7 +114,7 @@ def test_widths_calibration(widths_result):
         assert rates["decay"][0] > level + bound
 
 
-TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
+TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
 
 
 def mixed_fit(seeds=40, seed=1, mix=TIE):
