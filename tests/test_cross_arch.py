@@ -314,6 +314,22 @@ def test_an_activation_before_the_loss_is_a_difference():
     assert part.groups["W"].differences == ("source only: output:", "target only: output:act[0]=tanh")
 
 
+
+def test_a_product_inserted_on_an_embedded_path_is_a_difference():
+    """A symmetric product cannot tell value from gate: the readout's role can go to a gate behind P x * sigmoid(G h);
+    the match says the target passes a product the source does not."""
+    def readout(gated):
+        g = Graph()
+        x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(x, n, "W_in"), "relu")
+        y = g.linear(h, out, "G" if gated else "W")
+        g.loss(g.mul(g.linear(x, out, "P"), g.act(y, "sigmoid"), "gated") if gated else y)
+        return g
+    part = _part(readout(False), readout(True), {"in": 8, "hidden": 32, "out": 8}, batch=4, seq_len=1)
+    gate = part.groups["G"]
+    assert ([m.name for m in gate.matches], gate.agreement, gate.gates) == (["W"], "embedded path", ("P",))
+    assert "target passes a product the other side does not: ['mul[1]']" in gate.differences
+
 # ----- kappa --------------------------------------------------------------------------------------------------------
 
 def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():

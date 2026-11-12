@@ -39,6 +39,19 @@ class ParamRole:
         return self.role_key[len(GEOMETRY_FIELDS):]
 
 
+def product_labels(graph: Graph) -> frozenset[str]:
+    """The path labels (`Primitive.role_path`) of operands a product reads: a value or factor of
+    `multiplicative_inputs`, or an input a trainable parameter multiplies (`parameter_multiplied_inputs`)."""
+    found = set()
+    for op in graph.ops:
+        primitive = of(op)
+        multiplied = {i for pair in primitive.multiplicative_inputs(op) for i in pair}
+        if op.param is not None and op.param.trainable:
+            multiplied |= set(primitive.parameter_multiplied_inputs(op))
+        found |= {label for i in multiplied if (label := primitive.role_path(op, i)) is not None}
+    return frozenset(found)
+
+
 def split_path(path: str) -> tuple[str, tuple[str, ...]]:
     """A `ParamRole.paths` entry as its destination (the stream write, with its stream and the structure feeding the
     last parameter op, or the output) and the primitive labels on the way; an input entry is its own, unlabelled."""
@@ -724,6 +737,7 @@ class _Writers:
         return frozenset() if id(tensor) in self.streams else self.inner.get(id(tensor), frozenset())
 
     def everything(self, tensor: Tensor) -> frozenset[str]:
+        """What ``tensor`` carries, read across streams (a stream tensor: every write accumulated in it so far)."""
         return self.whole.get(id(tensor), frozenset())
 
     def _of(self, op: Op, read) -> frozenset[str]:

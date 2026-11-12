@@ -9,7 +9,8 @@ model alone scales (heads and experts are told apart by axis name only). Among c
 decides (`AGREEMENTS`): a component with one candidate each matches; units identical in geometry and paths pair in
 graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`) then match a group of the other model the
 single matching left over (or gave to a chain member) through their composite, under `FACTORISED_RATE_SPLIT`; its
-exponents are not compared. Chains share no factor (`roles.factor_chains`).
+exponents are not compared. Chains share no factor (`roles.factor_chains`). A symmetric product cannot tell value
+from gate, so an embedded path through one can match a gate; the difference names the product.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .exponents import Envelope, Mono, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
-from .roles import factor_chains, parameter_roles, shares, split_path
+from .roles import factor_chains, parameter_roles, product_labels, shares, split_path
 from .sde import Exposure, Undetermined
 from .errors import FirstStepRefused
 from .step_constants import step_constants
@@ -110,6 +111,7 @@ class _Model:
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
+        self.products = product_labels(graph)
 
     def _composite(self, chain: tuple[str, ...]) -> _Unit:
         """The chain's map: it reads like its first factor (an input read, the side) and writes like its last; dense
@@ -290,11 +292,24 @@ def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, fl
             for name in model.graph.params}, constants.stated
 
 
-def _differences(source: _Unit, target: _Unit) -> tuple[str, ...]:
-    """What a match leaves different: the paths one side alone has, the member group counts, the step coefficients'
-    exponents on the common axes (a composite's are not compared)."""
+def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
+    """The product labels (``products``, of b's model) b's paths insert into an embedded a-path of one destination."""
+    ours, theirs = [split_path(p) for p in a.paths], [split_path(p) for p in b.paths]
+    return sorted({label for x, u in ours for y, v in theirs if x == y and _embedded(u, v)
+                   for label in set(v) - set(u) if label in products})
+
+
+def _differences(source: _Unit, target: _Unit, source_products: frozenset[str],
+                 target_products: frozenset[str]) -> tuple[str, ...]:
+    """What a match leaves different: the paths one side alone has, a product one side passes and the other does not
+    (a gate inserted on an embedded path), the member group counts, the step coefficients' exponents on the common axes
+    (a composite's are not compared)."""
     found = [f"source only: {p}" for p in source.paths if p not in target.paths]
     found += [f"target only: {p}" for p in target.paths if p not in source.paths]
+    if source.paths != target.paths:
+        for side, labels in (("target", _inserted_products(source, target, target_products)),
+                             ("source", _inserted_products(target, source, source_products))):
+            found += [f"{side} passes a product the other side does not: {labels}"] if labels else []
     found += [f"group: {source.group} (source), {target.group} (target)"] if source.group != target.group else []
     if source.stepping is None or target.stepping is None:
         return (*found, "factorised: the factors' exponents are not compared")
@@ -334,7 +349,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
             **common_fields, matches=tuple(SourceMatch(s, kappa_a[s], _ratio(rule.exposure, source.rules[s].exposure))
                                            for s in sources),
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
-            agreement=AGREEMENTS[matcher.agreement[name]], differences=_differences(theirs, mine))
+            agreement=AGREEMENTS[matcher.agreement[name]],
+            differences=_differences(theirs, mine, a.products, b.products))
     taken = {s for names in matcher.matched.values() for s in names}
     unmatched_sources = {name: matcher.why(name, "s") for name in source.rules if name not in taken}
     axes = [f"scaled by the source only: {sorted(source_axes - target_axes)}"] if source_axes - target_axes else []
