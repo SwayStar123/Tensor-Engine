@@ -66,8 +66,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
-  isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
-  → `research/scg_batch.md` "Open (todo, 2026-11-05)"
+  isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
+  rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
+  → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
@@ -143,22 +144,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Onset misses an activation's flat piece at a constant.** A zero-init linear shifted by c into relu (c < 0) or
   hardsigmoid (c > 3) is an exact saddle (every upstream gradient 0), read live. `tests/test_exact_arithmetic.py`
   `test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle` (xfail).
-- **Absorptions no primitive declares.** lerp of equal operands ignores its weight; attend over values equal at every
-  key ignores its weights (break-it round 4, z measured still). The desiderata decision rests on `absorption` knowing
-  every exact invariance, and each break-it round found more, so non-lazy tensors and nondegenerate reads are never
-  recorded derived: stated with every member named. `tests/test_desiderata.py`
-  `test_an_undeclared_absorption_keeps_non_laziness_stated`.
-- **A one-entry RMSNorm reads sign(x).** Its change is a rescale only while no sign flips and eps is negligible, so
-  absorption does not mark it and the desiderata read it non-lazy; a one-entry softmax or LayerNorm is decided
-  constant. Reproducer: `tests/test_desiderata.py` `_one_entry` with `g.norm(a, "z", gain=False)`.
+- **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
+  RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
+  over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:
+  `tests/test_desiderata.py` `test_an_undeclared_absorption_keeps_non_laziness_stated`, `_one_entry`.
+- **Buffer regressions are not null-calibrated.** `tests/test_depth_tied.py`'s buffered-sum slope tests use 1-4 seeds
+  and fixed 0.1 / 0.4 allowances at depths 16-256 (review pr169_s1): use the calibrated slope machinery (`validate.gate`)
+  or derive finite-sample bounds with power against the competing exponent.
 - **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
   removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
   `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
   only). Reproducer: `tests/test_desiderata.py` `_feature_shift_into_layer_norm` with its side path a shift of the logits.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them over 195 models: 7087 unchecked with
-  #155 on master (after #214), 7373 after #167 / #164 / #168 / #169. The desiderata are now stated wherever they
-  apply (never decided: four break-it rounds kept refuting the absorption reading), +357 instances; 263 removed
-  elsewhere. Open, by reach:
+  #155 on master (after #214), 7373 after #167 / #164 / #168 / #169 (7564 with #186's 191 `decay step stationarity`).
+  The desiderata are now stated wherever they apply (never decided: four break-it rounds kept refuting the absorption
+  reading), +357 instances; 263 removed elsewhere. Open, by reach:
   - Attainment by the dominating path: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
     it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
     upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
@@ -175,6 +175,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
   `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
+  - Decay equilibrium after P46: proved only for one-pole linear steps on exactly scale-invariant weights (eps-free
+    norms, rare); K_a = Theta(1) for Adam / sign / Muon and eps-floored norms has no theorem (counterexamples give
+    Theta(N)), and `decay step stationarity` is unproved. The uniform-noise teacher theorem (P46 item 3) and A's
+    variable-step pathwise bound are not formalised, nor the open answer's Gaussian-noise teacher, burn-in, sign
+    four-cycle and invariant-sigma-field accumulation (probabilistic).
 - **Centred norm backward leftovers (#207).** Each currently stated or refused, not derived:
   - hand-written centring (`x − mean x`) into an RMSNorm cancels across two backward paths; only the generic
     `correlated operands do not cancel` covers it;
@@ -213,6 +218,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
+    `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
+    (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+    slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
+    `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
+    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
     EMA dominates `sde._filter_gain`, its only reader); False would break clocks beyond the run. Declare the uncorrected
@@ -298,6 +309,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).
+
+- **P47 diffusion limits (task 114d).** Open in Lean (paper proofs exist): joint slow/hybrid Adam limits, slow sign
+  under moving covariance, fast Adam for 0 < a < 1; the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
+  Wasserstein theory the proofs here do not build); finite-level pieces are in FilterKernels / FilterStates / FilterWitnesses.
 
 ## Later
 

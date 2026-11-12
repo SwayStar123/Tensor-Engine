@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
+
+Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
+ignores. Each break-it round found more (a key bias under softmax; a gate, gain or per-head gain a norm absorbs; shifts
+into a feature or group softmax; lerp of equal operands; attend over key-constant values), each measured still at
+float32 rounding while recorded derived, one with a wrong scores factor (n^-1). Both are now stated wherever they
+apply, every member named open where none is shown; failures stay FAILED.
+
 ## 2026-11-12 — A feature sum over a shared source reads coherent and states it; lineage follows the executed axes
 
 A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
@@ -29,20 +37,37 @@ drawn parameter again adds no parity, so a sum over a per-coordinate drawn gain 
 a drawn bias's entries in the lineage, spread where broadcast: sum_i (W x)_i + n b was read CLT before P39 too. Open:
 the coefficient certificates and first-step constant still read the uncorrelated kept fraction 1 − r(2 − r)/n.
 
-## 2026-11-11 — p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes
+## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
 
-gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
-B (silently contradicted): the TP limit seeded the loss with order-0 logits only, so a balanced-target trained
-reader kept slope 1 where `TRAINED_READER_TRANSCRIPT` proves 1 − (η_u+η_v)g·ℓ''(0), and damping-free Adam gave an
-r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per matrix, so a shared-matrix pair
-(variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
-mean, and the limit's top-k ordered ties by it.
-C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism (E[(q·k_s)v_s] is 0; coherence is the across-position
-fourth moment, for independent random maps only), `UNCORRELATED_SCORES` (false where the position Gram is Θ(1)),
-position sums can cancel under every optimizer (p29 11A), trained keys can lengthen memory (p30 Thm 10), the default
-router's coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at
-init), no balancer establishes balanced exposure (p35 Thm 1–2). Stream transport (p32): see its own entry.
-A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
+P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
+E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
+order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
+nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
+and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
+c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
+(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the algebraic cores (`transpose_sandwich`,
+`transpose_unordered`), not the limit row map's form, so nothing is discharged.
+
+## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
+
+P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
+sharp (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
+E[ξ h²] = 0, keeps it ~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent of every
+consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave u = W^T δ as
+its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495 / 0.746
+against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n. The
+exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
+`radial_share_bound` proves the Hilbert-space core. (The per-norm attainment gate added here was withdrawn on
+2026-11-11: the norm backward is conditional on its stated share at init.)
+
+## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
+
+Several limit claims (`netsor_transpose_master_theorem`, `netsor_general_master_theorem`, the block, pre-norm and
+residual limits) said the limit is not jointly Gaussian when a Ż coefficient is nonzero. P39's upper-equality witness
+has Z₁ = ρ + √ρ ξ₁ with a nonzero correction and jointly Gaussian rows. Now "in general not jointly Gaussian". The
+engine does not assert P39's other refuted reading (an unregularised RMS frozen at a zero limiting denominator): its
+norm limits exclude ε = 0 with ms* = 0.
+
 ## 2026-11-10 — Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy
 
 Codex review of #179 (and of #167, independently). (1) Over a fixed member count the spread-routing bracket
@@ -77,6 +102,20 @@ routed change along N still measured N^0.44 (32 seeds) above the reading's ceili
 fires at every reading wherever the selection is not fixed. A write odd in its block's own draw but computed from a
 per-layer buffer was read mean zero (√L) with nothing stated; a buffer set from the block's weights (sign of W_l's first
 column) adds coherently (slope +0.48 at L = 16–256). Such writes now state `writes mean zero over depth`.
+## 2026-11-11 — p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes
+
+gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
+B (silently contradicted): the TP limit seeded the loss with order-0 logits only, so a balanced-target trained
+reader kept slope 1 where `TRAINED_READER_TRANSCRIPT` proves 1 − (η_u+η_v)g·ℓ''(0), and damping-free Adam gave an
+r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per matrix, so a shared-matrix pair
+(variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
+mean, and the limit's top-k ordered ties by it.
+C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism (E[(q·k_s)v_s] is 0; coherence is the across-position
+fourth moment, for independent random maps only), `UNCORRELATED_SCORES` (false where the position Gram is Θ(1)),
+position sums can cancel under every optimizer (p29 11A), trained keys can lengthen memory (p30 Thm 10), the default
+router's coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at
+init), no balancer establishes balanced exposure (p35 Thm 1–2). Stream transport (p32): see its own entry.
+A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
 
 ## 2026-11-11 — LayerNorm's backward was read as attained through an RMS claim that does not cover centring
 
@@ -84,8 +123,8 @@ The norm rule read LayerNorm's (BatchNorm's, GroupNorm's) backward through `rms_
 bound, while centring also annihilates a cotangent constant over the entries: executed, |dx| / (|u| / RMS_c) is at
 rounding level for that cotangent at d = 64..1024, and master stated nothing covering it. Now `layer_norm_backward`
 (Lean, on `Ops.layernormVjp`) and the stated `bounded centred share`. Every norm backward's init attainment is
-`conditional` on its stated shares, read by `layer_norm_backward` itself (no graph check establishes the uncorrelated
-cotangent the `*_lower_init` constants need), and needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
+`conditional` on its stated share (no graph check establishes the uncorrelated cotangent the lower bounds need), and
+needs ≥ 3 entries; no coefficient changes. Break-it and review: a gain zero at init cut the gradient the engine read as
 live (fixed: a structural zero that never changes; learned, selections included: now refused). Tests: tests/test_centred_norm_backward.py, tests/test_norm_zero_gain.py.
 ## 2026-11-09 — A router under an unsplit (Muon) update is not derived, no longer stated
 
@@ -141,6 +180,89 @@ renormalisation needs a per-draw bound. Every norm keeps the forward reading, so
 term's lower side, which `route_flip` never reads (`upper_only` rows): neither is stated. The SGD peak convention
 over-steps nothing; a step below its derived update is a `NotMaximal` (`solve.peak_sized_step`), and only a trained step
 below its attained reading rests on `SGD_PEAK`.
+
+## 2026-11-10 — Independent gradients hold the decay radius only when centred
+
+Review of P46. `weight_decay_equilibrium` claimed K_a = Theta(1) for W-independent i.i.d. gradients through a
+fixed-beta filter; a mean mu adds the lag-independent rho = mu^2 / E g^2, so {0, 2} under SGD (beta1 = 0) gives
+K_a = 1/(1-a), exact on the shipped step (`test_iid_gradients_hold_the_radius_only_when_centred`). Restricted to mean
+zero gradients; `decay_correlation_factor` (white input) already assumed it and now says so.
+
+## 2026-11-10 — Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative
+
+P47 5(a). X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25 (executed: -0.0823).
+Positive under sign symmetry or equal betas. `CENTRED_RESPONSE_SUSCEPTIBILITY`, `NONDEGENERATE_INNOVATIONS` corrected.
+
+## 2026-11-10 — Sign's susceptibility exists iff the filtered state's law has a positive density at zero
+
+P47 5(b)-(c). R(r) = 1 - F(-r) - F(-r-): an atom at 0 makes R jump, a gap (Rademacher under Lion's argument at beta1 <
+1/2) makes it flat, a singular law has no universal exponent; a lattice batch mean recovers the Gaussian slope once
+B/sqrt(D) -> inf. Both failures reproduced on executed Lion; `SIGN_SUSCEPTIBILITY` reads Gaussian laws only.
+
+## 2026-11-10 — A readout's homogeneity does not fix its response degree
+
+P47 4. cos(3 arg x) of a 2-d Gaussian state is centred and degree 0 with a cubic response. `CENTRED_RESPONSE_LAW` is
+now conditional exponent algebra.
+
+## 2026-11-10 — Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift
+
+P47 3(b), (C). F = 0, Rademacher noise of scale 2 + tanh theta, fixed Adam at betas (1/2, 1/2), e = 1, lr sqrt(h):
+drift B(0) = -8/243 per unit time although each frozen step is centred (executed: within 1e-4). Uniform fourth moments
+do not make J, Gamma converge across scales. Fast-state diffusion is proved on paper only for Gaussian fast sign
+(constant force and covariance), bounded-force Rademacher fast Adam (P47 4), and Rademacher Adam under a moving noise
+scale on one clock (B/D)^a: a < 1/4 in P47 (FV), every 0 < a < 1 in pro_answers_open/P47 item 2; general fast Adam
+fails (skewed noise escapes, item 3). That the exponents stand (B bounded, zero allowed) is assumed.
+
+## 2026-11-10 — A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion
+
+P47 4. Lion with 1 - b1 = c1 h^p1 (p1 < 1/2), 1 - b2 = c2 h has v = 2 p1 < 1, yet d theta = -(c/c1) sqrt(2/pi) M dt
+with M an OU on the run's clock. `schedule` now refuses any fast readout whose DC gain rides a tail as slow as the run
+(previously lr = (B/D)^(1/2 + p1)); beyond that proved case (p2 > 1, other filters) the refusal is for an unproved
+limit, not a refuted one.
+
+## 2026-11-10 — A converging Adam run can have a divergent terminal eighth moment
+
+P47 7. zeta = 0 w.p. 1/2 else Pareto(5) +-Y, betas (0.9, 0.1), e = 1: E theta_K^8 >= C K^-4 6.8^K on the executed
+steps. `OPTIMUM_TRANSFER` now requires uniformly integrable losses, an identified minimiser and a tuning tolerance.
+The optimum's slope between K1 < K2 is then within (d1 + d2)/log(K2/K1) of alpha, d_i = sqrt((2 eps_Ki + delta_Ki)/m);
+a local lower bound alone does not locate the global minimiser, and a sharpness ratio does not certify the hypotheses.
+
+## 2026-11-10 — Slow and hybrid limits read the second moment over its bias correction
+
+P47 1-2. Hybrid's denominator is sqrt(V/g2(t)) + e (executed divisor sigma + e from step one under constant-magnitude
+noise); slow Adam's limit includes its entrance and e = 0 with 0/0 = 0; slow sign's holds under moving Lipschitz
+covariance with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1). Slow limit: d theta = -c (M/g1)/(sqrt(V/g2) + e)
+dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i t), M0 = V0 =
+0; sign replaces the drift by -c sign(M) dt.
+
+## 2026-11-10 — Step RMS, step diffusion and the beta clock are readings, not identities
+
+P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign step's pathwise innovation derivative
+vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)).
+The two clock renderings differ by O(h^(2a)) in beta and O(h^a) in kernel l1, but no nonlinear weak-error rate is
+established, a clock constant can survive at a < 1 (P47 (FV)), and a Borel homogeneous readout gets different limits
+under them (pro_answers_open/P47 item 4). Exact: E|d theta + lr lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean
+through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. A fixed-memory corrector drift moves the mean, not the step
+RMS. No single theorem covers every memory class and readout (`ISO_HORIZON`): slow and hybrid Adam on paper, fast
+clocks in subclasses.
+
+## 2026-11-10 — Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps
+
+P46 (reconciled). `DECAY_EQUILIBRIUM`'s <W_t,u_t> = 0 is narrowed to K_a = Theta(1) (equivalently c_eff = O(sqrt(1-a))),
+which frozen, alternating and biased-sign updates break: K_a in [(1-a)/(1+a), (1+a)/(1-a)], both ends attained, and the
+unbiased-noise sign teacher gives K_a = (N+1)/2 through the shipped Lion step (`decay_coherence_certificate`). Proved
+for an unweighted one-pole linear step on an exactly scale-invariant weight (`decay_tangent_momentum`, discharged per
+use as `DECAY_EQUILIBRIUM_TANGENT`); the executed heavy ball's K equals `decay_correlation_factor`'s: one correction.
+
+## 2026-11-10 — Adam's worst-case step is clock-uniform only on stable beta pairs; AdEMAMix's defaults are unbounded
+
+P45 (reconciled); the Lean claims `adam_clock_bound` and `ademamix_slow_moment` hold the bounds and the refutations, and
+`tests/test_adam_clock_bound.py` runs each on the executed step. Adam's worst case is bounded over t iff b1² < b2; the
+first-posed C0 box and monotone warmups to safe targets admit unbounded steps; on one clock with κ ≤ 1 the step is ≤ κ^-½.
+AdEMAMix's slow term needs β3² < β2, which the paper's defaults break; its α/β3 warmups do not restore uniformity in T
+(R6, tested numerically only). Executed Adam bounds also retain `representable second moment`: a base-betas eps
+floor misses underflow after clock transfer (R8: bf16, base betas (0.5, 0.75), eps 2^-60, gaps scaled by 2^-40,
+g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendered betas, eps and state dtype.
 
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 
@@ -303,36 +425,6 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 -1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
-## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
-
-P39 (reconciled): under per-matrix ordering (every forward use of W0 before every transposed one) a transposed use has
-E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of the CLT size (ρ = fan_out / fan_in); in any
-order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
-nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
-and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
-c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
-(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the algebraic cores (`transpose_sandwich`,
-`transpose_unordered`), not the limit row map's form, so nothing is discharged.
-
-## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
-
-P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
-sharp (one square consumer 1/2, two 3/4; a cubic loss on A y, whose backward h² is built from the output but has
-E[ξ h²] = 0, keeps it ~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent of every
-consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave u = W^T δ as
-its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495 / 0.746
-against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n. The
-exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
-`radial_share_bound` proves the Hilbert-space core. (The per-norm attainment gate added here was withdrawn on
-2026-11-11: the norm backward is conditional on its stated share at init.)
-
-## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
-
-Several limit claims (`netsor_transpose_master_theorem`, `netsor_general_master_theorem`, the block, pre-norm and
-residual limits) said the limit is not jointly Gaussian when a Ż coefficient is nonzero. P39's upper-equality witness
-has Z₁ = ρ + √ρ ξ₁ with a nonzero correction and jointly Gaussian rows. Now "in general not jointly Gaussian". The
-engine does not assert P39's other refuted reading (an unregularised RMS frozen at a zero limiting denominator): its
-norm limits exclude ε = 0 with ms* = 0.
 
 ## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere
 

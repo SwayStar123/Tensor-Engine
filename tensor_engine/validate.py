@@ -36,7 +36,7 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import NORM_EPS_DOMINANCE, GradientScale, Stated
+from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
@@ -1572,7 +1572,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
-norm_eps_dominance.checks = (NORM_EPS_DOMINANCE.name,)
+norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

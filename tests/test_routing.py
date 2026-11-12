@@ -2609,6 +2609,42 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
 
 
+def _fixed_route(router: tuple[str, ...], biased: bool, members: int = 4, top: int = 2) -> Graph:
+    """Top ``top`` of ``members`` fixed members; scores the activations ``router`` of a linear map (none: signed)."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=members), g.dim("topk", base_size=top)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.linear(x, experts, "W_router")
+    for i, fn in enumerate(router):
+        scores = g.act(scores, fn, f"scores{i}")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
+    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("router, biased, members, top", [
+    (("sigmoid",), True, 4, 2), ((), False, 4, 2), ((), True, 4, 2), (("relu",), False, 2, 2),
+    (("sigmoid",), False, 4, 2)])
+def test_spread_routing_stays_stated_unless_the_selection_ranks_scores_floored_above_zero(router, biased, members, top):
+    """Over fixed members the brackets (S / s_max in [1, k], s_max / RMS(scores) in [1, N^1/2]) need the selected
+    maximum to be the global one and S > 0: a selection bias picks small scores ((1/n, 1/n, 1) under bias (2, 2, 0):
+    S = 2/n, the score gradient grows as n), signed scores rank a small top under large negatives, and relu scores of
+    two members, both selected, are both 0 (S = 0) with probability 1/4 at every width. Only a floor at a positive
+    constant (`base.entry_floor` POSITIVE) certifies S > 0; a sigmoid of unbounded logits has none derived. Contrast:
+    an unbiased sigmoid of a capped input (tanh)."""
+    graph = _fixed_route(router, biased, members, top)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert not provenance.count_grows(route_op.inputs[0].dims[0].size)
+    assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
+    assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
+    contrast = _fixed_route(("tanh", "sigmoid"), False)
+    route_op = next(op for op in contrast.ops if op.kind == "route")
+    assert SPREAD_ROUTING not in primitives.of(route_op).stated(route_op)
+    assert all(SPREAD_ROUTING not in support_stated(op) for op in contrast.ops if "support_over" in op.attrs)
+
+
 def _population_loads(config, scores, k, experts):
     """Each expert's selected fraction of ``scores`` under the configuration's current bias."""
     picked = config.selection(scores, k, None).flatten()
@@ -2682,40 +2718,6 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     assert (exact - 1 / 3).abs().max() > 3 * band
 
 
-def _fixed_route(router: tuple[str, ...], biased: bool, members: int = 4, top: int = 2) -> Graph:
-    """Top ``top`` of ``members`` fixed members; scores the activations ``router`` of a linear map (none: signed)."""
-    g = Graph()
-    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts", base_size=members), g.dim("topk", base_size=top)
-    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
-    scores = g.linear(x, experts, "W_router")
-    for i, fn in enumerate(router):
-        scores = g.act(scores, fn, f"scores{i}")
-    values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
-    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
-    return g
-
-
-@pytest.mark.parametrize("router, biased, members, top", [
-    (("sigmoid",), True, 4, 2), ((), False, 4, 2), ((), True, 4, 2), (("relu",), False, 2, 2),
-    (("sigmoid",), False, 4, 2)])
-def test_spread_routing_stays_stated_unless_the_selection_ranks_scores_floored_above_zero(router, biased, members, top):
-    """Over fixed members the brackets (S / s_max in [1, k], s_max / RMS(scores) in [1, N^1/2]) need the selected
-    maximum to be the global one and S > 0: a selection bias picks small scores ((1/n, 1/n, 1) under bias (2, 2, 0):
-    S = 2/n, the score gradient grows as n), signed scores rank a small top under large negatives, and relu scores of
-    two members, both selected, are both 0 (S = 0) with probability 1/4 at every width. Only a floor at a positive
-    constant (`base.entry_floor` POSITIVE) certifies S > 0; a sigmoid of unbounded logits has none derived. Contrast:
-    an unbiased sigmoid of a capped input (tanh)."""
-    graph = _fixed_route(router, biased, members, top)
-    route_op = next(op for op in graph.ops if op.kind == "route")
-    routed = [op for op in graph.ops if "support_over" in op.attrs]
-    assert not provenance.count_grows(route_op.inputs[0].dims[0].size)
-    assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
-    assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
-    contrast = _fixed_route(("tanh", "sigmoid"), False)
-    route_op = next(op for op in contrast.ops if op.kind == "route")
-    assert SPREAD_ROUTING not in primitives.of(route_op).stated(route_op)
-    assert all(SPREAD_ROUTING not in support_stated(op) for op in contrast.ops if "support_over" in op.attrs)
 # Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
 # margin ray (ranking n^-1/2 at init against a trained scale of 1) with N - k = 2 and no selection bias, yet one step
 # leaves the cutoff between the k-th and (k+1)-th ranking entries uncontested: the engine must keep stating avoidance.
