@@ -47,6 +47,7 @@ from scipy.stats import norm
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments.fuzz.closed_form import exact_residuals
+from experiments.reporting import quadratic_vertex
 from experiments.fuzz.gate import clopper_pearson, half_width
 from experiments.fuzz.optimum import (BOOT, FAMILY, LEVEL, SD_INFLATION, Slope, base_centre, base_optimum, holm,
                                       optimum, slope)
@@ -421,8 +422,8 @@ def _fine_vertex(grid: np.ndarray, values: np.ndarray, half: float) -> float:
     """The parabola vertex of the log seed-mean loss within ``half`` of its argmin (nan where it is not convex)."""
     y = np.log(values.mean(1))
     near = np.abs(grid - grid[int(np.argmin(y))]) <= half + 1e-9
-    a, b, _ = np.polyfit(grid[near], y[near], 2)
-    return float(-b / (2 * a)) if a > 0 else math.nan
+    vertex, a = quadratic_vertex(grid[near], y[near])
+    return vertex if a > 0 else math.nan
 
 
 def brute(measure: Measure, centre: float) -> dict:
