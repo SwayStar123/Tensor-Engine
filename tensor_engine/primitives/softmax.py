@@ -17,6 +17,7 @@ from ..errors import DerivationError
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
+from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
@@ -90,6 +91,9 @@ class Softmax(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
+
+    def overlap_carry(self, op, i):
+        return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
     rule_set = rulelang.RuleSet(
         "softmax",

@@ -1210,6 +1210,27 @@ ALIGNED_HEAD_CHANGE = Stated(
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
 
+# stated on every read of claims.ATTENTION_SCORE_SCALE_MOMENT (attend's score-value covariance, `Assumptions.across_overlaps`)
+SCORE_REMAINDER = Stated(
+    "score remainder",
+    "attention's exact output has mean square at most a constant times the bound sigma_v^2 (m + lambda P) on its "
+    "linearised moment (upper bound). Regime: scores within M <= M_0 on the attended keys for every draw, with "
+    "M^4 P^1/2 <= K (m + lambda P). Proved there: `AttentionScale.attention_exact_moment_dominated`, and for one fixed "
+    "input the rule model's forward overlap hypothesis (`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise "
+    "for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case",
+    consequence=("attention_score_scale_moment",))
+
+GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
+    "Gaussian score moment regime",
+    "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
+    "shared input, and score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian upper "
+    "comparison E[o_j^2] <= C sigma_v^2 (m + lambda P) additionally requires head_dim > 32 s_0 eventually "
+    "(p36 (50), results/pro_checks/p36_check.md section 3). This is a stated assumption, not checked from "
+    "exponents or base constants. Growing head_dim or vanishing lambda can satisfy it eventually; fixed small "
+    "head_dim at nonvanishing lambda need not. Without it the overlap read is conditional and can be false: "
+    "rare concentrated rows can dominate the mean square. The bounded-score Lean theorem supplies no Gaussian "
+    "tail bound. No exact-output Gaussian comparison outside this regime is claimed.")
+
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
@@ -1588,6 +1609,10 @@ class Assumptions:
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
         (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
+        P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
+        (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
+        Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -1610,6 +1635,7 @@ class Assumptions:
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -1641,13 +1667,14 @@ class Assumptions:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
+        for name in ("across_overlaps", "broadcast_means"):     # one entry per output (Python and Lean read alike)
+            names = [output for output, _ in getattr(self, name) or ()]
+            duplicates = sorted(output for output in set(names) if names.count(output) > 1)
+            if duplicates:
+                raise ValueError(f"duplicate {name} outputs {duplicates}")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
                 raise ValueError("broadcast_means values must be BroadcastMean instances")
-            names = [name for name, _ in self.broadcast_means]
-            duplicates = sorted(name for name in set(names) if names.count(name) > 1)
-            if duplicates:
-                raise ValueError(f"duplicate broadcast_means outputs {duplicates}")
             put("broadcast_means", tuple(sorted(dict(self.broadcast_means).items())))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:
