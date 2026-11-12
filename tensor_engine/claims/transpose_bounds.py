@@ -69,7 +69,8 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
                "class averages converge in probability to E Z² and E X² and leave the band [r, r (1 + r)] times the "
                "input average, widened by any ε > 0, with probability → 0. Witnesses "
                "(TransposeBounds.sandwich_limit_witness, sandwich_limit_reuse_witness): r E X² < E Z² at k = 1 (r = "
-               "1/√2) and at k = 2 after two forward uses of a square A, one on a non-constant input. Not covered: "
+               "1/√2) and at k = 2 after two forward uses of a square A, one on a non-constant input; ordering is "
+               "vacuous in both witnesses. Not covered: "
                "moment feedback (RMSNorm, LayerNorm inside the program), a forward reuse after a transposed one "
                "(transpose_unordered), ratios growing with width, trained matrices."),
     terms=(),
@@ -125,7 +126,8 @@ TRANSPOSE_EVENT_CORE = Claim(
     name="transpose_event_core",
     used_by=("read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality "
              "whose normalisation and events are not tied to VardimReal.execute"),
-    statement=("The deterministic core of P51 Theorem 1A (refereed constants), x = t / d: T a matrix, S the span of "
+    statement=("The deterministic core of P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A, "
+               "x = t / d: T a matrix, S the span of "
                "its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
                "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², q = dim S / d "
                "≤ x), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + "

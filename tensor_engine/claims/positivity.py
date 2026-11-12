@@ -249,7 +249,8 @@ L2_NORM_OUTPUT_LOWER = Claim(
 RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     name="rms_norm_backward_lower_init",
     used_by=("the RMS norm's executed backward constant (its kept fraction 1 - r (2 - r) / n); not the basis of "
-             "ATTAINS, whose norm backward rows are conditional on the stated share"),
+             "ATTAINS, whose norm backward rows are conditional on the stated share; the norm-backward coefficient "
+             "certificate's lower end under gradient_independence"),
     statement=("For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed "
                "vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed "
                "input x (n > 0, eps >= 0, "
@@ -265,8 +266,11 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. At init u need not be "
                "uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can "
                "be Theta(1), the constant then `radial_share_bound`'s. The engine has no per-graph test of "
-               "uncorrelatedness, so the attained reading rests on the stated `bounded radial share` and `norm eps "
-               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. In TRAINING the radial "
+               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` and `norm eps "
+               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. The norm-backward "
+               "coefficient certificate's lower end does cite this claim, under `gradient_independence` "
+               "(an independent, coordinate-uncorrelated gradient), with Theta(1) input second-moment bounds. "
+               "In TRAINING the radial "
                "share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only "
                "(the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
@@ -648,6 +652,8 @@ def _three_centred_entries(op, init) -> bool:
 
 
 STRUCTURAL = {
+    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
+        "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', 'layer_norm_backward', 0, role): {"three centred entries": _three_centred_entries}
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
@@ -870,10 +876,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
-    # a self-contraction, or operands coherent at init (init_coherent: e.g. shared query / key projections): the claim's
-    # own second part, (factor d rho)^2 <= E[S^2] for any a, b with E[a_qc b_kc] = rho, attains the coherent term when
-    # rho is of the operands' scale (self: rho = s^2, also `contract_self_lower`; shared projections: the init
-    # coherence derived from the graph's provenance)
+    # Self-contraction has rho = s^2; source overlap (including spread lineage) does not prove a comparable rho.
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): 'lower: contract_self_diagonal',
     ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+factor+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
@@ -1222,7 +1225,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained via term 1 when both terms have size sqrt(n). Missing odd parity does not prove a coherent mean;
-    # init_parity reads shared sources coherent too (stated) and refuses sharing along only some reduced axes
+    # init_parity reads shared sources coherent too (stated), including sharing along only some reduced axes
     ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'):
         'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
         'missing odd parity',

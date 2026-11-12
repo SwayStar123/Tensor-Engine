@@ -273,10 +273,10 @@ class Reshape(Gather, Primitive):
         x, y = op.inputs[0], op.output
         if op.attrs.get("slice") or not _keeps_positions(op):
             return None
+        if "order" in op.attrs:
+            order = self._feature_order(op)
+            return tuple(held[p] for p in order) if order is not None else None
         try:
-            if "order" in op.attrs:
-                order = self._feature_order(op)
-                return tuple(held[p] for p in order) if order is not None else None
             if "physical_shape" in op.attrs:
                 _features(x, x.physical_layout)
                 _features(y, op.attrs["physical_shape"])
@@ -324,13 +324,13 @@ class Reshape(Gather, Primitive):
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
         if {"order", "physical_shape"} & set(op.attrs):
-            # a feature bijection read from the executed links keeps an own coordinate map (`_linked`: no feature from
-            # or onto a position axis; unrecorded, repeated dims are refused); otherwise it is spread
+            # A physical regroup needs a recorded layout; a permutation carries each executed axis whole.
+            if "physical_shape" in op.attrs and x.physical_layout is None:
+                return lineage.spread(ins[0], y.dims)
             order = self._feature_order(op)
             if order is not None:
                 return lineage.permuted(ins[0], order)
-            if "order" in op.attrs or not _keeps_positions(op):
-                return lineage.spread(ins[0], y.dims)
+            return lineage.spread(ins[0], y.dims)
         if self.keeps_entries(op):
             if y.dims == x.dims:
                 return ins[0]       # features kept (a position selection: positions are not tracked)

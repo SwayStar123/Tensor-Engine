@@ -22,11 +22,19 @@ and every norm backward's attainment is conditional on its stated share ([log](f
 Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
 (`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
 
-A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's forward uses come first (its Z-dot term
-can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
-radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 The norm backward is conditional on its stated share at init everywhere (basis: `{kind}_norm_backward`, not the 1/n
 init constant): init parities are no exact flip symmetry through contractions, and three per-graph certificates built on them were broken ([log](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)).
+A residual block's grown map near identity needs one K/L bound on the full Jacobian change (init factors, update
+operators, the sandwiched gate change) over all depths; a 1/L update-gain budget does not give it (tanh counterexample),
+a first-layer budget 1/(L√h) is sufficient, not necessary. A tested gain bounds the operator always for aligned and
+flat updates (given their counted rank, a premise); for sign ones iff
+criterion (E) (t = O(P_*), t = O(fan_out)), for independent ones (in probability) iff fan_in = O(fan_out)
+([log](findings_log.md#2026-11-10--the-grown-map-near-identity-is-not-given-by-tested-update-gains)).
+Entry-based rank discharge is removed: fresh entry exponents do not certify cached preconditioners on later gradients
+([review finding](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)); flat steps retain rank and spectrum premises.
+The square exact-polar operator bound survives every rank and history; only its explicit primitive/composition
+certificates omit rank from the operator reading, leaving coefficient/attainment conditions stated
+([log](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -571,10 +579,15 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Stored gradient sums keep RBI everywhere: Theorem 1A discharges nothing](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)
+- [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
+- [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
+- [Rank probes must reduce the counted rank](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)
+- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
+- [A feature sum over a shared source reads coherent and states it; lineage follows the executed axes](findings_log.md#2026-11-12--a-feature-sum-over-a-shared-source-reads-coherent-and-states-it-lineage-follows-the-executed-axes)
 - [Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws](findings_log.md#2026-11-11--three-readings-were-unstated-copy-sums-fixed-fan-out-readouts-gaussian-gradient-laws)
 - [Five guard breaks: Theorem 1A controls per-vector norms, not sums](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)
+- [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph-the-loss-end-is-outside-the-moment-free-class)
-- [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy](findings_log.md#2026-11-10--two-unsound-discharges-a-fixed-member-count-under-a-biased-selection-and-slices-without-spread-energy)
 - [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
@@ -607,11 +620,10 @@ before they are relied on.
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
 - [Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)
-- [A feature sum over a shared source reads coherent and states it; lineage follows the executed axes](findings_log.md#2026-11-12--a-feature-sum-over-a-shared-source-reads-coherent-and-states-it-lineage-follows-the-executed-axes)
 - [A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it)
-- [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)
 - [A nonzero Z-dot coefficient does not make the limit non-Gaussian](findings_log.md#2026-11-10--a-nonzero-z-dot-coefficient-does-not-make-the-limit-non-gaussian)
+- [The grown-map near-identity is not given by tested update gains](findings_log.md#2026-11-10--the-grown-map-near-identity-is-not-given-by-tested-update-gains)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)

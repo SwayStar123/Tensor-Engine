@@ -26,6 +26,9 @@
   selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
   conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
   from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
+- **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
+  rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
+  (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
 - **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
   `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
   `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)

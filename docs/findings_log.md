@@ -11,6 +11,54 @@ positions, so W^T g of any transposed use reaches a sum: Theorem 1A's per-vector
 per-use guard (`chronology`, the `transpose program bridge` premise) was removed from the engine and kept on
 `cl-208-chronology` for task 129's sum lemma.
 
+## 2026-11-12 — Exact polar has a rank-independent operator bound
+
+PR #190 review, by inspection: ||P(M)||_op <= 1 for every rank, including zero, independently of momentum history.
+An explicit per-primitive certificate restores the square nominal-full-rank operator bound, equal-transform grafts
+and clipping only, at matching stored/use fans and no manifold or raw steps. Undeclared compositions refuse by
+default; entry formulas confer no certificate. Coefficient/attainment conditions, decay, retraction and grown-map
+near identity remain stated. Regression:
+`test_exact_square_polar_operator_bound_needs_no_rank_premise` checks the emitted-lr rank-one step and histories.
+This refines the blanket operator-premise retention below without restoring entry-based rank discharge.
+
+## 2026-11-12 — Cached Gram roots refute entry-based rank discharge
+
+PR #190 review, by inspection: quarter-power Kronecker with r = sqrt(n) and cached roots maps a flat rank-r
+gradient followed by a flat rank-one gradient (both Frobenius norm g n) to Q2 = sqrt(r/2) u v^T at damping
+eps = (g n)^2/r. Its entry RMS is attained, but the emitted step exceeds the counted-rank budget by sqrt(r/2).
+Removed the entry-based discharge entirely, including its rank probes and descriptor premise deletion. All flat
+readings retain their counted-rank and spectrum premises; even exact polar loses the assumption-free shortcut.
+Graph-read ranks and rank-one/aligned readings keep their existing scope. Regression:
+`test_cached_quarter_power_roots_keep_the_capped_rank_premise` executes both gradients through `torch_ops.linear`
+and `EngineOptimizer`. This supersedes the earlier probe guard below.
+
+## 2026-11-12 — Rank probes must reduce the counted rank
+
+PR #190 review, by inspection: at resolved block fans a^(1/10), the cap a^(1/3)b^(1/5) leaves the counted rank
+unchanged. Equality of the entry readings then gave no evidence for dropping `full_rank_gradient`. Exact polar
+with actual-RMS matching on a rank-one gradient has operator scale mu n, exceeding the full-rank budget mu sqrt(n).
+`pins_flat_rank` now requires a provably lower counted rank before comparing entries; it tries another accepted
+probe or retains the premise. Superseded by the cached-Gram-roots entry above (probes removed);
+`test_rank_retention_is_independent_of_axis_names_and_entry_normalization` keeps the premise at these fans.
+
+## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
+
+Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
+ignores. Each break-it round found more (a key bias under softmax; a gate, gain or per-head gain a norm absorbs; shifts
+into a feature or group softmax; lerp of equal operands; attend over key-constant values), each measured still at
+float32 rounding while recorded derived, one with a wrong scores factor (n^-1). Both are now stated wherever they
+apply, every member named open where none is shown; failures stay FAILED.
+
+## 2026-11-12 — A feature sum over a shared source reads coherent and states it; lineage follows the executed axes
+
+A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
+gives n + n² (coherent, attained), a shared b times an independent zero-mean V gives 2n (CLT). The coherent reading
+is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only); only
+sharing along some of several reduced axes is refused. Refusing every shared source (a P39 review round) dropped 52
+suite tests, most through false sharing: lineage now carries a broadcast (`expand`, a bias) along its own axes, a
+table read at fixed rows as a gathered axis, a position selection unchanged, and an order or physical shape as the
+feature bijection its executed links give.
+
 ## 2026-11-11 — Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws
 
 Task 123's break-it passes. Three readings rested on no Stated (RBI stated upstream had hidden them): a sum over
@@ -31,35 +79,6 @@ scalar gain's gradient <h, W^T g> reads the Z-dot direction (n, not n^1/2). Thes
 every stored parameter gradient also sums batch/positions, so all retain the statement until the sum bound
 (P51 4.5 / 1B) is in Lean (PR #208 correction, 2026-11-12).
 
-## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
-
-Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on the engine's limit row map, at finite width too,
-for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph fails it at the loss: a fixed-size loss
-input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
-backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
-radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
-ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`). The
-blocker is the limit theorem's class, not the reading: P51 Theorem 1A (§1.1: inputs are "measurable functions of earlier
-observed outputs", moments allowed) covers the loss end and norms at finite width, and is the route (todo "Fewer assumptions").
-
-## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
-
-Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
-ignores. Each break-it round found more (a key bias under softmax; a gate, gain or per-head gain a norm absorbs; shifts
-into a feature or group softmax; lerp of equal operands; attend over key-constant values), each measured still at
-float32 rounding while recorded derived, one with a wrong scores factor (n^-1). Both are now stated wherever they
-apply, every member named open where none is shown; failures stay FAILED.
-
-## 2026-11-12 — A feature sum over a shared source reads coherent and states it; lineage follows the executed axes
-
-A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
-gives n + n² (coherent, attained), a shared b times an independent zero-mean V gives 2n (CLT). The coherent reading
-is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only); only
-sharing along some of several reduced axes is refused. Refusing every shared source (a P39 review round) dropped 52
-suite tests, most through false sharing: lineage now carries a broadcast (`expand`, a bias) along its own axes, a
-table read at fixed rows as a gathered axis, a position selection unchanged, and an order or physical shape as the
-feature bijection its executed links give.
-
 ## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions
 
 P39 gated `rms_norm_backward_lower_init` / `l2_norm_backward_lower_init` per norm by a flip certificate (u x odd under a
@@ -75,6 +94,17 @@ the sweep lost it through a norm over a fixed group and through linear maps (rev
 drawn parameter again adds no parity, so a sum over a per-coordinate drawn gain reads coherent (an overestimate). Kept:
 a drawn bias's entries in the lineage, spread where broadcast: sum_i (W x)_i + n b was read CLT before P39 too. Open:
 the coefficient certificates and first-step constant still read the uncorrelated kept fraction 1 − r(2 − r)/n.
+
+## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
+
+Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on the engine's limit row map, at finite width too,
+for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph fails it at the loss: a fixed-size loss
+input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
+backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
+radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
+ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`). The
+proposed route (todo "Fewer assumptions") is P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A:
+§1.1 allows moment reads and claims finite-width coverage of the loss end and norms.
 
 ## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
 
@@ -464,6 +494,25 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 -1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+
+## 2026-11-10 — The grown-map near-identity is not given by tested update gains
+
+P44 (`pro_answers_compare/P44.md`, `pro_answers_open/P44.md`). `grown-map near identity` read ||A_l − I|| at the
+block's tested update scale. Refuted: (1) the full Jacobian change carries the sandwiched gate term W2⁰(D − D0)W1⁰
+and init factors; with tanh, balanced Gaussian blocks and an aligned rank-one update of gain·lr = 1/L at N = L²,
+||J_full|| ≥ 0.13 w.p. → 1; (2) a tested gain is an operator bound deterministically for aligned (n) and flat (n/√r)
+updates; Gaussian sign ones are ≍ n/√min(P_*, m, n) w.p. ≥ 1 − 6e^(−min(m,n)/(128π²)), P_* ≤ P_eff (rank-one sign
+update: P_eff(e_p) = P, ||S||_R = n vs gain √n), so certified iff (E) t = O(P_*), t = O(m); independent (Rademacher)
+ones √n(1 + √(n/m))(1 + o_P(1)), within a constant iff n = O(m). Not necessary: with unchanged gates (linear φ) a 1/L
+update operator gives an O(1/L) change. A flat step whose own norm pins its entries (graft, unit RMS, relative,
+normalised sphere) carries its actual rank: at rank one its operator is √(r_counted) above the flat gain, so its
+counted rank is a premise (`full_rank_gradient` / `capped_rank_gradient`), read where counts are declared. Stated
+flat readings measured off: AdaMuon at step 2 with one use (∝ √N, against `sign_full_rank`) and SOAP at a full-rank
+batch (1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048). Now: the assumption states the K/L hypothesis on one event;
+sufficient certificates in Lean (`grown_step_certificate`: first layer 1/(L√h), second 1/L;
+`grown_depth_certificate`); operator readings stated per structure, refuted gains reported as issues. Open: Bai–Yin
+and sign asymptotics, init factors and the gate term on a common event (needs width ≳ log L over independent
+layers), hyper_residual / depth_push's missing L⁻¹ check.
 
 ## 2026-11-09 — Stream transport is stated along the executed streams, not the whole sphere
 

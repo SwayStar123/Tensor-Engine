@@ -1457,16 +1457,43 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
 
 
 @pytest.mark.parametrize("square", [False, True])
-def test_repeated_lineage_reads_a_stated_coherent_sum(square):
+@pytest.mark.parametrize("seed", [17, 31, 43])
+def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
     """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
     E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
     g = Graph()
     copies, channel = g.dim("copies", width=1), g.dim("channel", base_size=2)
     vector = g.linear(g.input("unit", g.dim("unit_dim", base_size=1)), channel, "draw")
     repeated = g.expand(vector, (copies, channel), "repeated", new=(0,))
     value = g.mul(repeated, repeated, "squared") if square else repeated
-    g.loss(g.feature_reduce(value, copies, channel, "total", "mean", (2,), False))
+    total = g.feature_reduce(value, copies, channel, "total", "sum", (2,), False)
+    g.loss(total)
     assert _stated_coherent_over_clt(g, "total") == Fraction(1, 2)
+
+    draws, generator = 8192, torch.Generator().manual_seed(seed)
+    unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
+    for width in (8, 16, 32):
+        sizes = {"unit_dim": 1, "copies": width, "channel": 2}
+        ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], factor=lambda op: 1.0,
+                              ratios={"width": width},
+                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+
+        def execute(weight):
+            v = of(vector.producer).run(vector.producer, [unit_input], weight, ctx)
+            r = of(repeated.producer).run(repeated.producer, [v], None, ctx)
+            z = of(value.producer).run(value.producer, [r, r], None, ctx) if square else r
+            return of(total.producer).run(total.producer, [z], None, ctx)
+
+        weights = torch.randn(draws, 2, 1, generator=generator, dtype=torch.float64)
+        squares = torch.vmap(execute)(weights).square()
+        second, fourth = width ** 2 * (3 if square else 1), width ** 4 * (105 if square else 3)
+        # Var(S^2) / (independent draw/column pairs * failure probability), with Gaussian moments through order 8.
+        half = math.sqrt((fourth - second ** 2) / (squares.numel() * CHEBYSHEV))
+        assert half < second - second / width  # the CLT moment lies outside this derived band
+        assert abs(squares.mean().item() - second) <= half, (seed, width, second, half)
 
 
 @pytest.mark.parametrize("base_size", [None, 1])
@@ -1518,7 +1545,7 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
 
 @pytest.mark.parametrize("bias_rank", [1, 2, 3])
 @pytest.mark.parametrize("uniform", [False, True])
-def test_joint_reduction_requires_uniform_source_sharing(bias_rank, uniform):
+def test_joint_reduction_reads_partial_source_sharing_as_a_stated_upper_bound(bias_rank, uniform):
     g = Graph()
     one, k, n = g.dim("one", base_size=1), g.dim("k", width=1), g.dim("n", width=1)
     dims = (k, n, g.dim("c", base_size=2))
@@ -1527,24 +1554,21 @@ def test_joint_reduction_requires_uniform_source_sharing(bias_rank, uniform):
     if uniform:
         y = g.bias(y, "shared", dims=dims[-1:], zero_init=False)
     g.loss(g.feature_reduce(y, (k, n), dims[-1:], "joint", "sum", (2, 3), False))
-    if bias_rank == 2:
-        with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
-            init_provenance(g)
-    elif bias_rank == 1 or uniform:
-        assert _stated_coherent_over_clt(g, "joint") == 1      # shared along both summed axes
+    if bias_rank < 3 or uniform:
+        assert _stated_coherent_over_clt(g, "joint") == 1      # upper bound over both summed axes
     else:
         (reading,) = [c for c in init_provenance(g).contractions if c.op == "joint"]
         assert not reading.coherent
 
 
 @pytest.mark.parametrize("axes", [(2, 3), (3, 2)])
-def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(axes):
+def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axes):
     """sum_ki(W_ki + b_i) has second moment n^2 + n^3 at x=1. The inner sum reads CLT; the outer sum reads its shared
-    entries coherent (stated), n^(3/2) overall, attained. A joint sum refuses its mixed-axis sharing before reading an
-    exponent.
+    entries coherent (stated), n^(3/2) overall. A joint sum reads the conservative coherent n^2 bound, upper-only.
     Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
     from copy import deepcopy
     from types import SimpleNamespace
+    from tensor_engine.claims import attainment
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1563,9 +1587,11 @@ def test_a_joint_sum_refuses_partial_sharing_and_matches_successive_execution(ax
     joint_y = joint_graph.tensors[y.name]
     joint = joint_graph.feature_reduce(joint_y, joint_y.dims, (), "joint", "sum", axes, False)
     joint_graph.loss(joint)
-    for read in (init_provenance, lambda graph: derive_for(graph, SGD)):
-        with pytest.raises(DerivationError, match="mixed_axis_coherence: joint"):
-            read(joint_graph)
+    assert _stated_coherent_over_clt(joint_graph, "joint") == 1
+    joint_d = derive_for(joint_graph, SGD)
+    assert joint_d.forward["joint"].get("width") - joint_d.params["W"].sigma.get("width") == 2
+    key = ("feature_reduce", "forward", "equicorrelated_sum", 0, "factor+gain+x0")
+    assert attainment.attains_table()[key][0] == "upper_only"
 
     draws, generator = 4096, torch.Generator().manual_seed(19)
     for width in (8, 16, 32):
@@ -1690,3 +1716,177 @@ def test_reshape_lineage_follows_the_executed_feature_links_when_positions_move(
     y.layout = None
     read = init_provenance(g)
     assert all(not p.own for pieces in read.lineage[moved.name].values() for p in pieces)
+
+
+@pytest.mark.parametrize("per_head", [True, False])
+def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None  # pairwise scores, rather than a canonical activation
+    biased = g.score_bias(scores, "table", rows, ((0, 1), (1, 0)),
+                          dims=(heads,) if per_head else (), zero_init=False)
+    biased.layout = ("batch", 2, 2, heads)
+    total = g.feature_reduce(biased, heads, (), "total", "sum", (3,), False)
+    read = init_provenance(g)
+    assert lineage.repeated_along({"table": read.lineage[biased.name]["table"]}, 0, heads.extent) == (
+        [] if per_head else ["table"])
+    (record,) = [c for c in read.contractions if c.op == "total"]
+    assert record.coherent is (not per_head)
+
+    generator = torch.Generator().manual_seed(47)
+    table = torch.randn((2, 8) if per_head else (2,), generator=generator, dtype=torch.float64)
+    ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1},
+                          numel=lambda dims: math.prod(dim.base_size for dim in dims))
+    weight = torch.randn(8, 1, generator=generator, dtype=torch.float64)
+    projected = of(scores.producer).run(scores.producer, [torch.ones(1, 2, 2, 1, dtype=torch.float64)], weight, ctx)
+    values = of(biased.producer).run(biased.producer, [projected], table, ctx)
+    result = of(total.producer).run(total.producer, [values], None, ctx)
+    row_sums = table.sum(-1) if per_head else 8 * table
+    torch.testing.assert_close(result[0], weight.sum() + row_sums[torch.tensor([[0, 1], [1, 0]])])
+
+
+def test_physical_index_of_positions_keeps_lineage():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    c = g.dim("c", base_size=4, width=1)
+    x = g.input("x", c)
+    selected = g._op("reshape", (x,), (c,), "selected", physical_index=(1, 1))
+    read = init_provenance(g)
+    assert read.lineage[selected.name] == read.lineage[x.name]
+    values = torch.arange(12, dtype=torch.float64).reshape(1, 3, 4)
+    result = of(selected.producer).run(selected.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    torch.testing.assert_close(result, values[:, 1])
+
+
+def test_unrecorded_order_keeps_its_canonical_feature_permutation():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    a, b = g.dim("a", base_size=3, width=1), g.dim("b", base_size=2)
+    x = g.input("x", (a, b))
+    x.layout = None
+    y = g.reshape(x, (b, a), "transposed", order=(0, 1, 3, 2))
+    read = init_provenance(g)
+    assert read.lineage[y.name] == lineage.permuted(read.lineage[x.name], (1, 0))
+    assert all(p.own for p in read.lineage[y.name][x.name])
+    values = torch.arange(6).reshape(1, 1, 3, 2)
+    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
+    torch.testing.assert_close(result, values.transpose(-1, -2))
+
+
+@pytest.mark.parametrize("layout", ["recorded", "unrecorded", "merge"])
+def test_physical_shape_own_map_requires_recorded_bijective_links(layout):
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    a, b, merged = g.dim("a", base_size=4, width=1), g.dim("b", base_size=2), g.dim("merged", base_size=8, width=1)
+    x = g.input("x", (a, b))
+    x.layout = ("batch", 1, a, b)
+    if layout == "unrecorded":
+        x.layout = None
+    dims = (merged,) if layout == "merge" else (a, b)
+    position = 1 if layout == "merge" else "infer"
+    y = g._op("reshape", (x,), dims, "view", physical_shape=("batch", position, *dims), source_batch_axis=0)
+    read = init_provenance(g)
+    pieces = read.lineage[y.name][x.name]
+    assert pieces
+    assert all(p.own is (layout == "recorded") for p in pieces)
+    if layout == "recorded":
+        assert read.lineage[y.name] == read.lineage[x.name]
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, ratios={})
+    values = torch.arange(8, dtype=torch.float64).reshape(1, 1, 4, 2)
+    result = of(y.producer).run(y.producer, [values], None, ctx)
+    torch.testing.assert_close(result, values.reshape(1, 1, *[dim.base_size for dim in dims]))
+
+
+def test_unrecorded_conv_physical_shape_spreads_channel_lineage():
+    """NCHW regrouped as (batch, infer, C) reads channel floor((position*C+c)/HW), repeating it along c."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    one, c, kernel = g.dim("one", base_size=1), g.dim("c", base_size=8, width=1), g.dim("kernel", base_size=1)
+    x = g.input("x", one)
+    x.layout = None
+    conv = g.conv(x, c, kernel, "W")
+    conv.producer.attrs["spatial"] = {"kernel_size": (1, 1)}
+    assert conv.physical_layout is None
+    viewed = g._op("reshape", (conv,), (c,), "view", physical_shape=("batch", "infer", c), source_batch_axis=0)
+    total = g.feature_reduce(viewed, c, (), "total", "sum", (2,), False)
+    read = init_provenance(g)
+    assert all(not p.own for p in read.lineage[viewed.name]["W"])
+    assert "W" in lineage.repeated_along(read.lineage[viewed.name], 0, c.extent)
+    assert next(r for r in read.contractions if r.op == "total").coherent
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0, ratios={"width": 1},
+                          numel=lambda dims: math.prod(dim.base_size for dim in dims))
+    weight = torch.arange(8, dtype=torch.float64).reshape(8, 1, 1)
+    channels = of(conv.producer).run(conv.producer, [torch.ones(1, 1, 2, 3, dtype=torch.float64)], weight, ctx)
+    result = of(viewed.producer).run(viewed.producer, [channels], None, ctx)
+    indices = torch.arange(48).reshape(1, 6, 8) // 6
+    torch.testing.assert_close(result, weight.flatten()[indices])
+    assert indices[0, 0, 0] == indices[0, 0, 1]  # different reduced coordinates read the same random channel
+    reduced = of(total.producer).run(total.producer, [result], None, ctx)
+    torch.testing.assert_close(reduced, weight.flatten()[indices].sum(-1))
+
+
+def test_expand_repeating_an_existing_axis_spreads_lineage():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    small, large = g.dim("small", base_size=2), g.dim("large", base_size=6, width=1)
+    x = g.input("x", small)
+    y = g.expand(x, (large,), "repeat", new=())
+    read = init_provenance(g)
+    assert all(not p.own for p in read.lineage[y.name][x.name])
+    assert lineage.repeated_along(read.lineage[y.name], 0, large.extent) == [x.name]
+    values = torch.tensor([[[2.0, 5.0]]])
+    result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda dim: dim.base_size))
+    torch.testing.assert_close(result, torch.tensor([[[2.0, 2.0, 2.0, 5.0, 5.0, 5.0]]]))
+
+
+@pytest.mark.parametrize("self_contract", [False, True])
+def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
+    from types import SimpleNamespace
+    from tensor_engine.claims import attainment
+    from tensor_engine.exponents import Affine
+    from tensor_engine.onset import zero_at_init
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    n = g.dim("n", base_size=2, width=1)
+    x = g.linear(g.input("unit", g.dim("one", base_size=1)), (n, n), "W")
+    x.layout = None  # repeated dims have no exact canonical feature map
+    moved = g.reshape(x, (n, n), "moved", order=(0, 1, 3, 2))
+    scores = g.contract(moved, moved if self_contract else x, (n, n), "scores")
+    g.loss(scores)
+    read = init_provenance(g)
+    assert all(not p.own for p in read.lineage[moved.name]["W"])
+    assert next(c for c in read.contractions if c.op == "scores").coherent
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    key = ("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1")
+    how, reason = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(scores.producer))
+    assert how == ("lower" if self_contract else "upper_only")
+    assert reason == ("contract_self_diagonal" if self_contract else
+                      "contract_self_diagonal needs self-contraction, not derived from the graph for this op")
+    found = attainment.Symbolic().run(scores.producer, "forward", None, Assumptions(init_coherent=(scores,)),
+                                      None, (True, True))
+    values = {"x0": ONE, "x1": ONE, "factor": ONE}
+    assert attainment.forward_attained(scores.producer, Affine(n.size * 2), values, found,
+                                       attainment.attains_table(), init) is self_contract
+
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0)
+    values = torch.tensor([[[[1.0, 1.0], [-1.0, -1.0]]]])
+    transposed = of(moved.producer).run(moved.producer, [values], None, ctx)
+    result = of(scores.producer).run(scores.producer, [transposed, transposed if self_contract else values], None, ctx)
+    torch.testing.assert_close(result, torch.full((1, 1, 1), 4.0 if self_contract else 0.0))

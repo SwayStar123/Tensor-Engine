@@ -1,8 +1,8 @@
 /- `sandwich_limit` is not vacuous: its Z-dot term is nonzero, E Z² strictly above the CLT size r E X², whenever a
    forward hat of the matrix meets the transposed use's input (`sandwich_limit_lt`). Two witnesses: `tanhSpec`
    (A tanh 1 forward, then Aᵀ tanh(1 + Z_0)) at the irrational ratios `tanhRatio` (r = 1 / √2), and `reuseSpec`
-   (square A forward on tanh 1 and on tanh(1 + Z_0), then Aᵀ tanh(1 + Z_0)): k = 2, the ordering hypothesis checked on
-   a real pair of earlier uses, and a non-constant forward input. -/
+   (square A forward on tanh 1 and on tanh(1 + Z_0), then Aᵀ tanh(1 + Z_0)): k = 2 with a non-constant forward input;
+   both earlier uses are forward, so the ordering hypothesis holds vacuously. -/
 import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.VardimReal.RealWitness
 
@@ -107,7 +107,7 @@ theorem reuse_lipschitzProgram : LipschitzProgram reuseSpec 3 1 := by
   · simp only [sub_self, abs_zero]
     positivity
 
-/-- The witness at k = 2: both earlier uses are forward (the ordering hypothesis holds on the pair 0 < 1), use 1's
+/-- The witness at k = 2: both earlier uses are forward (the ordering hypothesis holds vacuously), use 1's
 input tanh(1 + Z_0) is not constant, r = 1, and r E X² < E Z². -/
 theorem sandwich_limit_reuse_witness :
     reuseSpec.tr 0 = false ∧ reuseSpec.tr 1 = false ∧ reuseSpec.tr 2 = true ∧
