@@ -69,8 +69,8 @@ The primary path is **trace → inspect/export coefficients → apply them → v
 relative scaling laws; tune the remaining O(1) base constants on a small model, then reuse those constants at scale.
 
 Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
-repository's tests, tools and experiments, with no stability promise). Every code block in this section runs as a
-test (`tests/test_library_api.py`, fast tier).
+repository's tests, tools and experiments, with no stability promise). Every python block from here to "Geometry"
+runs as a test (`tests/test_library_api.py`, fast tier).
 
 ### Quickstart
 
@@ -486,7 +486,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 
 Status (`docs/formalization_map.md`): 215 of 1071 claims are read by the engine's rules (single source). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
-`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; about 70 min on 4 cores).
+`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
 Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
 which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
@@ -595,10 +595,10 @@ After editing a claim, run
 
 ## Release
 
-The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the tracked files of HEAD
-on its allowlist, without the internal paths (`EXCLUDE`). It refuses while the tree holds an internal-process pointer,
-a private-line term, a local path or a secret-shaped string, or while a `docs/papers/licences.md` row is not `ship`;
-`tests/test_release_tree.py` keeps the last three out of the tree at every commit.
+The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the files of HEAD on its
+allowlist. It refuses while a shipped file holds a secret-shaped string, a local path or a mention of a file the export
+drops, or while a `docs/papers/licences.md` row is not `ship`; `tests/test_release_tree.py` keeps secrets and local
+paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.

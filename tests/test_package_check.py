@@ -23,7 +23,7 @@ def write_sdist(path: Path, files: dict[str, bytes]) -> None:
 
 
 def write_wheel(path: Path, package: bytes = b"value = 1\n", markdown: bool = True,
-                description: bytes = README) -> None:
+                description: bytes = README, licences: tuple[str, ...] = ("LICENSE", "NOTICE")) -> None:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("tensor_engine/example.py", package)
         content_type = "text/markdown" if markdown else "text/plain"

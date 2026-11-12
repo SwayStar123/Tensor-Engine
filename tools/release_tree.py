@@ -1,8 +1,10 @@
-"""The public release tree: the tracked files of HEAD on an allowlist, minus the internal paths, for the squashed
-release commit. `python tools/release_tree.py <empty dir>` writes it; it refuses while a forbidden string is in the
-tree or a `docs/papers/licences.md` row is not `ship`."""
+"""The public release tree: the files of HEAD on an allowlist, for the squashed release commit.
+`python tools/release_tree.py <empty dir>` writes it. It refuses while a shipped file holds a secret-shaped string, a
+local path, a mention of a dropped file or a private term, or while a `docs/papers/licences.md` row is not `ship`.
+The excluded paths and private terms live in `release_private.py` beside this file, itself never exported."""
 from __future__ import annotations
 
+import importlib.util
 import io
 import re
 import subprocess
@@ -11,78 +13,113 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INCLUDE = ("LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes",
-           "tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
-# internal process (agent instructions, task briefs, pro prompts and answers); references/ is gitignored, never tracked
-EXCLUDE = ("CLAUDE.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md")
+ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
+DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
+PRIVATE = Path(__file__).with_name("release_private.py")
 LICENCES = "docs/papers/licences.md"
-FORBIDDEN = {
-    "internal process": re.compile(r"cloud_leads|ccpool|\bcodex\b|CTO\.md|pro_prompts|pro_answers|pro-answers|"
-                                   r"staged/results", re.I),
-    "private line": re.compile(r"\blr[-_ ]?free\b|learning[- ]rate[- ]free|few[- ]run scaling", re.I),
-    "local path": re.compile(r"(?<![\w\\])[A-Z]:[\\/](?:Users|MyStuff|Lean|Scratch)\b|/home/\w+/|/Users/\w+/|"
-                             r"/tmp/claude|/d/(?:Lean|MyStuff)\b"),
-    # a literal credential: a known key format, or a mixed letter-and-digit value assigned to a credential-named key;
-    # AWS's documented example credentials end in EXAMPLE
-    "secret": re.compile(r"AKIA(?![0-9A-Z]*EXAMPLE)[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
-                         r"\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|"
-                         r"[0-9a-f]{32}\.r2\.cloudflarestorage|"
-                         r"(?i:(?:secret|token|password|access_key|api_key)\w*['\"]?\s*[:=]\s*['\"])"
-                         r"(?![\w/+=-]*EXAMPLE)(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}['\"]"),
+AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # AWS's documented example pair
+VALUE = r"['\"]?\s*[:=]\s*['\"]?(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}"  # letters and digits, 16+
+# kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
+GENERIC = {
+    # a Windows drive path (a capitalised directory or a system root: TeX's `f:\mathbb` is neither), a POSIX home, an
+    # MSYS drive (`/d/...`)
+    "local path": tuple(map(re.compile, (
+        r":\\(?<=(?<![\w\\$,{(|])[A-Za-z]:\\)(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|program files|windows|temp)\b)",
+        r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
+        r"/(?:home|[Uu]sers)/[^/\s\"'`]+",
+        r"/root(?<![\w.]/root)(?=/)",
+        r"/(?<![\w./-]/)[a-z]/[A-Za-z][\w.-]*/"))),
+    # a known token format, or such a value assigned to a credential-named key
+    "secret": tuple(map(re.compile, (
+        r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"sk-(?<!\wsk-)(?=[\w-]*\d)[\w-]{32,}", r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_\w{50,}",
+        r"hf_[A-Za-z]{30,}", r"AIza[\w-]{35}", r"xox[abpr]-[A-Za-z0-9-]{10,}",
+        r"\.r2\.cloudflarestorage(?<=[0-9a-f]{32}\.r2\.cloudflarestorage)", r"(?i)bearer\s+[\w.~+/-]{20,}",
+        *(f"(?i){key}{VALUE}" for key in (r"secret\w*", r"passw(?:or)?d\w*", r"api[-_]?key\w*", r"private[-_]?key\w*",
+                                           r"access[-_]?key\w*", r"token(?<![a-z]token)\b"))))),
 }
-SCANNER = ("tools/release_tree.py", "tests/test_release_tree.py")  # they spell the patterns out
 
 
-def public(path: str) -> bool:
-    return path.startswith(INCLUDE) and not path.startswith(EXCLUDE)
+def private():
+    """`release_private` (EXCLUDE, TERMS), or None where it is absent: the exported tree."""
+    if not PRIVATE.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("release_private", PRIVATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def head_files(root: Path = ROOT) -> dict[str, bytes]:
-    """Every file of HEAD as committed (untracked and ignored files cannot leak in; no EOL conversion)."""
+def public(path: str, exclude: tuple[str, ...]) -> bool:
+    return (path in ROOT_FILES or path.startswith(DIRS)) and not path.startswith(exclude)
+
+
+def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
+    """Path -> (mode, bytes) of every file of HEAD as committed: no untracked or ignored file, no EOL conversion."""
     command = ["git", "-c", "core.autocrlf=false", "archive", "--format=tar", "HEAD"]
     archive = subprocess.run(command, cwd=root, capture_output=True, check=True)
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        return {member.name: tar.extractfile(member).read() for member in tar.getmembers() if member.isfile()}
+        return {m.name: (m.mode, tar.extractfile(m).read()) for m in tar.getmembers() if m.isfile()}
 
 
-def problems(files: dict[str, bytes]) -> list[str]:
-    """`path:line: kind` for each forbidden string in a text file."""
-    found = []
-    for path, data in sorted(files.items()):
-        if b"\0" in data or path in SCANNER:
+def problems(texts: dict[str, bytes], patterns: dict[str, tuple[re.Pattern, ...]],
+             names: frozenset[str] = frozenset()) -> list[str]:
+    """`path:line: kind`, once per line and kind, for each pattern match in a text file and each mention of one of
+    ``names`` (dropped files, which a shipped file must not point at)."""
+    if names:
+        patterns = patterns | {"names a dropped file": (re.compile(r"(?<![\w/])(?:" + "|".join(
+            map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![\w/])"),)}
+    found = {}
+    for path, data in sorted(texts.items()):
+        if b"\0" in data:
             continue
         text = data.decode("utf-8", errors="replace")
-        found += [f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {kind}"
-                  for kind, pattern in FORBIDDEN.items() for match in pattern.finditer(text)]
-    return found
+        for kind, group in patterns.items():
+            if kind == "names a dropped file" and not any(name in text for name in names):
+                continue
+            for match in (match for pattern in group for match in pattern.finditer(text)):
+                if not (kind == "secret" and any(example in match.group() for example in AWS_EXAMPLES)):
+                    found[f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {kind}"] = None
+    return list(found)
 
 
-def licence_rows(text: str) -> dict[str, str]:
-    """File stem -> verdict, from the licence table."""
-    return dict(re.findall(r"^\| ([a-z0-9_]+) \|.*\| ([a-z-]+) \| \d+ \|\r?$", text, flags=re.M))
+def paper_stems(paths) -> list[str]:
+    return [m.group(1) for path in paths if (m := re.fullmatch(r"docs/papers/([^/]+)\.md", path))
+            and m.group(1) not in {"index", "licences"}]
 
 
-def blockers(files: dict[str, bytes]) -> list[str]:
-    """Why the tree cannot be released: forbidden strings and paper files not cleared to ship."""
-    verdicts = licence_rows(files[LICENCES].decode("utf-8"))
-    papers = {Path(path).stem for path in files if re.fullmatch(r"docs/papers/[^/]+\.md", path)} - {"index", "licences"}
-    unlisted = [f"docs/papers/{stem}.md: no licence row" for stem in sorted(papers - set(verdicts))]
-    held = [f"docs/papers/{stem}.md: {verdict}" for stem, verdict in sorted(verdicts.items()) if verdict != "ship"]
-    return problems(files) + unlisted + held
+def licence_rows(text: str) -> list[tuple[str, str]]:
+    """(file stem, verdict) per row of the licence table."""
+    return re.findall(r"^\| ([a-z0-9_]+) \|.*\| ([a-z-]+) \| \d+ \|\r?$", text, flags=re.M)
+
+
+def blockers(texts: dict[str, bytes], dropped: set[str], terms: dict[str, tuple[re.Pattern, ...]]) -> list[str]:
+    """Why the tree cannot be released."""
+    rows = licence_rows(texts[LICENCES].decode("utf-8"))
+    verdicts = dict(rows)
+    licence = ([f"{LICENCES}: duplicate rows"] if len(rows) != len(verdicts) else []) + [
+        f"docs/papers/{stem}.md: no licence row" for stem in sorted(set(paper_stems(texts)) - set(verdicts))] + [
+        f"docs/papers/{stem}.md: {verdict}" for stem, verdict in sorted(verdicts.items()) if verdict != "ship"]
+    return problems(texts, GENERIC | terms, frozenset(dropped)) + licence
 
 
 def main(out: Path) -> int:
+    rules = private()
+    if rules is None:
+        sys.exit(f"{PRIVATE.name} is missing: the release is exported from the private repository")
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty")
-    files = {path: data for path, data in head_files().items() if public(path)}
-    found = blockers(files)
+    head = head_files()
+    files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
+    found = blockers({path: data for path, (_, data) in files.items()}, set(head) - set(files), rules.TERMS)
     if found:
         print("\n".join(found))
         print(f"refused: {len(found)} release blockers; nothing written")
         return 1
-    for path, data in files.items():
+    for path, (mode, data) in files.items():
         (out / path).parent.mkdir(parents=True, exist_ok=True)
         (out / path).write_bytes(data)
+        (out / path).chmod(mode)
     print(f"wrote {len(files)} files to {out}")
     return 0
 

@@ -800,7 +800,7 @@ class Traced:
             if param is None:
                 if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
                     raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
-                                     "so the engine has no rule for it; make the forward read it, or freeze it as zeros")
+                                     "so the engine has no rule for it; make the forward read it, or trace it as a frozen zero")
                 continue
             sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:
@@ -972,8 +972,8 @@ class Traced:
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
-                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once; "
-                                 "build a fresh model to apply them again")
+                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once, "
+                                 "to a freshly built model")
             registrations.append((module, attribute, value))
 
         reached = self.reached.tensors

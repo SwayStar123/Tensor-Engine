@@ -345,8 +345,8 @@ $\ell=(w+r)^2/2$, $\eta=(1+\beta_1)(r+\epsilon)$ gives $m_2=0$ with $g_1\ne0$. S
 assumptions ($\ell=e^{f^4}$ has an infinite-second-moment embedding update).
 
 ## Nonzero-init prefix bound and role non-degeneracy (external, 2026-10-16, unverified)
-External, unverified (2026-10-16; raw text not public;
-not public). Condensed transcriptions; width-first limits throughout.
+External, unverified (2026-10-16; raw texts not public).
+Condensed transcriptions; width-first limits throughout.
 
 **F: prefix bound at α = ½, nonzero-init MLP (proved for one input and one SGD step; the source's statement).**
 Hypotheses: $h_{l+1}=h_l+cB_l\phi(A_lN_\nu(h_l))$, $c=L^{-1/2}$, $A,B$ iid $N(0,1/n)$ (nonzero), $\phi$ = tanh or ReLU, embedding
