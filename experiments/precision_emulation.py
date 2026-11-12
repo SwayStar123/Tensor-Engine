@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import torch
 
-from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.formats import BF16, FP16, FP32, FP64
 from tensor_engine.precision.rounding import stochastic_round
 
 DTYPES = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}
-FORMAT_OF = {torch.float32: FP32, torch.bfloat16: BF16, torch.float16: FP16}
+FORMAT_OF = {torch.float64: FP64, torch.float32: FP32, torch.bfloat16: BF16, torch.float16: FP16}
 
 
 def rounded(v: torch.Tensor, dtype: torch.dtype, stochastic: bool, generator: torch.Generator) -> torch.Tensor:

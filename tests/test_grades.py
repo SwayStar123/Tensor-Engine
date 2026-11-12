@@ -8,17 +8,19 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import (MOMENTUM, SHARED_DAMPING, Chain, Elementwise, Grafted, Identity, Kronecker,
-                                    Manifold, Orthogonal, Rotated, Transform, executed_transforms)
+from tensor_engine.calculus import (ADAM, MOMENTUM, SHARED_DAMPING, Chain, Elementwise, Grafted, Identity, Kronecker,
+                                    Manifold, MemoryClass, Orthogonal, Rotated, Sphere, Transform, executed_transforms)
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.relative import Relative
 from tensor_engine.solve import derive_for
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.grades import Grade
+from tensor_engine.grades import Grade, Homogeneity
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import NORMUON_STEP, Clipped, UnitRMS
+from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 
 TRANSFORMS = executed_transforms() + (
     Dual(kind="spectral"), Dual(kind="rows"), Dual(kind="sign"), Grafted(Identity(), Elementwise()),
@@ -234,3 +236,112 @@ def test_a_shared_eps_tracks_the_smallest_quantity():
     _, b, _, error = scale.moments()
     assert error is None and Mono().le(b) is False and b.le(Mono())
     assert SHARED_DAMPING in reading.assumes and reading.eps == b
+
+
+FIXED = MemoryClass.FIXED
+SGD_FIXED, ADAM_FIXED = Identity(memory_class=FIXED), Elementwise(memory_class=FIXED)
+DECLARED = [    # (transform, its declared homogeneity: step's gradient and weight degrees, damped grade; None: refused)
+    (Identity(), (1, 0, None)), (Elementwise(), (0, 0, 1)), (Elementwise(damped=False), (0, 0, None)),
+    (Elementwise(power=2), (0, 0, 2)), (Orthogonal(), (0, 0, 1)), (Orthogonal(orthogonaliser="exact_polar"), (0, 0, None)),
+    (Elementwise(moment="factored"), None), (Elementwise(moment="factored", power=2), None),
+    (SignOrthogonal(), (0, 0, 0)), (Kronecker(), (0, 0, 2)), (Balanced(), (0, 0, None)), (Dual(kind="rows"), (0, 0, 1)),
+    (Dual(kind="sign"), (0, 0, None)), (Rotated(), None),
+    (Clipped(Identity()), None), (UnitRMS(), (0, 0, 1)), (UnitRMS(SGD_FIXED, by="actual"), (0, 0, None)),
+    (UnitRMS(Elementwise()), None),     # a nominal shape RMS: not executed
+    (Relative(ADAM_FIXED), (0, 1, 1)), (Relative(Identity(), normalised=False), (1, 1, None)),
+    (PostSecondMoment(SignOrthogonal()), (0, 0, 0)), (PostSecondMoment(), None),     # eps on grades 1 and 0
+    (Corrected(Identity()), (1, 0, None)), (AdEMAMix(), (0, 0, 1)), (Grafted(Identity(), Elementwise()), (1, 0, 1)),
+    (Grafted(Elementwise(), Kronecker()), None),    # eps on grades 1 and 2
+]
+
+
+@pytest.mark.parametrize("transform, declared", DECLARED, ids=str)
+def test_each_transform_declares_its_homogeneity(transform, declared):
+    """`Transform.homogeneity`: a leaf's from its records where it declares itself covariant; a wrapper's through its
+    inner's records (UnitRMS "actual" and a normalised Relative divide the inner's degree out, a graft takes its norm
+    part's, a post second moment's eps joins the inner's); None where it is not covariant, does not execute, or its one
+    eps damps quantities of two grades."""
+    assert transform.homogeneity == (None if declared is None else Homogeneity(*declared))
+
+
+def _clipped(inner):
+    return Clipped(inner, d=1e8)
+
+
+WRAPPED = {     # each wrapper of a step, which a clip anywhere below refuses
+    "unit_rms": lambda inner: UnitRMS(inner, by="actual"),
+    "relative": Relative,
+    "relative_unnormalised": lambda inner: Relative(inner, normalised=False),
+    "post_moment": PostSecondMoment,
+    "corrected": Corrected,
+    "graft_norm": lambda inner: Grafted(inner, ADAM_FIXED),
+    "graft_direction": lambda inner: Grafted(ADAM_FIXED, inner),
+}
+
+
+@pytest.mark.parametrize("wrap", WRAPPED.values(), ids=WRAPPED)
+def test_a_clip_anywhere_is_not_covariant(wrap):
+    """A clip compares RMS(Q) with its fixed d, so no wrapper declares a covariant step over one at any depth, even one
+    dividing the clipped step's RMS out (its state may hold the clipped steps); unclipped it is covariant."""
+    assert wrap(SGD_FIXED).homogeneity is not None
+    for clipped in (_clipped(SGD_FIXED), UnitRMS(Relative(_clipped(SGD_FIXED)), by="actual"),
+                    Grafted(Grafted(_clipped(SGD_FIXED), ADAM_FIXED), Orthogonal())):
+        assert wrap(clipped).homogeneity is None
+
+
+@pytest.mark.parametrize("power", [1, 2])
+@pytest.mark.parametrize("wrap", [lambda inner: inner, *WRAPPED.values(), AdEMAMix],
+                         ids=["bare", *WRAPPED, "ademamix"])
+def test_a_factored_floor_anywhere_is_not_covariant(wrap, power):
+    transform = wrap(Elementwise(moment="factored", power=power, memory_class=FIXED))
+    assert not transform.covariant
+    assert transform.homogeneity is None
+
+
+def test_factored_second_moment_below_tiny_is_not_covariant_when_executed():
+    """The absolute total floor makes doubling g and eps halve the step, instead of leaving it unchanged."""
+    transform = Elementwise(moment="factored")
+    g = torch.full((4, 4), 1e-154, dtype=torch.float64)
+    eps, betas = 1e-160, (0.9, 0.99)
+    base_state, scaled_state = {}, {}
+    base = transform.execute(g, base_state, 1, betas, eps)
+    scaled = transform.execute(2 * g, scaled_state, 1, betas, 2 * eps)
+    for state in (base_state, scaled_state):
+        assert 0 < state["r"].sum() < torch.finfo(g.dtype).tiny
+    assert torch.isfinite(base).all() and torch.isfinite(scaled).all()
+    torch.testing.assert_close(base, torch.full_like(g, 3.73), rtol=3e-3, atol=0)
+    torch.testing.assert_close(scaled, torch.full_like(g, 1.86), rtol=3e-3, atol=0)
+    assert float((scaled - base).norm() / base.norm()) > 0.49
+    assert not transform.covariant and transform.homogeneity is None
+
+
+def test_a_manifold_or_coupled_l2_is_not_covariant():
+    """`Optimizer.homogeneity_for`: a sphere fixes the weight's radius and coupled L2 adds the weight to the gradient,
+    so neither parameter's step is declared covariant; the plain step is."""
+    r = derive_for(mlp(), ADAM).params["W_h1"]
+    assert ADAM.homogeneity_for(r.param, r.geometry) == Homogeneity(0, 0, 1)
+    for optimizer in (Sphere(ADAM), Chain(Elementwise(), gradient_coupled_l2=True)):
+        assert optimizer.homogeneity_for(r.param, r.geometry) is None
+
+
+@pytest.mark.parametrize("stream", STREAMS)
+@pytest.mark.parametrize("transform", [t for t in TRANSFORMS if t.homogeneity is not None], ids=str)
+def test_a_declared_homogeneity_holds_bitwise(transform, stream):
+    """Gradient stream and weight x 4, eps x 4^damped: the executed step is 4^(gradient + weight) times the base run's
+    bit for bit. Multiplying by a power of two commutes with every float64 rounding (no under- or overflow here), and
+    every quantity of these steps moves by one (a Gram's 1/4 root by 16^(1/4) = 2)."""
+    h = transform.homogeneity
+    base = _run(transform, STREAMS[stream](), 1.0, 1.0, 0.3)
+    scaled = _run(transform, STREAMS[stream](), 4.0, 4.0, 0.3 * 4.0 ** float(h.damped or 0))
+    assert torch.equal(scaled, 4.0 ** float(h.gradient + h.weight) * base)
+
+
+def test_soap_is_not_covariant_when_executed():
+    """Negative control: SOAP's eps also enters eigh(L + eps I), at sqrt(v)'s grade, so where later gradients reach the
+    first one's null space the eigenbasis eigh picks for the rescaled L moves the step far above roundoff; its
+    homogeneity is not declared."""
+    transform = Rotated()
+    assert transform.homogeneity is None and transform.output.homogeneous
+    base = _run(transform, _independent(), 1.0, 1.0, 0.3)
+    scaled = _run(transform, _independent(), 4.0, 4.0, 0.3 * 4.0)
+    assert float((scaled - base).norm() / base.norm()) > 1e-2
