@@ -593,24 +593,37 @@ NETSOR_RANK_STABILITY_GENERAL = Claim(
     used_by=("TP3's rank stability (`thm:rankstabilitymain`) and TP1/TP2's zero stability "
              "(`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program (docs/formalization.md, L4 "
              "coverage, G4)"),
-    statement=("(1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot uses and the earlier uses of "
-               "their classes do not read the moments (`Programs.GenX.DegMomentFree`): every executed G-var row, at "
-               "every width and draw, is a value of the limit row map, row = zG K θ* ξ for some ξ. (2) General "
-               "NETSOR⊤ (pseudo-Lipschitz φ), exact at every width: (a) rank stability: for continuous y, f_1..f_m "
-               "of the G-var row (G-vars, inputs and other vectors of the program), Z^y = Σ b_i Z^(f_i) almost "
-               "surely implies y = Σ b_i f_i at every row; (b) zero stability: f >= 0 pseudo-Lipschitz whose "
-               "average tends to 0 in probability (weaker than Yang's a.s.) vanishes at every row. Proof: zero-pivot "
-               "uses are exact (`netsor_rank_stability`), so their G-var relation holds at every limit row (master "
-               "theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; for (2) a continuous "
-               "function vanishing a.e. on the limit rows vanishes on all of them. Z is Lean's (G3); discontinuous "
-               "y, f are not covered."),
+    statement=("Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot "
+               "uses and the earlier uses of their classes do not read the moments (`Programs.GenX.DegMomentFree`): "
+               "(a) every executed G-var row is a limit row zG K θ* ξ; (b) rank stability: for continuous y, "
+               "f_1..f_m of the G-var row, Z^y = Σ b_i Z^(f_i) a.s. implies y = Σ b_i f_i at every row; (c) zero "
+               "stability: f >= 0 pseudo-Lipschitz whose average tends to 0 in probability (weaker than Yang's a.s. "
+               "hypothesis, so the theorem is stronger) vanishes at every row. (2) (b) and (c) for general NETSOR⊤ "
+               "(pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses "
+               "are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row "
+               "(master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a "
+               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); "
+               "discontinuous y, f are not covered."),
     terms=(),
     lean_identity="""
 (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.DegMomentFree mat tr σ φ ψ K →
-    ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ,
+    (∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ,
       Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ
         = Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) ∧
+    (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+      Continuous y → (∀ i, Continuous (f i)) →
+      (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+          = ∑ i, b i * f i (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        y (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)
+          = ∑ i, b i * f i (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)) ∧
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+      (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n|})
+          Filter.atTop (nhds 0)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) = 0)) ∧
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ),
   (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),

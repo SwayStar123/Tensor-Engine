@@ -349,17 +349,17 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
     used_by=("discharging the rank hypotheses `RankStableG` (`netsor_moment_master_theorem`, the piecewise and block "
              "theorems) and `RankStableI SummableRate` (`netsor_moment_master_rate` part 2) from Yang's assumption "
              "(docs/formalization.md, L4 coverage, G4)"),
-    statement=("NETSOR⊤+ with φ, ψ jointly pseudo-Lipschitz, horizon K. Yang's rank stability "
-               "(`ProgramsAS.YangRankStable`, TP3 `assm:asRankStab` [A:103] for the inputs of the uses before K: for "
-               "every u < K and set T of uses t <= u of the class of u, a.s. for all large n the n x |T| matrix of the "
-               "executed inputs has the rank of the limit Gram matrix (E Z^a Z^b)_(a,b in T), i.e. of {Z^h}) implies "
-               "(1) `RankStableG` under any coupling of the widths and (2) `RankStableI SummableRate` under Yang's "
-               "independent product coupling. Proof: a zero limit pivot makes the limit input of u a fixed "
-               "combination of the earlier ones of its class (`Programs.GenX.limit_span_of_pivot_zero`), so adding u "
-               "keeps the rank of the limit Gram matrix; by the hypothesis a.s. for large n adding x̃^u keeps the rank "
-               "of the executed inputs, so x̃^u is in their span and the empirical pivot is 0. (1) a.s. eventually "
-               "implies in probability; (2) second Borel–Cantelli on the independent zero-pivot events "
-               "(`as_coupling`). Z is Lean's (G3)."),
+    statement=("NETSOR⊤+, φ, ψ jointly pseudo-Lipschitz, horizon K; H: the executed inputs of uses t <= u < K of "
+               "the class of u. (1) TP3's form (`ProgramsAS.YangRankStable`, "
+               "`assm:asRankStab` [A:103]: a.s. for large n, rank H = rank of the limit Gram matrix (E Z^a Z^b)) "
+               "gives `RankStableG` under any coupling of the widths and `RankStableI SummableRate` under the "
+               "independent product coupling. (2) TP1/TP2's conditional form (`ProgramsAS.YangRankStableCond`: if "
+               "(1/n) HᵀH -> C̊ a.s. then a.s. for large n rank H = rank C̊) gives `RankStableI SummableRate` under "
+               "the product coupling. Proof: a zero limit pivot keeps the limit Gram rank when u is added, so "
+               "x̃^u is in the span of the earlier ones, its empirical pivot 0 a.s. for large n; then a.s. eventually "
+               "-> in probability, and second Borel–Cantelli (`as_coupling`). (2) by induction over u: summable "
+               "earlier pivots give summable, hence a.s., Gram convergence, the premise with C̊ = the limit Gram. "
+               "Z is Lean's (G3). No witness beyond `DegMomentFree` is formalised."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
@@ -368,6 +368,8 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
     (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
     ProgramsAS.YangRankStable mat tr σ φ ψ P W K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
   (ProgramsAS.YangRankStable mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
+    Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K) ∧
+  (ProgramsAS.YangRankStableCond mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
     Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K)
 """,
 )

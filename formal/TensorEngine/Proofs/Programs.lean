@@ -153,9 +153,13 @@ theorem netsor_rank_stability_identity_holds : netsor_rank_stability_identity :=
     fun hMF => Programs.GenX.rankStableG_of_momentFree mat tr σ hφ hψ hMF K⟩
 
 theorem netsor_rank_stability_general_identity_holds : netsor_rank_stability_general_identity :=
-  ⟨fun mat tr σ _ _ hφ hψ _ hMF n Ws j => Programs.GenX.rows_mem_range mat tr σ hφ hψ hMF n Ws j,
-    fun mat tr σ φ hφ _ => ⟨fun _ y f b hy hf hZ n Ws j => Programs.netsorGen_rank_stability mat tr σ φ hφ y f b hy hf hZ n Ws j,
-      fun _ _ _ hf h0 havg n Ws j => Programs.netsorGen_zero_stability mat tr σ φ hφ hf h0 havg n Ws j⟩⟩
+  ⟨fun mat tr σ _ _ hφ hψ _ hMF =>
+    ⟨fun n Ws j => Programs.GenX.rows_mem_range mat tr σ hφ hψ hMF n Ws j,
+      fun _ y f b hy hf hZ n Ws j => Programs.GenX.rank_stability_any mat tr σ hφ hψ hMF y f b hy hf hZ n Ws j,
+      fun _ _ _ hf h0 havg n Ws j => Programs.GenX.zero_stability mat tr σ hφ hψ hMF hf h0 havg n Ws j⟩,
+    fun mat tr σ φ hφ _ =>
+      ⟨fun _ y f b hy hf hZ n Ws j => Programs.netsorGen_rank_stability mat tr σ φ hφ y f b hy hf hZ n Ws j,
+        fun _ _ _ hf h0 havg n Ws j => Programs.netsorGen_zero_stability mat tr σ φ hφ hf h0 havg n Ws j⟩⟩
 
 theorem netsor_first_use_pivot_identity_holds : netsor_first_use_pivot_identity := by
   intro M mat tr σ φ ψ hφ K u hfirst

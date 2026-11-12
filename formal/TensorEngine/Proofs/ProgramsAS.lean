@@ -13,7 +13,7 @@
    `StableDefs` / `StableLip` / `StableCalc` / `Stable` (the Lipschitz-stable class, its calculus and estimates, the
    rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
    corollaries), `WitnessDefs` / `Witness` (the strictness witnesses), `YangDefs` / `Yang` (Yang's
-   `assm:asRankStab` gives `RankStableG`, and `RankStableI SummableRate` under the product coupling). -/
+   `assm:asRankStab`, TP3's and TP1/TP2's forms, gives the rank hypotheses). -/
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.StableCor
 import TensorEngine.Proofs.ProgramsAS.Witness
@@ -48,8 +48,8 @@ theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_i
         Rate.rankStableG_of_rankStableI mat tr σ hI⟩⟩
 
 theorem netsor_asrankstab_bridge_identity_holds : netsor_asrankstab_bridge_identity :=
-  fun _ _ _ _ _ hφ hψ _ => ⟨fun P _ W hW hlaw hY => ProgramsAS.rankStableG_of_yang hφ hψ P W hW hlaw hY,
-    ProgramsAS.rankStableI_summable_of_yang hφ hψ⟩
+  fun mat tr σ _ _ hφ hψ _ => ⟨fun P _ W hW hlaw hY => ProgramsAS.rankStableG_of_yang hφ hψ P W hW hlaw hY,
+    ProgramsAS.rankStableI_summable_of_yang hφ hψ, ProgramsAS.rankStableI_summable_of_yangCond mat tr σ hφ hψ⟩
 
 theorem netsor_mlp_sgd_step_rate_identity_holds : netsor_mlp_sgd_step_rate_identity :=
   ProgramsAS.netsor_mlp_sgd_step_rate
