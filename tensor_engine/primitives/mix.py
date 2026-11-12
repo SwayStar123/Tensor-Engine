@@ -369,7 +369,7 @@ class Mix(Primitive):
         axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output)
         fn = model.fn(op)
         node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
-                                   weighted=None if grows or pairs else 0, same_sign=True)     # a weighted sum over fixed dims
+                                   weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims
         f = model.factor(op)
         model.record_fluctuation(name, fn, weights.value, values.value, grows, f)
         return model.tape.scale(node, f, name)

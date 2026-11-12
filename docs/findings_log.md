@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 ? TP update cancellation and uncertainty states
+
+PR #173 source review found that pruning cumulative updates before adding initialization could delete the entire
+leading parameter value after cancellation. Explicit update accumulators now retain every supplied order until
+combined with initialization (`test_initialization_cancellation_preserves_later_subwindow_updates`).
+No shipped producer certified a numeric noise magnitude: the tape now tracks only Exact or named Unknown states,
+including through softplus at its execution threshold. The nonlinear reader comparison uses HC3 studentization
+and a conditional permutation null with an explicit cross-path exchangeability assumption; it establishes no
+finite-width or particle remainder bound. Regressions were written; no runtime checks ran locally.
+
 ## 2026-11-12 — TP selector uncertainty needs more than first-order errors
 
 Source review of PR #173 found three unsupported readings: squaring a sampled zero erased its uncertainty;

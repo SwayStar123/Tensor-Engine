@@ -49,37 +49,22 @@ class Unknown:
     where: str
 
 
-def exact() -> Series:
-    """The noise of a value that samples no mean (an input, a parameter at init)."""
-    return Series()
+@dataclass(frozen=True)
+class Exact:
+    """No sampled LLN coefficient entered this value."""
 
 
-def noises(nodes) -> list | Unknown:
-    """The nodes' noises, or the first `Unknown` among them."""
-    out = []
+def exact() -> Exact:
+    return Exact()
+
+
+def noises(nodes) -> Exact | Unknown:
+    """Keep the first unproved uncertainty; exact operands introduce none."""
     for x in nodes:
         n = x.noise()
         if isinstance(n, Unknown):
             return n
-        out.append(n)
-    return out
-
-
-def bound(series: list, shape: tuple) -> Series:
-    """Standard errors added linearly per order at ``shape``: a run's noises share its particles (h . h, s + s), so
-    they are not independent, and the sum bounds the root sum of squares."""
-    total: dict = {}
-    for x in series:
-        for e, t in x.terms.items():
-            n = t.coef.expand(shape)
-            total[e] = n + total[e] if e in total else n
-    return Series({e: Term(v, {}) for e, v in total.items()})
-
-
-def carried(fn, noise: Series, shape: tuple) -> Series:
-    """``noise`` (standard errors, >= 0) through a fixed linear map fn whose coefficients share one sign: |fn| of each
-    order, the bound sum_j |J_ij| n_j whatever the errors' correlations."""
-    return Series({e: Term(fn(t.coef.expand(shape).contiguous()).abs(), {}) for e, t in noise.terms.items()})
+    return exact()
 
 
 def check_regroups(graph: Graph, base: dict) -> None:
@@ -409,11 +394,13 @@ class Node:
         """``fn()`` gives `noise` (the default: `Unknown`, an op that does not carry it; a leaf's: `leaf`)."""
         self._noise_of, self._noise = fn, None
 
-    def noise(self) -> Series | Unknown:
-        """The standard errors of the value's orders' sampled means (`Tape.bilinear`) as a series (empty: exact,
-        `exact`), or `Unknown`; computed once (a node's inputs are fixed), so a shared graph costs its size."""
+    def noise(self) -> Exact | Unknown:
+        """Exact or an unproved sampled coefficient, cached once per node."""
         if self._noise is None:
-            self._noise = self._noise_of()
+            result = self._noise_of()
+            if not isinstance(result, (Exact, Unknown)):
+                raise TypeError("noise_state_unsupported: expected Exact or Unknown")
+            self._noise = result
         return self._noise
 
     def clear(self) -> None:
@@ -576,7 +563,7 @@ class Tape:
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
-        node.set_noise(lambda: ns if isinstance(ns := noises((a, b)), Unknown) else bound(ns, shape))
+        node.set_noise(lambda: noises((a, b)))
 
         def vjp(g: Series):
             return [self._summed_map(g, lambda c: self._unbroadcast(c, x.shape), _broadcast_dims(node.axes, x.axes), x.axes,
@@ -585,7 +572,7 @@ class Tape:
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
         node = Node(x.value.times(s), x.axes, x.shape, name)
-        node.set_noise(lambda: n if isinstance(n := x.noise(), Unknown) else n.scale(abs(s.coef), s.exp))
+        node.set_noise(x.noise)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
             plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
@@ -594,15 +581,13 @@ class Tape:
             return [Pull(plain, out.cov.times(s), out.rad, out.over)]
         return self.record(node, [x], vjp, exact=True)
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
-                   same_sign: bool = False) -> Node:
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
         maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
         none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
         rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
-        growing dims (a slice, a rename) is not mapped. ``same_sign``: the map's coefficients share one sign (a
-        selection, copy, placement or sum), so it carries x's noise (`carried`); else that is `Unknown`."""
+        growing dims (a slice, a rename) is not mapped."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
@@ -614,7 +599,7 @@ class Tape:
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
         node = Node(out, axes, shape, name)
-        node.set_noise(lambda: self._carried(fn, x, name, same_sign))
+        node.set_noise(x.noise)
         inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
@@ -632,13 +617,13 @@ class Tape:
 
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
-        (`_summed_map`, its CLT parts collapsed onto ``axes``); a sum, it carries x's noise over fixed dims (`carried`).
+        (`_summed_map`, its CLT parts collapsed onto ``axes``).
         Its gradient copies g along the summed dims."""
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
         if not any(isinstance(d, Dim) and self.layout.grows(d) for d in over):    # a sum over growing dims samples means
-            node.set_noise(lambda: self._carried(fn, x, name, True))
+            node.set_noise(x.noise)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
@@ -651,14 +636,6 @@ class Tape:
         node.set_noise(x.noise)
         return node
 
-    @staticmethod
-    def _carried(fn, x: Node, where: str, same_sign: bool) -> Series | Unknown:
-        """x's noise through the fixed linear map ``fn`` (`carried`), `Unknown` unless its coefficients share one sign."""
-        n = x.noise()
-        if isinstance(n, Unknown) or n.is_zero:
-            return n
-        return carried(fn, n, x.shape) if same_sign else Unknown(where)
-
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
         """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
         every part, so every order is the parts' orders placed side by side)."""
@@ -669,20 +646,19 @@ class Tape:
                 before, after = list(a.shape), list(a.shape)
                 before[dim], after[dim] = start, total - start - n
                 return torch.cat([a.new_zeros(before), a, a.new_zeros(after)], dim)
-            part = self.linear_map(x, place, axes, same_sign=True)
+            part = self.linear_map(x, place, axes)
             out = part if out is None else self.add(out, part)
             start += x.shape[dim]
         out.name = name
         return out
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
-                 weighted: int | None = None, same_sign: bool = False) -> Node:
+                 weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and their scaled
         particle contraction (per output coordinate, `series.bilinear`) is kept at CLT order instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
-        weight per output entry), broadcast along the rest (`_weighted`). ``same_sign``: fn's coefficients share one
-        sign (a product, an einsum), so it carries its inputs' noise (`_bilinear_noise`)."""
+        weight per output entry), broadcast along the rest (`_weighted`)."""
         terms = self.layout.particles(moment)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
                                 moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
@@ -691,7 +667,7 @@ class Tape:
                                 dropped=lambda: self.dropped.add(name), unrepresented=lambda: self.unrepresented(name))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
-        node.set_noise(lambda: self._bilinear_noise(fn, a, b, shift, moment, axes, shape, name, same_sign))
+        node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
         operands = (a, b)
 
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
@@ -720,31 +696,14 @@ class Tape:
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
         return self.record(node, [a, b], vjp, exact=True)
 
-    def _bilinear_noise(self, fn, a: Node, b: Node, shift, moment: tuple, axes: tuple, shape: tuple, name: str,
-                        same_sign: bool) -> Series | Unknown:
-        """Carry noise through the exact operand's linear map; two uncertain operands need a product-error law.
-        Sampled contractions additionally require coordinate covariance (`_sampled`)."""
-        ns = noises((a, b))
-        if isinstance(ns, Unknown):
-            return ns
-        if all(not n.is_zero for n in ns):
-            return Unknown(f"{name}: bilinear_noise_product_unproved: joint error moments are not tracked")
-        if not same_sign and not all(n.is_zero for n in ns):
-            return Unknown(name)
-        sampled = self._sampled(a.value, b.value, moment, axes) if moment else Series()
-        if isinstance(sampled, Unknown):
-            return Unknown(f"{name}: {sampled.where}")
-        parts = [sampled]
-        coef, power = self.layout.sum_factor(moment)
-        for i, (n, other) in enumerate(((ns[0], b.value), (ns[1], a.value))):
-            for en, tn in n.terms.items():
-                for eo, to in other.terms.items():
-                    o = to.coef.abs()
-                    pushed = (fn(tn.coef, o) if i == 0 else fn(o, tn.coef)).abs()
-                    parts.append(Series.of(pushed * coef, en + eo + Fraction(shift) + power))
-        return bound(parts, shape)
+    def _bilinear_noise(self, a: Node, b: Node, moment: tuple, axes: tuple, name: str) -> Exact | Unknown:
+        n = noises((a, b))
+        if isinstance(n, Unknown):
+            return n
+        sampled = self._sampled(a.value, b.value, moment, axes) if moment else exact()
+        return Unknown(f"{name}: {sampled.where}") if isinstance(sampled, Unknown) else sampled
 
-    def _sampled(self, a: Series, b: Series, moment: tuple, axes: tuple) -> Series | Unknown:
+    def _sampled(self, a: Series, b: Series, moment: tuple, axes: tuple) -> Exact | Unknown:
         """Parity-proved CLT terms sample no LLN coefficient. Other contractions need a covariance certificate:
         axis counts and sign parity cannot identify repeated coordinates, even within a single growing axis.
         An empty sampled operand carries no proof of an exactly zero population coefficient."""
@@ -758,7 +717,7 @@ class Tape:
                         coef, _, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
                         if not clt and coef != 0:
                             return unproved
-        return Series()
+        return exact()
 
     def _weighted(self, fn, out: Node, operands: tuple, k: int, pull) -> Pull | None:
         """The gradient of the weights w (operand k) of out = sum_c w_c v_c when out carries a covered part G with its
@@ -884,10 +843,9 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,
-               active: list[bool] | None = None, lipschitz: float | None = None) -> Node:
+               active: list[bool] | None = None) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
-        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on; ``lipschitz``: L of an
-        entrywise map, |f(u) - f(v)| <= L |u - v| entry by entry, so the map carries its input's noise (`_smooth_noise`)."""
+        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
         if odd:
@@ -898,7 +856,7 @@ class Tape:
                               all_orders=radial is not None, name=name, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
-        node.set_noise(lambda: self._smooth_noise(inputs, node, shift, lipschitz))
+        node.set_noise(lambda: noises(inputs))
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and inputs[0].value.lead == 0:
@@ -935,21 +893,6 @@ class Tape:
             # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
-
-    @staticmethod
-    def _smooth_noise(inputs: list, out: Node, shift, lipschitz: float | None) -> Series | Unknown:
-        """The noise of a smooth map's output: none of exact inputs; of one input through an entrywise L-Lipschitz map,
-        L times it at its order (shifted): f is the executed map of the actual values (a homogeneous one's series is
-        f of them), so |f(x + r^e d) - f(x)| <= L r^e |d| whatever x, a bound at kinks and wherever f' varies over the
-        error (a slope at x would be a linearisation); else `Unknown`. It bounds an entry's coefficient only at its
-        highest noisy order: lower ones depend on the noisy coefficient through f's derivatives (sin(q + r^-1/2)'s
-        cos q), which `select.topk_mask` honours by never deciding a pair below an order where either is noisy."""
-        ns = noises(inputs)
-        if isinstance(ns, Unknown) or all(n.is_zero for n in ns):
-            return ns if isinstance(ns, Unknown) else Series()
-        if len(inputs) > 1 or lipschitz is None or out.shape != inputs[0].shape:
-            return Unknown(out.name)
-        return Series({e + Fraction(shift): Term(t.coef * lipschitz, {}) for e, t in ns[0].terms.items()})
 
     def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
         """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading

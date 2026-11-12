@@ -594,7 +594,7 @@ def _product(op, model, x, layer: int, name: str, factor):
 
     def moment(ww, xx):
         return fn(xx, ww)
-    node = model.tape.bilinear(moment, w, x, axes, moment=summed, name=name, same_sign=True)
+    node = model.tape.bilinear(moment, w, x, axes, moment=summed, name=name)
     model.record_fluctuation(name, moment, w.value, x.value, summed, factor)
     return node
 

@@ -431,7 +431,7 @@ class Route(Primitive):
                         "(broken by member index or rounding)")
         if unresolved:
             model.issue(f"{op.output.name}: {NOISY_GAP} at {unresolved} positions")
-        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, same_sign=True)
+        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:

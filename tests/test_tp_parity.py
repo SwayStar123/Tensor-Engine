@@ -16,7 +16,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
 from tensor_engine.tp.series import Families, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Node, Tape
+from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -199,8 +199,8 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     tape.layout.add_source("W", (d,))
     w = particles(virtual, 0).flatten()
     h = Node(Series.of(w, 0, source("W")), (d,), (virtual,), "h")
-    picked = tape.linear_map(h, lambda c: c[0], (), "picked", same_sign=True)
-    copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,), same_sign=True)
+    picked = tape.linear_map(h, lambda c: c[0], (), "picked")
+    copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,))
     total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
     torch.testing.assert_close(total.value.coef(1), w[0])
     assert tape.issues == []
@@ -683,62 +683,44 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.issues] == [True]
 
 
-def test_noise_crosses_only_maps_whose_coefficients_share_a_sign():
-    """Noise (standard errors of correlated sampled means) through a linear map is bounded by sum_j |J_ij| n_j, which
-    no fixed set of sign probes can tell from fn(n): x_0 - x_12 / 2 agrees in sign with every pattern that flips both
-    alike, yet x_12's flip moves it by 1.5. A map not declared of one sign (`Tape.linear_map`, `Tape.bilinear`) gives
-    `Unknown`; a declared selection carries the noise, a declared product |fn(n, |b|)|."""
-    from tensor_engine.tp.tape import Unknown
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_fixed_maps_and_products_preserve_uncertainty_states(uncertain):
     tape = Tape(Layout(Graph(), {}, 1))
-    n = torch.cat([torch.full((4,), 2.0), torch.ones(60)]).double()
-    x = Node(Series.of(torch.ones(64, dtype=torch.float64)), ("F",), (64,), "x")
-    x.set_noise(lambda: Series.of(n))
-    assert isinstance(tape.linear_map(x, lambda c: c[:1] - 0.5 * c[12:13], ("F",), "difference").noise(), Unknown)
-    selection = tape.linear_map(x, lambda c: c.flip(0)[:4], ("F",), "selection", same_sign=True)
-    torch.testing.assert_close(selection.noise().coef(0), n.flip(0)[:4])
-    a = Node(Series.of(torch.ones(1, 2, dtype=torch.float64)), ("B", "F"), (1, 2), "a")
-    b = Node(Series.of(torch.tensor([[1.0, -0.5]], dtype=torch.float64)), ("B", "F"), (1, 2), "b")
-    a.set_noise(lambda: Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64)))
-    b.set_noise(Series)
-    weights = torch.tensor([1.0, -1.0], dtype=torch.float64)
-    signed = tape.bilinear(lambda u, v: (u * v * weights).sum(-1, keepdim=True), a, b, ("B", "F"), name="cancel")
-    assert isinstance(signed.noise(), Unknown)
-    product = tape.bilinear(lambda u, v: (u * v).sum(-1, keepdim=True), a, b, ("B", "F"), name="dot", same_sign=True)
-    torch.testing.assert_close(product.noise().coef(0), torch.tensor([[1.25]], dtype=torch.float64))
+    x = Node.leaf(Series.of(torch.ones(64, dtype=torch.float64)), ("F",), (64,), "x")
+    if uncertain:
+        x.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    selected = tape.linear_map(x, lambda c: c[:1] - 0.5 * c[12:13], ("F",), "difference")
+    product = tape.bilinear(torch.mul, selected, selected, ("F",))
+    for node in (selected, product):
+        assert isinstance(node.noise(), Unknown if uncertain else Exact)
+        if uncertain:
+            assert node.noise().where == "sampled_contraction_covariance"
 
 
 def test_a_shared_graphs_noise_is_computed_once_per_node():
-    """s = s + s repeated: the value graph has linear size, so must its noise (each node's computed once, `Node.noise`):
-    the input's is read once and the sum's error is 2^depth times it."""
     tape = Tape(Layout(Graph(), {}, 1))
     s = Node(Series.of(torch.ones(1, dtype=torch.float64)), ("F",), (1,), "s")
     reads = []
-    s.set_noise(lambda: reads.append(1) or Series.of(torch.ones(1, dtype=torch.float64)))
+    s.set_noise(lambda: reads.append(1) or Unknown("sampled_contraction_covariance"))
     for i in range(40):
         s = tape.add(s, s, f"s{i}")
-    torch.testing.assert_close(s.noise().coef(0), torch.full((1,), 2.0 ** 40, dtype=torch.float64))
+    assert s.noise() == Unknown("sampled_contraction_covariance")
     assert len(reads) == 1
 
 
 @pytest.mark.parametrize("fn, degree, x", [(torch.tanh, None, [10.0, 11.0]), (torch.sigmoid, None, [10.0, 11.0]),
-                                             (torch.relu, 1, [3.0, -0.5])])
-def test_an_entrywise_maps_noise_is_bounded_by_its_lipschitz_constant(fn, degree, x):
-    """x = r^-1/2 c, each coefficient with standard error 1: |f(x + d) - f(x)| <= L |d| whatever x, so f(x) carries
-    L at order -1/2 (the registry's sup |phi'|), not the slope at a point: tanh'(10) ~ 1e-8 (or at the expansion point
-    0 of a non-homogeneous map), and relu'(-0.5) = 0 although relu(-0.5 + N(0, 1)) > 0 with probability 0.31. So the
-    top-1, its gap within z of two errors, is unresolved in each case."""
-    from tensor_engine.activations import ACTIVATIONS
-    from tensor_engine.tp.select import topk_mask
-    lipschitz = ACTIVATIONS[fn.__name__].lipschitz
-    half = Fraction(-1, 2)
+                                         (torch.relu, 1, [3.0, -0.5]),
+                                         (torch.nn.functional.softplus, None, [20 - 1e-12, 20 + 1e-12])])
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_entrywise_maps_keep_unknown_inputs_unproved(fn, degree, x, uncertain):
     tape = Tape(Layout(Graph(), {}, 1))
-    node = Node(Series.of(torch.tensor([x], dtype=torch.float64), half), ("B", "F"), (1, 2), "x")
-    node.set_noise(lambda: Series.of(torch.ones(1, 2, dtype=torch.float64), half))
-    y = tape.smooth(fn, [node], [degree], ("B", "F"), name="f", lipschitz=lipschitz)
-    noise = y.noise()
-    assert set(noise.terms) == {half}
-    torch.testing.assert_close(noise.coef(half), torch.full((1, 2), lipschitz, dtype=torch.float64))
-    assert topk_mask(y.value, 1, -1, (1, 2), noise=noise)[1:] == (0, 1)
+    node = Node.leaf(Series.of(torch.tensor([x], dtype=torch.float64)), ("B", "F"), (1, 2), "x")
+    if uncertain:
+        node.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    y = tape.smooth(fn, [node], [degree], node.axes, name="f")
+    assert isinstance(y.noise(), Unknown if uncertain else Exact)
+    if uncertain:
+        assert y.noise().where == "sampled_contraction_covariance"
 
 
 def test_identical_sampled_contributions_require_a_coordinate_covariance_certificate():
@@ -751,8 +733,8 @@ def test_identical_sampled_contributions_require_a_coordinate_covariance_certifi
     u = particles(virtual, 0).flatten()
     value = sum((Series.of(u, Fraction(e, 2)) for e in (0, -1, -2)), Series())
     h = Node(value, (d,), (virtual,), "h")
-    h.set_noise(Series)
-    dot = tape.bilinear(lambda a, b: (a * b).sum(0, keepdim=True), h, h, ("B",), moment=(d,), name="dot", same_sign=True)
+    h.set_noise(exact)
+    dot = tape.bilinear(lambda a, b: (a * b).sum(0, keepdim=True), h, h, ("B",), moment=(d,), name="dot")
     error = dot.noise()
     assert isinstance(error, Unknown)
     assert "sampled_contraction_covariance" in error.where
@@ -776,9 +758,9 @@ def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
                            inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
     u = values[("W", 0)]
     copies = model.tape.linear_map(u, lambda c: c.unsqueeze(-1).expand(1, 1, virtual, virtual),
-                                   (*u.axes, e), "copies", sums=(e,), same_sign=True)
+                                   (*u.axes, e), "copies", sums=(e,))
     q = model.tape.bilinear(lambda a, b: (a * b).sum((-1, -2)), copies, copies, u.axes[:2],
-                            moment=(d, e), shift=-2, name="Q", same_sign=True)
+                            moment=(d, e), shift=-2, name="Q")
     torch.testing.assert_close(q.value.coef(2 * u.value.lead), u.value.coef(u.value.lead).square().mean(-1))
     noise = q.noise()
     assert isinstance(noise, Unknown)
@@ -788,45 +770,28 @@ def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
     assert len(issues) == 1 and "sampled_contraction_covariance" in issues[0]
 
 
-def test_a_gap_between_anticorrelated_scores_counts_both_errors():
-    """Scores s and -s (one sampled mean, error 1 each) at order -1/2 under a tied order 0: their gap 2 s has error 2,
-    not sqrt 2 (independence), so s = 2.2 is not resolved at z = `nulltest.threshold`(1) ~ 2.7 (2.7 sqrt 2 < 4.4 <
-    2.7 x 2)."""
+@pytest.mark.parametrize("k,values", [(1, [2.2, -2.2]), (2, [100.0, 10.0, 0.0])])
+def test_unknown_scores_cannot_certify_any_selected_excluded_pair(k, values):
     from tensor_engine.tp.select import topk_mask
-    half = Fraction(-1, 2)
-    value = Series.of(torch.ones(1, 2, dtype=torch.float64)) + Series.of(
-        torch.tensor([[2.2, -2.2]], dtype=torch.float64), half)
-    assert threshold(1, 0.05) * 2 ** 0.5 < 2.2 * 2 < threshold(1, 0.05) * 2
-    assert topk_mask(value, 1, -1, (1, 2), noise=Series.of(torch.ones(1, 2, dtype=torch.float64), half))[1:] == (0, 1)
-
-
-def test_every_selected_and_excluded_pair_is_tested_not_only_the_boundary():
-    """Top-2 of [100, 10, 0] with errors [1000, 0, 0]: the boundary pair (10, 0) is exact, but the selected 100 can
-    fall below the excluded 0 (gap 100 within z x 1000): unresolved."""
-    from tensor_engine.tp.select import topk_mask
-    value = Series.of(torch.tensor([[100.0, 10.0, 0.0]], dtype=torch.float64))
-    noise = Series.of(torch.tensor([[1000.0, 0.0, 0.0]], dtype=torch.float64))
-    assert topk_mask(value, 2, -1, (1, 3), noise=noise)[1:] == (0, 1)
+    value = Series.of(torch.tensor([values], dtype=torch.float64))
+    assert topk_mask(value, k, -1, (1, len(values)), noise=Unknown("covariance_unproved"))[1:] == (0, 1)
 
 
 def test_a_noisy_tie_above_the_deciding_order_is_unresolved():
     """sin(q +- r^-1/2) of one sampled mean q copied into two scores: order 0 ties (sin q), the deciding order -1/2 is
-    +-cos q, whose sign the noise of q decides (cos 1.5 > 0 > cos 1.7). A smooth map bounds only the order its input's
-    noise sits at (`Tape._smooth_noise`), so a pair tied at a noisy order is unresolved, whatever the lower gap."""
-    from tensor_engine.activations import ACTIVATIONS
+    +-cos q, whose sign the unknown coefficient q decides (cos 1.5 > 0 > cos 1.7). The unknown state survives the map."""
     from tensor_engine.tp.select import topk_mask
     half = Fraction(-1, 2)
     tape = Tape(Layout(Graph(), {}, 1))
     q = Node(Series.of(torch.full((1, 2), 1.5, dtype=torch.float64)) + Series.of(
         torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "q")
-    q.set_noise(lambda: Series.of(torch.full((1, 2), 0.2, dtype=torch.float64)))
-    y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin", lipschitz=ACTIVATIONS["sin"].lipschitz)
+    q.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin")
     assert topk_mask(y.value, 1, -1, (1, 2), noise=y.noise())[1:] == (0, 1)
 
 
-def test_cancelled_common_coefficients_keep_noise_only_orders_in_selection():
+def test_cancelled_common_coefficients_keep_unknown_uncertainty_in_selection():
     """sin(q + r^-1/2 [1,-1]) - sin(q): a noisy q can reverse the remaining cos(q) gap."""
-    from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.tp.select import topk_mask
     from tensor_engine.tp.series import Scalar
     half = Fraction(-1, 2)
@@ -834,16 +799,16 @@ def test_cancelled_common_coefficients_keep_noise_only_orders_in_selection():
 
     def scores(mean, error):
         q = Node(Series.of(torch.full((1, 2), mean, dtype=torch.float64)), ("B", "F"), (1, 2), "q")
-        q.set_noise(lambda: Series.of(torch.full((1, 2), error, dtype=torch.float64)))
+        q.set_noise(lambda: Unknown("sampled_contraction_covariance") if error else exact())
         delta = Node.leaf(Series.of(torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), q.axes, q.shape)
 
         def sine(x):
-            return tape.smooth(torch.sin, [x], [None], q.axes, lipschitz=ACTIVATIONS["sin"].lipschitz)
+            return tape.smooth(torch.sin, [x], [None], q.axes)
 
         return tape.add(sine(tape.add(q, delta)), tape.scale(sine(q), Scalar(-1.0)))
 
     sampled, true = scores(1.5, 0.2), scores(1.7, 0.0)
-    assert Fraction(0) not in sampled.value.terms and Fraction(0) in sampled.noise().terms
+    assert Fraction(0) not in sampled.value.terms and isinstance(sampled.noise(), Unknown)
     picked, ties, unresolved = topk_mask(sampled.value, 1, -1, (1, 2), noise=sampled.noise())
     true_picked, true_ties, true_unresolved = topk_mask(true.value, 1, -1, (1, 2), noise=true.noise())
     assert picked.tolist() == [[True, False]] and (ties, unresolved) == (0, 1)
@@ -855,7 +820,7 @@ def test_entries_equal_up_to_rounding_tie_in_a_selection():
     gap is not read as a decided one."""
     from tensor_engine.tp.select import topk_mask
     value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
-    assert topk_mask(value, 1, -1, (1, 3), noise=Series())[1:] == (1, 0)
+    assert topk_mask(value, 1, -1, (1, 3), noise=exact())[1:] == (1, 0)
 
 
 def test_a_selection_its_rounding_decides_is_a_tie():
@@ -864,7 +829,7 @@ def test_a_selection_its_rounding_decides_is_a_tie():
     from tensor_engine.tp.select import topk_mask
     value = Series({Fraction(0): Term(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64), {}),
                     Fraction(-1, 2): Term(torch.tensor([[0.2, 0.1, 0.0]], dtype=torch.float64), {})})
-    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 3), noise=Series())
+    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 3), noise=exact())
     assert chosen.tolist() == [[False, True, False]] and (ties, unresolved) == (1, 0)
 
 

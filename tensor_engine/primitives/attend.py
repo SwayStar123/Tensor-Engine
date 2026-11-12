@@ -279,8 +279,7 @@ class Attend(Primitive):
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name,
-                                   same_sign=True)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def _factors(step):

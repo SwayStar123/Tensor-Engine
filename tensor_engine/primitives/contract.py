@@ -302,7 +302,7 @@ class Contract(Primitive):
         axes = ("B", "P", "K") + tuple(op.output.dims)
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
         fn = model.fn(op)
-        node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name, same_sign=True)
+        node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
         f = model.factor(op)
         model.record_fluctuation(name, fn, a.value, b.value, grows, f)
         return model.tape.scale(node, f, name)

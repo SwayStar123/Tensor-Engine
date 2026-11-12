@@ -439,7 +439,7 @@ class Norm(Primitive):
                                radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
         if op.param is not None:
             from .. import torch_ops
-            out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name, same_sign=True)
+            out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
 

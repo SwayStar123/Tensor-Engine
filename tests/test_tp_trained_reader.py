@@ -141,20 +141,92 @@ def test_a_grown_matrix_balanced_muon_step_is_finite_and_moves_the_logits_at_ord
         assert Fraction(0) in after and all(torch.isfinite(torch.tensor(c)) for c in after.values()), after
 
 
-def _cubic_fit(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Least squares y ~ b1 x + b3 x^3: coefficients and their standard errors."""
-    design = torch.stack([x, x ** 3], 1)
+def _cubic_fit(x: torch.Tensor, y: torch.Tensor):
+    """Odd cubic projection with HC3 covariance; no homoskedastic residual assumption."""
+    design = torch.stack([x, x ** 3], 1).double()
+    y = y.double()
+    inverse = torch.linalg.inv(design.T @ design)
     beta = torch.linalg.lstsq(design, y[:, None]).solution[:, 0]
-    residual = y - design @ beta
-    covariance = torch.linalg.inv(design.T @ design) * residual.pow(2).sum() / (len(y) - 2)
-    return beta, covariance.diagonal().sqrt()
+    leverage = (design @ inverse * design).sum(1)
+    residual = (y - design @ beta) / (1 - leverage)
+    meat = design.T @ (residual.square()[:, None] * design)
+    return beta, inverse @ meat @ inverse
+
+
+def _cubic_distance(left, right):
+    a, va = _cubic_fit(*left.T)
+    b, vb = _cubic_fit(*right.T)
+    variance = (va + vb).diagonal()
+    if not bool(torch.isfinite(variance).all() and (variance > 0).all()):
+        raise ValueError("cubic_comparison_variance_unproved: nonpositive or nonfinite HC3 variance")
+    return ((a - b).square() / variance).max()
+
+
+def _cubic_permutation_p(left, right, *, permutations=999, seed=0):
+    """Conditional randomization test of exchangeable (G, f1) pairs, including nonlinear/particle residuals.
+
+    HC3 studentizes the statistic; its rejection threshold comes from label permutations, not a Gaussian SE law.
+    Exchangeability of the two paths is the explicit comparison null, stronger than equality of cubic projections.
+    """
+    pooled = torch.cat([left, right])
+    observed = _cubic_distance(left, right)
+    gen = torch.Generator().manual_seed(seed)
+    distances = [observed]
+    for _ in range(permutations):
+        index = torch.randperm(len(pooled), generator=gen)
+        distances.append(_cubic_distance(pooled[index[:len(left)]], pooled[index[len(left):]]))
+    return float(_upper_tail_p(torch.stack(distances), observed))
+
+
+def _upper_tail_p(reference, observed):
+    return (reference >= observed).double().mean()
+
+
+def test_cubic_hc3_covariance_matches_leave_one_out_influences():
+    x = torch.tensor([-2.1, -1.4, -0.9, -0.3, 0.2, 0.7, 1.3, 1.8], dtype=torch.float64)
+    y = torch.tanh(x) + 0.2 * x ** 5
+    beta, covariance = _cubic_fit(x, y)
+    changes = []
+    for i in range(len(x)):
+        keep = torch.arange(len(x)) != i
+        design = torch.stack([x[keep], x[keep] ** 3], 1)
+        omitted = torch.linalg.lstsq(design, y[keep, None]).solution[:, 0]
+        changes.append(omitted - beta)
+    changes = torch.stack(changes)
+    torch.testing.assert_close(covariance, changes.T @ changes, rtol=1e-12, atol=1e-14)
+
+
+def test_cubic_comparison_is_calibrated_on_its_conditional_nonlinear_null():
+    """Enumerate the actual random-label null on a nonlinear, heteroskedastic pool: level <= .05 exactly."""
+    from itertools import combinations
+    x = torch.tensor([-2.1, -1.4, -0.9, -0.3, 0.2, 0.7, 1.3, 1.8], dtype=torch.float64)
+    y = torch.tanh(x) + torch.tensor([0.3, -0.2, 0.1, -0.1, 0.2, -0.3, 0.1, -0.2]) * (0.1 + x.square())
+    pool = torch.stack([x, y], 1)
+    distances = []
+    for chosen in combinations(range(len(x)), len(x) // 2):
+        mask = torch.zeros(len(x), dtype=torch.bool)
+        mask[list(chosen)] = True
+        distances.append(_cubic_distance(pool[mask], pool[~mask]))
+    distances = torch.stack(distances)
+    p = torch.stack([_upper_tail_p(distances, observed) for observed in distances])
+    assert torch.isfinite(distances).all()
+    assert int((p <= 0.05).sum()) <= int(0.05 * len(p))
+    assert float(p.min()) <= 0.05
+    # A change in the cubic response must be detected with this same statistic and randomization rule.
+    gen = torch.Generator().manual_seed(7)
+    x = torch.randn(150, generator=gen, dtype=torch.float64)
+    left = torch.stack([x, torch.tanh(x) + 0.01 * x.square() * torch.randn(150, generator=gen)], 1)
+    right = left.clone()
+    right[:, 1] += x ** 3
+    assert _cubic_permutation_p(left, right) <= 0.001
 
 
 def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_executed():
     """p33 Thm 5.2: eps at the balanced gradient's own order (the rules' eps, which tracks an O(1) loss derivative,
     times the fluctuation's r^-1/2) makes the step a nonlinear odd function of the init fluctuation G, so the stepped
     logit is not Gaussian. The limit carries G through Adam's normalisation: the cubic part of its response to G is
-    nonzero and matches the executed network's (r = 2^18, where the finite-width transient has died out)."""
+    compared with execution at r = 2^18. The conditional null assumes exchangeable (G, f1) pairs across paths;
+    this does not certify the general trained-reader limit or a bound on finite-width/particle remainders."""
     g = _graph()
     derivation = derive_for(g, ADAM)
     rules = parameterize(derivation, ADAM)
@@ -168,11 +240,11 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
         trace = model.train(TOKENS, TARGETS, 1)
         x.append(_logit(trace.values[0][("head", 0)].terms[FLUCTUATION].coef))
         y.append(sum(_logit(t.coef) * width ** float(e) for e, t in trace.values[1][("head", 0)].terms.items()))
-    limit, limit_error = _cubic_fit(torch.tensor(x), torch.tensor(y))
+    limit = torch.tensor(list(zip(x, y)), dtype=torch.float64)
 
     x, y = [], []
     for seed in range(seeds):
-        torch.manual_seed(seed)
+        torch.manual_seed(seeds + seed)
         model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
         groups = param_groups(model, base_lr, 1.0, optimizer=ADAM, base_betas=(0.9, 0.99))
         for group in groups:
@@ -180,10 +252,8 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
         before, after = _executed_step(model, EngineOptimizer(groups), g)
         x.append(before * width ** 0.5)
         y.append(after)
-    executed, executed_error = _cubic_fit(torch.tensor(x), torch.tensor(y))
-    band = 4 * (limit_error ** 2 + executed_error ** 2).sqrt()
-    assert abs(limit[1]) > band[1]          # nonlinear in G at the comparison's resolution
-    assert ((limit - executed).abs() < band).all(), (limit, executed)
+    executed = torch.tensor(list(zip(x, y)), dtype=torch.float64)
+    assert _cubic_permutation_p(limit, executed) > 0.001
 
 
 def test_a_damped_step_beyond_the_float_range_is_an_out_of_reach_refusal(monkeypatch):

@@ -467,7 +467,7 @@ class Reshape(Gather, Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name, same_sign=True)
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

@@ -131,8 +131,7 @@ class DepthStack(Gather, Primitive):
         return xs[0]
 
     def limit(self, op, model, xs, layer, name):
-        return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name,
-                               same_sign=True)
+        return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

@@ -404,7 +404,7 @@ class Residual(Primitive):
         from .. import torch_ops
         axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
-        moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes, same_sign=True), f)
+        moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)
         zero, n_over = torch.zeros((), dtype=model.dtype), len(op.output.dims)
         return model.smooth(lambda a: torch_ops.normalized_residual(a, a, zero, n_over=n_over), op, h, axes, name)

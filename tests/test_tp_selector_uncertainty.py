@@ -8,7 +8,7 @@ from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import NOISY_GAP, selector_noise, topk_mask
 from tensor_engine.tp.series import Series
-from tensor_engine.tp.tape import Layout, Node, Tape, Unknown
+from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 
 
 def _model(graph, base):
@@ -25,19 +25,16 @@ def _reported_unknown(node, reason):
     assert len(issues) == 1 and reason in issues[0]
 
 
-@pytest.mark.parametrize("exponent", [0, Fraction(-1, 2)])
-def test_a_zero_sampled_product_cannot_erase_its_inputs_uncertainty(exponent):
-    """At sampled q=0, q^2 still has a quadratic error; a standard error of q supplies no fourth moment."""
+def test_a_zero_sampled_product_cannot_erase_its_inputs_uncertainty():
     tape = Tape(Layout(Graph(), {}, 1))
     q = Node(Series(), (), (), "q")
-    q.set_noise(lambda: Series.of(torch.tensor(0.125, dtype=torch.float64), exponent))
-    square = tape.bilinear(torch.mul, q, q, (), name="square", same_sign=True)
+    q.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    square = tape.bilinear(torch.mul, q, q, (), name="square")
     assert square.value.is_zero
-    _reported_unknown(square, "bilinear_noise_product_unproved")
-    # One exact operand is a linear map and can still carry the uncertainty.
+    _reported_unknown(square, "sampled_contraction_covariance")
     two = Node.leaf(Series.of(torch.tensor(2.0, dtype=torch.float64)), (), ())
-    linear = tape.bilinear(torch.mul, q, two, (), same_sign=True)
-    torch.testing.assert_close(linear.noise().coef(exponent), torch.tensor(0.25, dtype=torch.float64))
+    linear = tape.bilinear(torch.mul, q, two, ())
+    _reported_unknown(linear, "sampled_contraction_covariance")
 
 
 def test_dropout_cancellation_and_squaring_report_unproved_selection_noise(monkeypatch):
@@ -70,7 +67,7 @@ def test_dropout_cancellation_and_squaring_report_unproved_selection_noise(monke
     _reported_unknown(scores, "sampled_contraction_covariance")
     assert topk_mask(scores.value, 1, -1, scores.shape)[0].flatten().tolist() == [False, True]
     truth = Series.of(torch.tensor([[(1 / 32) ** 2, 1 / 2048]], dtype=torch.float64))
-    assert topk_mask(truth, 1, -1, (1, 2), noise=Series())[0].tolist() == [[True, False]]
+    assert topk_mask(truth, 1, -1, (1, 2), noise=exact())[0].tolist() == [[True, False]]
 
 
 def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
@@ -86,7 +83,7 @@ def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
     values = model.forward(torch.zeros(1, 1, dtype=torch.long),
                            inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
     original, repeated, result = (values[(name, 0)] for name in ("W", "copies", "Q"))
-    assert original.noise().is_zero and repeated.noise().is_zero
+    assert isinstance(original.noise(), Exact) and isinstance(repeated.noise(), Exact)
     lead = original.value.lead
     torch.testing.assert_close(repeated.value.coef(lead), original.value.coef(lead).repeat_interleave(16, -1))
     torch.testing.assert_close(result.value.coef(2 * lead), original.value.coef(lead).square().mean(-1, keepdim=True))
@@ -120,20 +117,21 @@ def test_asymmetric_dropout_means_have_no_certified_selector_error(monkeypatch, 
     _reported_unknown(sampled, "sampled_contraction_covariance")
 
 
-@pytest.mark.parametrize("gap,error", [(0.9, 0.1125), (100.0, 1e-9)])
-def test_a_selector_cannot_certify_a_gap_from_standard_errors_alone(gap, error):
-    """A large self-normalised gap does not establish independent, sign-symmetric errors."""
+@pytest.mark.parametrize("gap", [0.9, 100.0])
+def test_a_selector_cannot_certify_a_gap_with_unknown_uncertainty(gap):
     value = Series.of(torch.tensor([[-gap, 0.0]], dtype=torch.float64))
-    noise = Series.of(torch.tensor([[error, 0.0]], dtype=torch.float64))
-    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 2), noise=noise)
+    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 2), noise=Unknown("error_law_unproved"))
     assert chosen.tolist() == [[False, True]] and (ties, unresolved) == (0, 1)
     assert NOISY_GAP.startswith("selector_noise_law_unproved:")
 
 
-def test_noise_below_an_exact_deciding_order_does_not_obscure_selection():
-    value = Series.of(torch.tensor([[1.0, 0.0]], dtype=torch.float64))
-    noise = Series.of(torch.full((1, 2), 100.0, dtype=torch.float64), -1)
-    assert topk_mask(value, 1, -1, (1, 2), noise=noise)[1:] == (0, 0)
+def test_numeric_noise_states_are_refused_without_a_certified_producer():
+    node = Node(Series(), (), ())
+    node.set_noise(lambda: Series.of(torch.tensor(0.125)))
+    with pytest.raises(TypeError, match="noise_state_unsupported"):
+        node.noise()
+    with pytest.raises(TypeError, match="noise_state_unsupported"):
+        topk_mask(Series.of(torch.tensor([[1.0, 0.0]])), 1, -1, (1, 2), noise=Series())
 
 
 def test_a_parity_proved_zero_mean_contract_needs_no_sampled_lln_error():
@@ -143,6 +141,6 @@ def test_a_parity_proved_zero_mean_contract_needs_no_sampled_lln_error():
     tape.layout.add_source("U", (d,))
     u = Node.leaf(Series.of(torch.arange(64, dtype=torch.float64), parity={"U": -1}), (d,), (64,))
     ones = Node.leaf(Series.of(torch.ones(64, dtype=torch.float64)), (d,), (64,))
-    total = tape.bilinear(lambda a, b: (a * b).sum(), u, ones, (), moment=(d,), same_sign=True)
+    total = tape.bilinear(lambda a, b: (a * b).sum(), u, ones, (), moment=(d,))
     assert total.value.lead == Fraction(1, 2)
-    assert total.noise().is_zero
+    assert isinstance(total.noise(), Exact)

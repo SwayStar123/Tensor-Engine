@@ -341,4 +341,4 @@ def _masked(model, x, mask, shape: tuple, name: str):
     deterministic no-drop mask 1 + rho^2 r^(2e) in place of a draw (its rare drops are not drawn: `limit`'s
     approximation)."""
     from ..tp.tape import Node
-    return model.tape.bilinear(lambda a, m: a * m, x, Node.leaf(mask, x.axes, shape), x.axes, name=name, same_sign=True)
+    return model.tape.bilinear(lambda a, m: a * m, x, Node.leaf(mask, x.axes, shape), x.axes, name=name)

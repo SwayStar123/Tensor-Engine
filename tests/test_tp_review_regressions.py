@@ -1,4 +1,5 @@
-"""Regression checks for repeated parameters and unsupported rare dropout limits."""
+"""Regression checks for parameter updates and unsupported TP readings."""
+import dataclasses
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -700,3 +701,51 @@ def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
         AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
                                                                       Fraction(0))
     take_unreached()
+
+
+@pytest.mark.parametrize("order", [Fraction(-3, 2), Fraction(-3)])
+def test_initialization_cancellation_preserves_later_subwindow_updates(order):
+    """w * (a + r^order b), w0=1: the first SGD step cancels init, the next leaves -r^order."""
+    graph = Graph()
+    classes = graph.dim("classes")
+    a = graph.input("a", classes, encoding="dense")
+    b = graph.input("b", classes, encoding="dense")
+    small = graph.scale(b, Mono.of(width=order), "small")
+    output = graph.gain(graph.add(a, small, "sum"), "gain", ())
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"classes": 2}, momentum=0.0)
+    hyper = model.hyper["gain"]
+    model.hyper["gain"] = dataclasses.replace(hyper, lr=Scalar(1.0), mult=Scalar(1.0))
+    parameter = model.params["gain__0"]
+    assert set(parameter.value.terms) == {Fraction(0)}
+    torch.testing.assert_close(parameter.value.coef(0), torch.ones_like(parameter.value.coef(0)))
+    tokens = torch.zeros(1, 1, dtype=torch.long)
+    one = torch.ones(1, 1, 2, dtype=torch.float64)
+    zero = torch.zeros_like(one)
+    cotangent = {"gain": one / 2}
+    for step, inputs in enumerate(({"a": one, "b": zero}, {"a": zero, "b": one}), 1):
+        model.forward(tokens, inputs=inputs)
+        model.backward(tokens, loss_grads=cotangent)
+        model.step(step)
+        if step == 1:
+            assert parameter.value.is_zero
+    assert set(parameter.value.terms) == {order}
+    torch.testing.assert_close(parameter.value.coef(order), -torch.ones_like(parameter.value.coef(order)))
+    # The accumulator retains both orders: adding via Series.__add__ would discard the second.
+    assert set(model.moves["gain__0"].terms) == {Fraction(0), order}
+    for ratio in (2, 16):
+        finite = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                            Shape({"classes": 2}, {"width": ratio}, {})).double()
+        stored = finite.params["gain__0"]
+        mult = finite.multiplier("gain")
+        with torch.no_grad():
+            stored.fill_(1 / mult)
+        for inputs in ({"a": one, "b": zero}, {"a": zero, "b": one}):
+            finite.zero_grad()
+            logits, _ = finite(tokens, inputs=inputs)
+            (logits[0] * cotangent["gain"]).sum().backward()
+            with torch.no_grad():
+                stored.sub_(stored.grad / mult ** 2)
+        expected = parameter.value.coef(order) * ratio ** float(order)
+        torch.testing.assert_close(stored.detach() * mult, expected)

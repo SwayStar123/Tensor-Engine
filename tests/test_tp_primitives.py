@@ -125,7 +125,7 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     from tensor_engine.primitives import of
     from tensor_engine.torch_model import Shape
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Layout, Node, Tape, Unknown
 
     g = Graph()
     feature, packed = g.dim("feature"), g.dim("packed")
@@ -147,23 +147,22 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     tape = Tape(Layout(g, {"feature": width, "packed": 3 * width}, 1), torch.float64)
     x_node = Node(Series.of(x.detach()), ("B", "P", feature), x.shape, "x")
     parameter = Node(Series.of(stored.detach()), (packed,), stored.shape, "packed_bias")
-    x_node.set_noise(lambda: Series.of(torch.ones_like(x.detach())))
-    parameter.set_noise(lambda: Series.of(stored.detach()))      # standard errors, one per stored entry
+    x_node.set_noise(lambda: Unknown("input_covariance_unproved"))
+    parameter.set_noise(lambda: Unknown("parameter_covariance_unproved"))
     shape = Shape({"feature": width, "packed": 3 * width}, {"width": 1.0}, {})
     model = SimpleNamespace(
         param=lambda op, layer: parameter,
         shape=shape,
         graph=g,
         tape=tape,
-        fixed_map=lambda node, fn, axes, name="", sums=(), same_sign=False: tape.linear_map(node, fn, axes, name, sums,
-                                                                                        same_sign=same_sign),
+        fixed_map=lambda node, fn, axes, name="", sums=(): tape.linear_map(node, fn, axes, name, sums),
     )
     limit = [of(op).limit(op, model, [x_node], 0, f"limit_{i}") for i, op in enumerate(ops)]
     for i, output in enumerate(limit):
         torch.testing.assert_close(output.value.coef(0),
                                    stored.detach()[i * width:(i + 1) * width].expand_as(x))
-        # a slice carries its parameter's noise (`same_sign`), added to the input's
-        torch.testing.assert_close(output.noise().coef(0), 1 + stored.detach()[i * width:(i + 1) * width].expand_as(x))
+        assert isinstance(output.noise(), Unknown)
+        assert "covariance_unproved" in output.noise().where
     tape.backward([(output, Series.of(torch.full_like(x, i + 1))) for i, output in enumerate(limit)])
     torch.testing.assert_close(x_node.grad.coef(0), torch.full_like(x, 6))
     torch.testing.assert_close(parameter.grad.coef(0),
@@ -171,33 +170,30 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
 
 
 def test_noise_carries_through_a_short_convolution_and_a_dropout_mask():
-    """Both are products of one sign (`same_sign`): a short convolution's noise is the window sum of the input noise
-    times the taps' magnitudes, |w| * n; a dropout mask is exact, so its output's noise is |mask| n."""
+    """Convolution and masking preserve the named uncertainty of their input."""
     from types import SimpleNamespace
 
     from tensor_engine.primitives import of
     from tensor_engine.primitives.dropout import _masked
-    from tensor_engine.primitives.shortconv import short_conv
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Layout, Node, Tape, Unknown, exact
     g = Graph()
     feature, kernel = g.dim("feature"), g.dim("kernel")
     op = g.shortconv(g.input("x", feature, encoding="dense"), kernel, "conv").producer
     tape = Tape(Layout(g, {"feature": 2, "kernel": 2}, 1), torch.float64)
     gen = torch.Generator().manual_seed(0)
-    x, w, n = torch.randn(1, 3, 2, generator=gen, dtype=torch.float64), torch.randn(2, 2, generator=gen,
-                                                                                  dtype=torch.float64), torch.rand(
-        1, 3, 2, generator=gen, dtype=torch.float64)
+    x, w = torch.randn(1, 3, 2, generator=gen, dtype=torch.float64), torch.randn(2, 2, generator=gen,
+                                                                                  dtype=torch.float64)
     x_node = Node(Series.of(x), ("B", "P", feature), x.shape, "x")
-    x_node.set_noise(lambda: Series.of(n))
+    x_node.set_noise(lambda: Unknown("input_covariance_unproved"))
     weight = Node(Series.of(w), (feature, kernel), w.shape, "conv")
-    weight.set_noise(Series)
+    weight.set_noise(exact)
     model = SimpleNamespace(tape=tape, fn=lambda op: lambda a, b: of(op).run(op, [a], b, None),
                             param=lambda op, layer: weight, act_axes=lambda t: ("B", "P", feature))
     conv = of(op).limit(op, model, [x_node], 0, "conv")
-    torch.testing.assert_close(conv.noise().coef(0), short_conv(n, w.abs()))
+    assert conv.noise() == Unknown("input_covariance_unproved")
     mask = torch.tensor([[[2.0, 0.0]]], dtype=torch.float64)
-    torch.testing.assert_close(_masked(model, x_node, Series.of(mask), mask.shape, "drop").noise().coef(0), n * mask)
+    assert _masked(model, x_node, Series.of(mask), mask.shape, "drop").noise() == Unknown("input_covariance_unproved")
 
 
 @pytest.mark.parametrize("kind", ["linear", "position_reduce", "expand", "feature_reduce", "reshape",

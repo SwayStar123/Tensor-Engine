@@ -310,7 +310,7 @@ class DepthRead(Primitive):
         sources = ("B", "P", "N")
         values = xs[0]
         if _partial(op):
-            added = model.fixed_map(xs[1], lambda a: a.unsqueeze(2), sources + dims, same_sign=True)
+            added = model.fixed_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
             values = tape.concat([xs[0], added], 2, sources + dims)
         features = tuple(range(3, len(values.shape)))
         keys = tape.smooth(lambda v: source_keys(v, features), [values], [0], sources + dims, odd=True)

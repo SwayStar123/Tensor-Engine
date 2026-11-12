@@ -66,7 +66,7 @@ from .nulltest import Resolution
 from .series import (MAX_PARTS, Families, Origin, Saturated, Scalar, Series, Term, par_generic, par_merge, par_mul,
                      smooth as series_smooth, sum_origin)
 from .spaces import split
-from .tape import Layout, Node, Tape, Unknown, regroup
+from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
 
 SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
@@ -120,7 +120,7 @@ def mark_init(value: Series, init: Series | None) -> Series:
 
 
 def with_init(init: Series, moves: Series) -> Series:
-    """A parameter's value: its init plus the sum of its updates (sharing their terms: a term is never mutated)."""
+    """Combine initialization and unpruned updates before choosing the retained window."""
     out = Series(moves.terms)
     for e, t0 in init.terms.items():
         tm = moves.terms.get(e)
@@ -360,7 +360,7 @@ class LimitModel:
         self.init_values: dict = {}
         self.init_batch: dict = {}              # the init pass's inputs (`_on_init_batch`)
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
-        self.moves: dict[str, Series] = {}      # per explicit parameter, the sum of its updates
+        self.moves: dict[str, Series] = {}      # unpruned: initialization may cancel the leading updates
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
@@ -608,12 +608,11 @@ class LimitModel:
             raise ValueError(f"{op.kind} {name}{parameter}: TP axis order for input {tensor.name!r} is "
                              f"{node.axes}, expected {expected}")
 
-    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None,
-                   same_sign: bool = False) -> Node:
+    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
         """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
-        mapped onto its output dims, `tape.regroup`); ``same_sign``: `Tape.linear_map`'s."""
+        mapped onto its output dims, `tape.regroup`)."""
         axes = self.map_axes(op, x, name, axes)
-        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base), same_sign=same_sign)
+        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
 
     def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
@@ -623,14 +622,12 @@ class LimitModel:
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
-                  same_sign: bool = False) -> Node:
-        """The single checked path for fixed maps, including maps of internal tape nodes (``same_sign``:
-        `Tape.linear_map`'s)."""
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, same_sign=same_sign)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -640,15 +637,12 @@ class LimitModel:
             return lambda *xs: run(op, list(xs), None, self.ctx)
         return lambda x, w: run(op, [x], w, self.ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
-               lipschitz: float | None = None) -> Node:
-        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's,
-        ``lipschitz``: an entrywise map's (`Tape.smooth`)."""
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
+        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
-                                lipschitz=lipschitz)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
@@ -742,7 +736,7 @@ class LimitModel:
         update) entered; else `Unknown` (its noise is not carried through the Gaussian conditioning)."""
         def noise():
             n = x.noise()
-            return n if not sampled and not isinstance(n, Unknown) and n.is_zero else Unknown(name)
+            return n if not sampled and isinstance(n, Exact) else Unknown(name)
         return noise
 
     def grown(self, w, x: Node, transpose: bool, out_dims, axes, name, batched: bool | None = None) -> Node:
@@ -933,7 +927,10 @@ class LimitModel:
         g = node.cotangent() or Series()
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
-        self.moves[key] = (self.moves.get(key, Series()) + delta).prune()
+        moves = Series(self.moves.get(key, Series()).terms)
+        for e, term in delta.terms.items():
+            moves.add_parts(e, term.parts(), term.origin)
+        self.moves[key] = moves
         node.value = with_init(self.param_init[key], self.moves[key])
         if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
