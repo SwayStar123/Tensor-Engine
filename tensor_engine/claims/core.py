@@ -274,7 +274,8 @@ class Claim:
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
-    ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim proves (`Stated.proved`).
+    ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim declares it proves
+    (`Stated.references`); none of its `premises`.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -318,6 +319,19 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
+        if circular := sorted(set(self.discharges) & self.premises):
+            raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
+
+    @property
+    def premises(self) -> frozenset[str]:
+        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they entail."""
+        out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
+        while todo:
+            item = todo.pop()
+            if item.name not in out:
+                out.add(item.name)
+                todo += item.entails
+        return frozenset(out)
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""

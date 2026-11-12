@@ -8,7 +8,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           SHARED_BATCH_MEAN, Coherence)
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -17,8 +17,8 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
                    rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -132,7 +132,8 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -175,14 +176,20 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        return [passes(out) | (set() if couples_slots(op) else {SCALE})] + [passes(out)] * (op.param is not None)
+        # centring removes a shift constant along the normalised features
+        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
+        scale = set() if couples_slots(op) else {SCALE}
+        # centring one entry leaves 0 whatever it is
+        single = centred and all(isinstance(e, Dim) and e.extent == 1 for e in op.attrs["over"].extents)
+        return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
         # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)} if self.floored(op) else None)
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}
+                        if self.floored(op) else None)
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -287,6 +294,24 @@ class Norm(Primitive):
             return moment, eps
         sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
+
+    def eps_statistic(self, op, xs, w, ctx):
+        import torch
+
+        from ..torch_ops import per_group
+        reduction = op.attrs["over"]
+
+        def per_statistic(t, reduce):       # one entry per statistic
+            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
+        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op), 0.0
+        if kind == "layer":
+            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
+            # that squared, a statistic is indistinguishable from a constant row's zero
+            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
+            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
+            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
+        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
+        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

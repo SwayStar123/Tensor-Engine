@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
-from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
@@ -17,6 +17,7 @@ from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _l
 from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
+
 
 
 def _norm(kind: str, eps: float):
@@ -267,7 +268,8 @@ def test_a_gate_before_a_norm_is_unstepped(optimizer):
     tokens, targets = _tokens()
     for eps in (0.0, 1e-12):
         d = derive_for(_gated(eps), optimizer)
-        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,) + ((NORM_EPS_DOMINANCE,) if eps else ())}
+        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
+                               + ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE) if eps else ())}
         trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
         assert [u["gate__0"] for u in trace.updates] == [None] * 3

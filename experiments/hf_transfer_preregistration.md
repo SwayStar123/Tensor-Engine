@@ -46,7 +46,7 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 - Head dim is fixed and heads grow, so μP keeps 1/√d_head attention (TP5.tex:2521-2525: with n_head → ∞ at fixed
   d_k the rules "already work").
 - μP is width-only (Table 3): on the depth sweep, at the base width, it equals SP and is not run separately.
-- An engine run refuses to start if `derivation.issues` is non-empty or any lr / eps / weight-decay / beta rule it
+- An engine run refuses to start if `derivation.unresolved` is non-empty or any lr / eps / weight-decay / beta rule it
   uses is `Undetermined`. The derivation's stated assumptions are written to the results.
 - Every arm: linear warmup over 2% of steps, then cosine to 10% of peak. 400 steps. Llama batch 16 sequences
   (2048 tokens); ViT batch 32 images. fp32, CPU, one thread per run.
