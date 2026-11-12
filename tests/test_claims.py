@@ -20,7 +20,7 @@ from tensor_engine import Mono, claims, rules
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
-from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools.lean_import_closure import reachable_project_modules
 
@@ -368,11 +368,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------
 #
-# A proof is accepted when every theorem the area states depends on no axioms beyond Lean's three standard ones.
-# `sorryAx` (an unfinished proof), `Lean.ofReduceBool` (`native_decide`) and any `axiom` declaration are all outside
-# that set.
-
-ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+# A proof is accepted when every theorem the area states depends on no axioms beyond `ALLOWED_AXIOMS`.
 _AXIOMS_LINE = re.compile(
     r"'TensorEngine\.([\w.]+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
 _SORRY_WARNING = re.compile(r"declaration uses [`'‘’]?sorry")
