@@ -180,25 +180,28 @@ def test_maps_of_one_input_are_an_open_gap_of_sgds_logit_map():
 
 
 def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
-    """`pool._slot_kurtoses` against each draw's explicit coefficient matrices (output c = p sigma; logit factor of slot s
-    c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value variances
-    (1, 1, 4, 1/4) and a fifth key no row reads (its gradients exactly zero), over the same weight draws."""
+    """`pool._slot_kurtoses` against explicit coefficient matrices per weight draw (output c = p sigma; logit factor of
+    slot s c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value
+    variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts them: the draws are exchangeable) and a fifth
+    key no row reads (its gradients exactly zero). The reference takes 400000 independent draws; the allowance is the
+    rule's 20000-draw tables' error (`softmax.RowLaw`), 1%."""
     from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
-    kappa, variances = 9.0, np.array([1.0, 1.0, 4.0, 0.25, 1.0])
+    kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
     predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
-    p = softmax.softmax_draws(4, 1.0)
-    sigma = np.sqrt(np.sort(variances[:4]))         # the rule's slot order; the draws are exchangeable
+    p = softmax.softmax_draws(4, 1.0, samples=400_000)[20_000:]
+    sigma = np.sqrt(variances[:4])
 
     def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
         return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
     out2, out4 = moments(p * sigma)
-    factor = p[:, :, None] * (np.eye(4) - p[:, None, :]) * sigma           # (draw, slot s, k)
-    logit2, logit4 = moments(factor)
+    logit2, logit4 = moments(p[:, :, None] * (np.eye(4) - p[:, None, :]) * sigma)      # (draw, slot s, k)
     keys = 5                                        # every key, the unread one's moments zero
     expected = [out4.mean() / out2.mean() ** 2,
                 keys * (p ** 4).sum(-1).mean() / (p ** 2).sum(-1).mean() ** 2,
                 keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2]
-    np.testing.assert_allclose(predicted_kurt, expected, rtol=1e-9)
+    np.testing.assert_allclose(predicted_kurt, expected, rtol=0.01)
+    with pytest.raises(ValueError, match="constant keys"):
+        pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
 
 
 def strided_graph():
