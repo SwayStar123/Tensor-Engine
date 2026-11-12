@@ -136,6 +136,17 @@ def test_the_gain_gate_catches_the_router_derivative_read_unselected(monkeypatch
         assert_moe(predicted("adam", "1/4 unnormalised"), measured("adam", "1/4 unnormalised"), "adam")
 
 
+def test_a_selection_bias_is_read_at_zero_and_stated():
+    """The executed route takes no bias and aux-free balancing starts at zero: the first step is the unbiased one."""
+    def biased(graph):
+        next(op for op in graph.ops if op.kind == "route").attrs["selection_bias"] = True
+        return graph
+    plain = predicted("adam", "2/8 normalised")
+    sc = predict(biased(moe("2/8 normalised")), ADAM, base("2/8 normalised"), {}, BATCH, SEQ)
+    assert route_module.ZERO_SELECTION_BIAS in sc.stated and route_module.ZERO_SELECTION_BIAS not in plain.stated
+    assert {key: p.gain for key, p in sc.params.items()} == {key: p.gain for key, p in plain.params.items()}
+
+
 def test_a_rank_reading_step_on_a_routed_gradient_is_refused():
     with pytest.raises(FirstStepRefused, match="misses its members' masks"):
         predict(moe("2/8 normalised"), MUON, base("2/8 normalised"), {}, BATCH, SEQ)

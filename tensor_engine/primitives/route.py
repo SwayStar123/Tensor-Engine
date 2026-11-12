@@ -227,6 +227,12 @@ ROUTED_DRAW = Stated(
     "dependence on the members' and the router's input coordinates (through the router's row, O(1 / fan-in) per "
     "coordinate) is dropped")
 
+ZERO_SELECTION_BIAS = Stated(
+    "selection bias zero at the first step",
+    "a route selecting on s + b (b a balancing bias, model state not in the graph) is read at b = 0 at init: the "
+    "executed `GraphModel`'s route takes no bias, and aux-free balancing starts its bias at zero; a model whose bias "
+    "starts elsewhere, or one balancing has moved, selects otherwise")
+
 SELECTION_BIAS = Stated(
     "selection bias",
     "a route selecting on s + b (b a balancing bias without gradient) reads its flip term's margin at the scores s, at "
@@ -689,14 +695,15 @@ def routed_law(op: Op, sc) -> RoutedLaw:
     while t.producer is not None and of(t.producer).order_preserving(t.producer, over):
         chain.append(t.producer)
         t = t.producer.inputs[0]
-    why = ("a selection bias (model state, not in the graph) offsets the ranking" if op.attrs["selection_bias"] else
-           f"the ranking tensor {t.name} is not a random map's own rows per member on an input without the group"
+    why = (f"the ranking tensor {t.name} is not a random map's own rows per member on an input without the group"
            if t.producer is None or not private_rows(t.producer, over) or t.dims != (over,)
            or over in t.producer.inputs[0].dims or ctx.init_law != InitLaw.GAUSSIAN else
            "a map between the ranking tensor and the scores has a parameter or several inputs"
            if any(c.param is not None or len(c.inputs) != 1 for c in chain) else None)
     if why is not None:
         raise FirstStepRefused(f"first-step coefficients of {op.output.name}: {why}")
+    if op.attrs["selection_bias"]:
+        sc.state(ZERO_SELECTION_BIAS)
     n, k, scale = ctx.size(over), executed_k(op, ctx), executed_scale(op, ctx)
     generator = torch.Generator().manual_seed(0)
 
