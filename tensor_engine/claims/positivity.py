@@ -257,17 +257,21 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "(E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and "
                "independent of x and delta) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
-               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these "
-               "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
-               "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
-               "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
-               "has no per-graph test of uncorrelatedness, so at init too the term is attained only conditionally on "
-               "the stated `bounded radial share` (read by `rms_norm_backward`, constant 1 - c). "
-               "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
-               "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
+               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the "
+               "rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant "
+               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). "
+               "Over a random input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
+               "1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the "
+               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. At init u need not be "
+               "uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can "
+               "be Theta(1), the constant then `radial_share_bound`'s. The engine has no per-graph test of "
+               "uncorrelatedness, so the attained reading rests on the stated `bounded radial share` and `norm eps "
+               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. In TRAINING the radial "
+               "share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only "
+               "(the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
     evaluator=lambda _, n, r: 1 - r * (2 - r) / n,      # the kept fraction E[ms(dx)] (ms + eps) / s^2
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
   0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
   (∀ j, MemLp (u j) 2) →
