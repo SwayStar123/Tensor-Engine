@@ -288,6 +288,22 @@ def test_broadcast_backward_sums_the_members_at_init():
     assert rules.backward(op, [Mono()], gy, p, Mono(), Assumptions(gradient_scale="init")) == [dx]
 
 
+def test_a_support_declared_without_a_route_states_its_spread():
+    """A use declaring a routed support with no route carrying it (support and members on independent axes, which no
+    route builds): `refresh_routed_support` records SPREAD_ROUTING, nothing deciding it, and the derivation states it."""
+    from tensor_engine.primitives.route import SPREAD_ROUTING
+    g = Graph()
+    members, active = g.dim("members", groups=1), g.dim("active", experts=1)
+    y = g.grouped(g.input("x", g.dim("in", width=1), encoding="dense"), members, g.dim("out", width=1), "W_group",
+                  zero_init=True)
+    y.producer.attrs.update(support_over=members, support=active.size)
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    for optimizer in (SGD, ADAM, MUON):
+        d = derive_for(g, optimizer)
+        assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
+        assert SPREAD_ROUTING in d.stated
+
+
 def test_broadcast_backward_grown_part_sums_the_active_members_aligned():
     g = Graph()
     d, e, f = g.dim("d"), g.dim("groups", groups=1), g.dim("f")
