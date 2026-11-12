@@ -76,13 +76,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).
-  Open (gradient support): "full" is a per-op declaration (Linear, Bias) that reads no structural zeros: a Linear
-  behind a concat with a zero part gets a gradient on its live columns only, yet reads full (strict xfail
-  `test_structural_zeros_leave_no_full_gradient_support[linear]`). Needs per-coordinate structural zeros of the
-  input and of the output's downstream reads (`liveness` does it per entry, but needs executable sizes and misses
-  Gain's input constants); only then can the per-entry maps (Norm, Gain, Lerp, nGPT Residual, SinkSoftmax), Pool,
-  ShortConv, DepthRead and conv kernels declare it. A lookup beside a dense use (tied embedding / head) mixes two
-  entry laws on the read columns.
+  Open (gradient support): "full" is a per-op declaration (Linear, Bias, and the per-entry maps Norm, Gain, Lerp,
+  nGPT Residual, SinkSoftmax) that reads no structural zeros, so every parameter it covers states
+  `DENSE_GRADIENT_SUPPORT` (a Linear behind a concat with a zero part gets a gradient on its live columns only).
+  Deriving it needs per-coordinate structural zeros of the inputs and of the downstream reads (`liveness` works per
+  entry, but needs executable sizes and misses Gain's input constants). Pool, ShortConv, DepthRead and conv kernels
+  declare none; a lookup beside a dense use (tied embedding / head) mixes two entry laws on the read columns.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items

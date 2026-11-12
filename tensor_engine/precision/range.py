@@ -20,6 +20,7 @@ from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
 from ..exponents import ONE, Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
+from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..solve import Derivation
@@ -216,6 +217,9 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             step, axes = s.update, s.axes
             moments, schedule = (*loss, dominance), s.assumes
             stated += [dominance, *s.assumes]
+        dense = support_premises(r.geometry)       # what the rows reading full support rest on
+        moments = (*moments, *dense)
+        stated += dense
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init

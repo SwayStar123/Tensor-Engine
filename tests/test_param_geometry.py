@@ -68,13 +68,13 @@ def test_detached_applications_do_not_enlarge_gradient_support(detach_lookup):
     assert geometry.read_fan_in == (geometry.fan_in if detach_lookup else ONE)
 
 
-def _concat_with_zero(head) -> Graph:
-    """[tanh(W_a x) (16 entries), zero (n entries)] into ``head``'s parameter, then a readout: the zero part's
-    coordinates of that parameter get no gradient (a structural zero)."""
+def _concat(head, zero: bool) -> Graph:
+    """[tanh(W_a x) (16 entries), a zero part or tanh(W_b x) (64 entries)] into ``head``'s parameter, then a readout."""
     g = Graph()
     n = g.dim("n", width=1, base_size=64)
     x = g.input("x", n, encoding="dense")
-    cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), g.zero(x, "z")],
+    rest = g.zero(x, "z") if zero else g.act(g.linear(x, n, "W_b"), "tanh", "b")
+    cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), rest],
                    (g.dim("cat", width=1, base_size=80),), "cat")
     g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"))
     return g
@@ -84,25 +84,48 @@ HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambd
          "linear": (lambda g, h: g.linear(h, g.dim("m", width=1, base_size=32), "W"), "W")}
 
 
-LINEAR_HOLE = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Linear declares full support without reading structural zeros of its input (docs/todo.md, gradient support)"))
-
-
-@pytest.mark.parametrize("head", ["gain", "norm", pytest.param("linear", marks=LINEAR_HOLE)])
-def test_structural_zeros_leave_no_full_gradient_support(head):
-    """Behind a concat with a zero part, the executed backward reaches the parameter's cat coordinates only through the
-    16 tanh entries: its support is not full, and no whole-tensor dense law may be read."""
+@pytest.mark.parametrize("zero", [True, False], ids=["zero-part", "dense-control"])
+@pytest.mark.parametrize("head", list(HEADS))
+def test_full_gradient_support_states_its_dense_premise(head, zero):
+    """Behind a concat with a zero part the executed backward reaches the head parameter's cat coordinates through the
+    16 tanh entries only; with a tanh part instead (the dense control) through all 80. A primitive's "full" declaration
+    reads neither, so both read full support and state `DENSE_GRADIENT_SUPPORT` alike (on the parameter's statements,
+    so its rule's assumptions): the zero part violates the stated premise, the control meets it."""
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
     from tensor_engine.liveness import executed
+    from tensor_engine.precision.range import Kind, stored_tensors
 
     build, name = HEADS[head]
-    graph = _concat_with_zero(build)
+    graph = _concat(build, zero)
     model, inputs = executed(graph, {dim: d.base_size for dim, d in graph.dims.items()})
     (out,) = model(None, inputs=inputs)[0]
     out.square().sum().backward()
     gradient = model.params[f"{name}__0"].grad
     reached = (gradient != 0).reshape(-1, 80).any(0) if gradient.dim() > 1 else gradient != 0    # per cat coordinate
-    assert reached.tolist() == [True] * 16 + [False] * 64
-    assert param_geometry(graph)[name].gradient_support is None
+    assert reached.tolist() == [True] * 16 + [not zero] * 64
+    d = derive_for(graph, ADAM)
+    assert d.params[name].geometry.gradient_support == "full"
+    assert DENSE_GRADIENT_SUPPORT in d.param_stated[name]
+    assert DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes
+    rows, stated = stored_tensors(d, ADAM)
+    assert DENSE_GRADIENT_SUPPORT in stated
+    assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in rows if t.param == name and t.kind is Kind.GRADIENT)
+
+
+def test_per_entry_maps_declare_full_support_unless_sliced():
+    """Norm gains, gains, lerp weights, nGPT steps and sink logits declare full support (`per_entry_support`), also
+    where two such applications share one (HDiT's q / k scale); a slice of a larger stored parameter does not, nor a
+    lookup beside a dense use (a tied embedding: two entry laws on the read columns)."""
+    from tensor_engine.primitives import sink_softmax
+
+    hdit = M.hdit_graph()
+    assert {name: param_geometry(hdit)[name].gradient_support for name in ("map_in", "fac", "enc.scale")} == {
+        "map_in": "full", "fac": "full", "enc.scale": "full"}
+    assert param_geometry(M.prenorm_mlp_stack(stream="normalized"))["step"].gradient_support == "full"
+    assert param_geometry(sink_softmax.conformance_graph())["sink"].gradient_support == "full"
+    assert param_geometry(M.lookup_mlp(vocab_grows=True, tied=True))["embed"].gradient_support is None
+    next(op for op in hdit.ops if op.param is not None and op.param.name == "map_in").attrs["param_slice"] = (0, 1)
+    assert param_geometry(hdit)["map_in"].gradient_support is None
 
 
 def test_adapters_and_routers_by_their_fans():

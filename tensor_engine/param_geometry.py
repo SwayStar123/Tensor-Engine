@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import UNIFORM_IDS, Stated
+from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated
 from .exponents import ONE, Mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
@@ -410,6 +410,12 @@ def summed(what: str, counts) -> tuple[Mono, int | None]:
                              "Graph.along")
     bases = [base for _, base in counts]
     return total, None if None in bases else sum(bases)
+
+
+def support_premises(geometry: ParamGeometry) -> tuple[Stated, ...]:
+    """What a reader of full gradient support rests on (`DENSE_GRADIENT_SUPPORT`): the declaration reads no structural
+    zeros of the inputs or of the downstream reads."""
+    return (DENSE_GRADIENT_SUPPORT,) if geometry.gradient_support == "full" else ()
 
 
 def _support(declared: list) -> str | None:

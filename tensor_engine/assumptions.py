@@ -591,6 +591,14 @@ PATH_CURVATURE = Stated(
     "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
     "most the cross block.")
 
+# Batch-law and range rows of a parameter whose primitives declare full gradient support (`param_geometry`).
+DENSE_GRADIENT_SUPPORT = Stated(
+    "dense gradient support",
+    "Every coordinate of the parameter's gradient receives signal: none of the coordinates its declared applications "
+    "multiply is structurally zero, and its outputs' downstream reads cover every coordinate. Not derived: that needs "
+    "per-coordinate structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads "
+    "neither); the entrywise batch law and whole-tensor range rows read it.")
+
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
     "Gaussian gradient entries",
