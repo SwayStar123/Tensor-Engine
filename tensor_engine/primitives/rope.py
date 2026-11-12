@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import lineage, rulelang
 from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -23,6 +25,7 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 
@@ -194,7 +197,15 @@ class Rope(Primitive):
 
         from ..step_constants import StepRule
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
+        def backward(g):
+            # a pair (i, i + d/2) of one scale rotates into that scale exactly; two scales mix by position-dependent
+            # angles, no fixed profile
+            pairs = None if g.profile is None else g.profile.reshape(-1, 2, sc.ctx.size(op.attrs["over"]) // 2)
+            if pairs is not None and not np.allclose(pairs[:, 0], pairs[:, 1]):
+                raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
+                                                               "(`Stat.profile`): their mix varies with the position")
+            return (replace(g, abs_mean=None, kurt=3.0, share=0.0),)
+        return StepRule(backward)
 
     def limit(self, op, model, xs, layer, name):
         if "buffer" in op.attrs:

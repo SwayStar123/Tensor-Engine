@@ -35,6 +35,7 @@ import functools
 import math
 from dataclasses import dataclass
 
+from .errors import FirstStepRefused
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
@@ -508,7 +509,7 @@ class SignOrthogonal(Orthogonal):
         gradient's draw (`drawn_step`)."""
         from .step_constants import StepResponse, drawn_step
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+            raise FirstStepRefused("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()
@@ -696,7 +697,7 @@ class PostSecondMoment(Wrapper):
         sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
         (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
         draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step
+        from .step_constants import StepResponse, drawn_signs, drawn_step, profile_active, profile_root
         scale = 1 / math.sqrt(1 - self._beta(betas))
         direction = self.inner.one_use_direction
         rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
@@ -706,12 +707,12 @@ class PostSecondMoment(Wrapper):
             if self.block is SecondMoment.ENTRY:
                 gain, size = l1, nonzero
             elif self.block is SecondMoment.ROWS:
-                size = law.rows * law.cols
+                size = law.rows * profile_active(law.delta) * law.cols          # a zero row steps by zero
                 x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
-                gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if along
+                gain = (k * law.rows * profile_root(law.delta) * law.delta.abs * math.sqrt(law.cols * x2) if along
                         else l1 * math.sqrt(law.cols / law.active_cols()))
             else:
-                size = nonzero
+                size = law.rows * law.active_cols() if nonzero else 0.0      # each active column of norm sqrt(m)
                 # E ||x||_1 (one-hot: x^2 = |x|)
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1

@@ -38,6 +38,7 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
     claims = ("EQUICORRELATED_SUM",)
@@ -195,9 +196,6 @@ class PositionReduce(Primitive):
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
-
-    def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)

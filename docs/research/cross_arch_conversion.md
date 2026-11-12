@@ -124,10 +124,10 @@ dominates. The measurement that closes the gap is open; what the result excludes
 
 | Quantity | Available today | Missing |
 |---|---|---|
-| Role matching $\pi$ | `Rule.role`: graph-derived geometry, stream side and primitive-declared, stream-local branch/output paths | MLA's factorised q/k/v/output groups require a one-to-many conversion policy; heads vs experts axes of equal exponent are not told apart, and stream axes (`s`) vs others (`o`) follow the base-size scalings the user declares (Llama MLP vs V4.1 shared expert match only under compatible ones) |
-| Exposure $e_h$ | `Rule.exposure` (Mono + exact constant), from the routed support used by the clocks | — |
-| Jacobian factor $s_h$ or $\kappa_h$ | exponents; unit-gauge forward constants per primitive | numeric O(1) init scale of each output path, or FLeRM's $\kappa$ on B |
-| Shared-mode taring | nothing | a `shares(h)` listing of the groups writing each output mode; the split needs measurement |
+| Role matching $\pi$ | `cross_arch.architecture_part`: criterion = geometry, transform, manifold, forward exponents on the common axes; paths pick the match (exact key, shared path, embedded path: a gate, mask or activation inserted), one candidate each or identical units in graph order, the rest reported unmatched with why; factorised maps (`roles.factor_chains`) one-to-many under the stated flat split (`FACTORISED_RATE_SPLIT`) | heads vs experts are told apart only by axis name, so only where both models scale the axis; a latent read by several maps (V4.1's shared KV latent for Llama's K and V) is no factorisation: left unmatched, not split; a symmetric product cannot tell value from gate, so an embedded path through one may match a gate (reported as a difference; arm (d) puts every gated group in $U$, unconverted) |
+| Exposure $e_h$ | `Rule.exposure` (Mono + exact constant), from the routed support used by the clocks; the ratio $e_h/e_g$ per match | — |
+| Jacobian factor $s_h$ or $\kappa_h$ | κ per group at init: the first step's loss-aligned output change per unit base lr (`step_constants`, Adam's $\sqrt{B_g}$ inside), undetermined with the refusal where the first-step rules refuse | κ at a trained checkpoint (FLeRM's protocol, section 2) |
+| Shared-mode taring | `roles.shares(h)`: the groups writing an output mode additively (a stream is one mode; gates excluded) | the split needs measurement |
 | Common factor | executed-Sinkhorn $q$ bounds | one scalar, or measurement |
 | Residual set (router, `hc.fn`, gate / base vectors, collapse, indexer, compressor, multiplicative splits) | trainable multiplicative factor-group identities | constants: measurement (open, section 3) or 1-D sweeps |
 
