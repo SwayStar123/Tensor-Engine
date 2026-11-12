@@ -147,29 +147,63 @@ def test_f_channel_decay_breaks_the_isotropic_rank_law():
 
 
 # ----- g, h. the init read scale ----------------------------------------------------------------------------------
+N_KEY, BETA, SIGMAS = 4, 0.6, (1.3, 0.8, 1.7)      # key / query width, beta, sigma_q, sigma_k, sigma_v
+
+
+def read_sq(directions, w, B, gen, chunk=25000):
+    """Squared read u^T o_T of the shipped non-erasing scan, per draw: o_T = beta sum_s w_s (q_T.k_s) v_s with q, k, v
+    Gaussian projections of the rows x_s of ``directions(n)`` (norm sqrt(d)); the decay a_t = w_{t-1} / w_t gives
+    the weights w_s (w_T = 1)."""
+    T = len(w)
+    a = torch.ones(T, dtype=torch.float64)
+    a[1:] = w[:-1] / w[1:]
+    reads = []
+    for _ in range(B // chunk):
+        x = directions(chunk)
+        d = x.shape[-1]
+        wq, wk = (torch.randn(chunk, N_KEY, d, generator=gen, dtype=torch.float64) * s / math.sqrt(d)
+                  for s in SIGMAS[:2])
+        wv = torch.randn(chunk, 1, d, generator=gen, dtype=torch.float64) * SIGMAS[2] / math.sqrt(d)
+        q, k, v = (torch.einsum("bmd,btd->btm", m, x).unsqueeze(2) for m in (wq, wk, wv))
+        beta = torch.full((chunk, T, 1), BETA, dtype=torch.float64)
+        decay = a.expand(chunk, T).unsqueeze(-1)
+        reads.append(delta_rule(q, k, v, decay, beta, erase=False)[:, -1, 0, 0] ** 2)
+    return torch.cat(reads)
+
+
 def overlap_sq(x):
     """C_sr = x_s . x_r / d over the last two dims, squared (rows of norm sqrt(d))."""
     return (x @ x.transpose(-1, -2) / x.shape[-1]) ** 2
 
 
+def read_scale(mu):
+    """P52's averaged read: E (u^T o)^2 = beta^2 sigma_q^2 sigma_k^2 sigma_v^2 n mu."""
+    return BETA ** 2 * math.prod(s ** 2 for s in SIGMAS) * N_KEY * mu
+
+
 def test_g_vocabulary_model_mean_read_scale():
-    d, V, T, B = 12, 20, 8, 20000
+    """The shipped scan's mean square read, over table, ids and projections, is the vocabulary model's n mu."""
+    d, V, B = 12, 20, 400000
     gen = torch.Generator().manual_seed(5)
     p = 1 / torch.arange(1, V + 1, dtype=torch.float64)
     p = p / p.sum()
     pi = (p ** 2).sum().item()
-    w = torch.tensor([1, 2, 3, 1, 2, 3, 1, 2], dtype=torch.float64)
-    table = sphere(gen, B, V, d) * math.sqrt(d)
-    ids = torch.multinomial(p, B * T, replacement=True, generator=gen).reshape(B, T)
-    x = torch.gather(table, 1, ids[..., None].expand(B, T, d))
-    Q = torch.einsum("s,bsr,r->b", w, overlap_sq(x), w)
+    w = torch.tensor([3, 1, 2, 3, 1, 2, 3, 1], dtype=torch.float64)
     H1, H2 = w.sum().item(), (w ** 2).sum().item()
+
+    def directions(n):
+        table = sphere(gen, n, V, d) * math.sqrt(d)
+        ids = torch.multinomial(p, n * len(w), replacement=True, generator=gen).reshape(n, -1)
+        return torch.gather(table, 1, ids[..., None].expand(n, len(w), d))
+
     f = pi + (1 - pi) / d
-    within(Q, H2 + f * (H1 ** 2 - H2))
+    within(read_sq(directions, w, B, gen), read_scale(H2 + f * (H1 ** 2 - H2)))
 
 
 def test_h_crossover_bound_and_overlap_sandwich():
-    d, r, tau, T, B = 16, 3, 1.0, 6, 40000
+    """On the shipped scan: mu lies in P52's [1/5, 2] x max{H2, H1^2 (m + 1/d)} (d >= 9), the interval excludes both
+    the CLT reading mu = H2 and the coherent reading H1^2 here, and mu = H2 + f (H1^2 - H2) at the measured f."""
+    d, r, tau, T, B = 16, 3, 1.0, 40, 400000
     gen = torch.Generator().manual_seed(6)
     A = torch.linalg.qr(torch.randn(d, r, generator=gen, dtype=torch.float64))[0]
 
@@ -177,17 +211,18 @@ def test_h_crossover_bound_and_overlap_sandwich():
         x = torch.randn(*shape, r, generator=gen, dtype=torch.float64) @ A.T + tau * sphere(gen, *shape, d)
         return x / x.norm(dim=-1, keepdim=True) * math.sqrt(d)
 
-    w = torch.tensor([1, 2, 3, 1, 2, 3], dtype=torch.float64)
+    w = torch.tensor([2, 1] * (T // 2), dtype=torch.float64)
     H1, H2 = w.sum().item(), (w ** 2).sum().item()
-    Q = torch.einsum("s,bsr,r->b", w, overlap_sq(directions(B, T)), w)
     z, z2 = (torch.randn(B, r, generator=gen, dtype=torch.float64) for _ in range(2))
     m = ((z * z2).sum(-1) ** 2 / ((z.square().sum(-1) + tau ** 2) * (z2.square().sum(-1) + tau ** 2)))
     m_mean, m_tol = m.mean().item(), Z * m.std().item() / math.sqrt(B)
-    mu, mu_tol = Q.mean().item(), Z * Q.std().item() / math.sqrt(B)
+    scale = read_scale(1.0)
+    reads = read_sq(lambda n: directions(n, T), w, B, gen)
+    mu, mu_tol = reads.mean().item() / scale, Z * reads.std().item() / math.sqrt(B) / scale
     c = lambda mt: max(H2, H1 ** 2 * (mt + 1 / d))
-    assert mu + mu_tol >= c(m_mean - m_tol) / 5
-    assert mu - mu_tol <= 2 * c(m_mean + m_tol)
+    lo, hi = c(m_mean - m_tol) / 5, 2 * c(m_mean + m_tol)
+    assert lo <= mu - mu_tol and mu + mu_tol <= hi, (lo, mu, hi)
+    assert H2 < lo and hi < H1 ** 2, "the interval cannot tell the CLT or the coherent reading from the crossover"
     pair = overlap_sq(directions(B, 2))[:, 0, 1]
     f, f_tol = pair.mean().item(), Z * pair.std().item() / math.sqrt(B)
-    assert f + f_tol >= (m_mean - m_tol + 1 / d) / 5
-    assert f - f_tol <= m_mean + m_tol + 1 / d
+    assert abs(mu - (H2 + f * (H1 ** 2 - H2))) <= f_tol * (H1 ** 2 - H2) + mu_tol

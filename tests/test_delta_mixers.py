@@ -11,7 +11,8 @@ from experiments.release import coord
 from experiments.release.coord import SLOPE_TOLERANCE, STEPS, TOLERANCE, criteria, judge_at, measure, n_row_tests
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
-from tensor_engine.frontend import _MULTIPLIERS, _symbolic_trace, stack_stream
+from tensor_engine import frontend
+from tensor_engine.frontend import _symbolic_trace, stack_stream
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.validate import (BASE_EPS, _initialised, _node_positions, _structural_position, expected_quantities,
@@ -126,7 +127,7 @@ def test_gdn_decay_gate_takes_the_rule_of_a_hidden_linear_growing_in_both_dims(g
     assert coefficients(rules["block.mixer.a_proj.weight"]) == coefficients(rules["block.mlp.w1.weight"])
 
 
-def test_kda_decay_cut_takes_the_rules_of_the_readout_and_the_input_embedding(kda):
+def test_kda_decay_bottleneck_takes_the_rules_of_the_readout_and_the_input_embedding(kda):
     rules = kda[3]
     assert coefficients(rules["block.mixer.f_down.weight"]) == coefficients(rules["out.weight"])
     assert coefficients(rules["block.mixer.f_up.weight"]) == coefficients(rules["tok.weight"])
@@ -159,14 +160,17 @@ def release_level(checks):
 @pytest.mark.slow
 @pytest.mark.parametrize("mixer", ("gdn", "kda"))
 def test_module_conformance_along_width_at_the_release_tolerance(mixer, request):
+    """Passes by margin, while KDA's decay chain (f_up, decay_bias, bounded_decay) measures -0.34 to -0.38 below the
+    engine at widths 16-64, cause open (docs/findings_log.md, 2026-11-12 KDA entry)."""
     checks, (_, traced, _, _) = request.getfixturevalue(f"{mixer}_checks"), request.getfixturevalue(mixer)
     assert expected_quantities(traced.graph) <= measured(checks)
     assert gate(checks, TOLERANCE, release_level(checks)) == ([], [])
 
 
 @pytest.mark.slow
-def test_a_hidden_class_decay_cut_init_is_told_apart_from_the_derived_one(kda, kda_checks):
-    """The executed forward of the decay cut's output separates the derived init from the hidden-class one."""
+def test_forward_detector_fires_on_a_hidden_class_init_of_the_kda_decay_bottleneck(kda, kda_checks):
+    """Only that the forward check of f_down (KDA's fixed-rank decay bottleneck) is silent on the derived init and
+    fires on the hidden-class one (a mutant); it does not show the derived rule is right."""
     rules = kda[3]
     hidden = {**rules, F_DOWN: replace(rules[F_DOWN], init_std=rules["block.mixer.wq.weight"].init_std)}
     assert rules[F_DOWN].init_std != hidden[F_DOWN].init_std
@@ -175,37 +179,35 @@ def test_a_hidden_class_decay_cut_init_is_told_apart_from_the_derived_one(kda, k
     assert fired(forward(conformance(kda, hidden, seeds=16)), SLOPE_TOLERANCE) != []
 
 
-def coord_rows(case_, widths, seeds):
+def coord_rows(case_, widths, seeds, monkeypatch):
     """The release's coord reading (`coord.measure`, `coord.criteria`) of a user module: the gated tensors' forward and
-    ``STEPS``-step change RMS across ``widths``, judged at the release's slope tolerance."""
+    ``STEPS``-step change RMS across ``widths``, judged at the release's slope tolerance. Multiplier values are
+    isolated from other tests."""
     build, traced, derivation, rules = case_
     base_model = build(traced.bases["width"])
     base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stacks)
     names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
     positions = {name: _structural_position(traced, base_positions, name) for name in names}
-    previous = dict(_MULTIPLIERS)
+    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
     rms = {}
-    try:
-        for width in widths:
-            samples = []
-            for seed in range(seeds):
-                torch.manual_seed(seed)
-                model, _ = _initialised(build(width), example, traced, derivation, rules, {"width": width}, "cpu",
-                                        "gaussian")
-                groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
-                                             base_betas=(0.9, 0.95))
-                tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
-                samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
-            rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
-    finally:
-        _MULTIPLIERS.clear()
-        _MULTIPLIERS.update(previous)
+    for width in widths:
+        samples = []
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model, _ = _initialised(build(width), example, traced, derivation, rules, {"width": width}, "cpu",
+                                    "gaussian")
+            groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
+                                         base_betas=(0.9, 0.95))
+            tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
+            samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
+        rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
     return judge_at(rows, coord.test_level(n_row_tests(rows)))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("mixer", ("gdn", "kda"))
-def test_coord_readings_along_width(mixer, request):
-    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 32)
+def test_coord_readings_along_width(mixer, request, monkeypatch):
+    """Gates only the logits (one block, hence no stack axis)."""
+    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 32, monkeypatch)
     assert rows and [(row["quantity"], row["tensor"], row["undetermined"]) for row in rows if not row["passed"]] == []
