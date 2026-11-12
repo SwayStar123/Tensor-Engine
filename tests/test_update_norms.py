@@ -715,7 +715,7 @@ def test_a_graft_exposes_its_norm_parts_clip_premise_not_its_directions():
     assert Grafted(Identity(), Clipped(Elementwise())).clip_premise is None
     d = derive_for(mlp(), ADAM)
     r = next(r for r in d.params.values() if r.param.is_matrix)
-    grown = replace(r, grad_out=n - r.activation, grad_init=None)
+    grown = replace(r, grad=n, grad_init=None)
     with pytest.raises(DerivationError, match="its step RMS grows like .*, so its clip may bind"):
         Chain(clipped_norm).lr(grown, Mono())
 
