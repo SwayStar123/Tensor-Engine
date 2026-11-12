@@ -105,12 +105,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
-  cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
-  inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
-- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
-  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
-  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
+- **Capped built shares (DeepSeek / Adam, task 131's Llama-MoE).** Built-part streams that jump or outgrow the cap are
+  bounded at pre-fixed points (task 132); what still caps is an upstream parameter's share `through - grad` in
+  `provenance.built_parts` (negating an envelope gradient: 34 > 32 on moe1 / moe4's w1, w3). Its min over the
+  gradient's leading groups is a sound bound but then `_verify_sampled_rules` fails (mu[w2] rendered −5/32, certified
+  −1/8 at granularity 9/8). The Llama-MoE derivation went 43 s -> 168 s with the bounds.
+- **Bounded built shares are noted as `Checked.KEPT`**, whose text says "per-axis product kept": give bounds (the
+  operator-norm one too) their own kind and statement.
 - **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
   consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
   `Traced.apply_multipliers` (owner: separate task).

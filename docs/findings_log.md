@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-12 — A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it
+
+Task 132. A built-part evaluation scales every update by its share (<= 0), which can turn a block's gain on its stream
+from above 1 to one whose sign changes inside the cone: its least fixed point jumps (the whole change where the gain
+exceeds 1, less elsewhere), so no envelope is it and only continuous upper bounds exist. The per-axis product kept
+before under-read it (`tests/test_propagation.py` jumping_stream: per axis −3/8, on the ray depth = width/2 exactly 0,
+read off each ray's own evaluation). The built sweeps now read such a stream at a pre-fixed point (`fixpoint.bounded`:
+the undecided group's threshold; where the solve is refused or outgrows the cap, the derivation's own streams, which
+the scaled-down map keeps below themselves, checked): sound on every ray by Knaster–Tarski and monotonicity in shares,
+noted, maximality unchecked. On task 131's Llama-MoE (moe1, moe4) the router's share now derives; w1 / w3 still cap,
+in the upstream shares `through - grad` (negating an envelope gradient: 34 monomials).
+
 ## 2026-11-12 — The desiderata are never derived: four break-it rounds refuted the absorbed-change reading
 
 Task 110. Recording non-lazy tensors / nondegenerate reads derived rested on `absorption` knowing every change an op
