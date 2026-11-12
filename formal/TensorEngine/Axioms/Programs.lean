@@ -145,7 +145,6 @@ namespace TensorEngine
 #print axioms Programs.limit_unique
 #print axioms Programs.cholRec_classmap
 #print axioms Programs.gvarsT_false
-#print axioms Programs.zG_false
 #print axioms Programs.netsorGen_reduces_to_reuse
 #print axioms Programs.netsorGen_agrees_fwdThenBwd
 #print axioms Programs.nonDegenerateG_example

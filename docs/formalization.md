@@ -984,7 +984,7 @@ opposite-class pivots).
 | TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5), inputs by an unstated encoding (G1) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G1, G5 |
 | TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ, input C-vars (G1); JointPL / StableLipAt ⊂ parameter-controlled (G5); `assm:asRankStab` ⇒ Lean's rank hypotheses not formalised (G4) | — | PARTIAL: G1, G4, G5 |
 | TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
-| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); weaker: PL vs polynomially bounded (G5); readouts by a local encoding, nonzero input means (G1) | 9a#2 typo; 9a#21: `defn:BPlike` read literally excludes its own backprop remark and admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ²E v² ≠ 0 (Σ says 0); `BPLike` reads it semantically | PARTIAL: G1, G5 |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); weaker: PL vs polynomially bounded (G5); readouts by a local encoding, nonzero input means (G1) | 9a#2 typo; 9a#21: `defn:BPlike` read literally excludes its own backprop remark and admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0); `BPLike` is a sufficient G-var-level form of the semantic reading (joint-flip parity of each φ_k on all of ℝ^k) | PARTIAL: G1, G5 |
 | TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions; simplified ⁺ tests any vectors with parameters (G1); rank hypothesis bridge (G4) | typos | PARTIAL: G1, G2, G4, G5, G9 |
 | TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱 by encoding (G1); Z = Yang's at zero pivots (G3) | — | PARTIAL: G1, G3, G5 |
 | TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5); Z identification (G3) | — | PARTIAL: G3, G5, G6 |
@@ -1003,7 +1003,8 @@ opposite-class pivots).
   rank-free routes; continuous parameter-only moments. Rank-free scalars feeding nonlinearities belong to G7 (TP3's
   necessity example uses θ = e^-n).
 - **G2 (L) done** `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
-  transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included. Open: the
+  transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
+  witness beyond FwdThenBwd `netsor_bplike_witness`. Open: the
   NETSOR⊤⁺ and VarDim BP-like forms.
 - **G3 (L)** Lean's Ż = Def 7.3 / Rem F.2's at zero opposite-class pivots (pseudoinverse form); moment-free square case
   from `cdc_zdot_identification`.

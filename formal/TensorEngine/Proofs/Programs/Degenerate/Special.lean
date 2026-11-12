@@ -67,13 +67,6 @@ lemma newG_cfree {k : ℕ} {θ : ParG (k + 1)} (hθ : CFree θ) (S : Fin k → F
       pg θ 0 k s * (pg θ 3 s s * (pg θ 0 s s * e s)) else 0) + pg θ 0 k k * e k := by
   simp [newG, aRow_cfree hθ, gamRow_cfree hθ, (hθ _ _).2]
 
-lemma limStage_classmap {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (hc : ∀ s t, c s = c t ↔ c' s = c' t) :
-    ∀ k, limStage c σ φ k = limStage c' σ φ k
-  | 0 => funext fun a => a.elim0
-  | k + 1 => by
-      funext a t
-      simp only [limStage, limStage_classmap c c' hc k, cholRec_classmap c c' hc]
-
 /-- Without transposes the limit parameters have no h- and c-entries. -/
 lemma cfree_false {K : ℕ} : ∀ k, CFree (thetaStarG mat (fun _ => false) σ φ K k)
   | 0 => fun s t => by simp [pg]
@@ -156,6 +149,29 @@ theorem zG_false_free {K : ℕ} :
   intro k hk ξ
   rw [zG_cfree mat _ σ φ hφ (fun k _ => cfree_false mat σ φ k) k hk ξ,
     limStage_classmap σ φ _ _ (fun _ _ => cls_false_iff mat)]
+
+lemma gramG_false {K u : ℕ} (hu : u ≤ K) :
+    gramG mat (fun _ => false) σ φ u (thetaStarG mat (fun _ => false) σ φ K u) = limGram σ φ (limStage mat σ φ u) := by
+  funext a b
+  unfold gramG limGram
+  simp_rw [zG_false_free mat σ φ hφ u hu]
+
+/-- **Stage 2 is a special case of the general theorem.** Without transposes: stage 2's nondegeneracy implies
+    `NonDegenerateG`, the executed programs coincide, and the general limit is the stage-2 limit (for every test
+    function), so `netsorGen_master` restricted to `tr ≡ false` is `netsor_master_reuse`. -/
+theorem netsorGen_reduces_to_reuse {K : ℕ} (hND : NonDegenerate mat σ φ K) :
+    NonDegenerateG mat (fun _ => false) σ φ K ∧
+    (∀ n, gvarsT mat (fun _ => false) σ φ n K = gvarsR mat σ φ n K) ∧
+    ∀ ψ : (Fin K → ℝ) → ℝ, ∫ ξ, ψ (zG mat (fun _ => false) σ φ K (thetaStarG mat (fun _ => false) σ φ K K) ξ)
+        ∂(stdPi K) = ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K) := by
+  have hφc : ∀ m, Continuous (φ m) := fun m => by
+    obtain ⟨L', p', h'⟩ := hφ m
+    exact h'.continuous
+  refine ⟨fun u j huj hjK hm => ?_, fun n => gvarsT_false mat σ φ n K, fun ψ => ?_⟩
+  · rw [gramG_false mat σ φ hφ (huj.trans hjK).le, cholRec_false,
+      cholRec_congr mat u (fun c d hc hd => (limGram_stage mat σ φ hφc huj.le hc hd).symm) u]
+    exact hND j u huj hjK hm
+  · simp_rw [zG_false_free mat σ φ hφ K le_rfl]
 
 /-- **Master theorem for NETSOR programs with matrix reuse, no nondegeneracy hypothesis.** -/
 theorem netsor_master_reuse_free (k : ℕ) :

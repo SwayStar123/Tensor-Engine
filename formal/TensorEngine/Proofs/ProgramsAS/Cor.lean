@@ -92,9 +92,7 @@ theorem netsor_bplike_master_as : TensorEngine.netsor_bplike_master_as_identity 
   have hz := Programs.zG_bplike mat tr σ φ rd hφ hBP
   refine ⟨fun s t => (Programs.thetaStarG_cfree mat tr σ φ rd hφ hBP K le_rfl s t).2,
     Programs.limit_kernel_free (Programs.cls mat tr) σ φ hφ K, fun ψ L p hψ => ?_⟩
-  have h := netsor_general_master_as mat tr σ φ hφ K ψ L p hψ
-  simp only [hz] at h
-  exact h
+  simpa only [hz] using netsor_general_master_as mat tr σ φ hφ K ψ L p hψ
 
 /-- **One μP SGD step of an MLP, rate n⁻² and almost surely.** -/
 theorem netsor_mlp_sgd_step_rate : TensorEngine.netsor_mlp_sgd_step_rate_identity := by

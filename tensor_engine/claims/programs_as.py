@@ -229,13 +229,15 @@ _BP_LIM = f"∫ ξ, ψ (Programs.mv ({_BP_L}) ξ) ∂(Programs.stdPi K)"
 
 NETSOR_BPLIKE_MASTER_AS = Claim(
     name="netsor_bplike_master_as",
-    used_by=("the gradient-independence assumption behind the engine's backward rules at init, now for every "
-             "BP-like program (TP2's NETSOR⊤ master theorem): `netsor_general_master_as` with its Ż terms shown to "
-             "vanish; previously only the FwdThenBwd class (`netsor_transpose_master_theorem` (2))"),
+    used_by=("the gradient-independence assumption behind the engine's backward rules at init, now for BP-like "
+             "programs (TP2's NETSOR⊤ master theorem) with pseudo-Lipschitz φ (not relu backprop, whose step φ′ is "
+             "not PL; not readouts or embeddings tied to forward weights): `netsor_general_master_as` with its Ż "
+             "terms shown to vanish; previously only the FwdThenBwd class (`netsor_transpose_master_theorem` (2))"),
     statement=("TP2's NETSOR⊤ master theorem (docs/papers/tp2.md `thm:netsorTMasterTheoremFormal`). Program, φ_k "
                "pseudo-Lipschitz and coupling as in `netsor_general_master_as`; `Programs.BPLike` with readout "
-               "matrices rd (`defn:BPlike`: negating the odd G-vars, readouts and transposed uses, negates each "
-               "transposed use's input and fixes each forward use's input; readout matrices only forward). Then "
+               "matrices rd, a sufficient G-var-level form of `defn:BPlike`: as an identity of φ_k on all of ℝ^k, "
+               "negating the odd G-vars (readouts, transposed uses) jointly negates each transposed use's input and "
+               "fixes each forward use's input; readout matrices only forward. Then "
                "(1) every Ż coefficient c* of the limit is 0, by the sign symmetry of the readouts; (2) the limit "
                "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
                "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
@@ -256,6 +258,21 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
       ({_coupling("M")}
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
           (nhds ({_BP_LIM})))
+""",
+)
+
+NETSOR_BPLIKE_WITNESS = Claim(
+    name="netsor_bplike_witness",
+    used_by="non-vacuity of `netsor_bplike_master_as` beyond `netsor_transpose_master_theorem`",
+    statement=("A BP-like program outside FwdThenBwd with pseudo-Lipschitz nonlinear φ: h = W_in 1, h² = W tanh h, "
+               "v = W_r 1 (readout), g³ = Wᵀ(tanh′(h²) v), g⁴ = W(tanh h + (g³)²), a forward use of W after its "
+               "transposed use on an input that reads the transposed output (`Programs.witMat`, `witTr`, `witPhi`, "
+               "`witRd`)."),
+    terms=(),
+    lean_identity="""
+Programs.BPLike Programs.witMat Programs.witTr Programs.witPhi Programs.witRd 5 ∧
+  ¬ Programs.FwdThenBwd Programs.witMat Programs.witTr 5 ∧
+  ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Programs.witPhi k) L p
 """,
 )
 
@@ -676,7 +693,7 @@ BLOCK_MASTER_RATE = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (AS_RATE_IDEALS, AS_COUPLING, NETSOR_GENERAL_MASTER_AS, NETSOR_BPLIKE_MASTER_AS,
-                             NETSOR_MOMENT_MASTER_RATE,
+                             NETSOR_BPLIKE_WITNESS, NETSOR_MOMENT_MASTER_RATE,
                              NETSOR_MOMENT_MASTER_STABLE_AS, NETSOR_RANK_STABILITY_RATE, NETSOR_MLP_SGD_STEP_RATE,
                              NETSOR_MLP_T_STEPS_AS, NETSOR_MLP_SGD_STEP_FREE_AS, NETSOR_MLP_T_STEPS_FREE_AS,
                              NETSOR_MLP_T_STEPS_EXECUTED_AS, NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS,

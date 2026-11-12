@@ -126,7 +126,7 @@ lemma integral_opp_zero {K k : ℕ}
     ((continuous_apply _).mul hF) fun ξ => ?_
   rw [← flipB_eq_flipA, hFodd, flipB_apply]
   have h := pm_opp mat tr φ rd hBP htk hk hopp
-  simp only at h ⊢
+  beta_reduce at h ⊢
   linear_combination (ξ ⟨t, htk⟩ * F ξ) * h
 
 /-- **Every c* of a BP-like program vanishes**: the limit parameters have no h- and c-entries. -/

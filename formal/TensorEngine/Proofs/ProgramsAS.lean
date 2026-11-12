@@ -13,6 +13,7 @@
    `StableDefs` / `StableLip` / `StableCalc` / `Stable` (the Lipschitz-stable class, its calculus and estimates, the
    rank-free master theorem), `StableMlp` / `StableCor` (the MLP programs are in that class; the rank-free a.s.
    corollaries), `WitnessDefs` / `Witness` (the strictness witnesses). -/
+import TensorEngine.Proofs.Programs.Degenerate.BPLikeWitness
 import TensorEngine.Proofs.ProgramsAS.Block
 import TensorEngine.Proofs.ProgramsAS.StableCor
 import TensorEngine.Proofs.ProgramsAS.Witness
@@ -32,6 +33,9 @@ theorem netsor_general_master_as_identity_holds : netsor_general_master_as_ident
 
 theorem netsor_bplike_master_as_identity_holds : netsor_bplike_master_as_identity :=
   ProgramsAS.netsor_bplike_master_as
+
+theorem netsor_bplike_witness_identity_holds : netsor_bplike_witness_identity :=
+  ⟨Programs.bplike_witness, Programs.not_fwdThenBwd_witness, Programs.pl_witPhi⟩
 
 theorem netsor_moment_master_rate_identity_holds : netsor_moment_master_rate_identity :=
   ProgramsAS.netsor_moment_master_rate
