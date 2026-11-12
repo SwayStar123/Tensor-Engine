@@ -587,11 +587,13 @@ class _RoleStructure:
         return skip
 
     def stream_identity(self, stream: Tensor) -> str:
-        """A stream's identity from its connectivity to other streams and to the number of outputs (`outputs`)."""
+        """A stream's identity from its connectivity to other streams and whether any output (`outputs`) reads it
+        (``outputs:1`` or ``0``): how many tensors a model returns or its losses read (heads, auxiliary losses) is its
+        interface, not the stream's structure."""
         if id(stream) not in self.identities:
             ancestors = sorted(self.stream_identity(other) for other in self.starts
                                if other is not stream and depends_on(stream, other))
-            outputs = sum(depends_on(value, stream) for value in self.outputs)
+            outputs = int(any(depends_on(value, stream) for value in self.outputs))
             self.identities[id(stream)] = f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
         return self.identities[id(stream)]
 
