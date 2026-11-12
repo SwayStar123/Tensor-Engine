@@ -247,8 +247,21 @@ def _engine_key(cfg):
     )
 
 
-def _engine(cfg):
+def derived(cfg):
+    """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
+    included (`_engine` refuses them)."""
     return _cached_engine(_engine_key(cfg), cfg.gauge)
+
+
+def _engine(cfg):
+    traced, derivation, rules = derived(cfg)
+    if derivation.unresolved:
+        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
+    for name, rule in rules.items():
+        for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
+            if isinstance(getattr(rule, coefficient), Undetermined):
+                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
+    return traced, derivation, rules
 
 
 TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
@@ -377,21 +390,8 @@ def _cached_engine(key, gauge):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
-    if derivation.unresolved:
-        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced, derivation))
-    for name, rule in rules.items():
-        for coefficient in (
-            "lr",
-            "eps",
-            "weight_decay",
-            "one_minus_beta1",
-            "one_minus_beta2",
-        ):
-            if isinstance(getattr(rule, coefficient), Undetermined):
-                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
-    return traced, derivation, rules
+    return traced, derivation, parameterize(derivation, ADAM, gauge_object, training=engine_training(traced, derivation))
 
 
 def engine_training(traced, derivation):
