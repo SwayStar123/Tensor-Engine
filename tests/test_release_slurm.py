@@ -1,6 +1,7 @@
 """CPU checks for release Slurm launch logic and environment probe wiring."""
 
-from __future__ import annotations
+from __future__ import types
+import annotations
 
 import json
 import os
@@ -75,7 +76,7 @@ def test_run_requeue_target_handles_array_and_plain_jobs():
 
 def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     seen = []
-    traced = object()
+    traced = types.SimpleNamespace(graph=object())
 
     class Derivation:
         issues = ()
@@ -100,7 +101,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert seen[1].dims == check_env.DEEPSEEK_DIMS
     assert llama["issues"] == [] and llama["seconds"] >= 0
     assert deepseek["issues"] == [] and deepseek["seconds"] >= 0
-    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced))] * 2    # as the train test lints
+    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced.graph))] * 2    # as the train test lints
     assert (llama["lint_findings"], deepseek["lint_findings"]) == (0, 1)
     assert deepseek["lint_messages"] == ["dead parameter x"]
     assert llama["cumulative_peak_rss_gib"] > 0
