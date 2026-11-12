@@ -522,8 +522,10 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
       | _ => ("other", info.type)
     if kind == "other" then continue
     let opsModule := (`TensorEngine.Ops).isPrefixOf mod
-    if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n &&
-        !env.isProjectionFn n && !(← isInstance n) && (← findDeclarationRanges? n).isSome then
+    -- not an op: a structure's projections, its generated `casesOn` / `recOn` / `noConfusion`, an instance
+    if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n && !env.isProjectionFn n &&
+        !isAuxRecursor env n && !isNoConfusion env n && !(← isInstance n) &&
+        (← findDeclarationRanges? n).isSome then
       ops := ops.push n.toString
     let candidate := kind == "theorem" &&
       info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
