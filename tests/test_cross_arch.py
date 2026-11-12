@@ -1,15 +1,18 @@
 """`roles.shares`, `roles.factor_chains` and `cross_arch.architecture_part`: shares and chains on graphs whose answer is
 known by construction, role matching between small models, and the exported kappa / exposure against the engine's own
 first-step constants and rules."""
+from fractions import Fraction
+
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import FACTORISED_RATE_SPLIT
+from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
-from tensor_engine.model_zoo.models import gated_residual, gpt, lookup_mlp, prenorm_mlp_stack, topk_moe, two_heads
+from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
+                                            prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
 from tensor_engine.roles import factor_chains, parameter_roles, shares
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import FirstStepRefused, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -111,9 +114,36 @@ def test_every_write_into_one_stream_is_one_mode():
     assert shares(two_heads())["W_main"] == ("W_side",)
 
 
+def test_a_gate_on_the_loss_path_is_a_gate_and_its_bias_a_share():
+    """A loss input is an output: W h * sigmoid(G h) + b read by the loss directly, returned or not."""
+    for returned in (False, True):
+        g = Graph()
+        x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(x, n, "W_in"), "relu")
+        y = g.bias(g.mul(g.linear(h, out, "W"), g.act(g.linear(h, out, "G"), "sigmoid"), "gated"), "b")
+        g.loss(y)
+        if returned:
+            g.return_inputs.append(y)
+        found = shares(g)
+        assert (found["W"], found["G"], found["b"]) == (("b",), ("b",), ("G", "W"))
+        assert parameter_roles(g)["W"].gates == ("G",)
+
+
+def test_a_parameter_multiplying_a_stream_write_excludes_what_it_multiplies():
+    """A lerp's weight multiplies the write it interpolates towards, a gain the bias and projection it scales; the
+    mHC write gate multiplies the branch, which still shares the streams with the embedding."""
+    assert shares(prenorm_attention_block())["W_o"] == ("b_o",)
+    found = shares(multi_stream(1))
+    assert found["W_down0"] == ("embed",)
+    assert found["embed"] == ("S_post0", "W_down0", "W_post0")
+    assert found["W_post0"] == ("S_post0", "embed")
+
+
 def test_factor_chains_are_maps_composed_through_transparent_ops():
     assert factor_chains(_gpt(2, latent=True)) == [("W_qa0", "W_qb0"), ("W_qa1", "W_qb1")]
     assert factor_chains(_gpt(2)) == []
+    assert factor_chains(tied_roundtrip()) == []       # a tied matrix between two maps is no factor
+    assert factor_chains(multi_stream(1)) == []        # the embedding also feeds the streams' copies
 
 
 # ----- role matching ------------------------------------------------------------------------------------------------
@@ -152,31 +182,86 @@ def test_a_factorised_query_matches_the_plain_one_with_a_flat_split(factorised):
     assert FACTORISED_RATE_SPLIT in part.stated
 
 
-def test_a_gated_branch_matches_its_groups_at_their_destination_and_reports_the_gate():
+def test_a_gated_branch_matches_its_groups_by_embedded_path_and_reports_the_gate():
     part = _part(_dense_twin(stream=True), gated_residual(), {"vocab": 64, "d": 32, "d_ff": 64, "one": 1}, batch=4,
                  seq_len=1, depth={"stream": 2})
     roles = parameter_roles(gated_residual())
     for name in ("W_up", "W_down"):
         group = part.groups[name]
-        assert ([m.name for m in group.matches], group.agreement) == ([name], "shared destination")
+        assert ([m.name for m in group.matches], group.agreement) == ([name], "embedded path")
         assert group.gates == roles[name].gates and "W_gate" in group.gates
     assert part.groups["W_gate"].unmatched == "no candidate"
     assert part.groups["embed"].agreement == "exact key"
 
 
 def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
-    """The exposure ratio e_h / e_g is the rules' own (exact: a rational times a monomial); the member count is a
-    difference, not a criterion."""
+    """The exposure ratio e_h / e_g is the routing's k / N (exact: a rational times a monomial, from the graph's
+    routed dims); the member count is a difference, not a criterion."""
     base = {"vocab": 64, "d_model": 32, "ff": 64, "experts": 1, "topk": 1}
-    source, target = _model(_dense_twin(stream=False), base), _model(topk_moe(growing_experts=True), base)
+    routed_graph = topk_moe(growing_experts=True)
+    source, target = _model(_dense_twin(stream=False), base), _model(routed_graph, base)
+    experts, top = routed_graph.dims["experts"], routed_graph.dims["topk"]
+    routing = Exposure(top.size - experts.size, Fraction(top.base_size, experts.base_size))
     part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
     for routed, dense in (("expert_up", "W_up"), ("expert_down", "W_down")):
         group, (match,) = part.groups[routed], part.groups[routed].matches
-        assert match.name == dense and group.exposure == target.rules[routed].exposure != Exposure()
-        h, g = target.rules[routed].exposure, source.rules[dense].exposure
-        assert match.exposure == Exposure(h.scale - g.scale, h.constant / g.constant)
+        assert match.name == dense and match.exposure == group.exposure == routing != Exposure()
         assert any(d.startswith("group: const (source)") for d in group.differences)
     assert part.groups["gate"].unmatched == "no candidate"
+
+
+def _attention(order: str = "qkv", qk_act: str | None = None, latent_kv: bool = False) -> Graph:
+    """One pre-norm attention block: projections defined in ``order``, ``qk_act`` on the queries and keys,
+    ``latent_kv``: keys and values read one fixed-rank latent (W_kb, W_vb after W_kva and a norm)."""
+    g = Graph()
+    vocab, d, rank = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rank")
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln_attn")
+    if latent_kv:
+        c = g.norm(g.linear(a, rank, "W_kva"), "kv_norm", gain=False)
+        proj = {"q": g.linear(a, (heads, head_dim), "W_q"), "k": g.linear(c, (heads, head_dim), "W_kb"),
+                "v": g.linear(c, (heads, head_dim), "W_vb")}
+    else:
+        proj = {c: g.linear(a, (heads, head_dim), f"W_{c}") for c in order}
+    q, k = (g.act(proj[c], qk_act, name=f"{c}a") if qk_act else proj[c] for c in "qk")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), proj["v"], "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+ATTENTION_BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "rank": 8}
+
+
+def test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order():
+    """Queries and keys behind a tanh, the keys defined first: each still matches its own role."""
+    part = _part(_attention(), _attention(order="kqv", qk_act="tanh"), ATTENTION_BASE)
+    for name in ("W_q", "W_k"):
+        assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "embedded path")
+
+
+def test_competing_factorisations_sharing_a_factor_are_ambiguous():
+    """K and V read one latent: two chains share W_kva, so neither split is chosen."""
+    latent = _attention(latent_kv=True)
+    assert factor_chains(latent) == [("W_kva", "W_kb"), ("W_kva", "W_vb")]
+    part = _part(_attention(), latent, ATTENTION_BASE)
+    for name in ("W_kva", "W_kb", "W_vb"):
+        why = part.groups[name].unmatched
+        assert why.startswith("competing factorisations") and "['W_k']" in why and "['W_v']" in why, name
+    assert {name for name, why in part.unmatched_sources.items() if why.startswith("competing")} == {"W_k", "W_v"}
+
+
+def test_an_activation_before_the_loss_is_a_difference():
+    def readout(act):
+        g = Graph()
+        y = g.linear(g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "relu"),
+                     g.dim("out"), "W")
+        g.loss(g.act(y, act) if act else y)
+        return g
+    part = _part(readout(None), readout("tanh"), {"in": 8, "hidden": 32, "out": 8}, batch=4, seq_len=1)
+    assert part.groups["W"].agreement == "embedded path"
+    assert part.groups["W"].differences == ("source only: output:", "target only: output:act[0]=tanh")
 
 
 # ----- kappa --------------------------------------------------------------------------------------------------------
@@ -195,6 +280,7 @@ def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():
         assert group.matches[0].kappa == pytest.approx(group.kappa, rel=1e-12)     # the same model on both sides
     unstepped = set(target.graph.params) - set(stepped)
     assert unstepped == {"b_k0"}
+    assert KAPPA_AT_INIT in part.stated
     assert part.groups["b_k0"].unmatched == "not stepped (unstepped)"
     assert isinstance(part.groups["b_k0"].kappa, Undetermined)
 
@@ -202,7 +288,7 @@ def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():
 def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everything_else():
     base = {"vocab": 32, "hidden": 32, "out": 8}
     source, target = _model(lookup_mlp(), base), _model(lookup_mlp(tied=True), base)
-    with pytest.raises(NotImplementedError) as refused:
+    with pytest.raises(FirstStepRefused) as refused:
         step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=4)
     part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
     expected = Undetermined(f"first-step constants refused: {refused.value}")

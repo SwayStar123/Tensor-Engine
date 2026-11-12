@@ -1,40 +1,34 @@
-"""The architecture part of Theorem S (`docs/research/cross_arch_conversion.md`) between two traced models: per target
-group its role-matched source groups, kappa on each side, the exposure ratio e_h / e_g, its additive shares and gates.
+"""Theorem S's architecture part (`docs/research/cross_arch_conversion.md`) between two models: per target group its
+role-matched source groups, kappa on each side, the exposure ratio, its additive shares and gates. Theory only: alpha,
+rho_h and the conversion stay experiment side.
 
-Theory only: no data statistic, measurement or conversion (alpha, rho_h and c_B stay experiment side).
-
-Role matching. The criterion (`docs/research/cross_arch_constants.md` section 1) is necessary: equal stream position,
-stream side, fans and vector flag (`ParamRole.geometry`), equal transform and manifold, and equal forward exponents
-(`FORWARD_COEFFICIENTS`) on the scaling axes both models declare; an axis one model alone scales is a reported
-difference, so heads and experts are told apart only where both models name them. The step coefficients' exponents
-(`STEP_COEFFICIENTS`) are differences, not criteria: they carry the gradient's scale, which the Jacobian and exposure
-changes Theorem S converts move (a routed expert's eps, SGD's lr). Among the candidates meeting it, the
-paths into the stream writes and outputs (`ParamRole.paths`) pick the match at the finest agreement where the candidates
-are interchangeable: the exact key, else a shared path, else a shared destination (stream write and the structure
-feeding it, or output: a gate or mask inserted on the path changes only the labels). A set of interchangeable
-candidates (equal counts, each pairing at that agreement) pairs in graph order; anything else is ambiguous and stays
-unmatched with its candidates. The memberwise group count (`group`, routed experts) is a difference, not a criterion.
-Factorised maps (`roles.factor_chains`) match a single group of the other model when their composite (first factor's
-fans in, last's out) meets the criterion with every factor's transform, for groups the single matching left over or
-gave to a member of the chain: the rate splits flat over the factors (`FACTORISED_RATE_SPLIT`).
+Role matching. Criterion: equal `ParamRole.geometry` fields (`MATCHED_FIELDS`), transform, manifold and forward
+exponents on the axes both models scale. Step exponents (lr, eps, decay) carry the gradient's scale, which Theorem S's
+Jacobian and exposure changes move, so they are differences; so is the member count (routed experts) and any axis one
+model alone scales (heads and experts are told apart by axis name only). Among candidates, the closest path agreement
+decides (`AGREEMENTS`): a component with one candidate each matches; units identical in geometry and paths pair in
+graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`) then match a group of the other model the
+single matching left over (or gave to a chain member) through their composite, under `FACTORISED_RATE_SPLIT`; its
+exponents are not compared. Competing factorisations sharing a factor are ambiguous.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .assumptions import FACTORISED_RATE_SPLIT, DataLaw, Stated
+from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .exponents import Envelope, Mono, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
-from .roles import destination, factor_chains, parameter_roles, shares
+from .roles import factor_chains, parameter_roles, shares, split_path
 from .sde import Exposure, Undetermined
-from .step_constants import step_constants
+from .primitives.base import UnsupportedFirstStepError
+from .step_constants import FirstStepRefused, step_constants
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
 FORWARD_COEFFICIENTS = ("init_std", "multiplier")
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")
-AGREEMENTS = {3: "exact key", 2: "shared path", 1: "shared destination"}
+AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 
 
 @dataclass(frozen=True)
@@ -47,12 +41,8 @@ class SourceMatch:
 
 @dataclass(frozen=True)
 class GroupPart:
-    """A target group's architecture part. ``kappa``: its loss-aligned output step per unit base lr at init
-    (`StepConstants.function_space` ``aligned``, exact to first order; the whole step's ``rms`` is a lower bound),
-    Theorem S's kappa with Adam's sqrt(B_g) inside. Under the matching, to first order kappa c = ``share`` x the sum of
-    the matched sources' kappa_g c_g; ``factors``: the target chain it is one factor of. ``agreement``: how its paths
-    match (`AGREEMENTS`); ``unmatched``: why it has no match; ``shares``, ``gates``: `roles.shares`,
-    `ParamRole.gates`."""
+    """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`. To first order kappa c = ``share`` x the sum
+    of the matches' kappa_g c_g; ``factors``: the target chain it is a factor of; ``agreement``: `AGREEMENTS`."""
     name: str
     kappa: float | Undetermined
     exposure: Exposure
@@ -141,38 +131,49 @@ def _compatible(a: _Unit, b: _Unit) -> bool:
             and (a.forward is None or b.forward is None or a.forward == b.forward))
 
 
+def _embedded(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
+    """Whether the labels ``a`` are ``b``'s with some left out (a subsequence)."""
+    rest = iter(b)
+    return all(label in rest for label in a)
+
+
 def _agreement(a: _Unit, b: _Unit) -> int:
-    """3 equal paths, 2 a shared path, 1 a shared destination (`roles.destination`), else 0."""
+    """3 equal paths, 2 a shared path, 1 an embedded path (one destination, one's labels the other's with some
+    inserted, `roles.split_path`), else 0."""
     if a.paths == b.paths:
         return 3
     if set(a.paths) & set(b.paths):
         return 2
-    return 1 if {destination(p) for p in a.paths} & {destination(p) for p in b.paths} else 0
+    ours, theirs = [split_path(p) for p in a.paths], [split_path(p) for p in b.paths]
+    return int(any(x == y and (_embedded(u, v) or _embedded(v, u)) for x, u in ours for y, v in theirs))
 
 
-def _components(edges: set[tuple[str, str]]) -> list[tuple[set[str], set[str]]]:
-    """The connected components of a bipartite candidate graph, as (sources, targets)."""
-    parent: dict[tuple[int, str], tuple[int, str]] = {}
+def _components(edges: set) -> list[tuple[set, set]]:
+    """The connected components of a bipartite candidate graph, as (lefts, rights)."""
+    parent: dict = {}
 
     def root(node):
         while parent.setdefault(node, node) != node:
             node = parent[node]
         return node
-    for s, t in edges:
-        parent[root((0, s))] = root((1, t))
-    found: dict[tuple[int, str], tuple[set[str], set[str]]] = {}
+    for left, right in edges:
+        parent[root((0, left))] = root((1, right))
+    found: dict = {}
     for node in list(parent):
         found.setdefault(root(node), (set(), set()))[node[0]].add(node[1])
     return list(found.values())
 
 
-def _paired(edges: set, left: list, right: list) -> tuple[list, list]:
-    """A level's candidate pairs split by component: the interchangeable ones (equal counts, every pair a candidate)
-    paired in graph order (``left``, ``right``), the others returned as ambiguous (lefts, rights)."""
+def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:
+    """A level's candidate pairs split by component: one candidate each, or interchangeable units (equal counts, every
+    pair a candidate, one geometry and paths) paired in graph order (``left``, ``right``: units in that order); the
+    others returned as ambiguous (lefts, rights)."""
     pairs, ambiguous = [], []
     for lefts, rights in _components(edges):
-        if len(lefts) == len(rights) and all((a, b) in edges for a in lefts for b in rights):
-            pairs += zip(sorted(lefts, key=left.index), sorted(rights, key=right.index))
+        units = [left[a] for a in lefts] + [right[b] for b in rights]
+        complete = len(lefts) == len(rights) and all((a, b) in edges for a in lefts for b in rights)
+        if len(units) == 2 or (complete and len({(u.geometry, u.paths) for u in units}) == 1):
+            pairs += zip(sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index))
         else:
             ambiguous.append((lefts, rights))
     return pairs, ambiguous
@@ -199,31 +200,51 @@ class _Matcher:
             taken = {name for names in self.matched.values() for name in names}
             edges = {(s, t) for (s, t), found in levels.items() if found == level and s not in taken
                      and t not in self.matched and f"s:{s}" not in self.ambiguous and f"t:{t}" not in self.ambiguous}
-            pairs, ambiguous = _paired(edges, self.source.stepped, self.target.stepped)
+            pairs, ambiguous = _paired(edges, src, tgt)
             for s, t in pairs:
                 self.matched[t] = (s,)
                 self.agreement[t] = level
             for sources, targets in ambiguous:
-                for t in targets:
-                    self.ambiguous[f"t:{t}"] = f"several candidates sharing its {AGREEMENTS[level]}: {sorted(sources)}"
-                for s in sources:
-                    self.ambiguous[f"s:{s}"] = f"several candidates sharing its {AGREEMENTS[level]}: {sorted(targets)}"
+                self._ambiguous("t", targets, f"several candidates sharing its {AGREEMENTS[level]}: {sorted(sources)}")
+                self._ambiguous("s", sources, f"several candidates sharing its {AGREEMENTS[level]}: {sorted(targets)}")
 
     def _chains(self, chains: list[_Unit], singles: dict[str, _Unit], factorised_target: bool) -> None:
         """Match the chains of one model to single groups of the other, as `_singles` does, where the group's partners
-        (if any) are the chain's members and the members' partners at most that group; ambiguity leaves both as they
-        were."""
+        (if any) are the chain's members and the members' partners at most that group. Chains sharing a member
+        (competing factorisations) and ambiguous components leave their groups as they were, the unmatched ones
+        with why."""
         member_side, single_side = ("t", "s") if factorised_target else ("s", "t")
-        order = [chain.names for chain in chains]
+        units = {chain.names: chain for chain in chains}
+        order = list(units)
         for level in (3, 2, 1):
             edges = {(name, chain.names) for chain in chains if not self.bound & set(chain.names)
                      for name, unit in singles.items()
                      if _compatible(unit, chain) and _agreement(unit, chain) == level
                      and self._partners(name, single_side) <= set(chain.names)
                      and all(self._partners(member, member_side) <= {name} for member in chain.names)}
-            for single, chain in _paired(edges, list(singles), order)[0]:
-                if not self.bound & set(chain):
-                    self._bind(single, chain, level, factorised_target)
+            candidates: dict[tuple[str, ...], list[str]] = {}
+            for name, chain in sorted(edges, key=lambda edge: (order.index(edge[1]), edge[0])):
+                candidates.setdefault(chain, []).append(name)
+            competing = [chain for chain in candidates
+                         if any(set(chain) & set(other) for other in candidates if other != chain)]
+            for chain in competing:
+                rivals = "; ".join(f"{other} <-> {candidates[other]}" for other in competing if set(chain) & set(other))
+                why = f"competing factorisations at its {AGREEMENTS[level]}: {rivals}"
+                self._ambiguous(member_side, chain, why)
+                self._ambiguous(single_side, candidates[chain], why)
+            pairs, ambiguous = _paired({edge for edge in edges if edge[1] not in competing}, singles, units)
+            for single, chain in pairs:
+                self._bind(single, chain, level, factorised_target)
+            for names, chain_set in ambiguous:
+                why = f"several candidates sharing its {AGREEMENTS[level]}: {sorted(names)} <-> {sorted(chain_set)}"
+                self._ambiguous(single_side, names, why)
+                self._ambiguous(member_side, [member for chain in chain_set for member in chain], why)
+
+    def _ambiguous(self, side: str, names, why: str) -> None:
+        """Record why the unmatched ones of ``names`` (of the ``side`` model) stay unmatched."""
+        for name in names:
+            if not self._partners(name, side):
+                self.ambiguous.setdefault(f"{side}:{name}", why)
 
     def _bind(self, single: str, chain: tuple[str, ...], level: int, factorised_target: bool) -> None:
         """Match ``chain`` to ``single``, replacing their earlier matches."""
@@ -271,7 +292,7 @@ def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, fl
     """Each group's kappa (`GroupPart`), or why it is undetermined, and what the step constants state."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
-    except NotImplementedError as error:
+    except (UnsupportedFirstStepError, FirstStepRefused) as error:
         refused = Undetermined(f"first-step constants refused: {error}")
         return {name: refused for name in model.graph.params}, ()
     stepped = {name for name, _ in constants.params}
@@ -330,4 +351,5 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     axes = [f"scaled by the source only: {sorted(source_axes - target_axes)}"] if source_axes - target_axes else []
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []
     policy = (FACTORISED_RATE_SPLIT,) if any(g.factors or len(g.matches) > 1 for g in groups.values()) else ()
-    return ArchitecturePart(groups, unmatched_sources, tuple(axes), tuple(dict.fromkeys(stated_a + stated_b + policy)))
+    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *stated_a, *stated_b, *policy)))
+    return ArchitecturePart(groups, unmatched_sources, tuple(axes), stated)

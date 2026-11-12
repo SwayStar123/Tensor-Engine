@@ -542,6 +542,15 @@ FACTORISED_RATE_SPLIT = Stated(
     "the factors is a flat direction to first order only.",
 )
 
+KAPPA_AT_INIT = Stated(
+    "kappa at init",
+    "A group's kappa is its first step's output change at init along -dL/df per unit base lr "
+    "(`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with "
+    "Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for "
+    "kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only "
+    "while each group's step keeps its init alignment.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
