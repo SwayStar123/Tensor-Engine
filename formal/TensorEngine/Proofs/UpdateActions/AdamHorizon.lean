@@ -118,7 +118,7 @@ theorem abs_adamDir_horizon_le {c1 c2 h ε : ℝ} (hc1 : 0 < c1) (hc2 : 0 < c2) 
 /-- **The horizon is needed:** on the clocks c₁ = 1, c₂ = 2 (β₂ ≤ β₁² at every h) the step exceeds every M ≥ 2 e²,
     and only at counts past the horizon. -/
 theorem adamDir_past_horizon {h : ℝ} (hh : 0 < h) (hh1 : h ≤ 1 / 4) {M : ℝ} (hM : 2 * Real.exp 2 ≤ M) :
-    ∃ t g, 1 < (t : ℝ) * h ∧ M < |adamDir (1 - 1 * h) (1 - 2 * h) 0 g t| := by
+    ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |adamDir (1 - 1 * h) (1 - 2 * h) 0 g t| := by
   obtain ⟨t, g, ht, hgt⟩ := adamDir_unbounded (a := 1 - 1 * h) (b := 1 - 2 * h) (by linarith) (by linarith)
     (by linarith) (by linarith) (by nlinarith [sq_nonneg h]) M
   refine ⟨t, g, ?_, hgt⟩

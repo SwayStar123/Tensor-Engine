@@ -171,9 +171,11 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
-                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the run's "
-                              "steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past them "
-                              "unbounded in the worst case at b1^2 >= b2",
+                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
+                              "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
+                              "them unbounded in the worst case at b1^2 >= b2",
+    "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
+                                     "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
                                     "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
                                     "not underflow)",

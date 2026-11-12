@@ -11,11 +11,12 @@ import pytest
 import torch
 
 from tensor_engine import Mono
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, Decision, Rung
+from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
+                                       Decision, Rung)
 from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import Exposure, TrainingScale, schedule
 
 
 
@@ -197,12 +198,13 @@ def test_the_local_criterion_bounds_a_switching_schedule():
     assert _cs_squared(1 - h0, 1 - 1.5 * h0, 20_000) == pytest.approx(clock_k(1.5, h0), rel=1e-6)
 
 
-@pytest.mark.parametrize("c1, c2, steps", [(1.0, 2.0, 4), (1.0, 2.0, 400), (0.5, 0.5, 1), (3.0, 0.2, 50),
-                                           (0.3, 5.0, 200), (10.0, 10.0, 2000)])
+@pytest.mark.parametrize("c1, c2, steps", [(1.0, 2.0, 4), (1.0, 2.0, 400), (0.25, 0.5, 1), (3.0, 0.2, 50),
+                                           (0.3, 5.0, 200), (1.0, 12.0, 2000)])
 def test_the_step_on_the_run_clock_stays_below_the_horizon_bound(c1, c2, steps):
     """`adam_horizon_bound` (a), (b): at betas 1 - c_i / steps >= 1/2 the executed step through the run's steps is
-    at most (1 + c1) e^(c2), whatever the betas' relation: on the extremal history of a count (which attains S_t at
-    eps = 0) and on random, spike and growing histories at eps > 0; the weights obey P59 (11)."""
+    at most (1 + c1) e^(c2), whatever the betas' relation (b2 <= b1^2 in five cases): on the extremal history of a
+    count (which attains S_t at eps = 0) and on random, spike and growing histories at eps > 0; the weights obey
+    P59 (11). The step bound is loose (an exponential constant); the weight bounds are the tight part."""
     a, b = 1 - c1 / steps, 1 - c2 / steps
     assert min(a, b) >= 0.5
     bound = (1 + c1) * math.exp(c2)
@@ -220,10 +222,10 @@ def test_the_step_on_the_run_clock_stays_below_the_horizon_bound(c1, c2, steps):
 
 
 def test_the_horizon_bound_fails_outside_each_hypothesis():
-    """`adam_horizon_bound` (c) and the edges of its hypotheses, on the executed step at the extremal history: past
-    the run's steps (c1 = 1, c2 = 2, h = 1/4: count 50 exceeds 2 e^2, count 4 does not); a beta below 1/2
-    (c2 h = 0.9975); a clock faster than the run's (1 - beta = c steps^-1/2) and a fixed b1, where the step at the
-    run's last count grows with the steps (no size-uniform constant)."""
+    """`adam_horizon_bound` (c) and a violation of each hypothesis, on the executed step at the extremal history:
+    past the run's steps (c1 = 1, c2 = 2, h = 1/4: count 50 exceeds 2 e^2, count 4 does not); a beta far below 1/2
+    (c2 h = 0.9975; the 1/2 itself is not sharp); a clock faster than the run's (1 - beta = c steps^-1/2) and a
+    fixed b1, where the step at the run's last count grows with the steps (no size-uniform constant)."""
     def last(a, b, t):
         return _steps(Elementwise(), _extremal(a, b, t), (a, b))[-1]
 
@@ -250,7 +252,13 @@ def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
 
     step, fast = Mono.of(batch=1, tokens=-1), Mono.of(batch="1/2", tokens="-1/2")
     assert clock() == clock(betas=(0.9, 0.8)) == clock(betas=(0.75, 0.5)) == clock(clocked(step, step)) == "horizon"
-    assert REPRESENTABLE_SECOND_MOMENT in schedule(Elementwise(), scale, betas=(0.9, 0.85), eps=1e-8).assumes
+    found = schedule(Elementwise(), scale, betas=(0.9, 0.85), eps=1e-8)
+    assert REPRESENTABLE_SECOND_MOMENT in found.assumes and RUN_WITHIN_STEPS in found.assumes
+    assert RUN_WITHIN_STEPS not in schedule(Elementwise(), scale, betas=(0.9, 0.95), eps=1e-8).assumes
+    routed = TrainingScale(Mono.of(tokens="-1/2"), mean_noise_ratio=1,
+                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)))
+    expert = Exposure(Mono.of(experts=-1), Fraction(1, 4))       # the step clock B/D does not read the exposure
+    assert _clock(schedule(Elementwise(), routed, betas=(0.9, 0.85), eps=1e-8, exposure=expert)) == "horizon"
     assert clock(betas=(0.9, 0.95)) == "decided"                     # (e) keeps its sharper kappa^-1/2
     assert clock(betas=(0.9, 0.4)) == clock(betas=(0.4, 0.3)) == "stated"        # a base beta below 1/2
     assert clock(betas=(1.0, 0.9)) == "stated"                       # b1 = 1: c1 = 0

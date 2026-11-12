@@ -237,7 +237,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
-  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` discharge is reachable only via
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
+    reachable only via
     `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
     (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
