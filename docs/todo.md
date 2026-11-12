@@ -26,13 +26,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
-    2026-11-10 (pilot size)
+    2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
+    undetermined (user decision, change log 2026-11-11) until task 125's direct decay test replaces the rule.
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
     get a registered 55920-seed pilot (planned count 6758, ≈ 2.1 GPU-h with the gate; set by Engine keymask_1's decayed
     mean ≈ 0.02 per seed inside K: resolving it with probability 0.95 is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
+  - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
+    reaches of llama's stream change, vs (−0.0017, 0) at one), so a decay there is undetectable and the row
+    fails, undetermined (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run
+    certified no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
+    multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
+    screen reads a certified outer wedge (change log 2026-11-11); it costs power only (four tied reaches of integer
+    exponents: a row at exact T± 108, threshold 5.1, undetermined).
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
@@ -45,6 +53,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
+  - Gate levels in Lean (task 107, on task 104's gates): proved given the Gaussian laws (`assumptions.GAUSSIAN_GATE_SEEDS`
+    / `GAUSSIAN_DRIFT_SEEDS`, hypotheses). Open: `polar_support`'s, `exact_hotelling`'s,
+    `experiments.quantiles`' and the t cuts' interval bounds are Python only; `law_fit` floats the drops' gaps.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel

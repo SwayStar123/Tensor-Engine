@@ -3,10 +3,16 @@ import copy
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
+from functools import cache
 from heapq import heappop, heappush
+from itertools import product
 import json
 import math
 from pathlib import Path
+import re
+import threading
+import time
+import tracemalloc
 
 from mpmath import iv, libmp, mp
 import numpy as np
@@ -348,7 +354,8 @@ VANISHING_WIDTHS = LLAMA_WIDTHS[:-1]    # Llama's widths short of 4096, whose CP
 
 def _vanishing_run(tmp_path, power, seeds):
     """The engine arm at VANISHING_WIDTHS with its lr shrinking like width^-power (Adam's update with it), at seeds
-    1..``seeds`` (an int) or on the range ``seeds`` (run as a pilot, judged as any run): (its seeds, its rows)."""
+    1..``seeds`` (an int), on the range ``seeds`` (run as a pilot, judged as any run) or at the count in the JSON file
+    ``seeds``: (its seeds, its rows)."""
     build = arms.build
 
     def vanishing(cfg, **options):
@@ -357,9 +364,10 @@ def _vanishing_run(tmp_path, power, seeds):
             group["lr"] *= (cfg.mup_base_width / cfg.width) ** power
         return model, groups, info
 
-    on_range = isinstance(seeds, range)
-    _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, None if on_range else seeds, on_range,
-                           ARMS=("engine",), build=vanishing, skip_conformance=True,  # rows only: slopes and fits
+    on_range, counted = isinstance(seeds, range), isinstance(seeds, Path)
+    _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, None if on_range or counted else seeds,
+                           on_range, seeds if counted else None, ARMS=("engine",), build=vanishing,
+                           skip_conformance=True,  # rows only: slopes and fits
                            **({"rows_pilot_seeds": lambda arch, widths: seeds} if on_range else {}))
     changes = _changes(result["criteria"])
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
@@ -432,13 +440,35 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_at_its_derived
 
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
-    """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit D² exceeds its Hotelling
-    quantile beyond its null set (`coord.lack_of_fit`); every change row shows the decay, its seeds' mean outside the
-    null set (D² > 0), passing or not."""
-    _, rows = _vanishing_run(tmp_path, 0.3, 30)
-    fits = [fit for row in _changes(rows) for fit in row["low_side"]]
-    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for fit in fits)
-    assert all(fit["D2"] > 0 for fit in fits)
+    """lr ~ width^-0.3 at 30 seeds, judged on the records of a correct engine's pilot (lr exponent 0, from
+    `coord.pilot_seeds`, grown to the size its unresolved regions name; `seeds.bounded_effects`, as the gate's count
+    file): the arm fails, through a change row whose
+    lack-of-fit D² exceeds its Hotelling quantile beyond its null set (`coord.lack_of_fit`). No change row passes
+    without showing the decay: every fit of a passing row has D² > 0, and every row whose decay the pilot finds
+    undetectable (``decay_unpowered``) is undetermined and fails (change log 2026-11-11), never exempt."""
+    first, size = coord.pilot_seeds(len(VANISHING_WIDTHS)).start, len(coord.pilot_seeds(len(VANISHING_WIDTHS)))
+    while True:
+        pilot = _changes(_vanishing_run(tmp_path / f"pilot{size}", 0.0, range(first, first + size))[1])
+        effects, _, reasons = seeds.bounded_effects(pilot)
+        if not reasons:
+            break
+        needed = [k for _, k in reasons]
+        assert None not in needed and max(needed) > size, reasons
+        size = max(needed)
+    count = tmp_path / "count.json"
+    count.write_text(json.dumps({"arch": "llama", "widths": list(VANISHING_WIDTHS), "steps": 2, "seeds": 30,
+                                 "device": "cpu", "effects": [
+                                     {key: e[key] for key in ("arm", "quantity", "tensor", "law", "recorded",
+                                                              "decay_unpowered", "decay_unpowered_reason")}
+                                     for e in effects]}))
+    undetectable = {(e["quantity"], e["tensor"]) for e in effects if e["decay_unpowered"]}
+    _, rows = _vanishing_run(tmp_path / "gate", 0.3, count)
+    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for row in _changes(rows)
+               for fit in row["low_side"])
+    for row in _changes(rows):
+        if (row["quantity"], row["tensor"]) in undetectable:
+            assert row["passed"] is False and "decay is undetectable" in row["undetermined"], row
+        assert not row["passed"] or all(fit["D2"] > 0 for fit in row["low_side"]), row
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -797,6 +827,35 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert count is not None and effect["decay_unpowered"] is found["unpowered"]
 
 
+def test_a_mix_of_five_reaches_sets_no_decay_power():
+    """The power consequence of `crossover.PATH_MIX`'s products at a real row's shape (llama's residual stream change:
+    four tied reaches crossing at 12.57, one at 4.57, coefficient 1, power 2, gap 1/2): the change 0.05 + 0.15/r
+    times n^-DECAY lies inside the wide null wedge, so its pilot's plug-in seed count (10 seeds: the plug-in reads the
+    seeds' decayed mean) claims no decay power (``decay_unpowered``, no ``decay_power``; the count rests on its other
+    tests), where one of those reaches powers the same decay to POWER."""
+    key = ("delta", "out.weight")
+    derivation = _derivation("mup")[1]
+
+    def reach(tensor, ratio):
+        found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                    ratio, 2, None, (), True)
+        return crossover.Reach(found, crossover.LOWERS, Fraction(1), tied=True)
+
+    five = tuple(reach(tensor, ratio) for tensor, ratio in (("wv", 12.566370614359178), ("wo", 12.566370614359178),
+                                                             ("w1", 12.566370614359178), ("w3", 12.566370614359178),
+                                                             ("w2", 4.569589314312427)))
+    found = {}
+    for name, reaches in (("one", five[:1]), ("five", five)):
+        row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 10,
+                       np.random.default_rng(0))
+        assert row["passed"] is True
+        count, (effect,) = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1), confidence=None)
+        assert count is not None
+        found[name] = effect
+    assert found["one"]["decay_unpowered"] is False and found["one"]["decay_power"] >= coord.POWER
+    assert found["five"]["decay_unpowered"] is True and found["five"]["decay_power"] is None
+
+
 def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficients():
     """A mix's law is its RMS^2, a polynomial in the paths' z (`crossover.PATH_MIX`), so its power is 2 and its gap
     p (leading - dropped) / 2 whatever coefficient its reaches carry: tied reaches of coefficients 1/2 and 1 (unmixed
@@ -953,12 +1012,12 @@ def _mix_coordinates(arch, mean_square, paths=2):
     ratios = _ratios(arch)
     q = coord.lack_of_fit_basis([-2.0 * float(d) for d in (0, *_drops(arch))], ratios, mean_square)
     mapping = np.column_stack([np.eye(len(ratios))[-1], q]) / np.asarray(mean_square)[:, None]
-    return coord.cone_generators(_family(arch, paths), mapping), mapping.T @ mean_square, mapping
+    return coord.cone_generators(_family(arch, _mix_reaches(paths)), mapping), mapping.T @ mean_square, mapping
 
 
-def _family(arch, paths):
-    """A fit's family fields (ratios, exponents, mix with lead 0) of a mix of ``paths`` paths at ``arch``'s widths."""
-    return {"ratios": _ratios(arch), "exponents": [0.0], "mix": {**coord.mix_atoms(_mix_reaches(paths)), "lead": "0"}}
+def _family(arch, reached):
+    """A fit's family fields (ratios, exponents, mix with lead 0) of the crossovers ``reached`` at ``arch``'s widths."""
+    return {"ratios": _ratios(arch), "exponents": [0.0], "mix": {**coord.mix_atoms(reached), "lead": "0"}}
 
 
 def _in_null(arch, mix):
@@ -986,13 +1045,12 @@ def test_coord_mixed_null_set_excludes_mixes_outside_its_stated_family(arch, mix
     assert not _in_null(arch, OUTSIDE[mix])
 
 
-def _boundary_tie(arch, end):
-    """RMS(r) of a row on an edge of a tie's null cone at ``arch``'s widths (p = 1: a wedge, whose edges are where the
-    level binds): the atom f(beta) of its smallest (``end`` 0) or largest (1) cross-section slope over
-    `coord.BETA_GRID`."""
+def _boundary(arch, reached, end):
+    """RMS(r) of a row on an edge of the null cone of the crossovers ``reached`` at ``arch``'s widths (p = 1: a wedge,
+    whose edges are where the level binds): the atom f(beta) of its smallest (``end`` 0) or largest (1) cross-section
+    slope over `coord.family_atoms`' grid."""
     ratios = np.asarray(_ratios(arch))
-    u, family = coord._family(_family(arch, 2))
-    atoms = [(1 + beta * u) ** a for a, bound in family for beta in bound * coord.BETA_GRID]
+    atoms = coord.family_atoms(_family(arch, reached)).T
     mapping = _mix_coordinates(arch, np.ones(len(ratios)))[2]
     slopes = [(mapping.T @ f)[1] / (mapping.T @ f)[0] for f in atoms]
     return dict(zip(ratios, np.sqrt(atoms[int(np.argmax(slopes) if end else np.argmin(slopes))]))).__getitem__
@@ -1007,18 +1065,21 @@ def test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge(arch, end, 
     binds near the edge: at least half of it is an empirical detector check (one side of the t across the edge), not a
     consequence of the upper bound."""
     draws, level = 4000, 0.05
-    rate = _mixed_rates(arch, _boundary_tie(arch, end), 10, draws, np.random.default_rng(5), level, correlated)
+    rate = _mixed_rates(arch, _boundary(arch, _mix_reaches(2), end), 10, draws, np.random.default_rng(5), level,
+                        correlated)
     se = math.sqrt(level * (1 - level) / draws)
     assert level / 2 - 4 * se <= rate <= level + 4 * se
 
 
 def _null_point(arch, rng, paths):
     """A random mean of RMS² in a mix's null family (`coord.mix_atoms` of ``paths`` paths) at ``arch``'s widths: each
-    atom's weight 0 with probability 1/2, else exponential, at a beta uniform over its bound (one atom at least)."""
-    u, family = coord._family(_family(arch, paths))
+    atom's weight 0 with probability 1/2, else exponential, at each factor's beta uniform over its bound (one atom at
+    least)."""
+    u, family = coord._family(_family(arch, _mix_reaches(paths)))
     weights = rng.exponential(size=len(family)) * (rng.random(len(family)) < 0.5)
     weights[rng.integers(len(weights))] += rng.exponential()
-    return sum(g * (1 + rng.uniform(0, bound) * u) ** a for g, (a, bound) in zip(weights, family))
+    return sum(g * np.prod([np.ones_like(u), *((1 + rng.uniform(0, bound) * u) ** a for a, bound in atom)], axis=0)
+               for g, atom in zip(weights, family))
 
 
 # about the gate's per-test level (`coord.test_level` over a model's tests); at 4000 draws its check catches only a rate
@@ -1032,8 +1093,8 @@ def test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_fa
     """p37 Theorem 9 through the shipped path (`coord.low_side`, `coord.fit_passes`): rows whose mean is a random point
     of the null family (random beta and Gram weights, singletons and mixtures, `_null_point`), 10 seeds of strongly
     correlated multiplicative noise, fail the lack of fit at most at the level within
-    four binomial standard errors, at 0.05, 0.01 and about the registered per-test level, 4000 draws each (the
-    rejections certified, `coord.lack_of_fit`). The detector fires: the tie times n^-DECAY at 16 seeds fails the same
+    four binomial standard errors, at 0.05, 0.01 and about the registered per-test level, 4000 draws each (certified
+    rejections and undetermined certificates, both failing the gate: `coord.lack_of_fit_fails`). The detector fires: the tie times n^-DECAY at 16 seeds fails the same
     family's lack of fit at 0.05 in at least 90 % of 500 draws."""
     rng = np.random.default_rng(21)
     ratios, cov = _ratios(arch), _cov(arch, True)
@@ -1043,12 +1104,7 @@ def test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_fa
                           paths)
 
     draws, levels = 4000, (0.05, 0.01, REGISTERED_LEVEL)
-    rejected = dict.fromkeys(levels, 0)
-    for _ in range(draws):
-        fit = fitted(_null_point(arch, rng, paths), 10)
-        for level in levels:
-            coord.fit_passes(fit, level)
-            rejected[level] += fit["D2_rejects"]
+    rejected = _lack_of_fit_failures([fitted(_null_point(arch, rng, paths), 10) for _ in range(draws)], levels)
     for level, hits in rejected.items():
         assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws), (level, hits)
     tie = _gram_mix(*MIXES["tie"])
@@ -1057,23 +1113,36 @@ def test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_fa
     assert fired / 500 >= 0.9
 
 
+def _lack_of_fit_failures(fits, levels):
+    """Per level, how many of ``fits`` the shipped gate fails on its lack of fit (`coord.fit_passes`: a certified
+    rejection or an undetermined certificate, `coord.lack_of_fit_fails`)."""
+    failed = dict.fromkeys(levels, 0)
+    for fit in fits:
+        for level in levels:
+            coord.fit_passes(fit, level)
+            failed[level] += coord.lack_of_fit_fails(fit)
+    return failed
+
+
 def _interval(value):
     """An mpmath interval holding the rational ``value``."""
     value = Fraction(value)
     return iv.mpf(value.numerator) / value.denominator
 
 
-TAYLOR_ORDER = 10     # `_section_bound`'s Taylor form
+TAYLOR_ORDER = 10     # `_section_bound`'s Taylor form, the order per factor of a one-factor atom (split among more)
 
 
 def _section_bound(fit, sign, tolerance=Fraction(1, 10 ** 24), splits=5000):
     """A Fraction at least max sign·h over a mixed ``fit``'s stated family (exact rate, exponents, lead and ratios),
-    h = (Mᵀf)₁ / (Mᵀf)₀, by branch and bound on each atom's beta in 300-bit outward intervals: a cell's bound is the
-    smallest of the per-term monotone endpoint hull, the Taylor form of order TAYLOR_ORDER (coefficients at the
-    midpoint, the last enclosed on the cell; tight where the terms cancel to a flat extreme, as an atom does at beta =
-    0 to the law's order), and, for an integer exponent a, the polynomial form Σ c_j beta^j / (1 + beta u_W)^a, whose coefficients cancel to the
-    working precision (an atom in the law's span, h ≡ 0, is a face no hull resolves); cells split until the largest
-    bound is within ``tolerance`` Σ|k| of the best point value (a failure past ``splits``)."""
+    h = (Mᵀf)₁ / (Mᵀf)₀, by branch and bound on each atom's box of betas in 300-bit outward intervals: a box's bound is
+    the smallest of the per-term product of its factors' monotone endpoint hulls, the product of the factors' Taylor
+    forms of order TAYLOR_ORDER over the factor count (coefficients at the midpoint, the last enclosed on the box; tight
+    where the terms cancel to a flat extreme, as an atom does at beta = 0 to the law's order), and, for integer
+    exponents a, the polynomial form Σ c_α beta^α / Π (1 + beta_k u_W)^a_k, whose coefficients cancel to the working
+    precision (an atom in the law's span, h ≡ 0, is a face no hull resolves); boxes split their widest factor
+    (relative to its bound) until the largest bound is within ``tolerance`` Σ|k| of the best point value over every
+    atom (a failure past ``splits`` per atom)."""
     prec, iv.prec = iv.prec, 300
     try:
         rate, lead = _interval(Fraction(fit["mix"]["rate"])), _interval(Fraction(fit["mix"]["lead"]))
@@ -1083,56 +1152,85 @@ def _section_bound(fit, sign, tolerance=Fraction(1, 10 ** 24), splits=5000):
              for row, x in zip(fit["map"], logs)]       # M's amplitude column is e_W / v_W
         scale = sum(abs(_fraction(kw.b)) for kw in k)
 
-        def terms(a, beta):
-            return [kw * iv.exp(a * (iv.log(1 + beta * uw) - iv.log(1 + beta * u[-1]))) for kw, uw in zip(k, u)]
+        def factor(a, beta):
+            """Per width, ((1 + beta u_w) / (1 + beta u_W))^a at the interval ``beta``."""
+            return [iv.exp(a * (iv.log(1 + beta * uw) - iv.log(1 + beta * u[-1]))) for uw in u]
 
-        def series(a, centre, order=TAYLOR_ORDER):
-            """h(centre + t)'s Taylor coefficients in t to ``order`` (an interval ``centre``: each coefficient's
-            enclosure over it), per term the series of e^(a L), L = log((1 + beta u_w) / (1 + beta u_W))."""
-            total = [iv.mpf(0)] * (order + 1)
+        def point(atom, betas):
+            """h's enclosure at ``betas`` (Fractions, one per factor)."""
+            values = [factor(a, _interval(b)) for (a, _, _), b in zip(atom, betas)]
+            return sum((kw * math.prod((v[w] for v in values), start=iv.mpf(1)) for w, kw in enumerate(k)), iv.mpf(0))
+
+        def series(a, uw, centre, order):
+            """((1 + (centre + t) u_w) / (1 + (centre + t) u_W))^a's Taylor coefficients in t to ``order`` (an
+            interval ``centre``: each coefficient's enclosure over it), the series of e^(a L), L = log((1 + beta u_w)
+            / (1 + beta u_W))."""
+            x, y = uw / (1 + centre * uw), u[-1] / (1 + centre * u[-1])
+            logs = [iv.log(1 + centre * uw) - iv.log(1 + centre * u[-1])]
+            logs += [(-1) ** (j + 1) * (x ** j - y ** j) / j for j in range(1, order + 1)]
+            powers = [iv.exp(a * logs[0])]
+            for n in range(1, order + 1):
+                powers.append(sum(j * a * logs[j] * powers[n - j] for j in range(1, n + 1)) / n)
+            return powers
+
+        def upper(atom, box):
+            spans = [iv.mpf([_interval(b1).a, _interval(b2).b]) for b1, b2 in box]
+            mids = [_interval((b1 + b2) / 2) for b1, b2 in box]
+            hulls = []
+            for (a, _, _), (b1, b2) in zip(atom, box):
+                ends = zip(factor(a, _interval(b1)), factor(a, _interval(b2)))
+                hulls.append([iv.mpf([_interval(min(_fraction(x.a), _fraction(y.a))).a,
+                                      _interval(max(_fraction(x.b), _fraction(y.b))).b]) for x, y in ends])
+            hull = sum(_fraction((kw * math.prod((h[w] for h in hulls), start=iv.mpf(1))).b) for w, kw in enumerate(k))
+            order = max(1, TAYLOR_ORDER // len(atom))
+            total = {}
             for kw, uw in zip(k, u):
-                x, y = uw / (1 + centre * uw), u[-1] / (1 + centre * u[-1])
-                logs = [iv.log(1 + centre * uw) - iv.log(1 + centre * u[-1])]
-                logs += [(-1) ** (j + 1) * (x ** j - y ** j) / j for j in range(1, order + 1)]
-                powers = [iv.exp(a * logs[0])]
-                for n in range(1, order + 1):
-                    powers.append(sum(j * a * logs[j] * powers[n - j] for j in range(1, n + 1)) / n)
-                total = [t + kw * p for t, p in zip(total, powers)]
-            return total
-
-        def upper(a, power, b1, b2):
-            span, mid = iv.mpf([_interval(b1).a, _interval(b2).b]), _interval((b1 + b2) / 2)
-            hull = sum(max(_fraction(x.b), _fraction(y.b)) for x, y in zip(terms(a, _interval(b1)), terms(a, _interval(b2))))
-            step = span - mid
-            taylor = sum(c * step ** j for j, c in enumerate(series(a, mid)[:-1])) + series(a, span)[-1] * step ** TAYLOR_ORDER
-            found = [hull, _fraction(taylor.b)]
-            if power is not None:
-                coefficients = [sum(kw * math.comb(power, j) * uw ** j for kw, uw in zip(k, u)) for j in range(power + 1)]
-                found.append(_fraction((sum(c * span ** j for j, c in enumerate(coefficients))
-                                        / (1 + span * u[-1]) ** power).b))
+                poly = {(): kw}
+                for (a, _, _), mid, span in zip(atom, mids, spans):
+                    coefficients = [*series(a, uw, mid, order)[:-1], series(a, uw, span, order)[-1]]
+                    poly = {key + (j,): c * x for key, c in poly.items() for j, x in enumerate(coefficients)}
+                for key, c in poly.items():
+                    total[key] = total.get(key, iv.mpf(0)) + c
+            steps = [span - mid for span, mid in zip(spans, mids)]
+            found = [hull, _fraction(sum((c * math.prod((s ** j for s, j in zip(steps, key)), start=iv.mpf(1))
+                                          for key, c in total.items()), iv.mpf(0)).b)]
+            powers = [exact for _, exact, _ in atom]
+            if all(x.denominator == 1 and x >= 0 for x in powers):
+                moments = [sum((kw * uw ** j for kw, uw in zip(k, u)), iv.mpf(0)) for j in range(int(sum(powers)) + 1)]
+                numerator = sum((moments[sum(alpha)] * math.prod(math.comb(int(x), j) * span ** j
+                                                                 for x, j, span in zip(powers, alpha, spans))
+                                 for alpha in product(*(range(int(x) + 1) for x in powers))), iv.mpf(0))
+                denominator = math.prod(((1 + span * u[-1]) ** int(x) for x, span in zip(powers, spans)),
+                                        start=iv.mpf(1))
+                found.append(_fraction((numerator / denominator).b))
             return min(found)
 
+        atoms = [[(_interval(Fraction(a)), Fraction(a), _fraction(iv.exp(rate * iv.log(_interval(ratio))).b))
+                  for a, ratio in atom] for atom in fit["mix"]["atoms"]]
+        best = max(_fraction(point(atom, corner).a)
+                   for atom in atoms for corner in ([Fraction(0)] * len(atom), [top for _, _, top in atom]))
         best_overall = []
-        for exponent, ratio in fit["mix"]["atoms"]:
-            exponent = Fraction(exponent)
-            a, power = _interval(exponent), int(exponent) if exponent.denominator == 1 and exponent >= 0 else None
-            top = Fraction(0) if ratio is None else _fraction(iv.exp(rate * iv.log(_interval(ratio))).b)
-            best = _fraction(sum(terms(a, _interval(0))).a)
-            if not top:
-                best_overall.append(_fraction(sum(terms(a, _interval(0))).b))
+        for atom in atoms:
+            tops = [top for _, _, top in atom]
+            if not atom:
+                best_overall.append(_fraction(point([], []).b))
                 continue
-            heap = [(-upper(a, power, Fraction(0), top), Fraction(0), top)]
+            root = tuple((Fraction(0), top) for top in tops)
+            heap = [(-upper(atom, root), root)]
             for _ in range(splits):
-                bound, b1, b2 = heap[0]
+                bound, box = heap[0]
                 if -bound <= best + tolerance * scale:
                     break
                 heappop(heap)
+                split = max(range(len(box)), key=lambda j: (box[j][1] - box[j][0]) / tops[j])
+                b1, b2 = box[split]
                 mid = (b1 + b2) / 2
-                best = max(best, _fraction(sum(terms(a, _interval(mid))).a))
-                heappush(heap, (-upper(a, power, b1, mid), b1, mid))
-                heappush(heap, (-upper(a, power, mid, b2), mid, b2))
+                best = max(best, _fraction(point(atom, [(x + y) / 2 for x, y in box]).a))
+                for half in ((b1, mid), (mid, b2)):
+                    part = (*box[:split], half, *box[split + 1:])
+                    heappush(heap, (-upper(atom, part), part))
             else:
-                raise AssertionError(f"the reference section bound did not converge on atom {exponent}")
+                raise AssertionError(f"the reference section bound did not converge on atom {atom}")
             best_overall.append(-heap[0][0])
         return max(best_overall)
     finally:
@@ -1145,7 +1243,16 @@ def _fraction(x):
 
 
 def _slope_range(fit):
-    """(low, high), Fractions: an outer enclosure of a mixed ``fit``'s cross-section (`_section_bound`)."""
+    """(low, high), Fractions: an outer enclosure of a mixed ``fit``'s cross-section (`_section_bound`; data-free, so
+    cached on the family and map)."""
+    return _family_slope_range(json.dumps([fit["map"], fit["mix"], fit["ratios"]]))
+
+
+@cache
+def _family_slope_range(key):
+    """`_slope_range` on its fields as JSON."""
+    mapping, mix, ratios = json.loads(key)
+    fit = {"map": mapping, "mix": mix, "ratios": ratios}
     return -_section_bound(fit, -1), _section_bound(fit, 1)
 
 
@@ -1185,13 +1292,57 @@ def _two_reaches():
 FAMILIES = {"tie": _mix_reaches(2), "cycle": _mix_reaches(5), "two reaches": _two_reaches()}
 
 
+def _integer_reaches(count):
+    """``count`` tied reaches of one gap (power 2, gap 1/2) of coefficient 2, so every exponent s κ / p is 1 or 2:
+    `_section_bound`'s polynomial form resolves each atom whatever its factor count; ratios 4, 9, 2."""
+    return tuple(crossover.Reach(crossover.Crossover(f"r{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                     Fraction(1, 2), (), ratio, 2, None, (), True),
+                                 crossover.LOWERS, Fraction(2), tied=True) for k, ratio in zip(range(count), (4.0, 9.0, 2.0)))
+REFERENCE_FACTORS = 2     # `_section_bound` resolves atoms of at most this many factors (`_outer_two_cone`)
+
+
+def _outer_two_cone(fit):
+    """`_exact_two_cone` where `_section_bound` resolves ``fit``'s family (atoms of at most REFERENCE_FACTORS factors),
+    else None. Past it an atom holds ridges off the corner where h ≡ 0 (equal betas whose exponents sum to an integer
+    within the law's order: there it is a polynomial of the law); where a ridge is the section's extreme the
+    reference's monomial-wise Taylor range is 2 c r² across it, so reaching its tolerance needs boxes of r ~
+    (tolerance / c)^(1/2) along the whole ridge (about 10^12 per ridge at 10^-24)."""
+    if max(len(atom) for atom in fit["mix"]["atoms"]) > REFERENCE_FACTORS:
+        return None
+    return _exact_two_cone(fit)
+
+
+def test_coord_mixed_null_set_contains_a_path_reading_several_reaches():
+    """A path may read every crossover reaching its row (`crossover.PATH_MIX`): RMS = 1 + (1 + 4/r)^(3/2)
+    (1 + 9/r)^(3/2), a constant path and one reading two tied claims (coefficient 3, power 2, gap 1/2, ratios 4 and 9), lies in the
+    null set (`coord.mix_atoms`), and 30 seeds of 0.1 % multiplicative noise on RMS² at Llama's widths do not fail its
+    lack of fit at 0.05 through the shipped path (`coord.law_fit`, `coord.lack_of_fit`)."""
+    reached = []
+    for name, ratio in (("a", 4.0), ("b", 9.0)):
+        claim = crossover.Crossover(name, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                    ratio, 2, None, (), True)
+        reached.append(crossover.Reach(claim, crossover.LOWERS, Fraction(3), tied=True))
+    ratios = np.asarray(_ratios("llama"))
+    law = (1 + (1 + 4 / ratios) ** 1.5 * (1 + 9 / ratios) ** 1.5) ** 2
+    ys = law * (1 + 0.001 * np.random.default_rng(0).standard_normal((30, len(ratios))))
+    why, (fit,) = coord.law_fit(tuple(reached), Fraction(0), ratios.tolist(), np.sqrt(ys), None)
+    assert why is None
+    mapping = np.asarray(fit["map"])
+    assert seeds.in_null((coord.cone_generators(fit, mapping), mapping.T @ law, None, mapping))
+    assert coord.lack_of_fit(fit, 0.05)["D2_rejects"] is False
+
+
 @pytest.mark.parametrize("family", FAMILIES)
 def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic(family):
     """`coord.lack_of_fit` on mixed rows near and past their threshold (the tie times n^-d at 10 seeds, d swept, both
     models, against ``family``'s null cone): it never rejects where the numerical inner cone's T± is within the
-    threshold; every rejection's certified D² is at most n min over the sides of `_exact_two_cone` (an outer cone at
-    50 digits, so at most the exact T±); every row whose outer T± clears the threshold by 1 % is rejected (the
-    certificate loses little); some rejections occur."""
+    threshold (there it reports the screen's T± against the outer wedge `coord.outer_section`, at most the inner
+    cone's); every rejection's certified D² is at most n min over the sides of `_outer_two_cone` (an outer cone at
+    50 digits, so at most the exact T±), where the reference resolves the family, else at most the numerical T± (the
+    inner cone's, at least the exact); where it resolves it, every row whose outer T± clears the threshold by 1 % is
+    rejected (the certificate loses little); some rejections occur. Where it does not (the cycle's four half-integer
+    factors) this is a numerical-consistency check only: three-factor atoms are checked against the exact reference
+    in `test_coord_mixed_lack_of_fit_on_three_factor_atoms_against_an_exact_reference`."""
     rng = np.random.default_rng(23)
     tie = _gram_mix(*MIXES["tie"])
     rejections = 0
@@ -1206,9 +1357,16 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
             numerical = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], generators))
             assert found["D2_rejects"] is (found["D2_reading"] == "certified lower bound")
             if numerical <= found["D2_threshold"]:
-                assert not found["D2_rejects"] and found["D2"] == pytest.approx(numerical, rel=1e-12)
+                screened = 10 * float(coord.two_cone_distance(fit["centre"], fit["cov"], coord.outer_section(fit)))
+                assert not found["D2_rejects"] and found["D2"] == pytest.approx(screened, rel=1e-12)
+                assert screened <= numerical * (1 + 1e-9)
                 continue
-            outer = 10 * min(_exact_two_cone(fit))
+            sides = _outer_two_cone(fit)
+            if sides is None:      # the numerical T±, its float rounding
+                assert not found["D2_rejects"] or found["D2_threshold"] < found["D2"] <= numerical * (1 + 1e-9)
+                rejections += found["D2_rejects"]
+                continue
+            outer = 10 * min(sides)
             assert found["D2_rejects"] or outer < 1.01 * found["D2_threshold"]
             if found["D2_rejects"]:
                 rejections += 1
@@ -1217,9 +1375,36 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
     assert rejections >= 3
 
 
+@pytest.mark.slow
+def test_coord_mixed_lack_of_fit_on_three_factor_atoms_against_an_exact_reference():
+    """Multifactor certification against an independent truth: three reaches whose exponents are integers
+    (`_integer_reaches`), so every atom of up to three factors is resolved by the reference (`_outer_two_cone`, an
+    outer cone at 50 digits). Rows of the tie's law times n^{2d} (d = 0.3, 0.05: outside K, 10 seeds) and n^{-0.2}
+    (inside) at Llama's widths: a rejection's certified D² lies above the threshold and at most n min over the sides
+    of the outer two-cone distance (so at most the exact T±), every row whose outer T± clears the threshold by 1 % is
+    rejected, and the row inside K passes as a decided non-rejection."""
+    rng = np.random.default_rng(23)
+    tie = _gram_mix(*MIXES["tie"])
+    ratios = np.asarray(_ratios("llama"))
+    law = np.array([tie(r) ** 2 for r in ratios])
+    rejected = []
+    for decay in (-0.3, -0.05, 0.2):
+        ys = law * ratios ** (-2 * decay) * (1 + NOISE * rng.standard_normal((10, len(ratios))))
+        fit = _fit_on("llama", np.sqrt(ys), _integer_reaches(3))
+        assert max(len(atom) for atom in fit["mix"]["atoms"]) == 3
+        found, outer = coord.lack_of_fit(fit, 0.05), 10 * min(_exact_two_cone(fit))
+        assert not found["D2_undetermined"]
+        assert found["D2_rejects"] or outer < 1.01 * found["D2_threshold"]
+        if found["D2_rejects"]:
+            assert found["D2_threshold"] < found["D2"] <= outer * (1 + 2 ** -52)
+        rejected.append(found["D2_rejects"])
+    assert rejected == [True, True, False]
+
+
 def _dense_support(c, fit, points=2001):
-    """The largest c·f / f_W over ``fit``'s stated family on ``points`` betas per atom at 30 digits (a lower bound on
-    the max), its beta grid ending at each atom's exact bound."""
+    """The largest c·f / f_W over ``fit``'s stated family at 30 digits (a lower bound on the max): per atom a product
+    grid of about ``points`` betas ending at each factor's exact bound, for several factors then again over the cells
+    around its best point."""
     with mp.workdps(30):
         def exact(value):
             return mp.mpf(Fraction(value).numerator) / Fraction(value).denominator
@@ -1229,43 +1414,203 @@ def _dense_support(c, fit, points=2001):
         u = [x ** -rate for x in r]
         weights = [exact(x) * (rw / r[-1]) ** lead for x, rw in zip(c, r)]
         best = -mp.inf
-        for exponent, ratio in fit["mix"]["atoms"]:
-            a = exact(Fraction(exponent))
-            top = 0 if ratio is None else mp.mpf(ratio) ** rate
-            for beta in ([mp.mpf(0)] if ratio is None else [top * j / (points - 1) for j in range(points)]):
-                best = max(best, sum(w * ((1 + beta * uw) / (1 + beta * u[-1])) ** a for w, uw in zip(weights, u)))
+        for atom in fit["mix"]["atoms"]:
+            atom = [(exact(Fraction(a)), mp.mpf(ratio) ** rate) for a, ratio in atom]
+            side = max(2, round(points ** (1 / len(atom)))) if atom else 1
+            boxes = [(mp.mpf(0), top) for _, top in atom]
+            for _ in range(2 if len(atom) > 1 else 1):
+                grids = [[low + (high - low) * j / (side - 1) for j in range(side)] for low, high in boxes]
+                value, betas = max((sum(w * mp.fprod(((1 + b * uw) / (1 + b * u[-1])) ** a for (a, _), b in zip(atom, betas))
+                                        for w, uw in zip(weights, u)), betas) for betas in product(*grids))
+                best = max(best, value)
+                boxes = [(max(low, b - (high - low) / (side - 1)), min(high, b + (high - low) / (side - 1)))
+                         for b, (low, high) in zip(betas, boxes)]
         return best
 
 
 def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
-    """`coord.polar_support` on random stated families (one or two reaches, coefficients 1/2, 1 or −1/2, ratios 1.5
-    to 20, rates 1/2 or 1, lead 0 or −1) and random c near the polar: its bound is at least the 2001-point dense max at
-    30 digits and within 10⁻⁴ Σ|c| of it (the dense grid's own resolution); `coord.polar` leaves c·f ≤ 0 on the dense
-    grid."""
+    """`coord.polar_support` on random stated families (`coord.mix_atoms` of one or two tied reaches, coefficients 1/2,
+    1 or −1/2, ratios 1.5 to 20, rates 1/2 or 1, lead 0 or −1: products of two factors among the atoms) and random c
+    near the polar: its bound, decided, is at least the dense max at 30 digits (`_dense_support`) and within 10⁻⁴ Σ|c| of it
+    (the dense grid's own resolution); `coord.polar` leaves c·f ≤ 0 on the dense grid."""
     rng = np.random.default_rng(2)
     ratios = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
     for _ in range(12):
-        atoms = {("0", None)}
-        for _ in range(int(rng.integers(1, 3))):
-            coefficient, ratio = Fraction(str(rng.choice(["1/2", "1", "-1/2"]))), float(rng.uniform(1.5, 20))
-            atoms |= {(str(s * coefficient / 2), ratio) for s in range(1, 5)}
-        fit = {"ratios": ratios, "exponents": [0.0], "mix": {"rate": str(rng.choice(["1/2", "1"])),
-                                                              "atoms": sorted(atoms, key=str),
+        rate = Fraction(str(rng.choice(["1/2", "1"])))
+        reached = tuple(crossover.Reach(crossover.Crossover(f"t{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                            1 - rate / 2, (), float(rng.uniform(1.5, 20)), 2, None, (),
+                                                            True),
+                                        crossover.LOWERS, Fraction(str(rng.choice(["1/2", "1", "-1/2"]))), tied=True)
+                        for k in range(int(rng.integers(1, 3))))
+        fit = {"ratios": ratios, "exponents": [0.0], "mix": {**coord.mix_atoms(reached),
                                                               "lead": str(rng.choice(["0", "-1"]))}}
         c = [Fraction(float(x)) for x in rng.normal(0, 1, len(ratios))]
         c[-1] -= Fraction(float(_dense_support(c, fit, 201)))       # about polar
         dense = _dense_support(c, fit)
-        bound = coord.polar_support(c, fit, 0.0, math.inf)
-        assert bound >= Fraction(str(dense)) - Fraction(1, 10 ** 25)
-        assert bound <= Fraction(str(dense)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
-        assert _dense_support(coord.polar(c, fit, 0.0, math.inf), fit) <= 0
+        bound, decided = coord.polar_support(c, fit, 0.0, math.inf)
+        assert decided and bound >= Fraction(*libmp.to_rational(dense._mpf_)) - Fraction(1, 10 ** 25)
+        assert bound <= Fraction(*libmp.to_rational(dense._mpf_)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
+        assert _dense_support(coord.polar(c, fit, 0.0, math.inf)[0], fit) <= 0
+
+
+def test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_out(monkeypatch):
+    """A tie times n^-0.3 at Llama's widths (10 seeds) is rejected on a certified bound; with no support splits
+    (SUPPORT_SPLITS 0) the certificate from the numerical direction is undecided, so the row is undetermined and fails,
+    never passed as a non-rejection; an in-family row stays a decided non-rejection (the numerical T± within the
+    threshold) and passes."""
+    rng = np.random.default_rng(23)
+    tie = _gram_mix(*MIXES["tie"])
+    ratios = np.asarray(_ratios("llama"))
+    law = np.array([tie(r) ** 2 for r in ratios])
+    noise = 1 + NOISE * rng.standard_normal((10, len(ratios)))
+    decayed = _fit_on("llama", np.sqrt(law * ratios ** (-2 * 0.3) * noise), FAMILIES["tie"])
+    held = _fit_on("llama", np.sqrt(law * noise), FAMILIES["tie"])
+    assert coord.lack_of_fit(decayed, 0.05)["D2_reading"] == "certified lower bound"
+    _starve_certificates(monkeypatch, decayed)
+    assert coord.fit_passes(decayed, 0.05) is False
+    assert decayed["D2_undetermined"] is True and decayed["D2_rejects"] is False
+    assert decayed["D2_reading"].startswith("undetermined")
+    assert coord.fit_passes(held, 0.05) is True and held["D2_undetermined"] is False
+
+
+def _starve_certificates(monkeypatch, fit):
+    """No support splits for the certificates (SUPPORT_SPLITS 0), the screen's outer wedge kept at the shipped budget
+    (`coord.outer_section` of ``fit``'s design; at 0 splits it widens and the screen passes more)."""
+    shipped = coord.outer_section(fit)
+    monkeypatch.setattr(coord, "outer_section", lambda found: shipped)
+    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+
+
+def test_null_calibration_counts_an_exhausted_certificate_as_a_failure(monkeypatch):
+    """A level calibration counts what the gate fails (`_lack_of_fit_failures`): with no support splits, null rows of a
+    tie past the outer wedge's threshold (`coord.outer_section`) leave their certificate undecided, which certifies no
+    rejection but fails the gate (`coord.fit_passes`); the count equals the gate's failures, more than its certified
+    rejections."""
+    rng = np.random.default_rng(21)
+    ratios, cov = _ratios("llama"), _cov("llama", True)
+    fits = [_mixed_fit("llama", np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=10))))
+            for mean in (_null_point("llama", rng, 2) for _ in range(400))]
+    _starve_certificates(monkeypatch, fits[0])
+    (counted,) = _lack_of_fit_failures(fits, (0.05,)).values()
+    assert all(fit["t"] >= fit["threshold"] for fit in fits)
+    assert counted == sum(not fit["passed"] for fit in fits) > sum(fit["D2_rejects"] for fit in fits)
+
+
+def _tied_branches(count, coefficient=Fraction(1), ratio=MIX_CROSSOVER):
+    """``count`` parallel linear branches tied on one claim each of power 2, gap 1/2, all alike."""
+    return tuple(crossover.Reach(crossover.Crossover(f"branch{k}", "delta", "width", "claim", "identity", Fraction(1),
+                                                     Fraction(1, 2), (), ratio, 2, None, (), True),
+                                 crossover.LOWERS, coefficient, tied=True) for k in range(count))
+
+
+def test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_can_split():
+    """Equal factors combine into multisets (k alike: (k + 1)(k + 2) / 2 atoms, each the set of 3^k read assignments
+    sorted); twenty tied branches, 3^20 assignments, are refused as undetermined (more betas per atom than
+    `polar_support` can halve once each within SUPPORT_SPLITS, `coord.MAX_FACTORS`) within 10 s."""
+    alike = _tied_branches(coord.MAX_FACTORS)
+    atoms = coord.mix_atoms(alike)["atoms"]
+    assert len(atoms) == (len(alike) + 1) * (len(alike) + 2) // 2
+    assert {tuple(map(tuple, atom)) for atom in atoms} == {
+        tuple(sorted((str(s * Fraction(1, 2)), MIX_CROSSOVER) for s in reads if s))
+        for reads in product(range(3), repeat=len(alike))}
+    found = []
+    worker = threading.Thread(target=lambda: found.append(coord.mix_atoms(_tied_branches(20))), daemon=True)
+    worker.start()
+    worker.join(10)
+    assert not worker.is_alive() and found == [
+        f"its path mix reads 20 crossovers: an atom reading each has 20 betas, past the {coord.MAX_FACTORS} whose box "
+        f"`polar_support` can halve once each within its {coord.SUPPORT_SPLITS} splits"]
+    assert coord.law_fit(_tied_branches(20), Fraction(0), _ratios("llama"), np.ones((10, 6)), None) == (found[0], [])
+    assert 2 ** coord.MAX_FACTORS - 1 <= coord.SUPPORT_SPLITS < 2 ** (coord.MAX_FACTORS + 1) - 1
+
+
+def test_mix_atoms_refuses_nine_distinct_reaches_before_allocating_their_grid():
+    """Nine distinct crossovers (3^9 = 19,683 atoms, 22,428,179 grid columns: ~1.08 GB of floats at six widths) are
+    refused with that count, quickly and allocating little; `family_atoms` and `_edge_slopes` check the same way."""
+    reaches = [r for k in range(coord.MAX_FACTORS)
+               for r in _tied_branches(1, ratio=MIX_CROSSOVER * (1 + k))]
+    tracemalloc.start()
+    start = time.perf_counter()
+    found = coord.mix_atoms(tuple(reaches))
+    elapsed, (_, peak) = time.perf_counter() - start, tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert found == (f"its null family has up to 19683 atoms and 22428179 grid columns at 6 widths, past the "
+                     f"{coord.FAMILY_BYTES} bytes of floats one copy of them may take")
+    assert elapsed < 10 and peak < 50 * 2 ** 20
+    assert 22428179 * 6 * 8 > 1.0e9 > coord.FAMILY_BYTES
+    fit = {"ratios": _ratios("llama"), "mix": {"rate": "1", "lead": "0", "atoms": [[("1/2", 1.0)] * 9] * 19683}}
+    for call in (coord.family_atoms, lambda f: seeds._edge_slopes(f, [[1, 0]] * 6)):
+        with pytest.raises(ValueError, match="grid columns"):
+            call(fit)
+
+
+def _planned_counts():
+    """{arch: the gate's expected seed count} as PROTOCOL's 1a.1 row registers them (planned for a correct engine)."""
+    text = (Path(__file__).resolve().parents[1] / "experiments" / "release" / "PROTOCOL.md").read_text()
+    (row,) = [line for line in text.splitlines() if line.startswith("| 1a.1 coordinates")]
+    return dict(zip(("llama", "deepseek"), map(int, re.search(r"expected counts (\d+) and (\d+)", row).groups())))
+
+
+def _skipped_screen_bound(cov, seeds):
+    """A bound on the probability that `coord.lack_of_fit` skips its float screen at ``seeds`` Gaussian seeds of
+    population covariance ``cov`` (2 x 2): λ_min(S) ≤ 2 ε tr S needs r = λ_min(W) / tr W ≤ 2 ε κ (W = Σ^-½ S Σ^-½
+    Wishart, κ = cond Σ), and for p = 2 r has density ∝ (r (1 − r))^((m − 3) / 2) (1 − 2 r) on [0, ½], m = seeds − 1,
+    independent of tr W."""
+    eigenvalues = np.linalg.eigvalsh(cov)
+    x = mp.mpf(2 * np.finfo(float).eps * eigenvalues[-1] / eigenvalues[0])
+    with mp.workdps(30):
+        density = lambda r: (r * (1 - r)) ** (mp.mpf(seeds - 4) / 2) * (1 - 2 * r)     # noqa: E731
+        return float(mp.quad(density, [0, x]) / mp.quad(density, [0, mp.mpf(1) / 2]))
+
+
+@pytest.mark.slow
+@EACH_MODEL
+@pytest.mark.parametrize("family", ["tie", "two reaches", "cycle"])
+def test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge(arch, family):
+    """The failure event, certificate exhaustion included, at the planned counts (`_planned_counts`) and levels: the
+    gate fails a mix (a certified rejection or a run-out certificate, `coord.lack_of_fit_fails`) only where T± against
+    the certified outer wedge K⁺ ⊇ K (`coord.outer_section`) passes the threshold, or where it skips its float screen.
+    K⁺'s T± is at most K's, so P(fail) ≤ α (p37 Theorem 9, any count and covariance) plus the skipped screen's
+    probability, bounded at the rows' covariance (`_skipped_screen_bound`) below 10⁻⁶ α. Checked: K⁺ holds the
+    reference section where `_slope_range` resolves the family; on each edge of the null cone (`_boundary`), strongly
+    correlated noise, 60 draws at 0.05 and the registered level, every failing fit is past K⁺'s threshold, and the
+    failures at 0.05 are within four binomial standard errors of the level."""
+    n = _planned_counts()[arch]
+    draws, levels = 60, (0.05, REGISTERED_LEVEL)
+    rng, cov = np.random.default_rng(7), _cov(arch, True)
+    for end in (0, 1):
+        mean = np.array([_boundary(arch, FAMILIES[family], end)(r) ** 2 for r in _ratios(arch)])
+        failed = dict.fromkeys(levels, 0)
+        for draw in range(draws):
+            fit = _fit_on(arch, np.sqrt(mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=n))),
+                          FAMILIES[family])
+            if draw == 0:
+                section = coord.outer_section(fit)[1]
+                if max(len(atom) for atom in fit["mix"]["atoms"]) <= REFERENCE_FACTORS:
+                    low, high = _slope_range(fit)
+                    assert section[0] <= float(low) + 1e-15 and section[1] >= float(high) - 1e-15, (section, low, high)
+                mapping = np.asarray(fit["map"])
+                population = mapping.T @ (np.outer(mean, mean) * cov) @ mapping
+                assert _skipped_screen_bound(population, n) < 1e-6 * REGISTERED_LEVEL
+            outer = coord.outer_section(fit)
+            past = n * min(coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], outer)[0]
+                           for sign in (1, -1))
+            for level in levels:
+                found = coord.lack_of_fit(fit, level)
+                failed[level] += coord.lack_of_fit_fails(found)
+                assert not coord.lack_of_fit_fails(found) or past > coord.lack_of_fit_threshold(level, 1, n), (
+                    end, level, found, past)
+        assert failed[0.05] / draws <= 0.05 + 4 * math.sqrt(0.05 * 0.95 / draws), (end, failed)
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 def test_certified_distance_is_at_most_each_sides_exact_distance(family):
     """`coord.certified_distance` from each side's numerical direction, for rows outside and inside ``family``'s cone
     (both signs; the tie times n^-d at 10 seeds), is at most that side's distance to an outer cone at 50 digits
-    (`_exact_two_cone`), and close to it where the target is the distance itself less 1 %."""
+    (`_outer_two_cone`) where the reference resolves the family, else at most the numerical distance (the inner
+    cone's, at least the exact one) with the certificate's polar direction c·f ≤ 0 on the dense grid
+    (`_dense_support`); where the reference resolves it, close to it where the target is the distance itself less 1 %
+    (the inner cone's distance can exceed the exact one, so it sets no such target)."""
     rng = np.random.default_rng(31)
     tie = _gram_mix(*MIXES["tie"])
     arch = "llama"
@@ -1276,22 +1621,31 @@ def test_certified_distance_is_at_most_each_sides_exact_distance(family):
         fit = _fit_on(arch, np.sqrt(ys), FAMILIES[family])
         generators = coord.cone_generators(fit, fit["map"])
         samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
-        for sign, exact in zip((1, -1), _exact_two_cone(fit)):
+        outer = _outer_two_cone(fit)
+        for k, sign in enumerate((1, -1)):
             d2, w = coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators)
-            bound = coord.certified_distance(fit, samples, w, sign, 0.99 * float(d2))
-            assert bound <= Fraction(*libmp.to_rational(exact._mpf_)) + Fraction(1, 10 ** 30)
-            if d2 > 0:
-                assert bound > 0.99 * float(d2) * (1 - 1e-9)
+            bound = coord.certified_distance(fit, samples, w, sign, 0.99 * float(d2))[0]
+            if outer is None:
+                assert bound <= float(d2) * (1 + 1e-9)
+                c = [sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in fit["map"]]
+                most = coord._shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"]), sign,
+                                         0.99 * float(d2))
+                if most is not None:
+                    assert _dense_support(coord.polar(c, fit, coord.CERTIFY_SHARE * most, most)[0], fit) <= 0
+            else:
+                assert bound <= Fraction(*libmp.to_rational(outer[k]._mpf_)) + Fraction(1, 10 ** 30)
+                if d2 > 0:
+                    assert bound > 0.99 * float(d2) * (1 - 1e-9)
 
 
 @EACH_MODEL
 def test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale(arch):
-    """p37 Lemma 7's counterexample shape: a row on an edge of its null cone (`_boundary_tie`), seeds y = X m* + ε
+    """p37 Lemma 7's counterexample shape: a row on an edge of its null cone (`_boundary`), seeds y = X m* + ε
     (X ~ N(1, 0.01²) common to the widths, ε 0.1 % independent), 100 seeds, which inflated #148's plug-in null under a
     pilot normaliser. The normaliser is fixed by design (`coord.low_side`: the law's leading power), and K is a cone,
     so D² is unchanged by a common scale c of the seeds (c drawn N(1, 0.01² / 9) below 1), and the rejection rate is
     at most the level within four binomial standard errors (4000 draws, 0.05)."""
-    edge = _boundary_tie(arch, 1)
+    edge = _boundary(arch, _mix_reaches(2), 1)
     ratios = _ratios(arch)
     mean = np.array([edge(r) ** 2 for r in ratios])
     draws, level, rejected = 4000, 0.05, 0
@@ -1299,7 +1653,7 @@ def test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale
     for k in range(draws):
         ys = mean * (1 + 0.01 * rng.standard_normal((100, 1))) * (1 + 1e-3 * rng.standard_normal((100, len(mean))))
         found = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(ys)), level)
-        rejected += found["D2_rejects"]
+        rejected += coord.lack_of_fit_fails(found)
         if k < 20:
             c = 1 - abs(0.01 / 3 * rng.standard_normal())
             other = coord.lack_of_fit(_mixed_fit(arch, np.sqrt(c * ys)), level)
@@ -1321,7 +1675,7 @@ def test_coord_unmixed_low_side_is_hotellings_t2_at_its_level(arch, correlated):
     failed = 0
     for _ in range(draws):
         rms = law * (1 + rng.multivariate_normal(np.zeros(len(law)), cov, size=10))
-        failed += coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), rms), level)["D2_rejects"]
+        failed += coord.lack_of_fit_fails(coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), rms), level))
     assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
 
 
@@ -1386,6 +1740,22 @@ def test_coord_exact_law_rejects_on_its_exact_hotelling_statistic():
     assert found["D2"] == pytest.approx(statistic, rel=1e-9) == float(coord.exact_hotelling(fit))
     held = coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), np.sqrt(0.1 + 0.1 / ratios) * noise), 0.05)
     assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T², exact"
+
+
+def test_coord_exact_law_keeps_its_level_at_rounding_noise():
+    """Data on an exact law up to noise of a few ulps (RMS = 1 + 1 / (2r), every value and the law exact floats; 100
+    seeds) reject at most at the level plus four binomial standard errors: a float complement of the law's columns
+    would leave a rounding bias in z's mean that such noise does not hide."""
+    ratios = 2.0 ** np.arange(5)
+    law = 1 + 0.5 / ratios
+    rng = np.random.default_rng(0)
+    draws, level = 40, 0.05
+    rejected = 0
+    for _ in range(draws):
+        rms = law + 2.0 ** -52 * np.round(3 * rng.standard_normal((100, len(ratios))))
+        fit = coord.low_side(0.0, 1, [1.0], ratios.tolist(), rms)
+        rejected += coord.lack_of_fit_fails(coord.lack_of_fit(fit, level))
+    assert rejected / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
 
 @EACH_MODEL
@@ -1626,6 +1996,34 @@ def test_coord_refuses_a_count_without_its_low_side_records(tmp_path, capsys):
 
 
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
+
+
+def test_coord_fails_every_row_whose_decay_its_count_finds_undetectable(tmp_path, capsys):
+    """A fit the count sets no decay power for (`seeds.decay_bound`: the gate cannot detect the registered decay) makes
+    its row undetermined, so the gate fails, with the fit and its reason in the report and the result (change log
+    2026-11-11); a powered fit's row passes. A count that sets none without a reason, or does not say, is refused."""
+    effect = {"arm": "engine", "quantity": "delta", "tensor": "out.weight", "law": "RMS^2 path mix", "recorded": {},
+              "decay_unpowered": True, "decay_unpowered_reason": "a cause"}
+    powered = {**effect, "tensor": "blocks.stream", "decay_unpowered": False, "decay_unpowered_reason": None}
+    code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path, effects=[effect, powered]),
+                              WIDTHS=PAIR, STEPS=1, on_gpu=lambda device: True, **_ALL_PASS)
+    assert result["kind"] == "gate" and code == 1 and result["passed"] is False
+    assert result["decay_unpowered"] == [{"arm": "engine", "quantity": "delta", "tensor": "out.weight",
+                                          "law": "RMS^2 path mix", "reason": "a cause"}]
+    row = _row(result, "engine", "delta", "out.weight")
+    assert row["passed"] is False and row["undetermined"] == (
+        "its low side RMS^2 path mix's decay is undetectable: a cause")
+    assert _row(result, "engine", "delta", "blocks.stream")["passed"] is True
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.endswith("out.weight               low side RMS^2 path mix: DECAY UNDETECTABLE (a cause): "
+                             "UNDETERMINED") for line in out)
+    assert "gate: FAIL at seeds 1..2, widths [128, 256], 1 steps" in out
+    for bad, message in (({**effect, "decay_unpowered_reason": None}, "without its reason"),
+                         ({k: v for k, v in effect.items() if k != "decay_unpowered"}, "whether each low-side fit")):
+        with pytest.raises(SystemExit) as exit_info:
+            _invoke_coord(tmp_path / "bad", "128,256", 1, ["--count", str(_count_file(tmp_path, effects=[bad]))],
+                          WIDTHS=PAIR, STEPS=1, **_ALL_PASS)
+        assert exit_info.value.code == 2 and message in capsys.readouterr().err
 
 
 def test_coord_at_a_count_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_path, capsys):
@@ -2118,7 +2516,7 @@ def test_exact_hotelling_rejects_a_null_whose_noise_is_below_the_float_annihilat
     (Mᵀ1 ≠ 0) gave noncentrality ~90, rejecting every draw. The exact annihilator's statistic (`coord.exact_hotelling`)
     does not drift: over 40 draws it rejects at most 6 times at level 0.05 (P(Bin(40, 0.05) ≥ 7) < 0.007)."""
     found = [coord.lack_of_fit(_constant_null_fit(seed), 0.05) for seed in range(40)]
-    assert sum(f["D2_rejects"] for f in found) <= 6, [f["D2"] for f in found]
+    assert sum(coord.lack_of_fit_fails(f) for f in found) <= 6, [f["D2"] for f in found]
 
 
 def test_exact_hotelling_rejects_an_alternative_at_the_nulls_noise():
@@ -2240,4 +2638,5 @@ def test_low_side_records_its_exponents_exactly_so_the_certified_null_is_the_law
     assert _two_thirds_null(0)["exponents"] == ["0", "-2/3"]
     for floats, rejected in ((False, lambda k: k <= 6), (True, lambda k: k >= 35)):
         found = [coord.lack_of_fit(_two_thirds_null(seed, floats), 0.05) for seed in range(40)]
-        assert rejected(sum(f["D2_rejects"] for f in found)), (floats, [f["D2"] for f in found])
+        failed = sum(f["D2_rejects"] if floats else coord.lack_of_fit_fails(f) for f in found)    # the null: both fail
+        assert rejected(failed), (floats, [f["D2"] for f in found])
