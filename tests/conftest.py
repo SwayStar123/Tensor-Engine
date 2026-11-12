@@ -221,6 +221,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
     "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",
+    "test_primcheck_coverage.py::test_every_executable_op_has_primcheck_coverage",      # 22 min
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",

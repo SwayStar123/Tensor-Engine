@@ -7,7 +7,6 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
-from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -209,15 +208,10 @@ class FeatureReduce(Primitive):
             read = sweep.out.lineage[x.name]
             random = read.keys() - sweep.out.inputs
             axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
-            sharing = [frozenset(lineage.repeated_along(read, axis, x.dims[axis].extent))
+            sharing = [lineage.repeated_along(read, axis, x.dims[axis].extent)
                        for axis in axes if provenance.grows((x.dims[axis],))]
-            # One coherence flag cannot represent a source shared over only some growing reduced axes.
-            if any(sources != sharing[0] for sources in sharing):
-                raise DerivationError(
-                    f"mixed_axis_coherence: {op.output.name} reduces axes with different source sharing; "
-                    "the joint init exponent requires per-axis covariance readings")
             # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
-            # bound (`INIT_MEAN_READING`); independent odd entries are a CLT sum
+            # bound even for sharing along only some axes (`INIT_MEAN_READING`); independent odd entries are a CLT sum
             repeated = sorted(set().union(*sharing))
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
