@@ -35,8 +35,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 - **Volume:** the hand-written declaration lines. Not counted:
   - generated Lean: the claims' statements and axiom checks, `Rules/Claims/`, and the generated certificate
     proofs (reported in their own column);
-  - files that nothing imports: `AttentionLimit/NetFloat.lean`, which a test runs, and the known orphan
-    `AttentionLimit/NetGenEq.lean`.
+  - `AttentionLimit/NetFloat.lean` (run by the `attnnetcheck` executable) and `AttentionLimit/NetGenEq.lean`, which
+    no area root uses.
 
 **Bridges**, best first:
 
@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30265 of 336956 lines); **claim-count share: 20%** (216 of 1084 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46464 of 336956 lines).
+- **single-source (claims the engine reads): 9%** (30265 of 336935 lines); **claim-count share: 20%** (216 of 1084 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46464 of 336935 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 38484 lines, of which 20223 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -72,7 +72,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | cited | 48777 | 14.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100667 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 107415 | 31.9% | none (research) |
-| unreached | 3038 | 0.9% | none (no root uses it) |
+| unreached | 3017 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -96,7 +96,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
 | BatchLimit | 4753 | 0% | research | 0 / 16 | - | 211 (0) |
 | RatesGeneral | 4325 | 5% | extra | 1 / 7 | min_width | 131 (0) |
-| AttentionLimit | 4229 | 0% | extra | 0 / 11 | - | 205 (0) |
+| AttentionLimit | 4208 | 0% | extra | 0 / 11 | - | 205 (0) |
 | PreNormLimit | 4039 | 0% | research | 0 / 12 | - | 231 (0) |
 | NormAdam | 3918 | 0% | research | 0 / 17 | - | 221 (0) |
 | Rates | 3691 | 63% | rule | 7 / 11 | min_width | 192 (0) |
