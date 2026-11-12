@@ -241,6 +241,12 @@ Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when compo
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
 Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
 
+Across architectures, `architecture_part(source, target, optimizer, ...)` exports the architecture part of moving base
+constants between two `GraphModel`s (`docs/research/cross_arch_conversion.md`, Theorem S): per target group, the
+structurally matched source groups (or why none), each side's first-step output step per unit constant κ, the exact
+exposure ratio, the groups sharing its output mode additively (`roles.shares`) and its gates. It is theory only; the
+data part (α, residual shares) and the conversion stay with the user.
+
 ### Architecture lint
 
 `lint(model, optimizer)` (a `Graph` or a `Traced`) ranks what the engine derives into findings, each with the
