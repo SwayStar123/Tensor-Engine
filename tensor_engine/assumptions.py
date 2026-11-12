@@ -721,6 +721,22 @@ LOSS_INVARIANT_PARAMETER = Stated(
     "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
     "make the rounding residue full-size (`exact cancellation`).")
 
+GAUSSIAN_GATE_SEEDS = Stated(
+    "Gaussian gate seeds",
+    "Gate 1a.1's per-seed coordinates (RMS^power off the law, mapped by the pilot's fixed M) are i.i.d. Gaussian and "
+    "independent of the pilot, so n times the Hotelling form of zbar off the true mean's line (`claims.PROJECTED_FORM`; "
+    "zbar itself for an exact law) has the central T^2(p, n - 1) law and the lack-of-fit level is at most its share; "
+    "RMS^power is positive, so the law is an approximation the level rests on.",
+    consequence=("two_cone_level", "certified_rejection_level", "exact_law_level"))
+
+GAUSSIAN_DRIFT_SEEDS = Stated(
+    "Gaussian drift seeds",
+    "Gate 2.1's compared seeds' latent finite losses (a diverged run's loss missing, whatever made it diverge) are "
+    "i.i.d. Gaussian and independent of seed 1: each t cut has its Student-t level at a null point, and each seed's "
+    "contrast there is positive with probability at most 1/2, independently (`claims.DRIFT_LEVEL`, "
+    "`claims.SIGN_TAIL_DOMINATION`); the losses are not Gaussian, so the level rests on this approximation.",
+    consequence=("drift_level", "sign_tail_domination", "sign_reach_level"))
+
 GRADIENT_CUT_PARAMETER = Stated(
     "gradient-cut parameter",
     "Every gradient path from the loss is cut or passes a use or tensor the loss is invariant to, some the latter "
