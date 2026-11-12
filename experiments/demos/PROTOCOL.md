@@ -103,36 +103,49 @@ The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_a
 second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init from the engine (d-init) in
 place of a measured κ. Registered, not run: a pair runs only once its preconditions hold.
 
-- **Inputs.** c*_A: A's Engine proxy optimum (`plan.proxy_optimum`), one base lr for every group (the demo tunes no
-  per-group constant). The match, κ_g and κ_h, e_h/e_g, shares and gates: `python -m experiments.demos.architecture_part`
+**Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
+global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated
+h (q_h: h's risk term, c_a: B's global optimum). That is not 0 unless every κ_g/κ_h is equal, so a conversion that
+beats a would read "fail". The arm therefore tunes each group on both variants first, as the release does per role.
+
+- **Per-group optima.** On A and on B, from the variant's Engine proxy optimum c* (`plan.proxy_optimum`): one coordinate
+  pass over the stepped groups in graph order, each group's lr times 2^m, m ∈ `plan.ARM_D_SCAN` (−2…2), seed 1, the
+  groups already scanned held at their fitted optima (parabola over the best point ± 1, rounded to half-octaves). This
+  gives c*_A,g and c*_B,h.
+- **Inputs.** The match, κ_g and κ_h, e_h/e_g, shares and gates: `python -m experiments.demos.architecture_part`
   (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, first step at B's batch,
-  sequence and betas; its stated assumptions are listed). Nothing measured.
-- **α̂.** The demo trains one horizon (2²⁸ tokens), so it has none. α̂ enters only through e_h^(1/(α̂+1)) where a
-  matched group's e_h/e_g ≠ 1. In the registered pairs every ratio is 1 (the routed groups' k/N = 1/4 at every g), so
-  none is needed. A pair with a ratio ≠ 1 needs A's Engine proxy optimum at a second horizon (c*_T ∝ T^(−α/(α+1))),
-  which the plan does not run.
-- **Conversion.** A matched group h of B (match g) gets c_B,h = c*_A (κ_g/κ_h) e_h^(1/(α̂+1)); a factorised match, its
-  share of the sum, as the export states (`FACTORISED_RATE_SPLIT`).
+  sequence and betas; its stated assumptions are listed). A variant whose engine arm refuses has every κ undetermined.
+  Nothing measured.
+- **α̂.** The demo trains one horizon (2²⁸ tokens), so it has none. α̂ enters only through (e_h/e_g)^(1/(α̂+1)), where
+  a matched group's ratio ≠ 1. In the registered pairs every ratio is 1 (the routed groups' k/N = 1/4 at every g), so
+  none is needed. A pair with a ratio ≠ 1 needs A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which
+  the plan does not run.
+- **Conversion.** A matched group h of B (match g) gets c_B,h = c*_A,g (κ_g/κ_h) (e_h/e_g)^(1/(α̂+1)); a factorised
+  match, its share of the sum, as the export states (`FACTORISED_RATE_SPLIT`).
 - **U**, each group once: the unmatched B groups, the gated ones (non-empty gates), and the matched ones with κ_g or
-  κ_h undetermined. U keeps c*_A, the zero-shot constant (phase X's). No taring.
-- **d0:** the conversion with U at c*_A. **d1:** d0 times one global scalar re-tuned on B, a 7-point half-octave grid
-  around 1 at seed 1, then `plan.ARM_D_SEEDS` (2–4) at its best.
-- **Readings.** a = B at its own proxy optimum, b = B at c*_A (both phase X's, seeds 2–4); R = proxy val loss. Per
-  stepped group h of B, a replacement run (B at its own optimum but h at c*_A) gives reg_h(b) = R − a. I_b, S, D = d0 −
-  a and H = ½(b − a), the void / pass / fail rule and the secondary substantial / inconclusive / insufficient rule are
-  the release's, with SE pooled from the seed scatter over seeds 2–4. qk_norm is the null control: b − a is expected
-  within noise, so a pass and an inconclusive secondary are expected there. The release's signatures need per-group
-  optima or a shared expert, which the demo lacks: not reported.
+  κ_h undetermined. No taring.
+- **Runs on B** (seeds `plan.ARM_D_SEEDS`, 2–4): a = B at c*_B,h; b = B zero-shot, a matched group at c*_A,g, an
+  unmatched one at c*_A; d0 = the conversion, U at its b value (S = D needs d0 and b equal on U); d1 = d0 times one
+  global scalar re-tuned on B (a `plan.ARM_D_GRID`-point half-octave grid around 1 at seed 1, then seeds 2–4 at its
+  best); per stepped group h, a replacement run (a but h at its b value), reg_h(b) = R − a. R = proxy val loss.
+- **Rules.** The release's: I_b = (b − a) − Σ_h reg_h(b), S = Σ_{h∈U} reg_h(b), D = d0 − a; void if |I_b| > 2 SE(I_b),
+  else pass if |D − S| ≤ 2 SE(D − S), else fail. Secondary, H = ½(b − a): substantial, inconclusive or insufficient as
+  D − H is below −2 SE, within ±2 SE, or above 2 SE. SEs pooled from the seed scatter over seeds 2–4. Reported: per
+  converted group, log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction (Theorem S under the
+  additive premise): pass. Not reported: the routed-to-shared
+  ratio (no shared expert).
+- **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
+  only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
+  zero-shot value A's global optimum.
 - **Preconditions** per pair: both variants' engine arms run; a matched non-gated group has κ_g ≠ κ_h, both
-  determined (else d0 = b); and a per-group lr multiplier in the run config (`RunConfig.role_lr` scales roles, not
-  groups), which is not built.
-- **Cost.** Per pair (stepped groups of B + 2) × 3 + 7 proxy runs; the module prints each pair's count and GPU-h
-  (`sweep.config_gpu_hours`): 49 runs and 1.5 GPU-h for qk_norm, 73 and 2.2 for decay, 52 and 1.6 for granularity,
-  5.3 GPU-h in all before contingency, inside the plan's margin.
-- **Status** (the export at CPU sizes, `tests/test_demos_dryrun.py`): qk_norm has every group matched at its exact
-  key and κ determined. decay: κ refused (the L2 normalisation of q and k, then delta_rule's excluded first step), and
-  GDN's decay projection and KDA's two decay factors stay unmatched. granularity: both engine arms refuse (task 132),
-  and κ is refused (the grouped expert linears, then route).
+  determined (else d0 = b on every group the arm converts); and a per-group lr multiplier in the run config (`RunConfig.role_lr` scales roles, not groups), which
+  is not built.
+- **Cost** (`architecture_part.arm_runs`, `sweep.config_gpu_hours` at the proxy config): 5 scan runs per stepped group
+  on A and B, and on B (stepped groups + 4) × 3 + 7 more. qk_norm 60 + 115 runs, 5.3 GPU-h; decay 95 + 179, 8.3;
+  granularity 65 + 123, 5.7; 19.3 GPU-h in all, 22.2 with 15% contingency, against the plan's 1551.
+- **Status** (the export at CPU sizes, `tests/test_demos_dryrun.py`): qk_norm matches every group at its exact key
+  with κ determined. decay: κ refused (first at the L2 normalisation of q and k).
+  granularity: both engine arms refuse (task 132).
 
 ## Predictions
 
@@ -154,4 +167,4 @@ tiles, so its MFU may fall well below the assumed one. Running it: `vast/README.
 
 - 2026-11-12: registered.
 - 2026-11-12, before any run: arm (d) across each pair registered, κ at init from `cross_arch.architecture_part`
-  (task 134); not run until its preconditions hold.
+  (task 134), on per-group optima of both variants; not run until its preconditions hold.
