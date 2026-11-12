@@ -7,7 +7,7 @@ import pytest
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
-                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,

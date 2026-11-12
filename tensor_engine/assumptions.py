@@ -224,7 +224,10 @@ class Stated:
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
-    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise.
+
+    ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
+    `provenance.backward_regimes`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -533,6 +536,16 @@ UNDRAWN_INIT_READING = Stated(
     "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
     "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
     "inputs of nonzero mean.",
+)
+
+TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
+    "trained random backward independence",
+    "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
+    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
+    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
+    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
+    "per-use certificate.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(

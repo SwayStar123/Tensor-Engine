@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
+from .assumptions import BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, mono_max
@@ -951,16 +951,17 @@ _PROBE = Mono.of(width=1)
 
 
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
-    """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on) for each input the
-    gradient reaches; per trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests
-    on; per op, the inputs whose forward scale its backward and its own gradient reading read; the tensors the loss's
-    gradient reaches; per tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen
-    parameters cut it; a repeated block is upstream of its own stream. A parameter's own gradient reading must read only
-    regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
+    """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
+    scale their trained readings, `Stated.trained`) for each input the gradient reaches; per trained parameter op, the
+    regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs whose forward scale its
+    backward and its own gradient reading read; the tensors the loss's gradient reaches; per tensor, the trained
+    parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a repeated block is upstream
+    of its own stream. A parameter's own gradient reading must read only regimes its op's `Primitive.stated` gives the
+    parameter (raises otherwise)."""
     from . import primitives, rules
-    from .assumptions import GradientScale
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
+    training = assumptions.gradient_scale == GradientScale.TRAINING
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
@@ -968,7 +969,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
+        flows[op] = [(t.name, tuple(dict.fromkeys((r.trained or r) if training else r
+                                                  for index, r in regimes if index == i)))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
