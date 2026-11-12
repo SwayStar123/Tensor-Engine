@@ -129,7 +129,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
     "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
     "test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit",
-    "test_delta_mixers_gate.py::test_the_kda_decay_learns_at_the_engines_order_in_the_limit",
+    "test_delta_mixers_gate.py::test_the_kda_decay_stays_damped_at_every_step_in_the_limit",
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
     "test_depth_zero_init.py::"
     "test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term[hyper_residual]",
