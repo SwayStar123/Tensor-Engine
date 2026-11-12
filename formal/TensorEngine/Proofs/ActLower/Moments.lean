@@ -3,8 +3,9 @@
    act_sin_lower (`Proofs/ActLower.lean`), whose statements AbsInt's moment witnesses read (`AbsInt/Kinds/ActMore.lean`). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
-import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
