@@ -31,7 +31,7 @@ def lin_chg(W, S, Gr, x, dx):
 def derive_adam(alpha: str):
     scale, iio = ALPHAS[alpha]
     d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(), init_independent_of=iio)
-    assert d.issues == []
+    assert d.unresolved == []
     return parameterize(d, ADAM), d
 
 

@@ -388,7 +388,7 @@ class DeltaRule(Primitive):
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
     claims = rule_set.claims()
 
-    def issues(self, op):
+    def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def _self_read_issues(self, op):

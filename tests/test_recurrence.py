@@ -19,6 +19,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
@@ -949,7 +950,7 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if c["decay"] else None
     o = g.delta_rule(q, key, g.linear(h, (heads, dv), "W_v"), decay, gate, "o", erase=c["erase"])
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
-    issues = of(o.producer).issues(o.producer)      # the rule's own (an rms key's erasing scan derives infeasible)
+    issues = of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions()))      # the rule's own (an rms key's erasing scan derives infeasible)
     if case in ("theta one", "alias", "regrouped"):
         assert derive_for(g, ADAM).issues == list(issues)
     found = [i for i in issues if "as its query with no write strength" in i]
@@ -987,7 +988,7 @@ def test_a_self_read_key_whose_last_axis_is_not_the_normalised_one_is_not_report
     key = g.reshape(k, (dk, dk), "key", order=(0, 1, 3, 2) if swapped else (0, 1, 2, 3))
     o = g.delta_rule(key, key, g.linear(h, (dk, dv), "W_v"), None, None, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=2),), "merge"), g.dim("out"), "W_out"))
-    found = [i for i in of(o.producer).issues(o.producer) if "as its query with no write strength" in i]
+    found = [i for i in of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions())) if "as its query with no write strength" in i]
     assert found == ([] if swapped else [
         "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 (up to the "
         "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "

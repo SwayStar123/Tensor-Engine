@@ -10,12 +10,22 @@ import pytest
 import torch
 
 from tensor_engine import Mono
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, Decision, Rung
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import ADAM_CLOCK_BOUND
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.sde import TrainingScale, schedule
 
+
+
+def _clock(scheduled) -> str:
+    """How `schedule` treats the moving-beta step bound at this use: "decided" (an `adam_clock_bound` record in
+    `ScheduleExponents.decided`, not stated), "stated", or "" (neither: equal betas at a positive eps)."""
+    stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
+    records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
+    assert not (stated and records) and all(o.outcome is Decision.DERIVED and o.reason.startswith(
+        f"{ADAM_CLOCK_BOUND.name}:") for o in records)
+    return "decided" if records else "stated" if stated else ""
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
@@ -99,15 +109,10 @@ def test_c0_as_first_posed_contains_unstable_pairs():
 
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def bound(betas):
-        assumes = schedule(Elementwise(), scale, betas=betas).assumes
-        found = [s for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name]
-        assert len(found) == 1
-        return found[0]
-
     for unstable in ((0.5, 0.25), (0.4, 0.1)):
-        assert bound(unstable).proved == ()
-    assert bound((0.9, 0.999)).proved == ()          # eps not given: `test_the_clock_discharge_needs_a_positive_eps`
+        assert _clock(schedule(Elementwise(), scale, betas=unstable)) == "stated"
+    # eps not given: `test_the_clock_discharge_needs_a_positive_eps`
+    assert _clock(schedule(Elementwise(), scale, betas=(0.9, 0.999))) == "stated"
 
 
 def test_the_clock_discharge_needs_a_positive_eps():
@@ -117,15 +122,10 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert _steps(Elementwise(), [0.0], (0.9, 0.999), eps=1e-8)[0] == 0.0
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def proved(**kwargs):
-        found = [s for s in schedule(Elementwise(), scale, betas=(0.9, 0.999), **kwargs).assumes
-                 if s.name == MOVING_BETA_STEP_BOUND.name]
-        assert len(found) == 1
-        return found[0].proved
+    def clock(**kwargs):
+        return _clock(schedule(Elementwise(), scale, betas=(0.9, 0.999), **kwargs))
 
-    assert proved() == ()
-    assert proved(eps=0.0) == ()
-    assert proved(eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
+    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "decided"
 
 
 def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
@@ -134,13 +134,10 @@ def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def stated(**kwargs):
-        return [s.proved for s in schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs).assumes
-                if s.name == MOVING_BETA_STEP_BOUND.name]
+    def clock(**kwargs):
+        return _clock(schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs))
 
-    assert stated() == [()]
-    assert stated(eps=0.0) == [()]
-    assert stated(eps=1e-8) == []
+    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == ""
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -273,11 +270,9 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     scale = TrainingScale(Mono.of(tokens=-1))
 
     for eps in (low, 2 * floor):
-        assumes = schedule(Elementwise(), scale, betas=betas, eps=eps).assumes
-        assert REPRESENTABLE_SECOND_MOMENT in assumes
-        assert REPRESENTABLE_SECOND_MOMENT.proved == ()
-        assert [s.proved for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name] == (
-            [(ADAM_CLOCK_BOUND.name,)] if betas[0] != betas[1] else [])
+        scheduled = schedule(Elementwise(), scale, betas=betas, eps=eps)
+        assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
+        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "")
 
 
 def test_the_rendered_bfloat16_clock_keeps_representability_stated():
@@ -290,8 +285,6 @@ def test_the_rendered_bfloat16_clock_keeps_representability_stated():
     assert state["v"].item() == 0.0
     assert step.item() == 2048.0 > math.sqrt(2)
 
-    assumes = schedule(Elementwise(), TrainingScale.weak_force(), betas=betas, eps=eps).assumes
-    bound = next(s for s in assumes if s.name == MOVING_BETA_STEP_BOUND.name)
-    assert bound.proved == (ADAM_CLOCK_BOUND.name,)
-    assert assumes[assumes.index(bound) + 1] == REPRESENTABLE_SECOND_MOMENT
-    assert REPRESENTABLE_SECOND_MOMENT.proved == ()
+    scheduled = schedule(Elementwise(), TrainingScale.weak_force(), betas=betas, eps=eps)
+    assert _clock(scheduled) == "decided"
+    assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
