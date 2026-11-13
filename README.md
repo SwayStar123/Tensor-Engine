@@ -483,7 +483,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): 218 of 1092 claims are read by the engine's rules (single source). Every claim's
+Status (`docs/formalization_map.md`): 218 of 1093 claims are read by the engine's rules (single source). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
 `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
