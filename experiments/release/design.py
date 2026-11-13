@@ -1,7 +1,7 @@
 """Gate 1a.1's measurement design (sequences, positions, vocabulary) and its data-free certificate: every crossover
 reaching a gated row lies below the smallest measured width, and on every low-side row the decay test's alternative is
-separable from its null family in the coordinates the test reads (`_mixed`, `_linear`) and the decay bound has power
-on the whole family (`_bounded`). The certificate is about the population means only: it says the decay tests can
+separable from its null family in the coordinates the test reads (`_mixed`, `_linear`) and both decay bounds have
+power on the whole family (`_bounded`). The certificate is about the population means only: it says the decay tests can
 gain power with seeds, not how many they need (`seeds.plan`). The search derives the design from the crossovers."""
 
 import argparse
@@ -41,7 +41,7 @@ def grid(uses, vocab):
 
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
-DESIGN = {"llama": Design(1, 64, 64), "deepseek": Design(1, 32, 64)}    # registered per model (`search`)
+DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # registered per model (`search`)
 
 
 def trace_arms(args, arch, widths, layout=None):
@@ -125,15 +125,15 @@ def _linear(power, e, shift, drops, ratios):
 MAX_VERTICES = 4096    # `_bounded`'s box vertices for an unmixed row (2 per reach)
 
 
-def _bounded(direction, power, e, reached, mix, ratios):
-    """(why not certified or None) that the row's decay bound (`coord.decay_contrast`) has power on its whole family:
-    every law in it has E x > 0, its end ratio f_W / f_1 strictly on the undecayed side of the bound's constant c
-    (`coord.contrast_constant`). A mix: one `coord.polar_support` bound, on (c e_1 − e_W)·f / f_W over its atoms
-    (negated where the decay raises y), decided and negative. An unmixed row: y = a r^(q e) (1 + Σ_k β_k r^−rate_k),
-    one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k (the mix's one-factor atom, rate_k = p (leading − dropped)); f_W /
-    f_1 is linear-fractional in β, so its extreme over the box (least where the decay lowers y, else greatest) is at a
-    vertex, each bounded outward in interval arithmetic."""
-    q, c, lowers = coord.contrast_constant(direction, power, e, ratios)
+def _bounded(direction, power, e, reached, mix, ratios, side):
+    """(why not certified or None) that the row's decay bound on ``side`` (`coord.decay_contrast`) has power on its
+    whole family: every law in it has E x > 0, its end ratio f_W / f_1 strictly on the unmoved side of the bound's
+    constant c (`coord.contrast_constant`). A mix: one `coord.polar_support` bound, on (c e_1 − e_W)·f / f_W over its
+    atoms (negated where the deviation raises y), decided and negative. An unmixed row: y = a r^(q e) (1 + Σ_k β_k
+    r^−rate_k), one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k (the mix's one-factor atom, rate_k = p (leading −
+    dropped)); f_W / f_1 is linear-fractional in β, so its extreme over the box (least where the deviation lowers y,
+    else greatest) is at a vertex, each bounded outward in interval arithmetic."""
+    q, c, lowers = coord.contrast_constant(direction, power, e, ratios, side)
     if mix is not None:
         fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(q * e)}}
         sign = 1 if lowers else -1
@@ -153,7 +153,7 @@ def _bounded(direction, power, e, reached, mix, ratios):
         beta = coord.iv.exp(rate * coord.iv.log(coord._interval(Fraction(_ratio(r)))))
         terms.append((beta * coord.iv.exp(-rate * last), beta * coord.iv.exp(-rate * first)))
     lead = coord.iv.exp(coord._interval(q * e) * (last - first))
-    # the bound needs every law's end ratio past c on its undecayed side: above where the decay lowers y, below if not
+    # the bound needs every law's end ratio past c on its unmoved side: above where the deviation lowers y, else below
     worst = (min if lowers else max)(
         coord._endpoint(lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked)), 0 if lowers else 1)
         for picked in (tuple(t for t, on in zip(terms, vertex) if on)
@@ -193,8 +193,9 @@ def _row(arm, derivation, key, reached, widths, cache):
         failed = _linear(power, exponent, shift, drops, ratios)
     if failed:
         record["reasons"].append(f"d ⊙ K meets K: {failed}")
-    if unpowered := _bounded(direction, power, exponent, reached, mix, ratios):
-        record["reasons"].append(f"the decay bound has no power on K: {unpowered}")
+    for side in coord.SIDES:
+        if unpowered := _bounded(direction, power, exponent, reached, mix, ratios, side):
+            record["reasons"].append(f"the {side} decay bound has no power on K: {unpowered}")
     return record
 
 
@@ -235,22 +236,25 @@ def below(x):
     return power or None
 
 
-def proposal(layout, derived, widths, steps):
-    """(the next candidate, why none): every reaching crossover at or above the smallest width scales its own count by
-    1 / ratio (uses per step: positions; the vocabulary: the head's fan-out), rounded down to the grid strictly. A
-    proposal, which the next derivation verifies: nothing rests on the crossover's linearity in the count."""
+def proposal(layout, derived, widths, steps, failing):
+    """(the next candidate, why none): every reaching crossover at or above the smallest width, and every one of a
+    ``failing`` row ({(arm, quantity, tensor)}: a refusal its window does not explain, such as a decay bound without
+    power on K), scales its own count by 1 / max(ratio, 1) (uses per step: positions; the vocabulary: the head's
+    fan-out), rounded down to the grid strictly. A proposal, which the next derivation verifies: nothing rests on the
+    crossover's linearity in the count."""
     uses, vocab, stuck = layout.uses, layout.vocab, []
-    for _, derivation, positions in _derivations(derived):
+    for arm, derivation, positions in _derivations(derived):
         for name in positions:
             for quantity in coord.QUANTITIES:
                 for r in _reaches(derivation, (quantity, name), steps):
-                    if _ratio(r) is None or _ratio(r) < 1:
+                    if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue
+                    scale = max(_ratio(r), 1)
                     counts = {c.input: c.base for c in r.crossover.base}
                     if "positions" in counts:
-                        uses = min(uses, below(layout.uses / _ratio(r)) or 0)
+                        uses = min(uses, below(layout.uses / scale) or 0)
                     elif counts.get("fan_out") == layout.vocab:
-                        vocab = min(vocab, below(layout.vocab / _ratio(r)) or 0)
+                        vocab = min(vocab, below(layout.vocab / scale) or 0)
                     else:
                         stuck.append(str(r.crossover))
     if stuck:
@@ -258,7 +262,7 @@ def proposal(layout, derived, widths, steps):
     if uses < 2 or vocab < 2:
         return None, f"a count below 2 (uses {uses}, vocabulary {vocab})"
     if (uses, vocab) == (layout.uses, layout.vocab):
-        return None, "no crossover at or above the smallest width proposes a smaller count"
+        return None, "no crossover at or above the smallest width or of a failing row proposes a smaller count"
     return grid(uses, vocab), None
 
 
@@ -274,7 +278,8 @@ def search(args, arch, widths, steps, start, report=print):
         report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing else "certified"))
         if not failing:
             return layout, records, tried
-        layout, stop = proposal(layout, derived, widths, steps)
+        layout, stop = proposal(layout, derived, widths, steps,
+                                {(r["arm"], r["quantity"], r["tensor"]) for r in failing})
         if layout is None:
             tried.append((None, stop))
             return None, records, tried

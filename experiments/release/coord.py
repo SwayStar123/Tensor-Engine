@@ -66,6 +66,9 @@ LOOKS = {"llama": (8, 256), "deepseek": (8, 256)}
 LOOKS_PENDING = ("llama", "deepseek")
 # PROTOCOL 1a.1: the decay the low side must exclude, RMS ~ its law times n^-DECAY (`decay_exclusion`)
 DECAY = Fraction(3, 10)
+# the decay bound's two contrasts (`decay_contrast`): past the registered rate on the side the slope check leaves open,
+# and on the closed side
+SIDES = ("open", "closed")
 BETA_POINTS = 1025    # `beta_grid`'s points per atom: a product grid over its factors' betas, both ends included
 SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
 SUPPORT_ORDER = 4    # `polar_support`'s Taylor models: the total degree whose monomials join the remainder
@@ -975,40 +978,39 @@ def decay_exclusion(fit, level):
     return lack_of_fit(fit["decayed"], level)
 
 
-def contrast_constant(direction, power, e, ratios):
-    """(q, c, whether the decay lowers y's end ratio) of a row's decay bound (`decay_contrast`): y = RMS^q, q the
-    row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None, read as vanishing); c
-    = r^(q (e + s)), the end ratio of the derived power law decayed at the registered rate (s `decay_shift`, −DECAY
-    for a row no crossover reaches; r the last width over the first), moved outward by a relative 1e-12 so the null
-    holds its own boundary whatever the float power's rounding."""
+def contrast_constant(direction, power, e, ratios, side):
+    """(q, c, whether the deviation lowers y's end ratio) of a row's decay bound on ``side`` (`decay_contrast`): y =
+    RMS^q, q the row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None); c = r^(q
+    (e + s)), the end ratio of the derived power law moved at the registered rate (s `decay_shift` on the open side,
+    −DECAY for a row no crossover reaches, its negative on the closed side; r the last width over the first), moved
+    outward by a relative 1e-12 so the null holds its own boundary whatever the float power's rounding."""
     q = Fraction(1) if direction is None else Fraction(power)
-    shift = -DECAY if direction is None else decay_shift(direction)
+    shift = (-DECAY if direction is None else decay_shift(direction)) * {"open": 1, "closed": -1}[side]
     lowers = q * shift < 0
     c = (ratios[-1] / ratios[0]) ** float(q * (Fraction(e) + shift))
     return q, c * (1 + 1e-12 if lowers else 1 - 1e-12), lowers
 
 
-def decay_contrast(direction, power, e, ratios, seeds):
-    """PROTOCOL 1a.1's decay bound of a row of derived exponent ``e``: {"mean", "se", "df"} of the per-seed contrast
-    x = y_W / c − y_1 (its negative where the decay raises y's end ratio: a mix its crossovers raise), y = RMS^q at the
-    last and first widths (`contrast_constant`; ``seeds``: per seed, the RMS at each of ``ratios``), or None (fewer
-    than two seeds, an RMS zero or not finite). `decay_bound_rejects` rejects H_slow: E x ≤ 0 by a one-sided t.
-    Coverage (`claims.DECAY_CONTRAST_NULL`): write ρ = r^(q e) and κ = r^(q s), so c = ρ κ. A law f ≥ 0 on the side
-    the row's crossovers leave open has f_W ≤ ρ f_1 (its RMS end ratio is at most the derived power law's; lowering
-    crossovers, or none), whatever its terms and constants; decayed like n^−δ, δ ≥ DECAY, its mean is (f_1, τ f_W)
-    at the two widths with τ ≤ κ, so E x = τ f_W / c − f_1 ≤ 0: H_slow holds every such law, inside K's box or not.
-    The mirror (f_W ≥ ρ f_1, τ ≥ κ) is the raising mix. x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS`
-    its t is exactly Student's at E x = 0 and smaller below: level ≤ the look's pass level on all of H_slow. Not
-    covered: a deviation on the closed side (a law past ρ there, decayed; growth on a row no crossover reaches): only
-    the fail-class slope check and lack of fit read it, which bound no wrong pass (PROTOCOL 1a.1, change log
-    2026-11-12)."""
-    q, c, lowers = contrast_constant(direction, power, e, ratios)
+def decay_contrast(direction, power, e, ratios, seeds, side):
+    """PROTOCOL 1a.1's decay bound on ``side`` of a row of derived exponent ``e``: {"side", "power", "constant",
+    "mean", "se", "df"} of the per-seed contrast x = y_W / c − y_1 (its negative where the deviation raises y's end
+    ratio), y = RMS^q at the last and first widths (`contrast_constant`; ``seeds``: per seed, the RMS at each of
+    ``ratios``), or None (fewer than two seeds, an RMS zero or not finite). `decay_bound_rejects` rejects H_slow: E x
+    ≤ 0 by a one-sided t. Coverage (`claims.DECAY_CONTRAST_NULL`): write ρ = r^(q e) and κ = r^(q s), so c = ρ κ. On
+    the open side a law f ≥ 0 has f_W ≤ ρ f_1 (its RMS end ratio is at most the derived power law's: lowering
+    crossovers, or none), whatever its terms and constants; moved like n^−δ, δ ≥ DECAY, its mean is (f_1, τ f_W) at the
+    two widths with τ ≤ κ, so E x = τ f_W / c − f_1 ≤ 0: H_slow holds every such law, inside K's box or not. The
+    mirror (f_W ≥ ρ f_1, τ ≥ κ) is a law at least the derived one moved the other way: the raising mix's open side,
+    and every row's closed side (a law past ρ there moved by n^+δ; growth on a row no crossover reaches). x is linear
+    in y, so under `assumptions.GAUSSIAN_GATE_SEEDS` its t is exactly Student's at E x = 0 and smaller below: level ≤
+    the look's pass level on all of H_slow; a row passes only where both sides reject (intersection-union)."""
+    q, c, lowers = contrast_constant(direction, power, e, ratios, side)
     ys = np.asarray(seeds, dtype=float) ** float(q)
     if len(ys) < 2 or not (np.isfinite(ys).all() and (ys > 0).all()):
         return None
     x = (ys[:, -1] / c - ys[:, 0]) * (1 if lowers else -1)
-    return {"power": str(q), "constant": c, "mean": float(x.mean()), "se": float(x.std(ddof=1) / math.sqrt(len(x))),
-            "df": len(x) - 1}
+    return {"side": side, "power": str(q), "constant": c, "mean": float(x.mean()),
+            "se": float(x.std(ddof=1) / math.sqrt(len(x))), "df": len(x) - 1}
 
 
 def decay_bound_rejects(bound, level):
@@ -1046,7 +1048,7 @@ def criteria(arm, derivation, widths, rms, steps):
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
     are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
-    carries its decay bound (``decay_bound``, `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
+    carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
     `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
     it."""
     ratios = tuple(width / widths[0] for width in widths)
@@ -1110,7 +1112,8 @@ def criteria(arm, derivation, widths, rms, steps):
         fits, bound = [], None
         if reason is None:
             engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
-            bound = decay_contrast(direction, laws[key][1], engine, ratios, seeds)
+            bound = {side: decay_contrast(direction, laws[key][1], engine, ratios, seeds, side) for side in SIDES}
+            bound = None if None in bound.values() else bound
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
         rows.append({
@@ -1131,7 +1134,7 @@ def criteria(arm, derivation, widths, rms, steps):
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
                                  for c in below.get(key, ())],
             "low_side": [] if reason else fits,
-            "decay_bound": None if reason else bound,
+            "decay_bounds": None if reason else bound,
             "violations": violations.get(key, []),
             "undetermined": reason,
             "seed_limited": seed_limited,
@@ -1206,7 +1209,7 @@ def judge(rows, check_tests, look):
 def judge_at(rows, fail_level, pass_level):
     """Set each row's ``passed``: its slope is within SLOPE_TOLERANCE plus its margin at ``fail_level`` of the derived
     exponent (``slope_failure``: why not, `Check.failure`) and powered (`Check.seeds_needed`: a margin above
-    SLOPE_TOLERANCE hides a deviation the allowance admits), its decay bound rejects at ``pass_level``
+    SLOPE_TOLERANCE hides a deviation the allowance admits), both its decay bounds reject at ``pass_level``
     (`decay_bound_rejects`), and every low-side fit's law holds (`fit_passes`) and its decay is excluded at
     ``pass_level`` (``decay``, `decay_exclusion`)."""
     for row in rows:
@@ -1220,7 +1223,8 @@ def judge_at(rows, fail_level, pass_level):
             row["slope_failure"] = check.failure(SLOPE_TOLERANCE, fail_level)
             row["slope_seeds_needed"] = check.seeds_needed(SLOPE_TOLERANCE, fail_level)
         row["slope_powered"] = row["slope"] is not None and row["slope_seeds_needed"] is None
-        bounded = decay_bound_rejects(row["decay_bound"], pass_level)
+        bounds = row["decay_bounds"]
+        bounded = bounds is not None and all([decay_bound_rejects(bound, pass_level) for bound in bounds.values()])
         row["passed"] = (row["slope_powered"] and row["slope_failure"] is None and bounded
                          and all(f["passed"] and f["decay"]["D2_rejects"] for f in row["low_side"]))
     return rows
@@ -1353,10 +1357,10 @@ def report(rows, tag):
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
         print(f"{tag}{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")
-        if (bound := row["decay_bound"]) is not None:
-            print(f"{tag}       decay bound (RMS^{float(Fraction(bound['power'])):g} end contrast, n^∓{float(DECAY)} or "
-                  f"faster): t = {bound['t']:.2f} vs ≥ {bound['threshold']:.2f} (df {bound['df']}, level "
-                  f"{bound['level']:.2g}): {'excluded' if bound['rejects'] else 'not excluded'}")
+        for bound in (row["decay_bounds"] or {}).values():
+            print(f"{tag}       decay bound, {bound['side']} side (RMS^{float(Fraction(bound['power'])):g} end "
+                  f"contrast, n^±{float(DECAY)} or faster): t = {bound['t']:.2f} vs ≥ {bound['threshold']:.2f} (df "
+                  f"{bound['df']}, level {bound['level']:.2g}): {'excluded' if bound['rejects'] else 'not excluded'}")
         for fit in row["low_side"]:
             decay = fit["decay"]
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "

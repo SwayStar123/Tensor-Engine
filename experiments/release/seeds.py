@@ -3,8 +3,8 @@ selector pilot (`coord.py --selector`). Cost only: no level of the gate depends 
 
 The rule, at the pilot's point estimates. P_k = max(0, 1 − Σ_i (1 − p_i)), the union bound on the probability that, at
 look k's size and levels, every pass-class test rejects and every margin is within its allowance, from each test's
-p_i: each row's decay bound and each fit's t-test, a noncentral t (`power`); a fit's decay exclusion, for an exact law
-the noncentral F(p, n − p, nλ) at λ = μᵀΣ⁻¹μ of its decayed coordinates, for a mix P(t_{n−1}(√n g) > √q) with g² the
+p_i: each row's two decay bounds and each fit's t-test, a noncentral t (`power`); a fit's decay exclusion, for an exact
+law the noncentral F(p, n − p, nλ) at λ = μᵀΣ⁻¹μ of its decayed coordinates, for a mix P(t_{n−1}(√n g) > √q) with g² the
 numerical two-cone distance of their mean per seed and q the p = 1 threshold (`fit_powers`: the power along the best
 fixed direction, an approximation of the shipped certified test's); each slope's and module_conformance check's margin
 (`margin_power`; conformance not planned where the pilot skipped it). n0 is the least n, from the least identifiable
@@ -121,7 +121,7 @@ def look_power(rows, record, n, look):
     fail = test_level(n_row_tests(rows) + (0 if record is None else record["tests"]), look)
     misses = [1 - p for row in rows for fit in row["low_side"] for p in fit_powers(fit, n, pass_level(look))]
     misses += [1 - power(bound["mean"], bound["se"] * math.sqrt(bound["df"] + 1), n, pass_level(look))
-               for bound in (row["decay_bound"] for row in rows)]
+               for row in rows for bound in row["decay_bounds"].values()]
     misses += [1 - margin_power(row["slope"]["se"] * math.sqrt(row["slope"]["seeds"]), n, fail,
                                 row["direction"] is not None, SLOPE_TOLERANCE) for row in rows]
     misses += [1 - margin_power(c["se"] * math.sqrt(c["seeds"]), n, fail, c["one_sided"], TOLERANCE)
@@ -143,7 +143,7 @@ def plan(pilot):
                     if row["undetermined"]]
     if undetermined:
         return "undetermined rows fail the gate: " + "; ".join(undetermined)
-    unbounded = [f"{row['arm']} {row['quantity']} {row['tensor']}" for row in rows if row["decay_bound"] is None]
+    unbounded = [f"{row['arm']} {row['quantity']} {row['tensor']}" for row in rows if row["decay_bounds"] is None]
     if unbounded:      # `coord.decay_contrast`: fewer than two seeds, or an RMS zero or not finite; such a row never passes
         return "rows without a decay bound never pass: " + "; ".join(unbounded)
     record = pilot["conformance"]

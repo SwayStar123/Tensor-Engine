@@ -30,21 +30,25 @@ def _failures(records):
 
 
 def test_the_registered_llama_design_certifies_and_is_what_the_search_returns(registered):
+    """The search steps from START past its window crossovers to 1 x 64, whose stream row's open decay bound has no
+    power on K (`design._bounded`), then halves that row's crossovers' count to the registered 1 x 32."""
     records = design.certificate(registered, WIDTHS, coord.STEPS)
     assert records and not _failures(records) and design.refusal(registered, WIDTHS, coord.STEPS) is None
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
     assert found == design.DESIGN["llama"] and tried[-1] == (found, None)
-    assert [layout for layout, _ in tried][0] == design.START and design.START != found
+    assert [layout for layout, _ in tried] == [design.START, design.Design(1, 64, 64), found]
+    assert "the open decay bound has no power on K" in tried[1][1]
 
 
-def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_the_registered_design(pilot):
+def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot):
     records = design.certificate(pilot, WIDTHS, coord.STEPS)
     assert len(_failures(records)) == len(records) > 0
     assert all("crossovers at or above the smallest width" in r["reasons"][0] for r in records)
     reason = design.refusal(pilot, WIDTHS, coord.STEPS)
     assert "sign_update_coherence" in reason and "x12.57" in reason and "width 1608" in reason
-    layout, why = design.proposal(design.START, pilot, WIDTHS, coord.STEPS)
-    assert why is None and layout == design.DESIGN["llama"]
+    layout, why = design.proposal(design.START, pilot, WIDTHS, coord.STEPS,
+                                  {(r["arm"], r["quantity"], r["tensor"]) for r in records})
+    assert why is None and layout == design.Design(1, 64, 64)
 
 
 def test_the_certificate_reads_the_crossovers_the_runs_trace_reaches(registered, pilot):
@@ -74,7 +78,7 @@ def test_a_mixed_row_whose_sections_overlap_does_not_certify(pilot):
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "blocks.stream", "delta")]
     overlap, unpowered = record["reasons"][-2:]
     assert record["bounds"] is None and "the sections overlap" in overlap
-    assert unpowered.startswith("the decay bound has no power on K")
+    assert unpowered.startswith("the open decay bound has no power on K")
     k, decayed = record["k"], record["decayed"]
     assert k[0] <= decayed[1] and decayed[0] <= k[1]
 
@@ -87,7 +91,7 @@ def test_a_mixed_row_with_disjoint_sections_but_a_crossover_in_the_window_fails_
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "out.weight", "delta")]
     assert record["bounds"][0] <= 0 and record["bounds"][1] < 0
     window, unpowered = record["reasons"]
-    assert "at or above the smallest width" in window and unpowered.startswith("the decay bound has no power on K")
+    assert "at or above the smallest width" in window and unpowered.startswith("the open decay bound has no power on K")
 
 
 TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
@@ -139,22 +143,26 @@ def _reach(ratio, power=2, leading=Fraction(1), dropped=Fraction(1, 2)):
 
 
 def test_the_decay_bounds_power_is_certified_on_the_whole_family():
-    """`design._bounded`: the decay bound has power where every law of the row's family keeps its end ratio past the
-    bound's constant. An unmixed row RMS^2 = a (1 + β / r), 0 ≤ β ≤ ratio, at Llama's widths: its least end ratio is
-    (1 + β̄ / 32) / (1 + β̄) at the box's corner, against c = 32^-0.6 ≈ 0.125: certified at ratio 0.5 (0.677) and 4
-    (0.225), not at 16 (0.088) or an unknown ratio. A mix: certified for the registered design's rows; a tie whose
-    crossover sits far above the base width is not."""
+    """`design._bounded`: a decay bound has power where every law of the row's family keeps its end ratio past the
+    bound's constant. An unmixed row RMS^2 = a (1 + β / r), 0 ≤ β ≤ ratio, at Llama's widths: on the open side its
+    least end ratio is (1 + β̄ / 32) / (1 + β̄) at the box's corner, against c = 32^-0.6 ≈ 0.125: certified at ratio
+    0.5 (0.677) and 4 (0.225), not at 16 (0.088) or an unknown ratio; on the closed side its greatest is 1 (β = 0),
+    against 32^0.6 ≈ 8: certified at every known ratio. A mix: certified for the registered design's rows; a tie whose
+    crossover sits far above the base width is not on the open side, and is on the closed."""
     ratios = [2.0 ** k for k in range(6)]
     for ratio, certified in ((0.5, True), (4.0, True), (16.0, False), (None, False)):
-        why = design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(ratio),), None, ratios)
-        assert (why is None) is certified, (ratio, why)
-    two, three = (design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(4.0),) * count, None, ratios)
-                  for count in (2, 3))
+        found = [design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(ratio),), None, ratios, side)
+                 for side in coord.SIDES]
+        assert [why is None for why in found] == [certified, ratio is not None], (ratio, found)
+    two, three = (design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (_reach(4.0),) * count, None, ratios,
+                                  "open") for count in (2, 3))
     assert two is None and three is not None      # the corners: (1 + 8 / 32) / 9 = 0.139, (1 + 12 / 32) / 13 = 0.106
     far = {"rate": "1", "atoms": [[], [["1", 64.0]]]}
-    assert design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), far, ratios) is not None
+    assert [design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), far, ratios, side) is None
+            for side in coord.SIDES] == [False, True]
     near = {"rate": "1", "atoms": [[], [["1", 0.5]]]}
-    assert design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), near, ratios) is None
+    assert all(design._bounded(crossover.LOWERS, Fraction(2), Fraction(0), (), near, ratios, side) is None
+               for side in coord.SIDES)
 
 
 def test_the_registered_llama_rows_decay_bounds_have_power(registered):
@@ -169,8 +177,9 @@ def test_the_registered_llama_rows_decay_bounds_have_power(registered):
                 assert why is None
                 exponent = (derivation.forward if quantity == "forward" else derivation.delta)[name]
                 ratios = tuple(width / WIDTHS[0] for width in WIDTHS)
-                assert design._bounded(direction, power, exponent.at({"width": Fraction(1)}), reached, mix,
-                                       ratios) is None, (arm, quantity, name)
+                for side in coord.SIDES:
+                    assert design._bounded(direction, power, exponent.at({"width": Fraction(1)}), reached, mix,
+                                           ratios, side) is None, (arm, quantity, name, side)
 
 
 def test_the_unmixed_rule_certifies_exactly_disjoint_exponents_at_enough_widths():

@@ -578,7 +578,8 @@ KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("bloc
 # A row measured on its derived exponent, seeds agreeing exactly: the slope check holds (`coord.judge`).
 _ON_THE_EXPONENT = {"direction": None, "measured": 0.0, "predicted": 0.0,
                     "slope": {"se": 0.0, "seeds": 3},
-                    "decay_bound": {"power": "1", "constant": 1.0, "mean": 1.0, "se": 0.0, "df": 2}}
+                    "decay_bounds": {side: {"side": side, "power": "1", "constant": 1.0, "mean": 1.0, "se": 0.0,
+                                            "df": 2} for side in coord.SIDES}}
 
 
 def _judged(arm, derivation, widths, rms):
@@ -1965,34 +1966,38 @@ def test_decay_exclusion_rejects_an_undecayed_law_and_not_one_inside_the_decayed
     assert not held["D2_rejects"] and not held["D2_undetermined"]
 
 
+@pytest.mark.parametrize("side", coord.SIDES)
 @pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2),
                                               (crossover.RAISES, 2)])
-def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row(direction, power):
-    """`coord.decay_contrast` on a pure power law RMS ~ n^(e + shift) at Llama's widths (0.5 % noise, 8 seeds, the
-    first look's pass level), for a row no crossover reaches (RMS itself, read as vanishing), a lowered row (RMS^2),
-    a raised one (RMS^-2, growing) and a raised mix (RMS^2, the contrast negated, `coord.contrast_constant`): at the registered rate, the null's boundary, it rejects at its level within
-    four binomial standard errors; twice as fast it rejects no more; undecayed it rejects every time."""
+def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row(direction, power, side):
+    """`coord.decay_contrast` on each side, on a pure power law RMS ~ n^(e + shift) at Llama's widths (0.5 % noise, 8
+    seeds, the first look's pass level), for a row no crossover reaches (RMS itself: vanishing on the open side,
+    growing on the closed), a lowered row (RMS^2), a raised one (RMS^-2) and a raised mix (RMS^2, the contrast negated,
+    `coord.contrast_constant`): moved at the registered rate to the side's null boundary it rejects at its level within
+    four binomial standard errors; twice as far it rejects no more; unmoved it rejects every time."""
     rng = np.random.default_rng(5)
     ratios = np.asarray(_ratios("llama"))
     e, level, draws = Fraction(1, 2), coord.pass_level(0), 4000
-    away = float(coord.DECAY) * (1 if direction == crossover.RAISES else -1)
+    away = float(coord.DECAY) * (1 if direction == crossover.RAISES else -1) * (1 if side == "open" else -1)
 
     def rate(shift, draws):
         rms = ratios ** (float(e) + shift) * (1 + NOISE * rng.standard_normal((draws, 8, len(ratios))))
-        return np.mean([coord.decay_bound_rejects(coord.decay_contrast(direction, power, e, ratios.tolist(), seeds),
-                                                  level) for seeds in rms])
+        return np.mean([coord.decay_bound_rejects(
+            coord.decay_contrast(direction, power, e, ratios.tolist(), seeds, side), level) for seeds in rms])
 
     assert abs(rate(away, draws) - level) <= 4 * math.sqrt(level * (1 - level) / draws)
     assert rate(2 * away, 400) <= level + 4 * math.sqrt(level * (1 - level) / 400)
     assert rate(0.0, 400) == 1.0
 
 
-def test_an_uncrossed_row_vanishing_like_the_decay_does_not_pass_inside_its_band():
-    """A row no crossover reaches (the mup stream at init) carries a decay bound (`coord.criteria`): measured 0.3
-    below its derived exponent (three seeds, 20 % noise; the bound's null boundary) the bound rejects at most at its
-    level and the row never passes (its slope check is unpowered there too); on its exponent the bound rejects and the
-    row passes, and with only its decay bound swapped for a decayed draw's, which does not reject, `coord.judge` fails
-    it although its slope check still holds: the pass needs the bound."""
+@pytest.mark.parametrize("side", coord.SIDES)
+def test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band(side):
+    """A row no crossover reaches (the mup stream at init) carries both decay bounds (`coord.criteria`): measured 0.3
+    below its derived exponent (open side: vanishing) or above it (closed: growing), three seeds, 20 % noise, that
+    side's null boundary, its bound rejects at most at its level and the row never passes (its slope check is
+    unpowered there too); on its exponent both bounds reject and the row passes, and with only that side's bound
+    swapped for a moved draw's, which does not reject, `coord.judge` fails it although its slope check still holds:
+    the pass needs the bound."""
     derivation = _derivation("mup")[1]
     key = ("forward", "blocks.stream")
     assert key not in derivation.crossover_reach("width")
@@ -2004,15 +2009,43 @@ def test_an_uncrossed_row_vanishing_like_the_decay_does_not_pass_inside_its_band
                            * (1 + noise * rng.standard_normal()) for _ in range(3)] for k in KEYS} for width in widths}
         return _judged("mup", derivation, widths, rms)[key]
 
-    decayed = [row(-float(coord.DECAY), 0.2, np.random.default_rng(seed)) for seed in range(40)]
-    assert all(r["direction"] is None and r["decay_bound"] is not None for r in decayed)
-    assert not any(r["passed"] for r in decayed)
-    assert sum(r["decay_bound"]["rejects"] for r in decayed) <= 3      # level 0.0125 at the first look, 40 draws
+    moved = [row(float(coord.DECAY) * {"open": -1, "closed": 1}[side], 0.2, np.random.default_rng(seed))
+             for seed in range(40)]
+    assert all(r["direction"] is None and r["decay_bounds"] is not None for r in moved)
+    assert not any(r["passed"] for r in moved)
+    assert sum(r["decay_bounds"][side]["rejects"] for r in moved) <= 3      # level 0.0125 at the first look, 40 draws
     held = row(0.0, NOISE, np.random.default_rng(0))
-    assert held["decay_bound"]["rejects"] and held["passed"]
-    unbounded = {**held, "decay_bound": dict(next(r["decay_bound"] for r in decayed if not r["decay_bound"]["rejects"]))}
+    assert all(bound["rejects"] for bound in held["decay_bounds"].values()) and held["passed"]
+    stray = next(r["decay_bounds"][side] for r in moved if not r["decay_bounds"][side]["rejects"])
+    unbounded = {**held, "decay_bounds": {**held["decay_bounds"], side: dict(stray)}}
     coord.judge([unbounded], 0, 0)
     assert _slope_holds(unbounded) and unbounded["slope_powered"] and not unbounded["passed"]
+
+
+def test_a_lowered_row_past_its_closed_side_by_the_decay_passes_only_at_the_closed_bounds_level():
+    """The closed-side gap (PROTOCOL change log 2026-11-12): a row its crossovers lower, measured 0.3 above its
+    derived exponent (RMS^1, lognormal 30 % noise, 8 seeds at Llama's widths, the closed bound's null boundary), with
+    its low side not read. Its one-sided slope check holds and is powered in more than 5 % of draws (over 4× the
+    level), each with the open bound rejecting; `coord.judge` passes it at most at the first look's pass level within
+    four binomial standard errors: the closed bound alone bounds the wrong pass."""
+    rng = np.random.default_rng(13)
+    ratios = np.asarray(_ratios("llama"))
+    level, draws, held, passed = coord.pass_level(0), 2000, 0, 0
+    for _ in range(draws):
+        rms = ratios ** float(coord.DECAY) * np.exp(0.3 * rng.standard_normal((8, len(ratios))))
+        slopes = np.polyfit(np.log(ratios), np.log(rms).T, 1)[0]
+        (row,) = coord.judge([{
+            "quantity": "forward", "tensor": "x", "direction": crossover.LOWERS, "predicted": 0.0,
+            "measured": float(slopes.mean()), "low_side": [],
+            "decay_bounds": {side: coord.decay_contrast(crossover.LOWERS, 1, Fraction(0), ratios.tolist(), rms, side)
+                             for side in coord.SIDES},
+            "slope": {"se": float(slopes.std(ddof=1) / math.sqrt(len(slopes))), "seeds": len(slopes)}}], 0, 0)
+        if _slope_holds(row) and row["slope_powered"]:
+            held += 1
+            assert row["decay_bounds"]["open"]["rejects"]
+        passed += row["passed"]
+    assert held / draws > 0.05
+    assert passed / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
 
 SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
@@ -2021,8 +2054,8 @@ SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the 
 def _sequential(mean_square, mix, rng):
     """One run of the sequential rule on a low-side row RMS^2 = ``mean_square`` at Llama's widths (0.5 % noise, the
     seeds nested across SEQUENTIAL_LOOKS, each look's levels for one fit beside its slope check): "FAIL" at the first
-    certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with its decay
-    bound rejecting (`coord.decay_bound_rejects`) and its decay excluded (`coord.decay_exclusion`), else "continue"
+    certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with both its decay
+    bounds rejecting (`coord.decay_bound_rejects`) and its decay excluded (`coord.decay_exclusion`), else "continue"
     (underpowered at the cap). The row's one-sided slope check is not read: it is open on the side these laws
     fall."""
     ratios = _ratios("llama")
@@ -2036,8 +2069,9 @@ def _sequential(mean_square, mix, rng):
         passed = coord.fit_passes(fit, coord.test_level(2, look), coord.pass_level(look))
         if fit["D2_rejects"]:
             return "FAIL"
-        bound = coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios, rms[:n])
-        if (passed and coord.decay_bound_rejects(bound, coord.pass_level(look))
+        if (passed and all(coord.decay_bound_rejects(coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios,
+                                                                          rms[:n], side), coord.pass_level(look))
+                               for side in coord.SIDES)
                 and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]):
             return "PASS"
     return "continue"
@@ -2246,7 +2280,7 @@ def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_pat
                               engine_conformance=lambda cfg, **options: _CHECKS)
     rows = [row for row in result["criteria"] if row["arm"] == "sp"]
     assert rows and all(row["undetermined"] == str(cap) and row["predicted"] is None and row["passed"] is False
-                        and row["decay_bound"] is None for row in rows)
+                        and row["decay_bounds"] is None for row in rows)
     assert result["issues"]["sp"] == [str(cap)]
     assert all(row["predicted"] is not None for row in result["criteria"] if row["arm"] != "sp" and
                row["quantity"] == "forward")
@@ -2642,7 +2676,7 @@ def test_the_slope_checks_err_at_their_share_of_the_fail_share():
             for sample in samples:
                 (row,) = coord.judge([{
                     "quantity": "forward", "tensor": "x", "direction": direction, "predicted": 0.0,
-                    "measured": float(sample.mean()), "low_side": [], "decay_bound": None,
+                    "measured": float(sample.mean()), "low_side": [], "decay_bounds": None,
                     "slope": {"se": float(sample.std(ddof=1) / math.sqrt(seeds)), "seeds": seeds}}], 0, 0)
                 failed += not _slope_holds(row)
             assert abs(failed / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws), direction

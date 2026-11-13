@@ -1,5 +1,6 @@
-/- Gate 1a.1's decay bound: its null holds every law on the row's open side decayed at least as fast as the
-   registered rate (`coord.decay_contrast`), whatever the law's constants. -/
+/- Gate 1a.1's decay bounds: each one's null holds every law on its side moved at least as far as the registered
+   rate (`coord.decay_contrast`; the second conjunct is the closed side's and a raising mix's), whatever the law's
+   constants. -/
 import Mathlib.Data.Real.Basic
 import Mathlib.Tactic.Linarith
 namespace TensorEngine.GateLevel

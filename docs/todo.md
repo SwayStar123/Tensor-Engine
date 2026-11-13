@@ -25,17 +25,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama (task 125): design 1 × 64 positions, vocabulary 64, certified before any seed; a row passes only with its
+  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
-    A decay bound per row (`coord.decay_contrast`, Lean `decay_contrast_null`) holds every law on the row's open
-    side decayed by δ ≥ 0.3 in its null, in or out of K's box, on uncrossed rows too; the planner sizes on it.
-    Open, in order: (1) the registered design is refused: the bound has no power on delta `blocks.stream` (a law of
-    its five-reach family at its crossover bounds ends at ratio 0.085 < c = 0.125), and `design.search` cannot shrink
-    a design for that refusal (PROTOCOL change log 2026-11-12). (1b) A 0.3 deviation on a closed side, or growth on an
-    uncrossed row, has no pass bound (slope band alone): a mirrored contrast. (2) The selector pilot, then `coord.LOOKS`
-    (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering
+    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`), one per side, hold every law moved
+    past its derived end ratio by n^∓δ, δ ≥ 0.3, in their nulls, in or out of K's box, on uncrossed rows too; the
+    planner sizes on both (change log 2026-11-13). Open, in order: (1) The selector pilot, then `coord.LOOKS`
+    (pending: `--gate` refuses the model). (2) The decay exclusion is implied in coverage by the bound for a lowering
     family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
-    (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
+    (3) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and

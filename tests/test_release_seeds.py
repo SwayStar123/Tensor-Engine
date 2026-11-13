@@ -94,7 +94,8 @@ def _selector(noise=0.05, conformance=None, **changes):
     row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
            "direction": "lowers", "slope": {"se": 0.1 / math.sqrt(len(selector)), "seeds": len(selector)},
            "low_side": [_fit(_seeds(rng, len(selector), noise))],
-           "decay_bound": {"mean": 1.0, "se": 0.01 / math.sqrt(len(selector)), "df": len(selector) - 1}}
+           "decay_bounds": {side: {"mean": 1.0, "se": 0.01 / math.sqrt(len(selector)), "df": len(selector) - 1}
+                            for side in coord.SIDES}}
     pilot = {"arch": "llama", "kind": "selector", "widths": WIDTHS, "seeds": list(selector), "missing": [],
              "gated": {"engine": ["x"]}, "criteria": [row], "conformance": conformance}
     return json.loads(json.dumps({**pilot, **changes}))
@@ -121,11 +122,11 @@ def test_the_plan_reads_n0_the_cap_and_the_expected_seeds_by_its_rule():
 
 
 def test_a_weak_decay_bound_raises_the_plan():
-    """The plan sizes the looks on every pass-class test, the row's decay bound included: one of a small standardized
-    effect (0.2 per seed) lowers every P_k, so the plan needs more seeds."""
+    """The plan sizes the looks on every pass-class test, the row's decay bounds included: one of a small standardized
+    effect (0.2 per seed, on the closed side) lowers every P_k, so the plan needs more seeds."""
     weak = _selector()
     count = len(weak["seeds"])
-    weak["criteria"][0]["decay_bound"] = {"mean": 0.2, "se": 1.0 / math.sqrt(count), "df": count - 1}
+    weak["criteria"][0]["decay_bounds"]["closed"] = {"mean": 0.2, "se": 1.0 / math.sqrt(count), "df": count - 1}
     plain, planned = seeds.plan(_selector()), seeds.plan(weak)
     assert planned["n0"] > plain["n0"] and planned["cap"] > plain["cap"]
     assert seeds.look_power(weak["criteria"], None, planned["n0"], 0) < seeds.look_power(
