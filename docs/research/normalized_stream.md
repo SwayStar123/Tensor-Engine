@@ -187,6 +187,12 @@ the endpoint has no n trend at L = 64, but over n ≥ 128 a drift of about 20% i
 
 ## Trained transport
 
+`NORMALIZED_STREAM_TRANSPORT` is stated for every normalised residual; no activation or loss scope is enforced.
+P32's unverified gpt-pro answer gives polynomial-in-width failures over the whole sphere and after one Adam step
+with an auxiliary loss for polynomially growing derivatives (Thms 4.1, 5.1). Section 9 only argues plausibility
+in a depth-first limit with bounded φ' and φ'' and a final-output loss; it proves no transport bound and gives
+no plausibility argument for ReLU or joint width-depth limits. These remain risks to the stated assumption.
+
 ### What the clause gives
 
 - **Exponents.** The α = ½ exponents enter through |h'_m − h_m| ≤ K Σ_l |own_l| along the interpolation (Duhamel),
