@@ -14,13 +14,21 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
 
 from .exponents import ONE
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
-_COUPLINGS = (None, "scaled", "normed", "centred")      # `Piece.coupled`, weakest first
+
+
+class Coupling(IntEnum):
+    """`Piece.coupled`, weakest first: a statistic of a fixed-size group its entries passed."""
+    NONE = 0
+    SCALED = 1      # scaled by it (a fixed-head norm)
+    NORMED = 2      # read only through it (`normed`)
+    CENTRED = 3     # its mean subtracted: correlated at second order
 
 
 @dataclass(frozen=True)
@@ -37,9 +45,7 @@ class Piece:
     image: tuple            # the source coordinates it reads: an interval per frame axis
     own: bool               # each entry reads the one entry the per-axis increasing affine map region -> image gives
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
-    coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head): "scaled"
-                                # by it, "normed" (read only through it, `normed`) or "centred" (its mean subtracted:
-                                # correlated at second order)
+    coupled: Coupling = Coupling.NONE     # a statistic of a fixed-size group its entries passed (a norm over a head)
     axes: tuple | None = None   # an own piece's tensor axis per frame axis, None: frame axis k is tensor axis k; the
                                 # tensor axes it names none of are copies (one entry read at all their coordinates)
     repeats: frozenset = frozenset()    # an own piece's tensor axes each entry of its frame axis is read at several
@@ -70,25 +76,27 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, repeats=frozenset(), image=read(p),
-                                    coupled=p.coupled if p.coupled == "centred" else None) for p in pieces)
-            for name, pieces in lineage.items()}
+    def spread_piece(p):
+        coupled = p.coupled if p.coupled == Coupling.CENTRED else Coupling.NONE
+        return replace(p, region=whole(dims), own=False, axes=None, repeats=frozenset(), image=read_entries(p),
+                       coupled=coupled)
+    return {name: frozenset(map(spread_piece, pieces)) for name, pieces in lineage.items()}
 
 
 def normed(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads ``lineage``'s tensor only through its norm (a random map over a fixed
     side: uncorrelated entries, dependent through it)."""
-    return coupled(spread(lineage, dims), "normed")
+    return coupled(spread(lineage, dims), Coupling.NORMED)
 
 
 def unnormed(lineage: dict) -> dict:
     """``lineage`` without its reads through a fixed-size input's norm (`normed`)."""
-    return _kept(lineage, lambda p: p.coupled != "normed")
+    return _kept(lineage, lambda p: p.coupled != Coupling.NORMED)
 
 
 def norms(lineage: dict) -> dict:
     """Only ``lineage``'s reads through a fixed-size input's norm (`normed`)."""
-    return _kept(lineage, lambda p: p.coupled == "normed")
+    return _kept(lineage, lambda p: p.coupled == Coupling.NORMED)
 
 
 def _kept(lineage: dict, keep) -> dict:
@@ -96,11 +104,11 @@ def _kept(lineage: dict, keep) -> dict:
     return {name: pieces for name, pieces in out.items() if pieces}
 
 
-def coupled(lineage: dict, how: str) -> dict:
+def coupled(lineage: dict, how: Coupling) -> dict:
     """Every entry having passed a statistic over a fixed-size group of entries (``how``: `Piece.coupled`; a piece
     keeps the stronger of its coupling and ``how``)."""
     def couple(p):
-        return replace(p, coupled=max(p.coupled, how, key=_COUPLINGS.index))
+        return replace(p, coupled=max(p.coupled, how))
     return {name: frozenset(map(couple, pieces)) for name, pieces in lineage.items()}
 
 
@@ -130,7 +138,7 @@ def regrouped(lineage: dict, before, after) -> dict:
             frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
             return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
                            axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
-        return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset(), image=read(p))
+        return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset(), image=read_entries(p))
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
@@ -187,7 +195,7 @@ def overlaps(a: tuple, b: tuple) -> bool:
     return max(a[0], b[0]) < min(a[1], b[1])
 
 
-def read(p: Piece) -> tuple:
+def read_entries(p: Piece) -> tuple:
     """The frame entries a piece reads: its image, widened along a repeat to the whole entries it lies in (a repeat's
     image is the tensor's coordinates mapped linearly into the frame, each entry's span read by all its copies;
     whole at the base size, which contains them at every multiple of it; unknown: the whole axis)."""
@@ -202,8 +210,10 @@ def read(p: Piece) -> tuple:
 
 def read_overlap(p: Piece, q: Piece) -> bool:
     """Whether two pieces may read a common source entry: overlapping blocks, read in different frames (not compared)
-    or at overlapping entries of one frame (`read`)."""
-    return overlaps(p.frame.block, q.frame.block) and (p.frame != q.frame or all(map(overlaps, read(p), read(q))))
+    or at overlapping entries of one frame (`read_entries`)."""
+    if not overlaps(p.frame.block, q.frame.block):
+        return False
+    return p.frame != q.frame or all(map(overlaps, read_entries(p), read_entries(q)))
 
 
 def meet(p: Piece, q: Piece) -> bool:
@@ -235,7 +245,7 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
 
     def shared(p):
         copy = p.own and (_frame_axis(p, axis) is None or axis in p.repeats)
-        return (not p.own and p.coupled != "normed" or p.coupled == "centred" or copy) and spans(p)
+        return (not p.own and p.coupled != Coupling.NORMED or p.coupled == Coupling.CENTRED or copy) and spans(p)
     return sorted(name for name, pieces in lineage.items()
                   if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 

@@ -5,33 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-13 — Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies
 
-Each read a sum over an axis its terms copy as CLT (executed through the shipped ops, c growing; derived now =
-executed):
-- a random bias broadcast along a prefix axis (+½ vs +1.01): `Bias.lineage` gives it the copy axis (`source(along)`);
-- an rms norm over a fixed head of copies (+½ vs +1.0): `lineage.normed`'s "read only through a norm" and a norm's
-  "scaled" shared one marker, so the norm hid the repetition; they are now "normed" and "scaled";
-- a `contract` over an axis both operands copy along (0 vs +0.47): it is coherent where both operands
-  `correlated_along` a growing contracted dim; over a copy dim and a CLT dim together (C√B) it reads coherent over
-  both, an upper bound.
-`expand` now hands its pieces on with copy axes and repeats (`lineage.copied`, `Piece.repeats`) instead of spreading
-them: expand copies along h1 no longer make W a copy along h2, and GQA's repeated k needs no statement once the norm
-stops hiding the spread. A selection of one entry of a fixed axis (an unbind: a fused qkv's thirds) keeps its own
-pieces (`Reshape.lineage`), so the contract's correlation test does not read spread rows as copies (a CLT sum,
-executed); `parts._disjoint` reads its thirds' disjoint frame blocks as disjoint rows, so the fused-slice split
-still applies. Review fixes: a repeat's image stays the exact linear map of its coordinates, read as the whole
-entries it lies in (`lineage.read`, also when a spread drops the repeat), so two unbound heads of one GQA group
-meet, after any slices (master spread them; executed rms ratio √3 for a product, √2 for a sum); `contract` drops
-from its odd test the sources every operand reading them reads only as copies (or repeats of a fixed axis) along
-a growing contracted dim, replacing the both-correlated heuristic: s k · k is coherent (was CLT, −½ under),
-s q · t k is CLT (was coherent). A break-it of the first version found rounding at the cut misread a second
-slice, and a one-sided drop under-stated copy · repeat; both are pinned. A second pass (~100 cases) found none;
-over two contracted dims with each operand copying along a different one (k_c · q_c2) it over-states (1 vs 0):
-dropping a source copied along any one of them is the binary verdict's upper bound (along all would under-state
-(s_c K2) · K2).
-Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
-Break-it (34 executed cases): no under-state added. Open: a rope before a fixed-head norm now over-states a sum over
-heads (1 vs 0.5; master's ½ held only because the norm hid rope's spread); a const-init bias broadcast on a dense
-input, averaged over c, under-states on master and branch alike (−½ vs 0: a deterministic shift is no lineage source).
+Each read a sum over an axis its terms copy as CLT; each now derives its executed size:
+- a random bias broadcast along a prefix axis (+½ vs +1.01): `Bias.lineage` gives it the copy axis;
+- an rms norm over a fixed head of copies (+½ vs +1.0): the norm's "scaled" coupling no longer hides the repetition
+  that "normed" (read only through a norm) does (`lineage.Coupling`);
+- a `contract` over copies (0 vs +0.47): its odd test drops the sources every operand reads only as copies (or
+  repeats of a fixed axis) along a growing contracted dim; over two such dims it is an upper bound (k_c · q_c2: 1 vs 0).
+`expand` keeps copy and repeat axes; a repeat's sliced image is read as the whole entries it lies in
+(`lineage.read_entries`), so unbound GQA heads of one group meet; an unbind keeps own pieces. Open: rope before a
+fixed-head norm over-states a sum over heads (1 vs 0.5); a const-init bias on a dense input under-states (−½ vs 0); a
+once-read random bias on an empty input is marked deterministic (todo). Derivation golden unchanged.
 
 ## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
 

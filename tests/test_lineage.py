@@ -1468,15 +1468,15 @@ def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
 
 def test_slices_of_a_repeated_axis_read_exactly_their_groups():
     """A source of g entries repeated r times along an axis, sliced once or twice (every slice), then spread: the frame
-    entries the pieces read (`lineage.read`) are exactly the groups of the heads kept (never fewer: an under-stated
-    sharing)."""
+    entries the pieces read (`lineage.read_entries`) are exactly the groups of the heads kept (never fewer: an
+    under-stated sharing)."""
     from tensor_engine.graph import Dim
     for groups, factor in itertools.product(range(1, 4), range(2, 4)):
         frame = lineage.copied(lineage.source("W", (Dim("g", Mono.from_dict({}), groups),)), (0,), frozenset({0}))
 
         def check(read, heads):
             ((piece,),) = read.values()
-            lo, hi = lineage.read(piece)[0]
+            lo, hi = lineage.read_entries(piece)[0]
             assert {k for k in range(groups) if Fraction(k, groups) < hi and Fraction(k + 1, groups) > lo} \
                 == {h // factor for h in heads}, (groups, factor, heads)
         heads = list(range(groups * factor))
