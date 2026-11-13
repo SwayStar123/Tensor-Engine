@@ -24,7 +24,10 @@ meet, after any slices (master spread them; executed rms ratio √3 for a produc
 from its odd test the sources every operand reading them reads only as copies (or repeats of a fixed axis) along
 a growing contracted dim, replacing the both-correlated heuristic: s k · k is coherent (was CLT, −½ under),
 s q · t k is CLT (was coherent). A break-it of the first version found rounding at the cut misread a second
-slice, and a one-sided drop under-stated copy · repeat; both are pinned.
+slice, and a one-sided drop under-stated copy · repeat; both are pinned. A second pass (~100 cases) found none;
+over two contracted dims with each operand copying along a different one (k_c · q_c2) it over-states (1 vs 0):
+dropping a source copied along any one of them is the binary verdict's upper bound (along all would under-state
+(s_c K2) · K2).
 Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
 Break-it (34 executed cases): no under-state added. Open: a rope before a fixed-head norm now over-states a sum over
 heads (1 vs 0.5; master's ½ held only because the norm hid rope's spread); a const-init bias broadcast on a dense
