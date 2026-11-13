@@ -10,7 +10,7 @@ No lr exponent along a growing key count holds for every token Gram and loss (`K
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
 Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
-from the statement. It was 5 of 172 read claims before totality was derived; most undeclared read claims do assume
+from the statement. 16 of 172 read claims (5 before totality was derived); most undeclared read claims do assume
 something of their inputs ([log](findings_log.md#2026-11-12--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-drops-to-5-of-172-claims-undeclared-bounds-no-longer-count)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
