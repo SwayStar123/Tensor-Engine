@@ -235,8 +235,9 @@ partial def occurrences (e : Expr) (acc : FVarIdSet × FVarIdSet) : FVarIdSet ×
     | .proj _ _ b => occurrences b acc
     | _ => acc
 
-/-- Whether a binder's type bundles a proof with its data: it mentions, through project definitions, `Subtype` or a
-    project structure with a `Prop` field. A library type (`Fin n`, `NNReal`) is a domain, not a hypothesis. -/
+/-- Whether a binder's type bundles a proof with its data: it mentions, through project definitions and structure
+    fields, `Subtype` or a project structure with a `Prop` field. A library type (`Fin n`, `NNReal`) is a domain, not a
+    hypothesis. -/
 def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
   let mut seen : NameSet := {}
   let mut todo : Array Name := type.getUsedConstants
@@ -251,9 +252,11 @@ def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM
     | some (.defnInfo v) => todo := todo ++ v.value.getUsedConstants
     | some (.inductInfo v) =>
       for ctor in v.ctors do
-        let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
-          fields.anyM fun field => do isProp (← inferType field)
+        let (proofField, used) ← forallTelescope (← getConstInfo ctor).type fun fields _ => do
+          let types ← fields.mapM inferType
+          return (← types.anyM isProp, types.foldl (fun acc t => acc ++ t.getUsedConstants) #[])
         if proofField then return true
+        todo := todo ++ used
     | _ => pure ()
   return false
 

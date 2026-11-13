@@ -526,6 +526,7 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_guarded_holds": (["base", "input"], ["Eq", "Eq"]),    # through the definition: 1 ≤ N, then 0 ≤ ξ
     "shape_index": ([], ["Eq"]),                                 # Fin n is a domain
     "shape_bundle": (["bundle"], ["Eq"]),                        # a project structure with a proof field
+    "shape_nested": (["bundle"], ["Eq"]),                        # a structure holding one that has a proof field
     "shape_bundle_proved": ([], ["Eq"]),                         # the same structure, its field proved
     "shape_subtype": (["bundle"], ["Eq"]),
     "shape_inequality": ([], ["LE.le"]),

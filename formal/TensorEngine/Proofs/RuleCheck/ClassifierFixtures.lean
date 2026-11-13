@@ -85,6 +85,11 @@ def shapeWitness : ShapeBundle := ⟨1, Nat.one_pos⟩
 
 theorem shape_bundle (b : ShapeBundle) : b.size = b.size := rfl
 
+structure ShapeNested where
+  inner : ShapeBundle
+
+theorem shape_nested (b : ShapeNested) : b.inner.size = b.inner.size := rfl
+
 theorem shape_bundle_proved : shapeWitness.size = shapeWitness.size := rfl
 
 theorem shape_subtype (x : { n : Nat // 0 < n }) : x.1 = x.1 := rfl
