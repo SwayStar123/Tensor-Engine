@@ -14,7 +14,10 @@ Each read a sum over an axis its terms copy as CLT (executed through the shipped
   both, an upper bound.
 `expand` now hands its pieces on with copy axes and repeats (`lineage.copied`, `Piece.repeats`) instead of spreading
 them: expand copies along h1 no longer make W a copy along h2, and GQA's repeated k needs no statement once the norm
-stops hiding the spread. Derivation golden unchanged.
+stops hiding the spread. Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
+Break-it (34 executed cases): no under-state added. Open: a rope before a fixed-head norm now over-states a sum over
+heads (1 vs 0.5; master's ½ held only because the norm hid rope's spread); a const-init bias broadcast on a dense
+input, averaged over c, under-states on master and branch alike (−½ vs 0: a deterministic shift is no lineage source).
 
 ## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
 

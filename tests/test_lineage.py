@@ -1436,6 +1436,16 @@ def _normed_copies(g, x, c):
     return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
 
 
+def _rotated_normed_copies(g, x, c):
+    """`_normed_copies` rotated over h first (rope: a spread piece, not a copy one): the fixed-head norm must not hide
+    the spread's repetition along c."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    u = g.expand(g.linear(x, h, "W_u"), (c, h), "u", new=(0,))
+    normed = g.norm(g.rope(u, "ru", over=h), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
 def _broadcast_bias(g, x, c):
     """sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c (coherent)."""
     b = g.dim("b", width=1)
@@ -1444,10 +1454,10 @@ def _broadcast_bias(g, x, c):
 
 
 @pytest.mark.parametrize("build", [
-    _contracted_copies, _normed_copies, _broadcast_bias])
+    _contracted_copies, _normed_copies, _rotated_normed_copies, _broadcast_bias])
 def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the executed one, never
+    rotated or not, a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the executed one, never
     below it (an under-stated size)."""
     from tensor_engine.graph import Graph
     g = Graph()

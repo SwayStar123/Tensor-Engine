@@ -33,6 +33,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Shifted bias on data (soundness, pre-existing).** A const-init or pretrained bias broadcast along c on a dense
+  graph input, averaged over c, derives −½ against an executed 0: `Bias.lineage` adds no source for a non-draw bias, so
+  `mean_sources` sees only data (`INDEPENDENT_DATA`) and no shared mean. A deterministic shift needs its own mark (a
+  nonzero mean, not a random source). Reproducer: findings 2026-11-13.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
     2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
@@ -186,7 +190,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
-  means that cancel (`zero_mean`'s parity heuristic). A sum over a copy axis and a CLT axis together (C√B; a
+  means that cancel (`zero_mean`'s parity heuristic); rope spreads its whole input, so a fixed-head norm after it
+  (no longer hiding the spread) makes a sum over heads coherent (1 vs 0.5; no zoo model moves): rope needs a
+  pair-rotation piece. A sum over a copy axis and a CLT axis together (C√B; a
   feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
   coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
   - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
