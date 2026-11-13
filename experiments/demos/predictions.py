@@ -8,20 +8,19 @@ The committed files trace at TRACE_SEQ positions (a CPU box's memory); rank 0 of
 training sequence and refuses to start unless they are identical (`registered`), so the rules are shown the same at the
 shape the runs train at.
 
-Per variant, at its proxy config: the engine's `Rule`s (MultiplierFree gauge), and the effective init and update
-entry exponents of the Engine, SP and μP arms along each varied axis (`Derivation.params`, `arms.ordinary_scales`).
-An arm's update mismatch δ_p (its exponent minus the engine's, per trained parameter) predicts the drift of its
-base-lr optimum (`drift`). Per pair: the engine's rule diff A → B and the cross-variant prediction.
+Per architecture, at its proxy config: the engine's `Rule`s (MultiplierFree gauge), and the effective init and update
+entry exponents of the Engine, SP and μP arms along width (`Derivation.params`, `arms.ordinary_scales`). An arm's
+update mismatch δ_p (its exponent minus the engine's, per trained parameter) predicts the drift of its base-lr optimum
+(`drift`). Per pair (dense → a hybrid): the engine's rule diff A → B, and B's own rules for the groups A lacks.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import replace
-from fractions import Fraction
 import hashlib
 import json
-import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -29,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from experiments.demos import plan
 from experiments.release import arms
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM, Undetermined
+from tensor_engine import ADAM
 from tensor_engine.rules_data import COEFFICIENTS
 
 HERE = Path(__file__).parent
@@ -47,18 +46,6 @@ def proxy_config(variant, arm="engine", seq=None):
     """The variant's run config at the proxy; ``seq`` replaces its sequence (the trace's positions only)."""
     cfg = RunConfig(**plan.config(variant, arm, plan.PROXY, 0.0, 1))
     return cfg if seq is None else replace(cfg, seq=seq)
-
-
-def varied_axes(cfg):
-    """The axes the demos vary: width, and granularity where it is traced."""
-    return ["width", *(["granularity"] if "granularity" in cfg.trace_axes else [])]
-
-
-def _exponent(value, axis):
-    """``value``'s exponent along ``axis`` (None: zero init or frozen; an `Undetermined` coefficient: its text)."""
-    if value is None or isinstance(value, Undetermined):
-        return None if value is None else str(value)
-    return value.get(axis)
 
 
 def _entries(scales, axes):
@@ -94,7 +81,7 @@ def _variant(cfg):
         traced, derivation, rules = arms.engine(cfg)
     except arms.EngineRefusal as refusal:
         return {"refused": str(refusal)}, None
-    axes = varied_axes(cfg)
+    axes = list(cfg.trace_axes)
     engine = _entries(derivation.params, axes)
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
     dump = {
@@ -110,46 +97,24 @@ def _variant(cfg):
     return dump, rules
 
 
-def _rule_diff(a, b, axes):
-    """{parameter: {coefficient: {axis: [A's exponent, B's]}}} where the shared parameters' rules differ."""
+def _rule_diff(a, b):
+    """{parameter: {coefficient: [A's, B's]}} where the shared parameters' rules differ (the whole monomial)."""
     diff = {}
     for name in sorted(a.keys() & b.keys()):
         for c in COEFFICIENTS:
-            changed = {axis: [str(x), str(y)] for axis in axes
-                       if (x := _exponent(getattr(a[name], c), axis)) != (y := _exponent(getattr(b[name], c), axis))}
-            if changed:
-                diff.setdefault(name, {})[c] = changed
+            if (x := str(getattr(a[name], c))) != (y := str(getattr(b[name], c))):
+                diff.setdefault(name, {})[c] = [x, y]
     return diff
 
 
-def _pair(a, b, dumps, rules, seq):
-    """A pair's engine rule diff A → B and its cross-variant prediction (B at A's proxy constants)."""
+def _pair(a, b, rules):
+    """A pair's engine rule diff A → B (shared names) and the parameters only one side has. The pair changes the
+    architecture, not a scaling axis: the engine leaves the O(1) base constants open, so it predicts no cross-variant
+    optimum."""
     if rules[a] is None or rules[b] is None:
         return {"refused": [v for v in (a, b) if rules[v] is None]}
-    axes = sorted(set(dumps[a]["axes"]) | set(dumps[b]["axes"]))
-    targets = arms.target_scale(proxy_config(a, seq=seq)), arms.target_scale(proxy_config(b, seq=seq))
-    shifts = {axis: targets[1][axis] / targets[0][axis] for axis in targets[0].keys() & targets[1].keys()
-              if targets[0][axis] != targets[1][axis]}
-    diff = _rule_diff(rules[a], rules[b], axes)
-    pair = {"A": a, "B": b, "only_A": sorted(rules[a].keys() - rules[b].keys()),
-            "only_B": sorted(rules[b].keys() - rules[a].keys()), "rule_diff": diff,
-            "same_along_width": not any("width" in moved for coefficients in diff.values()
-                                        for moved in coefficients.values())}
-    if not shifts:
-        pair["cross"] = None    # a structural change: the engine leaves the O(1) base constants open
-        return pair
-    (axis, ratio), = shifts.items()
-    octaves = Fraction(math.log2(ratio))
-    if 2.0 ** float(octaves) != ratio:
-        raise ValueError(f"{a} -> {b}: {axis} ratio {ratio} is not a power of 2")
-    pair["shift"] = {"axis": axis, "log2_ratio": str(octaves), "octaves": {
-        name: moved for name, rule in sorted(rules[b].items())
-        if (moved := {c: str(e * octaves) for c in COEFFICIENTS
-                      if isinstance(e := _exponent(getattr(rule, c), axis), Fraction) and e})}}
-    pair["cross"] = {"engine": "fixed", **{arm: {"direction": found[axis]["direction"],
-                                                  "octaves": [str(Fraction(x) * octaves) for x in found[axis]["interval"]]}
-                                           for arm, found in dumps[b]["drift"].items()}}
-    return pair
+    return {"A": a, "B": b, "only_A": sorted(rules[a].keys() - rules[b].keys()),
+            "only_B": sorted(rules[b].keys() - rules[a].keys()), "rule_diff": _rule_diff(rules[a], rules[b])}
 
 
 def generate(seq=TRACE_SEQ):
@@ -158,13 +123,28 @@ def generate(seq=TRACE_SEQ):
     for variant in plan.VARIANTS:
         dumps[variant], rules[variant] = _variant(proxy_config(variant, seq=seq))
         arms._cached_engine.cache_clear()    # a proxy trace holds gigabytes: one at a time
-    pairs = {name: _pair(a, b, dumps, rules, seq) for name, (a, b) in plan.PAIRS.items()}
+    pairs = {name: _pair(a, b, rules) for name, (a, b) in plan.PAIRS.items()}
     return {"tau": plan.TAU, "variants": dumps, "pairs": pairs}
 
 
 def _interval(found):
     low, high = found["interval"]
     return f"[{low}, {high}]"
+
+
+def _own_rules(side, names, rules):
+    """The rules of the parameters only ``side`` has, one line per name with its block index starred where every block
+    gives the same rule."""
+    found = {}
+    for name in names:
+        found.setdefault(re.sub(r"^blocks\.\d+\.", "blocks.*.", name), set()).add(
+            json.dumps({c: rules[name][c] for c in ("init_std", "lr", "eps", "weight_decay")}))
+    lines = []
+    for key in sorted(found):
+        for rule in sorted(found[key]) if len(found[key]) > 1 else found[key]:
+            shown = key if len(found[key]) == 1 else f"{key} (one of {len(found[key])} rules)"
+            lines.append(f"  - only in {side}: `{shown}`: " + ", ".join(f"{c} {v}" for c, v in json.loads(rule).items()))
+    return lines
 
 
 def render(data):
@@ -178,28 +158,15 @@ def render(data):
             lines += [f"The engine refuses {', '.join(pair['refused'])}: no prediction (see the refusal below).", ""]
             continue
         diff = pair["rule_diff"]
-        width_diff = [p for p, coefficients in diff.items() if any("width" in axes for axes in coefficients.values())]
-        lines.append(f"- Engine rule diff, shared parameters: {len(diff)} differ ({len(width_diff)} along width); "
-                     f"only in A: {len(pair['only_A'])}, only in B: {len(pair['only_B'])}. Along width the shared "
-                     f"rules are {'identical' if pair['same_along_width'] else 'different'}.")
-        for parameter, coefficients in diff.items():
-            for coefficient, axes in coefficients.items():
-                lines.append(f"  - `{parameter}` {coefficient}: " + ", ".join(
-                    f"{axis} {x} → {y}" for axis, (x, y) in axes.items()))
-        if pair["cross"] is None:
-            lines.append("- Cross-variant (B at A's proxy constants): no engine prediction (a structural change, not a "
-                         "scaling axis: the engine leaves the O(1) base constants open); measured and reported.")
-        else:
-            shift = pair["shift"]
-            lines.append(f"- Engine coefficients A → B along {shift['axis']} (×2^{shift['log2_ratio']}), in octaves:")
-            lines += [f"  - `{parameter}`: " + ", ".join(f"{c} {o}" for c, o in moved.items())
-                      for parameter, moved in shift["octaves"].items()]
-            lines.append(f"- Cross-variant (B at A's proxy constants, {shift['axis']} ×2^{shift['log2_ratio']}): "
-                         "Engine non-inferior (its coefficients carry the axis); " + "; ".join(
-                             f"{arm.upper() if arm == 'sp' else 'μP'}: B's optimum {found['direction']}, "
-                             f"{found['octaves'][0]} to {found['octaves'][1]} octaves from A's"
-                             for arm, found in pair["cross"].items() if arm != "engine") + ".")
-        lines.append("")
+        lines.append(f"- Engine rule diff, shared parameter names: {len(diff)} of "
+                     f"{len(data['variants'][a]['rules']) - len(pair['only_A'])} differ; only in A: "
+                     f"{len(pair['only_A'])}, only in B: {len(pair['only_B'])}.")
+        lines += [f"  - `{parameter}` {c}: {x} → {y}" for parameter, coefficients in diff.items()
+                  for c, (x, y) in coefficients.items()]
+        lines += _own_rules("A", pair["only_A"], data["variants"][a]["rules"])
+        lines += _own_rules("B", pair["only_B"], data["variants"][b]["rules"])
+        lines += ["- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base "
+                  "constants open); measured and reported (\"Statistics\").", ""]
     lines += ["### Width transfer, per variant", "",
               "| variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | "
               "engine factors (unread) |", "|---|---|---|---|---|---|---|---|"]

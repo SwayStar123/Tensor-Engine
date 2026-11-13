@@ -1,9 +1,9 @@
-"""The release Llama replica and the ablation demos' variants (experiments/demos/PROTOCOL.md): one pre-norm skeleton
-whose token mixer (GQA attention with or without QK-norm, Gated DeltaNet, Kimi Delta Attention) and FFN (dense SwiGLU,
-or top-k routed SwiGLU experts at granularity g) vary; embeddings, norms, head and depth are shared.
+"""The release Llama replica and the demos' hybrids (experiments/demos/PROTOCOL.md): one pre-norm skeleton whose blocks'
+token mixers follow a layer pattern (GQA attention, Gated DeltaNet or Kimi Delta Attention, cycled over the depth);
+embeddings, norms, the SwiGLU FFN, head and depth are shared.
 
-``fast`` swaps in the training executors (`chunked_delta_rule`, `RoutedSwiGLU`'s sparse dispatch) for the torch-level
-primitives the frontend traces; `experiments.release.arms.assert_fast_matches_reference` checks they agree.
+``fast`` swaps in the training executor `chunked_delta_rule` for the torch-level `delta_rule` the frontend traces;
+`experiments.release.arms.assert_fast_matches_reference` checks they agree.
 """
 from functools import reduce
 import math
@@ -13,9 +13,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.activations import DECAY_LOG_FLOOR, bounded_decay
-from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.primitives.route import route
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
 
@@ -150,78 +148,42 @@ class SwiGLU(nn.Module):
         return self.w2(F.silu(self.w1(z)) * self.w3(z))
 
 
-class RoutedSwiGLU(nn.Module):
-    """Top-k routed SwiGLU experts at granularity g: 8g experts of hidden 11·width / (8g), 2g of them active, so the
-    active hidden width is the dense FFN's 11·width / 4 at every g. Sigmoid router scores renormalised over the
-    selected (as `experiments.models.kimi.LatentMoE`); no shared expert, no balancing."""
-
-    def __init__(self, width: int, granularity: int, fast: bool):
-        super().__init__()
-        if isinstance(granularity, bool) or not isinstance(granularity, int) or granularity <= 0:
-            raise ValueError(f"RoutedSwiGLU: granularity must be a positive integer, got {granularity!r}")
-        if 11 * width % (8 * granularity):
-            raise ValueError(f"RoutedSwiGLU: 8 x granularity {granularity} must divide 11 x width {width}")
-        experts, hidden = 8 * granularity, 11 * width // (8 * granularity)
-        self.width, self.k, self.fast = width, 2 * granularity, fast
-        self.router = nn.Linear(width, experts, bias=False)
-        self.w1 = nn.Parameter(torch.randn(experts, hidden, width) / width**0.5)
-        self.w3 = nn.Parameter(torch.randn(experts, hidden, width) / width**0.5)
-        self.w2 = nn.Parameter(torch.randn(experts, width, hidden) / hidden**0.5)
-
-    def forward(self, z):
-        scores = torch.sigmoid(self.router(z))
-        if self.fast:
-            return sparse_swiglu_route(z, scores, self.k, self.w1, self.w3, self.w2)
-        hidden = F.silu(grouped_linear(z, self.w1)) * grouped_linear(z, self.w3)
-        return route(scores, grouped_linear(hidden, self.w2, batched=True), self.k)
-
-
-@torch.compiler.disable
-def sparse_swiglu_route(x, scores, k, w_gate, w_up, w_down, scale=1.0, bias=None):
-    """`route` (normalised) over SwiGLU experts w_down silu(w_gate x) * (w_up x), computing only the selected ones."""
-    selected = (scores if bias is None else scores + bias).detach().topk(k, dim=-1).indices
-    weights = scores.gather(-1, selected)
-    weights = (weights / weights.sum(-1, keepdim=True) * scale).reshape(-1, k)
-    flat, selected = x.reshape(-1, x.shape[-1]), selected.reshape(-1, k)
-    out = torch.zeros_like(flat)
-    for expert in range(w_gate.shape[0]):
-        token, slot = torch.where(selected == expert)
-        member = flat.index_select(0, token)
-        value = F.linear(F.silu(F.linear(member, w_gate[expert])) * F.linear(member, w_up[expert]), w_down[expert])
-        out.index_add_(0, token, (value * weights[token, slot, None]).to(out.dtype))
-    return out.view_as(x)
-
-
 class LlamaBlock(nn.Module):
-    def __init__(self, width: int, head_dim: int, qk_norm: bool, mixer: str = "attention", granularity: int = 0,
-                 fast: bool = False):
+    """``qk_norm`` applies to an attention mixer (the delta mixers L2-normalise q and k)."""
+
+    def __init__(self, width: int, head_dim: int, qk_norm: bool, mixer: str = "attention", fast: bool = False):
         super().__init__()
         if width // head_dim == 0 or width % head_dim or width % 4:
             raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim} and by 4")
         if mixer not in MIXERS:
             raise ValueError(f"Llama mixer must be one of {MIXERS}, got {mixer!r}")
-        if mixer != "attention" and qk_norm:
-            raise ValueError("qk_norm is an attention option: the delta mixers L2-normalise q and k")
         self.attn_norm = nn.RMSNorm(width)
         self.mixer = (Attention(width, head_dim, qk_norm) if mixer == "attention"
                       else DeltaMixer(width, head_dim, mixer, fast))
         self.mlp_norm = nn.RMSNorm(width)
-        self.mlp = RoutedSwiGLU(width, granularity, fast) if granularity else SwiGLU(width)
+        self.mlp = SwiGLU(width)
 
     def forward(self, x):
         x = x + self.mixer(self.attn_norm(x))
         return x + self.mlp(self.mlp_norm(x))
 
 
+def layer_mixers(mixers, depth):
+    """Block i's mixer: the pattern ``mixers`` cycled over ``depth`` blocks, which must hold whole patterns."""
+    if not mixers or depth % len(mixers):
+        raise ValueError(f"Llama depth {depth} must be a positive multiple of the layer pattern {mixers!r}")
+    return [mixers[i % len(mixers)] for i in range(depth)]
+
+
 class Llama(nn.Module):
-    """``granularity`` 0: a dense SwiGLU FFN; g > 0: `RoutedSwiGLU` at g."""
+    """``mixers``: the layer pattern (`layer_mixers`); ("attention",) is the dense Llama."""
 
     def __init__(self, width: int, depth: int, vocab: int, seq: int, head_dim: int = 64, qk_norm: bool = True,
-                 mixer: str = "attention", granularity: int = 0, fast: bool = False):
+                 mixers: tuple = ("attention",), fast: bool = False):
         super().__init__()
         self.tok = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, qk_norm, mixer, granularity, fast)
-                                     for _ in range(depth)])
+        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, qk_norm, mixer, fast)
+                                     for mixer in layer_mixers(tuple(mixers), depth)])
         self.norm = nn.RMSNorm(width)
         self.out = nn.Linear(width, vocab, bias=False)
 

@@ -30,7 +30,7 @@ from experiments.release.arms import (
 )
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
-from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
+from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import NotMaximal
@@ -286,6 +286,57 @@ def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
         full = json.loads((tmp_path / "runs" / f"full-{arch}" / "final.json").read_text())
         resumed = json.loads((tmp_path / "runs" / f"resumed-{arch}" / "final.json").read_text())
         assert resumed[split] == full[split]
+
+
+def test_ema_update_and_swap_match_hand_computation():
+    decay = 2 ** (-1 / 3)
+    params = {"w": torch.tensor([1.0, -2.0]), "b": torch.tensor([0.5])}
+    ema = {name: value.clone() for name, value in params.items()}
+    params["w"] += torch.tensor([1.0, 1.0])
+    params["b"] -= 1.0
+    _ema_update(ema, params, decay)
+    torch.testing.assert_close(ema["w"], decay * torch.tensor([1.0, -2.0]) + (1 - decay) * torch.tensor([2.0, -1.0]), rtol=0, atol=1e-7)
+    torch.testing.assert_close(ema["b"], decay * torch.tensor([0.5]) + (1 - decay) * torch.tensor([-0.5]), rtol=0, atol=1e-7)
+    assert 2 ** (-3 / 3) == 0.5    # half-life: the weight of a parameter value is halved after `halflife` steps
+    trained, averaged = {k: v.clone() for k, v in params.items()}, {k: v.clone() for k, v in ema.items()}
+    _swap(params, ema)
+    assert all(torch.equal(params[k], averaged[k]) and torch.equal(ema[k], trained[k]) for k in params)
+    _swap(params, ema)
+    assert all(torch.equal(params[k], trained[k]) and torch.equal(ema[k], averaged[k]) for k in params)
+
+
+def test_checkpoint_round_trips_the_ema(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    ema = {name: torch.randn_like(p) for name, p in model.named_parameters()}
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1, ema)
+    restored = {name: torch.zeros_like(value) for name, value in ema.items()}
+    _load(tmp_path, model, optimizer, 0, 1, restored)
+    assert all(torch.equal(restored[name], ema[name]) for name in ema)
+
+
+def test_ema_evaluates_at_the_end_and_resumes_bit_exact(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    common = {"tokens": 4 * 8 * 128, "ema_halflife": 2}
+    _, full_path = _tiny_config(tmp_path, "ema-full", **common)
+    stopped, stopped_path = _tiny_config(tmp_path, "ema-resumed", stop_at_step=2, **common)
+    _, plain_path = _tiny_config(tmp_path, "ema-none", tokens=common["tokens"])
+    assert train_main(full_path) == 0
+    assert train_main(plain_path) == 0
+    assert train_main(stopped_path) == 3
+    replace(stopped, stop_at_step=None).dump(stopped_path)
+    assert train_main(stopped_path) == 0
+
+    final = {name: json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("ema-full", "ema-resumed", "ema-none")}
+    full = final["ema-full"]
+    assert math.isfinite(full["ema_val_loss"]) and math.isfinite(full["ema_test_loss"])
+    assert full["ema_val_loss"] != full["val_loss"] and full["ema_test_loss"] != full["test_loss"]
+    assert final["ema-none"]["ema_val_loss"] is None and final["ema-none"]["ema_test_loss"] is None
+    for key in ("ema_val_loss", "ema_test_loss"):
+        assert final["ema-resumed"][key] == full[key]
+    ema_rows = [row for row in _records(tmp_path, "ema-full", "eval") if row.get("weights") == "ema"]
+    assert [(row["split"], row["loss"]) for row in ema_rows] == [("val", full["ema_val_loss"]), ("test", full["ema_test_loss"])]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
@@ -858,7 +909,7 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     )
     assert train_main(path) == 0
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
-    assert final["config"] == cfg.__dict__
+    assert final["config"] == json.loads(json.dumps(cfg.__dict__))    # JSON reads tuples back as lists
     assert final["transfer_source"] == "own"
     assert final["role_lr"] == {"hidden": 2.0}
     assert final["duration_factor"] == 4.0

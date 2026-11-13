@@ -59,34 +59,12 @@ def test_command_prints_a_quiet_laws_known_counts(monkeypatch, capsys):
     assert cells[:2] == ["cubic", "2 [2, 2]"] and cells[5] == "1.00"
 
 
-def test_pair_design_is_the_granularity_pairs_two_proxy_curves():
-    """The pair's curves are A's and B's proxy curves (`plan.PAIRS["granularity"]`) on log₂ granularity, two octaves
-    apart, τ = h/4; with optima 2.5 octaves above the centre both run the proxy grid plus its extension, the compared
-    seeds that block, and the optimum is shown fixed across the pair."""
-    design = power.DESIGNS["pair"]
-    assert power.PAIR == ("moe1", "moe4") and design.widths == (1, 4) and design.tau == verdicts.STEP / 4
-    centre, asked = power.centre("engine"), []
-
-    def loss(k, lr, seed):
-        asked.append((k, lr, seed))
-        return 1 + 2 * (lr - centre - 2.5) ** 2 + 1e-3 * seed
-
-    passed, blocks, _ = design.decide(SimpleNamespace(widths=design.widths), 3, "engine", loss)
-    extended = sweep.half_grid(centre, plan.POINTS["proxy"]) + [centre + 2.5, centre + 3]
-    for k in (0, 1):
-        assert sorted(lr for j, lr, seed in asked if (j, seed) == (k, 1)) == extended == blocks[k]
-        for seed in (2, 3, 4):
-            assert sorted(lr for j, lr, s in asked if (j, s) == (k, seed)) == extended
-    assert passed
-
-
 def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does():
     """Loss monotone in lr: seed 1's best stays an edge through every extension round (`plan.BeyondGrid`). Below the
-    grid passes SP's falls test (`analyze.CONSISTENT`) on the width design and nowhere else; the Engine's fixed test
-    fails either way; the pair reads it undetermined. The truth is then read on the law's whole offsets."""
-    for name, arm, sign, expected in (("width", "sp", 1, True), ("width", "sp", -1, False),
-                                      ("width", "engine", 1, False), ("pair", "sp", 1, False)):
-        design = power.DESIGNS[name]
+    grid passes SP's falls test (`analyze.CONSISTENT`) and nothing else does; the Engine's fixed test fails either way.
+    The truth is then read on the law's whole offsets."""
+    design = power.DESIGNS["width"]
+    for arm, sign, expected in (("sp", 1, True), ("sp", -1, False), ("engine", 1, False), ("engine", -1, False)):
         law = SimpleNamespace(widths=design.widths, offsets=design.offsets)
         asked = []
 
@@ -104,8 +82,8 @@ def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does():
 
 def test_calibration_laws_diverge_from_the_designs_top_grid_point():
     """The divergent laws diverge from the registered grid's top point on: the proxy grid's (2 octaves) under the
-    demos' designs, W's (1.5) under the release's."""
-    for found, top_point in ((power.DESIGNS["width"], 2.0), (power.DESIGNS["pair"], 2.0), (coupled_optimum.RELEASE, 1.5)):
+    demos' design, W's (1.5) under the release's."""
+    for found, top_point in ((power.DESIGNS["width"], 2.0), (coupled_optimum.RELEASE, 1.5)):
         assert found.grid[-1] == top_point
         top = found.offsets >= top_point
         diverge = coupled_optimum.calibration_law("diverge", 0.0, design=found)

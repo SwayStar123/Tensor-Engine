@@ -9,7 +9,8 @@ after any interruption and it skips finished runs and resumes started ones from 
    current; it traces at a reduced sequence and fits in 16 GB). Note its SHA: every run records it. Rank 0 of every
    launch re-derives them at the training sequence (more than 16 GB of RAM; minutes per variant, once per commit) and
    refuses to start any training unless they are committed and identical.
-2. `python -m experiments.demos.plan cost` prints the planned GPU-hours and their cost at $2 and $1.5 per GPU-hour.
+2. `python -m experiments.demos.plan cost --seeds 40 16` prints the planned GPU-hours and their cost at $2 and $1.5
+   per GPU-hour, at the seed cap and at a re-estimated count (each cell's count is set after P, `../PROTOCOL.md` "Seeds").
 
 ## Image (once)
 
@@ -49,13 +50,15 @@ python -m experiments.demos.analyze --root $RELEASE_ROOT
 
 Every rank trains one run at a time on its own GPU. Px and Wx relist themselves until every edge optimum is bracketed
 (at most 3 extensions); D (arm (d), `../PROTOCOL.md`) until its sequential per-group scans and B's runs are in, on the
-pairs its frozen export lets fire. A refused variant (predictions.json) has no runs. A run whose trainer failed is
+pairs its frozen export lets fire (none today). W2 runs each cell's compared seeds, re-estimated from its P runs
+(`plan.compared`). A refused architecture (predictions.json) has no runs. A run whose trainer failed is
 listed in `$RELEASE_ROOT/failed/` (its log: `$RELEASE_ROOT/runs/<name>/log.jsonl`); rerunning the phase retries it. If the smoke phase runs out of
-memory, lower `micro_seqs` for that variant in `plan.config` and commit before continuing.
+memory, lower `micro_seqs` for that architecture in `plan.config` and commit before continuing.
 
 ## Cost
 
-`python -m experiments.demos.plan cost` prints the estimate: `sweep.config_gpu_hours`'s FLOP model at the release's
-assumed MFU (0.25 / 0.35 / 0.40 at widths ≤ 512 / ≤ 1024 / above), before divergences, with 15% contingency. W2 (gate
-2.1's compared seeds) dominates it. The assumed MFU is unmeasured: the smoke phase measures it, and the delta mixers'
+`python -m experiments.demos.plan cost --seeds N ...` prints the estimate at N compared seeds per gated cell:
+`sweep.config_gpu_hours`'s FLOP model at the release's assumed MFU (0.25 / 0.35 / 0.40 at widths ≤ 512 / ≤ 1024 /
+above), before divergences, with 15% contingency. W2 (gate 2.1's compared seeds) dominates it; the worst case is the
+cap of 40. The assumed MFU is unmeasured: the smoke phase measures it, and the delta mixers'
 chunked scan may run far below it.

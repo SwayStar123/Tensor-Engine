@@ -18,34 +18,39 @@ import math
 from pathlib import Path
 import sys
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.demos import arm_d
 from experiments.release import analyze, sweep
 from experiments.release.config import RunConfig
 
-VARIANTS = {
-    "qk": {"mixer": "attention", "qk_norm": True, "granularity": 0},
-    "noqk": {"mixer": "attention", "qk_norm": False, "granularity": 0},
-    "gdn": {"mixer": "gdn", "qk_norm": False, "granularity": 0},
-    "kda": {"mixer": "kda", "qk_norm": False, "granularity": 0},
-    "moe1": {"mixer": "attention", "qk_norm": True, "granularity": 1},
-    "moe4": {"mixer": "attention", "qk_norm": True, "granularity": 4},
+HYBRID = 3    # delta-rule layers per attention layer in each group of HYBRID + 1 (the attention layer last)
+VARIANTS = {    # each architecture's layer pattern (`llama.layer_mixers`), QK-norm on in every attention layer
+    "dense": {"mixers": ("attention",)},
+    "gdn": {"mixers": ("gdn",) * HYBRID + ("attention",)},
+    "kda": {"mixers": ("kda",) * HYBRID + ("attention",)},
 }
-PAIRS = {"qk_norm": ("qk", "noqk"), "decay": ("gdn", "kda"), "granularity": ("moe1", "moe4")}    # (A, B)
+SOURCE = "dense"    # the architecture whose proxy base constants every architecture receives zero-shot
+PAIRS = {variant: (SOURCE, variant) for variant in VARIANTS if variant != SOURCE}    # (A, B): dense → each hybrid
 ARMS = ("engine", "sp", "mup")
 WIDTHS = (256, 512, 1024, 2048)
 PROXY = WIDTHS[0]
 DEPTH = 4                              # fixed and untraced: its constants are in the tuned base lr
 TOKENS = 2**27                         # every run's training tokens, at batch 256 x 1024 (512 steps)
-GRANULARITY_TRACE = [1, 2]             # the routed variants' traced granularity axis
 POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 EXTENSION_ROUNDS = 3                   # at most 3 two-point extensions beyond an edge optimum (Px, Wx), then BeyondGrid
-PROXY_SEEDS = (1, 2, 3)
-COMPARED_SEEDS = 40                    # gate 2.1's compared seeds on the Engine and SP arms (registered 2026-11-13)
+PROXY_SEEDS = (1, 2, 3)                # P's seeds: seed 1 sets the grids, all three are the pilot (`seed_count`)
+COMPARED_SEEDS = 40                    # the cap on gate 2.1's compared seeds (Engine, SP)
+MIN_SEEDS = 8                          # the floor of the re-estimated count
 MUP_SEEDS = 3                          # μP's compared seeds: descriptive, not gated
 GATED = ("engine", "sp")
-COMPARED = tuple(range(2, COMPARED_SEEDS + 2))    # seeds 2..41 on seed 1's finite block
+COMPARED = tuple(range(4, COMPARED_SEEDS + 4))    # seeds 4..43 on seed 1's finite block: disjoint from the pilot
+PILOT_WINDOW = 2                       # the pilot's curvature: a parabola over the seed-mean's best ± 2 grid points
+SEED_COUNTS = Path(__file__).with_name("seed_counts.json")    # the frozen r -> seeds table (`seed_design counts`)
+EMA_HALFLIFE = 32                      # the evaluated weights' EMA half-life in steps (1/16 of every run's 512)
+LOSS = "ema_val_loss"                  # the loss every verdict reads: the EMA weights' on the fixed val windows
 ARM_D_SEEDS = (2, 3, 4)                # arm (d)'s repeats (PROTOCOL "Arm (d)")
 ARM_D_SCAN = (-2, -1, 0, 1, 2)         # arm (d)'s per-group scan: log2 multipliers of a group's lr
 ARM_D_GRID = 7                         # d1's half-octave grid points
@@ -72,9 +77,46 @@ class BeyondGrid(ValueError):
         self.side, self.width = side, width
 
 
-def compared(arm):
-    """The arm's compared seeds."""
-    return COMPARED[:MUP_SEEDS] if arm == "mup" else COMPARED
+def pilot_ratio(lrs, table):
+    """r̂ = σ̂/(κ̂h²) of a pilot ``table`` (seeds × ``lrs``, a diverged run non-finite): σ̂ the shift-free run noise
+    (`verdicts.run_noise`) over the lrs every seed finished, κ̂ twice the leading coefficient of the parabola fitted to
+    their seed means over the best ± PILOT_WINDOW grid points; inf without 3 such points or a positive κ̂."""
+    table = np.asarray(table, dtype=float)
+    keep = np.isfinite(table).all(axis=0)
+    x, y = np.asarray(lrs, dtype=float)[keep], table[:, keep]
+    if keep.sum() < 3:
+        return math.inf
+    mean = y.mean(axis=0)
+    near = np.abs(x - x[np.argmin(mean)]) <= PILOT_WINDOW * verdicts.STEP
+    kappa = 2 * np.polyfit(x[near], mean[near], 2)[0] if near.sum() >= 3 else 0.0
+    return verdicts.run_noise(y.tolist()) / (kappa * verdicts.STEP**2) if kappa > 0 else math.inf
+
+
+def seed_count(ratio, counts=None):
+    """The compared seeds for gate 2.1's power at a pilot's r̂ ``ratio``: per law of the frozen table (``counts``,
+    default SEED_COUNTS: {law: [[r, seeds or None], ...]}, r increasing) the seeds at its least r ≥ r̂ (None, or r̂
+    beyond the table: the cap), their largest, within [MIN_SEEDS, COMPARED_SEEDS]."""
+    counts = json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"] if counts is None else counts
+    found = []
+    for law, rows in counts.items():
+        above = [seeds for r, seeds in rows if r >= ratio]
+        found.append(COMPARED_SEEDS if not above or above[0] is None else above[0])
+    return min(COMPARED_SEEDS, max(MIN_SEEDS, *found))
+
+
+def pilot(rows, variant, arm):
+    """`pilot_ratio` of the cell's P runs (PROXY_SEEDS on the proxy's registered grid); `verdicts.Pending` until they
+    are in."""
+    lrs = registered(rows, variant, arm, PROXY)
+    found = losses(rows, variant, arm, PROXY)
+    if missing := [(lr, seed) for seed in PROXY_SEEDS for lr in lrs if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant} {arm}: the pilot lacks (lr, seed) {missing}", missing)
+    return pilot_ratio(lrs, [[found[lr, seed] for lr in lrs] for seed in PROXY_SEEDS])
+
+
+def compared(rows, variant, arm):
+    """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's `seed_count` at its pilot's r̂ (`pilot`)."""
+    return COMPARED[:MUP_SEEDS if arm == "mup" else seed_count(pilot(rows, variant, run_arm(arm, PROXY)))]
 
 
 def refused():
@@ -98,16 +140,16 @@ def best(values, what):
 
 def config(variant, arm, width, log2_lr, seed):
     """One run of ``variant``'s ``arm`` (`run_arm`): the release's W-stage Llama run (`sweep.base_config`, one GPU) at
-    DEPTH and TOKENS, the variant's mixer / QK-norm / FFN, μP's base width the proxy's. Its micro-batch is the release's memory
-    model's (attention Llama, 80 GiB), halved for the delta mixers and routed experts, whose activations it does not
-    model (assumed; the smoke phase measures the peak)."""
+    DEPTH and TOKENS, the variant's layer pattern, μP's base width the proxy's. Its micro-batch is the release's memory
+    model's (attention Llama, 80 GiB), halved for a pattern with delta mixers, whose activations it does not model
+    (assumed; the smoke phase measures the peak)."""
     arm = run_arm(arm, width)
     c = sweep.base_config("small", "W", "llama", arm, width, DEPTH, log2_lr, seed, nodes=1, tokens=TOKENS)
     shape = VARIANTS[variant]
-    c.update(shape, mup_base_width=PROXY, name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
-    c["trace_axes"] = {"width": c["trace_axes"]["width"],    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
-                       **({"granularity": GRANULARITY_TRACE} if shape["granularity"] else {})}
-    if (shape["mixer"], shape["granularity"]) != ("attention", 0):
+    c.update(shape, mup_base_width=PROXY, ema_halflife=EMA_HALFLIFE,
+             name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
+    c["trace_axes"] = {"width": c["trace_axes"]["width"]}    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
+    if set(shape["mixers"]) != {"attention"}:
         c["micro_seqs"] = max(1, c["micro_seqs"] // 2)
     return c
 
@@ -122,7 +164,7 @@ def smoke(variant):
 
 
 def variant_of(row):
-    found = [name for name, shape in VARIANTS.items() if all(row[key] == value for key, value in shape.items())]
+    found = [name for name, shape in VARIANTS.items() if tuple(row["mixers"]) == shape["mixers"]]
     if not found:
         raise ValueError(f"{row['name']} is none of the demos' variants")
     return found[0]
@@ -134,8 +176,8 @@ def finished(root):
 
 
 def losses(rows, variant, arm, width):
-    """{(log2 lr, seed): val loss, inf where it diverged} of a curve's grid runs."""
-    return {(row["log2_lr"], row["seed"]): analyze.measured_loss(row) for row in rows
+    """{(log2 lr, seed): its LOSS, inf where it diverged} of a curve's grid runs."""
+    return {(row["log2_lr"], row["seed"]): analyze.measured_loss(row, LOSS) for row in rows
             if row["stage"] == "W" and (variant_of(row), row["arm"], row["width"]) == (variant, run_arm(arm, width), width)}
 
 
@@ -233,11 +275,12 @@ def _phase_runs(phase, rows, variant, arm):
         zero_shot = [proxy_optimum(rows, variant, arm)] if arm == "engine" else []
         return [config(variant, arm, width, lr, seed)
                 for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items()
-                for lr in sorted({*lrs, *(zero_shot if lrs else [])}) for seed in compared(arm)]
-    if phase == "X":    # B at A's proxy optimum and at its own, zero-shot at every width (most are on B's grid)
-        return [config(variant, arm, width, proxy_optimum(rows, source, arm), seed)
-                for a, b in PAIRS.values() if b == variant and (a, arm) in cells() for source in (a, b)
-                for width in WIDTHS for seed in compared(arm)]
+                for lr in sorted({*lrs, *(zero_shot if lrs else [])}) for seed in compared(rows, variant, arm)]
+    if phase == "X":    # a hybrid's Engine zero-shot from dense: at dense's proxy optimum, every width
+        if arm != "engine" or variant == SOURCE:
+            return []
+        return [config(variant, arm, width, proxy_optimum(rows, SOURCE, arm), seed)
+                for width in WIDTHS for seed in compared(rows, variant, arm)]
     raise ValueError(f"unknown phase {phase!r}: one of {PHASES}")
 
 
@@ -307,7 +350,7 @@ def arm_d_plan(rows, pair):
     first), "conversion": {converted group: log2 c_B,h}, "optima": B's {group: log2 c*_B,h}}. Each variant's scan
     starts at its Engine proxy optimum; b, d0 and d1's grid run at A's, U at its b value."""
     a, b = pair["A"], pair["B"]
-    found = {row["name"]: analyze.measured_loss(row) for row in rows if row["stage"] == "armd"}
+    found = {row["name"]: analyze.measured_loss(row, LOSS) for row in rows if row["stage"] == "armd"}
     centres = {variant: proxy_optimum(rows, variant, "engine") for variant in (a, b)}
     fitted, missing = {}, []
     for variant in (a, b):
@@ -396,42 +439,42 @@ def write_jobs(root, phase):
     return jobs, len(paths), notes
 
 
-def planned():
-    """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them), each run once (μP at the proxy
-    is SP's, `run_arm`), Px / Wx at their cap (every seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X as
-    B at A's and at its own proxy optimum, both off B's compared block (an upper bound): its lr only labels the config.
-    The Engine's zero-shot point is its width grid's centre, so W2 counts it."""
+def planned(seeds=COMPARED_SEEDS):
+    """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them) at ``seeds`` compared seeds on
+    the gated arms (MUP_SEEDS on μP), each run once (μP at the proxy is SP's, `run_arm`), Px / Wx at their cap (every
+    seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X off the hybrid's compared block (an upper bound):
+    its lr only labels the config. The Engine's zero-shot point is its width grid's centre, so W2 counts it."""
     lr = 0.0
     skipped = refused()
+    count = {arm: MUP_SEEDS if arm == "mup" else seeds for arm in ARMS}
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in skipped]
     for variant, arm in cells():
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
-            out.append(("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)))
-            out.append(("Px", proxy, 2 * EXTENSION_ROUNDS))
-            out.append(("W2", proxy, POINTS["proxy"] * len(set(compared(arm)) - set(PROXY_SEEDS))))
+            out += [("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)), ("Px", proxy, 2 * EXTENSION_ROUNDS),
+                    ("W2", proxy, POINTS["proxy"] * count[arm])]
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
-                    ("W2", wide, POINTS["width"] * len(compared(arm)))]
-    for a, b in PAIRS.values():
-        out += [("X", config(b, arm, width, lr, 1), 2 * len(compared(arm))) for arm in ARMS
-                if not {a, b} & skipped.keys() for width in WIDTHS if run_arm(arm, width) == arm]
+                    ("W2", wide, POINTS["width"] * count[arm])]
+        if arm == "engine" and variant != SOURCE and SOURCE not in skipped:
+            out += [("X", config(variant, arm, width, lr, 1), count[arm]) for width in WIDTHS]
     return out
 
 
-def cost_table():
-    """The planned GPU-hours per variant and phase at `sweep`'s assumed MFU (`sweep.config_gpu_hours`), and their
-    total in $ at each of USD_PER_GPU_HOUR."""
+def cost_table(seeds=COMPARED_SEEDS):
+    """The planned GPU-hours per variant and phase at ``seeds`` compared seeds (`planned`) and `sweep`'s assumed MFU
+    (`sweep.config_gpu_hours`), and their total in $ at each of USD_PER_GPU_HOUR."""
     phases = list(PHASES)
     hours = {(variant, phase): 0.0 for variant in VARIANTS for phase in phases}
-    for phase, c, runs in planned():
+    for phase, c, runs in planned(seeds):
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs
     arm_d_costs = arm_d_cost()
     for cost in arm_d_costs.values():
         for variant, runs in cost["runs"].items() if cost["fires"] else ():
             hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
-    lines = ["| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
+    lines = [f"{seeds} compared seeds (Engine, SP), {MUP_SEEDS} (μP):", "",
+             "| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
     for variant in VARIANTS:
         row = [hours[variant, phase] for phase in phases]
         lines.append(f"| {variant} | " + " | ".join(f"{h:.1f}" for h in row) + f" | {sum(row):.1f} |")
@@ -439,9 +482,8 @@ def cost_table():
     with_margin = total * (1 + CONTINGENCY)
     lines.append(f"\nTotal {total:.0f} GPU-h; with {CONTINGENCY:.0%} contingency {with_margin:.0f} GPU-h: "
                  + " and ".join(f"${with_margin * usd:,.0f} at ${usd:g}" for usd in USD_PER_GPU_HOUR)
-                 + f" per GPU-hour. TOKENS 2^{math.log2(TOKENS):g}, {COMPARED_SEEDS} compared seeds (Engine, SP), "
-                 f"{MUP_SEEDS} (μP). MFU assumed (`sweep._assumed_mfu`, H100 peak {sweep.PROTOCOL['peak_flops']:.3g} "
-                 "FLOP/s) until the smoke phase measures it.")
+                 + f" per GPU-hour. TOKENS 2^{math.log2(TOKENS):g}. MFU assumed (`sweep._assumed_mfu`, H100 peak "
+                 f"{sweep.PROTOCOL['peak_flops']:.3g} FLOP/s) until the smoke phase measures it.")
     lines.append("\nArm (d), phase D (`arm_d_cost`; counted only where the pair can fire): " + "; ".join(
         f"{name} {cost['gpu_hours']:.1f} GPU-h, {cost['wall_hours']:.1f} h wall-clock on {ARM_D_GPUS} GPUs "
         f"({'fires' if cost['fires'] else 'cannot fire'})" for name, cost in arm_d_costs.items()) + ".")
@@ -465,7 +507,8 @@ def main(argv=None):
     jobs = sub.add_parser("jobs")
     jobs.add_argument("phase", choices=PHASES)
     jobs.add_argument("--root", required=True)
-    sub.add_parser("cost")
+    cost = sub.add_parser("cost")
+    cost.add_argument("--seeds", type=int, nargs="+", default=[COMPARED_SEEDS])
     mfu = sub.add_parser("mfu")
     mfu.add_argument("--root", required=True)
     args = parser.parse_args(argv)
@@ -473,7 +516,7 @@ def main(argv=None):
         path, count, notes = write_jobs(args.root, args.phase)
         print("\n".join([*notes, f"{path}: {count} runs"]))
     elif args.command == "cost":
-        print(cost_table())
+        print("\n\n".join(cost_table(seeds) for seeds in args.seeds))
     else:
         print(mfu_table(args.root))
     return 0

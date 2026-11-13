@@ -32,7 +32,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from experiments.models.llama import sparse_swiglu_route
 from tensor_engine.activations import sqrt_softplus
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.keymask import keymask, objective
@@ -76,6 +75,22 @@ class HyperConnection(nn.Module):
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
         return pre, post, sinkhorn(res)
+
+
+@torch.compiler.disable
+def sparse_swiglu_route(x, scores, k, w_gate, w_up, w_down, scale=1.0, bias=None):
+    """`route` (normalised) over SwiGLU experts w_down silu(w_gate x) * (w_up x), computing only the selected ones."""
+    selected = (scores if bias is None else scores + bias).detach().topk(k, dim=-1).indices
+    weights = scores.gather(-1, selected)
+    weights = (weights / weights.sum(-1, keepdim=True) * scale).reshape(-1, k)
+    flat, selected = x.reshape(-1, x.shape[-1]), selected.reshape(-1, k)
+    out = torch.zeros_like(flat)
+    for expert in range(w_gate.shape[0]):
+        token, slot = torch.where(selected == expert)
+        member = flat.index_select(0, token)
+        value = F.linear(F.silu(F.linear(member, w_gate[expert])) * F.linear(member, w_up[expert]), w_down[expert])
+        out.index_add_(0, token, (value * weights[token, slot, None]).to(out.dtype))
+    return out.view_as(x)
 
 
 class MoE(nn.Module):

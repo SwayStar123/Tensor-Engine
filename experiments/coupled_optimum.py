@@ -365,16 +365,16 @@ CALIBRATION_LAWS = {
 }
 
 
-def calibration_law(name, slope, record=None, design=RELEASE):
-    """`GateLaw` of the named calibration law at drift ``slope``, ``design``'s widths and offsets; "toy" is the CPU
-    record ``record``'s registered design, on the release's W grid."""
+def calibration_law(name, slope, record=None, design=RELEASE, noise=1.0):
+    """`GateLaw` of the named calibration law at drift ``slope``, ``design``'s widths and offsets, its noise sd and tilt
+    times ``noise``; "toy" is the CPU record ``record``'s registered design, on the release's W grid."""
     if name == "toy":
-        if design is not RELEASE:
+        if design is not RELEASE or noise != 1.0:
             raise ValueError("the toy law is the CPU record's, on the release's W grid")
         return loss_law(losses_cube(json.loads(Path(record).read_text()), "registered"), GRID, WIDTHS, slope)
     spec = dict(CALIBRATION_LAWS[name])
     offsets = np.tile(design.offsets, len(design.widths))
-    sigma = spec.pop("sd")**2 * np.eye(len(offsets)) + spec.pop("tilt")**2 * np.outer(offsets, offsets)
+    sigma = (noise * spec.pop("sd"))**2 * np.eye(len(offsets)) + (noise * spec.pop("tilt"))**2 * np.outer(offsets, offsets)
     top = design.offsets >= design.grid[-1]
     excess = spec.pop("excess", np.inf)
     law = curve_law(design.widths, slope=slope, sigma=sigma, diverge=np.where(top, spec.pop("diverge", 0.0), 0.0),

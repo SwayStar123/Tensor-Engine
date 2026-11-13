@@ -6,9 +6,9 @@ variant its engine arm's refusal and its stepped groups. The engine's output onl
     python -m experiments.demos.architecture_part --write    # arm_d_inputs.json and PROTOCOL.md's generated block
     python -m experiments.demos.architecture_part --check    # exit 1 when either is stale
 
-The export traces at `predictions.TRACE_SEQ` positions (a CPU box's memory) and reads the first step at that sequence:
-the W_q / W_k κ ratios do not depend on it, the embedding's and the norms' move in their third digit
-(`test_query_and_key_kappa_ratios_do_not_depend_on_the_sequence`). Its first-step constants need about 24 GB at the
+The export traces at `predictions.TRACE_SEQ` positions (a CPU box's memory) and reads the first step at that sequence
+(on the earlier QK-norm pair the W_q / W_k κ ratios did not depend on it, the embedding's and the norms' moved in their
+third digit). Its first-step constants need about 24 GB at the
 proxy's vocabulary: `constants.cross_entropy_gradient_ms` holds 20000 x 50304 normal draws and their softmax at once.
 """
 from __future__ import annotations

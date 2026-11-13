@@ -223,10 +223,11 @@ def _keep(path, names):
             shutil.rmtree(old)
 
 
-def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
+def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world, ema=None):
     """Write ``step_N`` atomically: every rank writes into ``step_N.tmp``, which rank 0 renames once all files exist.
 
     ``log_bytes`` is the length of ``log.jsonl`` that belongs to this checkpoint; a resume truncates the log to it.
+    ``ema`` is the weight EMA ({name: fp32 tensor}), replicated like the DDP model, or None.
     """
     target = path / f"step_{step}"
     partial = path / f"{target.name}.tmp"
@@ -249,7 +250,7 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
         name for group in optimizer_state["param_groups"] for name in group["params"] if name not in optimizer_state["state"]
     )
     # collective: returns only after every rank's files (rng included) and the global metadata are written
-    dcp.save({"model": model_state, "optimizer": optimizer_state}, checkpoint_id=partial)
+    dcp.save({"model": model_state, "optimizer": optimizer_state, **({"ema": ema} if ema else {})}, checkpoint_id=partial)
     if rank == 0:
         _write_durable(
             partial / "meta.json",
@@ -270,6 +271,22 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
         _keep(path, [target.name] + ([previous] if previous else []))
     if world > 1:
         dist.barrier()
+
+
+def _ema_update(ema, params, decay):
+    """``ema = decay * ema + (1 - decay) * param``, in fp32."""
+    with torch.no_grad():
+        for name, value in ema.items():
+            value.mul_(decay).add_(params[name].detach().float(), alpha=1 - decay)
+
+
+def _swap(params, ema):
+    """Exchange every parameter's values with its EMA entry; its own inverse."""
+    with torch.no_grad():
+        for name, value in ema.items():
+            held = params[name].detach().clone()
+            params[name].copy_(value)
+            value.copy_(held)
 
 
 def _prune(run, final):
@@ -303,8 +320,11 @@ def _unusable(candidate):
     return f"missing {', '.join(missing)}" if missing else None
 
 
-def _load(path, model, optimizer, rank, world):
-    """Restore the newest usable checkpoint; returns its step, GPU seconds and log length (zeros without one)."""
+def _load(path, model, optimizer, rank, world, ema=None):
+    """Restore the newest usable checkpoint; returns its step, GPU seconds and log length (zeros without one).
+
+    ``ema`` is filled in place from the checkpoint; without a checkpoint it keeps its step-0 value.
+    """
     names = _manifest(path)
     if not names:
         return 0, 0.0, 0
@@ -337,7 +357,7 @@ def _load(path, model, optimizer, rank, world):
     if dropped and rank == 0:
         print(f"no optimizer state restored for parameters that never had a gradient: {dropped}", file=sys.stderr)
     optimizer_state["state"] = kept
-    state = {"model": model_state, "optimizer": optimizer_state}
+    state = {"model": model_state, "optimizer": optimizer_state, **({"ema": ema} if ema else {})}
     dcp.load(state, checkpoint_id=target)
     set_model_state_dict(model, state["model"])
     set_optimizer_state_dict(model, optimizer, state["optimizer"], options=StateDictOptions(strict=False))
@@ -447,7 +467,10 @@ def main(path):
     groups = arms.make_groups(cfg, group_model, info)
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
-    start_step, elapsed, log_bytes = _load(run / "ckpt", model, optimizer, rank, world)
+    params = {name: p for name, p in group_model.named_parameters() if p.requires_grad}
+    ema = {name: p.detach().float().clone() for name, p in params.items()} if cfg.ema_halflife else {}
+    decay = 2 ** (-1 / cfg.ema_halflife) if cfg.ema_halflife else None
+    start_step, elapsed, log_bytes = _load(run / "ckpt", model, optimizer, rank, world, ema)
     log_path = run / "log.jsonl"
     if rank == 0:
         _rewind(log_path, log_bytes)
@@ -465,7 +488,7 @@ def main(path):
             _log(log_path, {"kind": "ckpt", "step": step, "reason": reason})
             _sync(log_path)
         log_length = log_path.stat().st_size if rank == 0 else None
-        _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_length, rank, world)
+        _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_length, rank, world, ema)
         last_saved = step
 
     total_params, nonembedding = arms.parameter_counts(model)
@@ -547,6 +570,8 @@ def main(path):
                 model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
             )
             optimizer.step()
+            if ema:
+                _ema_update(ema, params, decay)
             if device.type == "cuda":
                 torch.cuda.synchronize()
             now = time.monotonic()
@@ -662,8 +687,27 @@ def main(path):
             for split, (loss, tokens) in evaluations.items():
                 _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens})
         val_loss, test_loss = evaluations["val"][0], evaluations["test"][0]
+        ema_val_loss = ema_test_loss = None
+        if ema:
+            ema_evaluations = {}
+            _swap(params, ema)
+            try:
+                for split, shards in (("val", val), ("test", test)):
+                    ema_evaluations[split] = _evaluate(
+                        model, shards, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world,
+                        should_stop=stop_requested,
+                    )
+                    if ema_evaluations[split] is None:
+                        (run / "REQUEUE").touch()
+                        return 3
+            finally:
+                _swap(params, ema)
+            if rank == 0:
+                for split, (loss, tokens) in ema_evaluations.items():
+                    _log(log_path, {"kind": "eval", "step": steps, "split": split, "weights": "ema", "loss": loss, "tokens": tokens})
+            ema_val_loss, ema_test_loss = ema_evaluations["val"][0], ema_evaluations["test"][0]
     else:
-        val_loss = test_loss = None
+        val_loss = test_loss = ema_val_loss = ema_test_loss = None
     if rank == 0:
         final = _final_config(cfg)
         final.update(
@@ -672,6 +716,8 @@ def main(path):
             nonembedding_params=nonembedding,
             val_loss=val_loss,
             test_loss=test_loss,
+            ema_val_loss=ema_val_loss,
+            ema_test_loss=ema_test_loss,
             diverged=diverged,
             gpu_seconds=gpu_seconds,
             finished=diverged is None,

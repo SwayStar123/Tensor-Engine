@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
-from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, RoutedSwiGLU
+from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, layer_mixers
 from tensor_engine import (
     ADAM,
     Assumptions,
@@ -44,12 +44,10 @@ def _dims(cfg):
 
 
 def construct(cfg, *, fast=True, indexer_loss=False):
-    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan and sparse experts)
-    in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
+    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan) in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
-        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixer, cfg.granularity,
-                     fast)
+        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers, fast)
     return DeepSeekV41(
         cfg.width,
         cfg.depth,
@@ -221,8 +219,7 @@ def _replace_width(cfg, width):
     return replace(cfg, width=width)
 
 
-SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts",
-                "granularity": "granularity"}
+SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts"}
 REFERENCE_AXES = ("batch", "tokens")    # axes whose bases the config's reference records; the others only where traced
 
 
@@ -244,8 +241,7 @@ def _engine_key(cfg):
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
-        cfg.mixer,
-        cfg.granularity,
+        cfg.mixers,
         None if "depth" in cfg.trace_axes else cfg.depth,
     )
 
@@ -273,12 +269,12 @@ TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
     builder takes the traced axes as keywords; an untraced depth is the config's."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixer, granularity, depth = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth = key
     held = {} if depth is None else {"depth": depth}
     example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
-    if arch == "llama":    # a traced granularity axis passes its own values
-        builder = lambda **sizes: Llama(**{"granularity": granularity, **held, **sizes}, vocab=vocab, seq=seq,
-                                        head_dim=head_dim, qk_norm=qk_norm, mixer=mixer)
+    if arch == "llama":
+        builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
+                                        mixers=mixers)
     else:
         dims = Dims(**dict(dims_items))
         builder = lambda **sizes: DeepSeekV41(**{"experts": experts, **held, **sizes}, vocab=vocab, dims=dims,
@@ -447,8 +443,6 @@ def _fast_switch(module):
         return "sparse_moe", module.router.in_features, 16
     if isinstance(module, DeltaMixer):
         return "fast", module.wo.out_features, 2 * SCAN_CHUNK
-    if isinstance(module, RoutedSwiGLU):
-        return "fast", module.width, 16
     return None
 
 
@@ -498,13 +492,14 @@ def parameter_counts(model):
 def flops_per_token(cfg, model):
     _, active = parameter_counts(model)    # the untied head is a non-embedding matmul: counted once, here
     for module in model.modules():    # the sparse dispatch computes k of the N experts
-        if isinstance(module, (MoE, RoutedSwiGLU)):
+        if isinstance(module, MoE):
             routed = sum(parameter.numel() for parameter in module.parameters(recurse=False) if parameter.ndim == 3)
             active -= routed * (1 - module.k / module.router.out_features)
     if cfg.arch == "deepseek":
         sequence = 42 * cfg.depth * cfg.seq * cfg.width
-    elif cfg.mixer == "attention":
-        sequence = 6 * cfg.depth * cfg.seq * cfg.width
-    else:    # `chunked_delta_rule`'s matmuls per position, forward and backward: 3 (8 SCAN_CHUNK + 6 head_dim) width
-        sequence = 3 * cfg.depth * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
+    else:    # per block: attention 6 seq width; `chunked_delta_rule`'s matmuls per position, forward and backward,
+        # 3 (8 SCAN_CHUNK + 6 head_dim) width
+        sequence = sum(6 * cfg.seq * cfg.width if mixer == "attention"
+                       else 3 * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
+                       for mixer in layer_mixers(cfg.mixers, cfg.depth))
     return 6 * active + sequence

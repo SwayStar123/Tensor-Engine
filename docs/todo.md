@@ -8,9 +8,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Focus: the open-source release (owner, 2026-11-12)
 
 The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
-- **R1 Ablation-transfer demos (tasks 131–133).** Zero-shot lr transfer along width on one Llama skeleton, Engine vs
-  SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
-  Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
+- **R1 Cross-architecture transfer demos (tasks 131–133).** The base lr tuned once on dense Llama at the proxy,
+  zero-shot across width and to 3:1 Gated DeltaNet / Kimi Delta Attention hybrids on their engine rules, Engine vs SP
+  and μP tuned per condition; predictions generated and frozen, seeds re-estimated from a blinded pilot. GPU runs on the
+  owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
   Task 133 opens:
   - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP
     limit (`test_delta_mixers_gate.py`); stated per parameter (`eps-damped onset`), not fixed. Fix ε sizing at its

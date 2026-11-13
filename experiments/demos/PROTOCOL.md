@@ -1,91 +1,122 @@
-# Ablation-transfer demos: zero-shot transfer where only an engine-decided factor changes
+# Cross-architecture transfer demos: base constants tuned once on dense Llama, zero-shot to 3:1 delta-rule hybrids
 
 Pre-registered: written before any GPU run. The "Predictions" block and `predictions.json` are generated from the
 engine's derivations (`python -m experiments.demos.predictions --write`) and committed before the first run; the
 registered commit is the one the runs record. Every GPU launch's rank 0 refuses to start any training unless
 `predictions.json` is committed unmodified and equals a regeneration from the committed code at the training sequence
-(`predictions.registered`), and logs its SHA-256 (`vast.run`, ROOT/launches.jsonl). Changes after a phase starts go to the change log with their reason; a phase's verdicts are never
-edited after it ran. Single source of the plan's numbers: `experiments/demos/plan.py`.
+(`predictions.registered`), and logs its SHA-256 (`vast.run`, ROOT/launches.jsonl). Changes after a phase starts go to
+the change log with their reason; a phase's verdicts are never edited after it ran. Single source of the plan's numbers:
+`experiments/demos/plan.py`.
 
 ## Questions
 
-Each pair changes one thing in one Llama skeleton. Per pair:
+Three architectures on one Llama skeleton: **dense** (every layer attention), the **GDN hybrid** and the **KDA hybrid**
+(in each group of 4 layers, 3 delta-rule mixers then 1 attention layer).
 
-1. **QK-norm on (A) vs off (B)** (`qk` / `noqk`). The registered null control: at fixed head dim the engine is
-   expected to change no rule along width. Does every arm's optimum behave the same on A and B?
-2. **Gated DeltaNet (A) vs Kimi Delta Attention (B)** (`gdn` / `kda`). GDN's per-head decay gate is a width-to-heads
-   projection (heads grow with width); KDA's channel-wise decay passes a fixed rank-64 bottleneck, whose
-   down-projection μP treats as an output layer. Does the engine's base lr transfer over width on both, and does each
-   baseline drift where its exponents differ from the engine's?
-3. **MoE granularity g = 1 (A) vs g = 4 (B)** (`moe1` / `moe4`): N = 8g experts, k = 2g active, expert width
-   11d/(8g), so active parameters are fixed. The engine traces g as a scaling axis and its coefficients carry it; SP
-   and width-only μP do not. Does A's proxy base lr transfer zero-shot to B? Registered conditionally: at depth 4
-   the engine refuses both variants today (task 132's monomial cap, "Predictions"), so the pair has no runs until it
-   derives.
-
-For every variant and arm: does the base-lr optimum stay fixed as width grows 256 → 2048 (Engine), or drift in the
-direction the engine's exponents predict (SP, μP)?
+1. **Cross-architecture transfer (the headline).** The base lr is tuned once, on dense at the proxy width. Used zero-shot
+   on each hybrid, with the hybrid's own engine-derived rules, at every width: is it as good as SP and μP tuned on that
+   hybrid at that width?
+2. **Width transfer, per architecture.** Does the Engine's base-lr optimum stay fixed as width grows 256 → 2048, and does
+   each baseline's drift where its exponents differ from the engine's (gate 2.1)?
 
 ## Model
 
-`experiments/models/llama.py`, shared by every variant: pre-RMSNorm, untied embeddings, no biases, head dim 64,
-depth 4, vocabulary 50304, sequence 1024, bf16 autocast with fp32 master weights and optimizer states. Depth is fixed
-at 4 and not traced: the engine scales along width (and granularity) only, and depth's constants are absorbed by the
-tuned base lr, which every width receives zero-shot at the same depth.
+`experiments/models/llama.py`, one skeleton: pre-RMSNorm, untied embeddings, no biases, head dim 64, depth 4, vocabulary
+50304, sequence 1024, the SwiGLU FFN (hidden 11d/4), bf16 autocast with fp32 master weights and optimizer states. The
+blocks' token mixers follow the architecture's layer pattern (`plan.VARIANTS`, `llama.layer_mixers`): dense
+`attention`; the hybrids `gdn, gdn, gdn, attention` and `kda, kda, kda, attention` (at depth 4: one group). Depth is
+fixed and not traced: the engine scales along width only, and depth's constants are absorbed by the tuned base lr,
+which every width and architecture receives at the same depth.
 
-- **Attention**: GQA (kv heads = heads / 4), RoPE, QK-norm a parameter-free per-head RMSNorm (`qk_norm`).
+- **Attention**: GQA (kv heads = heads / 4), RoPE, QK-norm a parameter-free per-head RMSNorm, on in every attention
+  layer of every architecture (the release Llama's).
 - **Delta mixers** (`DeltaMixer`, GDN and KDA identical but for the decay): q / k / v projections, short causal
   convolutions (4 taps) + SiLU, L2-normalised q / k, a sigmoid write strength per head, the bounded decay
   exp(−5 sigmoid(logit + b)) (Kimi K3 Eq. 5, `docs/papers/kimi_k3.md` §2), the gated delta rule, a head-wise RMSNorm
-  and a full-rank sigmoid output gate. The head-wise output RMSNorm's eps is a fixed 1e-6 (`llama.OUTPUT_NORM_EPS`),
-not the dtype's. GDN: logit from a width → heads projection, one decay per head. KDA: logit
-  from width → 64 → heads × 64, one decay per key channel. The bias b is a constant −4 (retention ≈ 0.91 per
-  position at init) in every arm. Deviations from the published layers: the same bounded decay map for both (the
-  ablation changes only the decay's shape), and no per-head e^A temperature.
-- **FFN**: dense SwiGLU (hidden 11d/4), or `RoutedSwiGLU` at g: sigmoid router scores renormalised over the top k,
-  no shared expert, no load balancing.
-- **Executors.** The engine traces the reference paths (`torch_ops.delta_rule`'s scan; every expert computed, `route`
-  selecting). Training runs `fast=True`: `chunked_delta_rule` (16-position tiles, float32 outside autocast) and a
-  sparse expert dispatch. Before step 0 every run checks that each fast module's output and parameter gradients equal
-  the reference path's in float64 within 1e-10 of their largest entry (`arms.assert_fast_matches_reference`), and
-  refuses to start otherwise.
+  (eps a fixed 1e-6, `llama.OUTPUT_NORM_EPS`) and a full-rank sigmoid output gate. GDN: logit from a width → heads
+  projection (`a_proj`), one decay per head. KDA: logit from width → 64 → heads × 64 (`f_down`, `f_up`), one decay per
+  key channel. The bias b is a constant −4 (retention ≈ 0.91 per position at init) in every arm. Deviations from the
+  published layers: the same bounded decay map for both, and no per-head e^A temperature.
+- **Executors.** The engine traces the reference scan (`torch_ops.delta_rule`); training runs `fast=True`,
+  `chunked_delta_rule` (16-position tiles, float32 outside autocast). Before step 0 every run checks that each fast
+  module's output and parameter gradients equal the reference path's in float64 within 1e-10 of their largest entry
+  (`arms.assert_fast_matches_reference`), and refuses to start otherwise.
+
+## What transfers from dense to a hybrid
+
+The engine derives every architecture with `unresolved == []` at the demos' trace (width traced, depth fixed;
+"Predictions"). Its rules are monomials in width relative to the proxy (MultiplierFree gauge), so at the proxy every
+group's lr, init and ε are the protocol's base values and above it each group carries its own width exponents. The
+O(1) base constants are what the engine leaves open.
+
+- **Transferred:** one number, the Engine's base lr (log₂), seed 1's best on dense at the proxy (`plan.proxy_optimum`
+  of `plan.SOURCE`). Everything else (β, ε, weight decay, warmup, schedule, batch, tokens, init constants) is a fixed
+  protocol constant, the same in every architecture and arm.
+- **Groups dense also has** (embedding, the MLPs and every norm, the head, the hybrid's attention layer): the dense base
+  lr times the hybrid's own engine coefficient. Every parameter name the two share has dense's rule exactly
+  ("Predictions": 0 of 39 differ).
+- **Delta-rule-only groups** (GDN `a_proj`; KDA `f_down`, `f_up`; every delta mixer's q / k / v / β / gate projections,
+  convolutions and decay bias): the same, the engine's rule with the dense global base lr (the first registered option).
+  The engine gives each a rule relative to the shared base (`f_up` and the convolutions an input-like width exponent 0,
+  `f_down` an output-like one, the rest hidden-like), so none needs a constant of its own. Stated: the O(1) per-group
+  constants are equal, the convention the dense tuning itself rests on (one global base lr, no per-group tuning).
+- **Not transferred:** no per-group constant. The role match of `cross_arch.architecture_part` (arm (d)'s export,
+  generated below) matches the embedding, the MLPs and their norms, the final norm and the head at their exact keys;
+  the hybrid's attention block and its norm are ambiguous among dense's four, the delta mixers and their norms have no
+  candidate. κ is undetermined at **every** hybrid group: the first-step constants refuse the delta mixers' L2 norm of
+  q / k, and that refuses the whole first-step pass. The κ refusal at the L2 norm still holds, and now covers the
+  matched groups too, so no κ-conversion fires.
+- **Tuned on the hybrid itself** (reported as such, never the headline's Engine): the Engine's own proxy optimum on each
+  hybrid (phase P), for the cost of transferring dense's base lr instead of tuning it ("Statistics").
 
 ## Data
 
 The release corpus and pipeline (`experiments/release/PROTOCOL.md`, "Data"): FineWeb-Edu `sample-100BT`, GPT-2 BPE,
-crc32 split, seeded windows. Every run trains 2²⁷ tokens at batch 256 × 1024 (512 steps), at every width.
+crc32 split, seeded windows. Every run trains 2²⁷ tokens at batch 256 × 1024 (512 steps), at every width. The loss
+every verdict reads (`plan.LOSS`) is the final **EMA weights'** loss on the fixed validation windows (the first
+`final_eval_tokens` = 10·2²⁰ tokens of the val split, the same windows for every run): an EMA of the parameters with a
+half-life of `plan.EMA_HALFLIFE` = 32 steps (1/16 of a run), kept in fp32 and checkpointed (`RunConfig.ema_halflife`,
+`train.py`). The raw final weights' loss is recorded beside it, not read.
+
+- **Why.** Averaging the last iterates removes most of the last-step fluctuation of the final weights, the per-run
+  noise σ that sets the seeds (r = σ/(κh²), "Seeds"); the blinded re-estimation turns any reduction into fewer seeds.
+- **The engine's prediction is unchanged** (stated, not derived): the EMA's weights are fixed functions of the step
+  index, the step count is 512 at every width, arm and architecture, so the evaluated parameters are one fixed
+  step-indexed average of the iterates everywhere; a rule that keeps each iterate's width limit keeps the average's.
+  The base lr is tuned on the same EMA loss, so an optimum the EMA shifts is shifted alike at every width.
 
 ## Arms
 
 The release protocol's three arms (`experiments/release/PROTOCOL.md`, "Arms"; `experiments/release/arms.py`): SP
 (N(0, 0.02), clip 1.0), μP (TP5 Table 3, width only, base width 256 = the proxy, clip 1.0) and Engine (`derive_for`
-under Adam, MultiplierFree gauge; ratios along width, batch, tokens and, for the routed variants, granularity;
-no clipping). AdamW β (0.9, 0.95), ε 1e-8, wd 0.1, 2% warmup then cosine to 10%. Only the base lr is tuned, on the
-proxy only; it is the owner's base constant, which the engine leaves open. An engine run refuses to start on any
-unresolved issue or undetermined rule.
+under Adam, MultiplierFree gauge; ratios along width, batch and tokens; no clipping). AdamW β (0.9, 0.95), ε 1e-8, wd
+0.1, 2% warmup then cosine to 10%. Only the base lr is tuned. The Engine's is tuned on dense's proxy only; SP's and μP's
+are tuned per condition (architecture and width). An engine run refuses to start on any unresolved issue or undetermined
+rule.
 
 ## Phases
 
-All grids are half-octave. Identity of a run: (variant, arm, width, lr, seed); a run another phase already ran is not
-repeated; μP at its base width (the proxy) is SP, run for run (`plan.run_arm`), so its proxy runs are SP's. A variant
-the registered predictions mark refused has no runs (`plan.cells`). `python -m experiments.demos.plan jobs PHASE` lists
-a phase's runs from the finished ones. Compared seeds (`plan.compared`): 2–41 on the Engine and SP arms
-(`plan.COMPARED_SEEDS` = 40), 2–4 on μP (`plan.MUP_SEEDS` = 3).
+All grids are half-octave. Identity of a run: (architecture, arm, width, lr, seed); a run another phase already ran is
+not repeated; μP at its base width (the proxy) is SP, run for run (`plan.run_arm`). An architecture the registered
+predictions mark refused has no runs (`plan.cells`). `python -m experiments.demos.plan jobs PHASE` lists a phase's runs
+from the finished ones.
 
 | phase | runs |
 |---|---|
-| smoke | each variant's Engine arm at d2048, 40 steps: measured MFU and peak memory |
-| P | proxy d256: 9 points around the arm's release centre (Engine 2⁻⁸, SP / μP 2⁻¹⁰), seeds 1–3 (seed 1's best is the proxy optimum; seeds 2–3 are W2's, run early) |
+| smoke | each architecture's Engine arm at d2048, 40 steps: measured MFU and peak memory |
+| P | proxy d256, every architecture and arm: 9 points around the arm's release centre (Engine 2⁻⁸, SP / μP 2⁻¹⁰), seeds 1–3 (seed 1's best is the proxy optimum; seeds 1–3 are the pilot, "Seeds") |
 | Px | seed 1's two points beyond the edge of its curve where its best is that edge, repeated until bracketed, at most `plan.EXTENSION_ROUNDS` = 3 times (then the optimum is beyond the grid, `plan.BeyondGrid`) |
-| W1 | d512, d1024, d2048: 7 points centred on the proxy optimum (seed 1's best at d256, its zero-shot transfer), seed 1 |
+| W1 | d512, d1024, d2048: 7 points centred on the cell's proxy optimum, seed 1 |
 | Wx | as Px at d512–d2048 |
-| W2 | every width whose optimum is bracketed: the arm's compared seeds on seed 1's finite block (`sweep.finite_block`) |
-| X | cross-variant: B at A's proxy optimum and at its own, every width, the arm's compared seeds (mostly already on B's grid) |
-| D | arm (d) ("Arm (d)"), only for pairs its frozen export lets fire; relisted round by round within a launch (the sequential coordinate pass) |
+| W2 | every width whose optimum is bracketed: the cell's compared seeds (`plan.compared`, "Seeds") on seed 1's finite block (`sweep.finite_block`); the Engine also at its own proxy optimum |
+| X | each hybrid's Engine at dense's Engine proxy optimum (the cross-architecture zero-shot), every width, the hybrid Engine cell's compared seeds (mostly already on its grid) |
+| D | arm (d) ("Arm (d)"), only for pairs its frozen export lets fire (none today) |
+
+<!-- seeds: written from `python -m experiments.demos.seed_design table`; see "Seeds" -->
 
 ## Statistics
 
-- **Width drift** (per variant and arm): gate 2.1's test, `verdicts.optimum_drift`, unchanged: the OLS slope over
+- **Width drift** (per architecture and arm): gate 2.1's test, `verdicts.optimum_drift`, unchanged: the OLS slope over
   log₂ width of the argmins of the local interpolants through each width's expected losses, with the compared seeds
   on seed 1's finite block, a diverged run a missing value (`analyze.curve`). τ = h/(2D) with D = log₂(2048/256)
   = 3 doublings: τ = 1/12 octave per doubling. A prediction "fixed" (the Engine's, and a baseline's "none") passes
@@ -94,42 +125,28 @@ a phase's runs from the finished ones. Compared seeds (`plan.compared`): 2–41 
   Gated on the Engine and SP arms; μP's 3 seeds make its slope and bounds descriptive. A width whose optimum lies
   beyond its extended grid decides without the test: "beyond grid, consistent" where the prediction drifts that way
   (falls: below; rises: above), else FAIL.
-- **Headline** (per variant, baseline and width above the proxy): the Engine's zero-shot loss (at its proxy optimum)
-  minus the baseline's tuned at that width (the best seed-mean point of its compared block), paired over the common
-  compared seeds, `verdicts.interval`. The baseline's best is chosen on the same seeds, which favours it. Reported.
-- **Cross-variant optimum** (per pair and arm; today none runs: the granularity pair, the only one with a
-  prediction, is refused at depth 4, "Predictions"): the same test on two points, A's and B's proxy curves, against the
-  pair's log₂ ratio along its axis (granularity: 2; τ = h/4). A structural pair (QK-norm, GDN / KDA) is reported
-  without a prediction.
-- **Cross-variant cost** (per pair, arm and width): B at A's proxy optimum minus B at its own, paired over the arm's
-  compared seeds, `verdicts.interval` (one-sided 0.05 bounds), with its count of diverged pairs. Reported, not a gate.
+- **Cross-architecture headline** (`analyze.headline`; per architecture, baseline and width; dense above the proxy,
+  each hybrid at every width): the Engine zero-shot from dense (the architecture's engine rules at dense's Engine proxy
+  optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its compared block),
+  paired over the common compared seeds (`verdicts.paired`). The baseline's best is chosen on the same seeds, which
+  favours it. Verdict, each one-sided at 0.05 (`verdicts.non_inferior`, the release's divergence rules): "superior"
+  where the difference is shown below 0, else "non-inferior" where it is shown below Δ, else "not shown". **Δ** =
+  κ_lcb h²/8 (`analyze.margin`, the release's rule: the half-octave grid's own resolution), κ_lcb the one-sided 0.95
+  lower bound on the curvature from the architecture's own Engine compared seeds at the proxy, at seed 1's best ± 1
+  (`verdicts.curvature_bound`, one look); no positive bound, no Δ (undetermined). Δ's bound holds at 0.05 too, so a
+  verdict's unconditional level is ≤ 0.10, as the release's. SP is gated; μP (3 seeds) descriptive.
+- **Cross-architecture cost** (`analyze.cross_costs`; per hybrid and width): the hybrid's Engine at dense's proxy optimum
+  minus at its own, paired over its compared seeds (`verdicts.interval`), with its diverged count, and the octaves from
+  dense's optimum to the hybrid's own. Reported, not a gate: the price of transferring instead of tuning on the hybrid.
 - A cell whose seed-1 grid diverged everywhere, or whose proxy optimum lies beyond its extended grid, is undetermined
   (`plan.Diverged`, `plan.BeyondGrid`): no later phase runs it.
 - **Prediction rule** (the stated reading that turns exponents into drift directions; not a theorem): for an SP / μP
-  arm, δ_p is its update entry exponent minus the engine's along the axis, per trained parameter
+  arm, δ_p is its update entry exponent minus the engine's along width, per trained parameter
   (`predictions.drift`). If the engine's coefficients keep the optimum fixed, a global base lr can follow only a
   compromise of the mismatched groups: its slope is read within [−max δ_p, −min δ_p]; "falls" if every nonzero δ_p is
   positive, "rises" if every one is negative, "mixed" otherwise, "none" if all vanish. Init mismatches and the
   engine's derived multipliers (`Derivation.factors`, which the baselines lack) are listed, not read.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict.
-
-**Budget** (the owner's decision, 2026-11-13): TOKENS = 2²⁷, 40 compared seeds on the Engine and SP arms, 3 on μP
-(descriptive, not gated), τ = 1/12. Gate 2.1's power at this design (`python -m experiments.demos.power`, the demos'
-grids and centres at τ = 1/12):
-
-Width drift (`--designs width`, 200 draws, seed 7, at 5420d7d; columns as the release's calibration table, the pass
-rates at 16 / 40 compared seeds):
-
-| law | seeds for 0.95 power [band] | fixed at +τ / −τ, max over n | falls at 0, max | se at 0.05 | drift-0 pass | beyond t | a compared divergence in the block |
-|---|---|---|---|---|---|---|---|
-| cubic | 38 [36, 44] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.14 / 0.96 | 0.01 / 0.00 | 0.00 / 0.00 |
-| quartic | 45 [43, 49] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.04 / 0.90 | 0.00 / 0.00 | 0.00 / 0.00 |
-| edge | 35 [34, 43] | 0.005 / 0.005 | 0.000 | 0.0154 | 0.17 / 0.96 | 0.00 / 0.01 | 0.00 / 0.00 |
-| mnar | 38 [36, 44] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.10 / 0.96 | 0.06 / 0.80 | 0.56 / 0.82 |
-| diverge | 47 [42, 58] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.07 / 0.88 | 0.01 / 0.70 | 0.78 / 0.82 |
-
-At 40 seeds the Engine's power is 0.88–0.96 across the laws and the size under the null at most 0.005. The granularity
-pair's cross-variant power (`--designs pair`) is conditional on its variants deriving; not regenerated at 5420d7d.
 
 ## Arm (d): theory-converted constants across a pair (d-init)
 
@@ -178,8 +195,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   inconclusive or insufficient as D − H is below −2 SE, within ±2 SE, or above 2 SE. Each SE is the per-seed values'
   sd over √3 (2 df); a diverged run makes the verdict undetermined. Reported: D1 = d1 − a, and per converted group
   log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
-  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`). Not reported: the routed-to-shared ratio (no
-  shared expert).
+  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.
@@ -196,191 +212,192 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 <!-- arm (d) inputs: generated by `python -m experiments.demos.architecture_part --write`; do not edit -->
 
-### qk_norm: qk (A) → noqk (B)
+### gdn: dense (A) → gdn (B)
 
-- Cannot fire: vacuous: the conversion moves a group by at most 0.0146 octaves; power 0.0553 < 0.95 at 3 seeds even at r = 0.05.
-- Power at 3 seeds, r = 0.05: 0.0553.
-- Runs 195 on qk, 331 on noqk: 8.0 GPU-h, wall-clock 1.5 h on 8 GPUs, before extensions.
+- Cannot fire: no group is converted (gated 12, unmatched 41, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm).
+- Runs 195 on dense, 499 on gdn: 10.5 GPU-h, wall-clock 1.9 h on 8 GPUs, before extensions.
 
 | B group | A match | agreement | κ_A | κ_B | κ_A/κ_B | e_h/e_g | share | gates | moved (octaves) | U, or differences |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `tok.weight` | tok.weight | exact key | 1929.26 | 1924.09 | 1.0027 | 1 | 1 |  | 0.003871 |  |
-| `blocks.0.attn_norm.weight` | blocks.0.attn_norm.weight | exact key | 13.7346 | 13.6771 | 1.0042 | 1 | 1 | blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight | — | gated: blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight |
-| `blocks.0.mixer.wq.weight` | blocks.0.mixer.wq.weight | exact key | 1409.29 | 1395.14 | 1.0101 | 1 | 1 |  | 0.01456 |  |
-| `blocks.0.mixer.wk.weight` | blocks.0.mixer.wk.weight | exact key | 704.628 | 697.553 | 1.0101 | 1 | 1 |  | 0.01456 |  |
-| `blocks.0.mixer.wv.weight` | blocks.0.mixer.wv.weight | exact key | 1448.33 | 1446.25 | 1.0014 | 1 | 1 | blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight | — | gated: blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight |
-| `blocks.0.mixer.wo.weight` | blocks.0.mixer.wo.weight | exact key | 2213.36 | 2210.26 | 1.0014 | 1 | 1 |  | 0.002022 |  |
-| `blocks.0.mlp_norm.weight` | blocks.0.mlp_norm.weight | exact key | 11.9221 | 11.9012 | 1.0018 | 1 | 1 | blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight |
-| `blocks.0.mlp.w1.weight` | blocks.0.mlp.w1.weight | exact key | 3629.98 | 3623.61 | 1.0018 | 1 | 1 | blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w3.weight |
-| `blocks.0.mlp.w3.weight` | blocks.0.mlp.w3.weight | exact key | 3525.11 | 3518.96 | 1.0017 | 1 | 1 | blocks.0.mlp.w1.weight | — | gated: blocks.0.mlp.w1.weight |
-| `blocks.0.mlp.w2.weight` | blocks.0.mlp.w2.weight | exact key | 5845.73 | 5835.54 | 1.0017 | 1 | 1 |  | 0.002517 |  |
-| `blocks.1.attn_norm.weight` | blocks.1.attn_norm.weight | exact key | 9.05527 | 9.02272 | 1.0036 | 1 | 1 | blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight | — | gated: blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight |
-| `blocks.1.mixer.wq.weight` | blocks.1.mixer.wq.weight | exact key | 976.17 | 967.246 | 1.0092 | 1 | 1 |  | 0.01325 |  |
-| `blocks.1.mixer.wk.weight` | blocks.1.mixer.wk.weight | exact key | 456.512 | 452.337 | 1.0092 | 1 | 1 |  | 0.01325 |  |
-| `blocks.1.mixer.wv.weight` | blocks.1.mixer.wv.weight | exact key | 947.007 | 946.21 | 1.0008 | 1 | 1 | blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight | — | gated: blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight |
-| `blocks.1.mixer.wo.weight` | blocks.1.mixer.wo.weight | exact key | 1655.43 | 1654.16 | 1.0008 | 1 | 1 |  | 0.001107 |  |
-| `blocks.1.mlp_norm.weight` | blocks.1.mlp_norm.weight | exact key | 8.73393 | 8.72507 | 1.001 | 1 | 1 | blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight |
-| `blocks.1.mlp.w1.weight` | blocks.1.mlp.w1.weight | exact key | 2658.85 | 2656.14 | 1.001 | 1 | 1 | blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w3.weight |
-| `blocks.1.mlp.w3.weight` | blocks.1.mlp.w3.weight | exact key | 2582.88 | 2580.28 | 1.001 | 1 | 1 | blocks.1.mlp.w1.weight | — | gated: blocks.1.mlp.w1.weight |
-| `blocks.1.mlp.w2.weight` | blocks.1.mlp.w2.weight | exact key | 4283.23 | 4278.91 | 1.001 | 1 | 1 |  | 0.001456 |  |
-| `blocks.2.attn_norm.weight` | blocks.2.attn_norm.weight | exact key | 6.698 | 6.67696 | 1.0032 | 1 | 1 | blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight | — | gated: blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight |
-| `blocks.2.mixer.wq.weight` | blocks.2.mixer.wq.weight | exact key | 749.307 | 742.953 | 1.0086 | 1 | 1 |  | 0.01229 |  |
-| `blocks.2.mixer.wk.weight` | blocks.2.mixer.wk.weight | exact key | 333.739 | 330.908 | 1.0086 | 1 | 1 |  | 0.01229 |  |
-| `blocks.2.mixer.wv.weight` | blocks.2.mixer.wv.weight | exact key | 695.193 | 694.934 | 1.0004 | 1 | 1 | blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight | — | gated: blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight |
-| `blocks.2.mixer.wo.weight` | blocks.2.mixer.wo.weight | exact key | 1319.52 | 1319.09 | 1.0003 | 1 | 1 |  | 0.0004702 |  |
-| `blocks.2.mlp_norm.weight` | blocks.2.mlp_norm.weight | exact key | 6.97756 | 6.97445 | 1.0004 | 1 | 1 | blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight |
-| `blocks.2.mlp.w1.weight` | blocks.2.mlp.w1.weight | exact key | 2125.43 | 2124.48 | 1.0004 | 1 | 1 | blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w3.weight |
-| `blocks.2.mlp.w3.weight` | blocks.2.mlp.w3.weight | exact key | 2062.16 | 2061.25 | 1.0004 | 1 | 1 | blocks.2.mlp.w1.weight | — | gated: blocks.2.mlp.w1.weight |
-| `blocks.2.mlp.w2.weight` | blocks.2.mlp.w2.weight | exact key | 3419.71 | 3418.2 | 1.0004 | 1 | 1 |  | 0.0006372 |  |
-| `blocks.3.attn_norm.weight` | blocks.3.attn_norm.weight | exact key | 5.28959 | 5.27474 | 1.0028 | 1 | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | gated: blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight |
-| `blocks.3.mixer.wq.weight` | blocks.3.mixer.wq.weight | exact key | 610.557 | 605.692 | 1.008 | 1 | 1 |  | 0.01154 |  |
-| `blocks.3.mixer.wk.weight` | blocks.3.mixer.wk.weight | exact key | 262.071 | 259.983 | 1.008 | 1 | 1 |  | 0.01154 |  |
-| `blocks.3.mixer.wv.weight` | blocks.3.mixer.wv.weight | exact key | 544.559 | 544.559 | 1 | 1 | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | gated: blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight |
-| `blocks.3.mixer.wo.weight` | blocks.3.mixer.wo.weight | exact key | 1089.11 | 1089.11 | 1 | 1 | 1 |  | 0 |  |
-| `blocks.3.mlp_norm.weight` | blocks.3.mlp_norm.weight | exact key | 5.86934 | 5.86934 | 1 | 1 | 1 | blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight |
-| `blocks.3.mlp.w1.weight` | blocks.3.mlp.w1.weight | exact key | 1789.67 | 1789.67 | 1 | 1 | 1 | blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w3.weight |
-| `blocks.3.mlp.w3.weight` | blocks.3.mlp.w3.weight | exact key | 1732.76 | 1732.76 | 1 | 1 | 1 | blocks.3.mlp.w1.weight | — | gated: blocks.3.mlp.w1.weight |
-| `blocks.3.mlp.w2.weight` | blocks.3.mlp.w2.weight | exact key | 2873.46 | 2873.46 | 1 | 1 | 1 |  | 0 |  |
-| `norm.weight` | norm.weight | exact key | 12.7659 | 12.7659 | 1 | 1 | 1 |  | 0 |  |
-| `out.weight` | out.weight | exact key | 27087.6 | 27087.6 | 1 | 1 | 1 |  | 0 |  |
+| `tok.weight` | tok.weight | exact key | 1929.26 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.0.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.g_proj.weight, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.0.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.a_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.0.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.0.mlp_norm.weight` | blocks.0.mlp_norm.weight | exact key | 11.9221 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight |
+| `blocks.0.mlp.w1.weight` | blocks.0.mlp.w1.weight | exact key | 3629.98 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w3.weight |
+| `blocks.0.mlp.w3.weight` | blocks.0.mlp.w3.weight | exact key | 3525.11 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight | — | gated: blocks.0.mlp.w1.weight |
+| `blocks.0.mlp.w2.weight` | blocks.0.mlp.w2.weight | exact key | 5845.73 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.1.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.g_proj.weight, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.1.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.a_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.1.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.1.mlp_norm.weight` | blocks.1.mlp_norm.weight | exact key | 8.73393 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight |
+| `blocks.1.mlp.w1.weight` | blocks.1.mlp.w1.weight | exact key | 2658.85 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w3.weight |
+| `blocks.1.mlp.w3.weight` | blocks.1.mlp.w3.weight | exact key | 2582.88 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight | — | gated: blocks.1.mlp.w1.weight |
+| `blocks.1.mlp.w2.weight` | blocks.1.mlp.w2.weight | exact key | 4283.23 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.2.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.g_proj.weight, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.2.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.a_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.2.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.2.mlp_norm.weight` | blocks.2.mlp_norm.weight | exact key | 6.97756 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight |
+| `blocks.2.mlp.w1.weight` | blocks.2.mlp.w1.weight | exact key | 2125.43 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w3.weight |
+| `blocks.2.mlp.w3.weight` | blocks.2.mlp.w3.weight | exact key | 2062.16 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight | — | gated: blocks.2.mlp.w1.weight |
+| `blocks.2.mlp.w2.weight` | blocks.2.mlp.w2.weight | exact key | 3419.71 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.3.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | unmatched: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight'] |
+| `blocks.3.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight'] |
+| `blocks.3.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight'] |
+| `blocks.3.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight'] |
+| `blocks.3.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight'] |
+| `blocks.3.mlp_norm.weight` | blocks.3.mlp_norm.weight | exact key | 5.86934 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight |
+| `blocks.3.mlp.w1.weight` | blocks.3.mlp.w1.weight | exact key | 1789.67 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w3.weight |
+| `blocks.3.mlp.w3.weight` | blocks.3.mlp.w3.weight | exact key | 1732.76 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight | — | gated: blocks.3.mlp.w1.weight |
+| `blocks.3.mlp.w2.weight` | blocks.3.mlp.w2.weight | exact key | 2873.46 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `norm.weight` | norm.weight | exact key | 12.7659 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `out.weight` | out.weight | exact key | 27087.6 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
 
+- Unmatched A group `blocks.0.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.0.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.0.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.0.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.0.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.1.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.1.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.1.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.1.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.1.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.2.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.2.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.2.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.2.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.2.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.3.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.3.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.3.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.3.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.3.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=bounded_decay,act[0]=sigmoid,act[0]=sigmoid,act[0]=silu,act[0]=silu,act[0]=silu,delta_rule[0],delta_rule[1],delta_rule[2],delta_rule[3],delta_rule[4],mul[0],mul[1]}
 - Stated: kappa at init, data law, independent tokens and targets, normalisation statistic at its mean, independent score rows, masked-row effects unconfirmed, first-step coherence ratios, first-step betas
-
-### decay: gdn (A) → kda (B)
-
-- Cannot fire: no group is converted (gated 60, κ undetermined 11; first-step constants refused: first-step coefficients of normalize: an L2 norm).
-- Runs 335 on gdn, 587 on kda: 13.9 GPU-h, wall-clock 2.5 h on 8 GPUs, before extensions.
-
-| B group | A match | agreement | κ_A | κ_B | κ_A/κ_B | e_h/e_g | share | gates | moved (octaves) | U, or differences |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `tok.weight` | tok.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.0.attn_norm.weight` | blocks.0.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.g_proj.weight, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | gated: blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.g_proj.weight, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv |
-| `blocks.0.mixer.wq.weight` | blocks.0.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.q_conv` | blocks.0.mixer.q_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.wk.weight` | blocks.0.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.k_conv` | blocks.0.mixer.k_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.wv.weight` | blocks.0.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.v_conv` | blocks.0.mixer.v_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.b_proj.weight` | blocks.0.mixer.b_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.f_down.weight` | blocks.0.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.f_up.weight` | blocks.0.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.decay_bias` | blocks.0.mixer.decay_bias | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.g_proj.weight | — | gated: blocks.0.mixer.g_proj.weight |
-| `blocks.0.mixer.g_proj.weight` | blocks.0.mixer.g_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | gated: blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv |
-| `blocks.0.mixer.wo.weight` | blocks.0.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.0.mlp_norm.weight` | blocks.0.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight |
-| `blocks.0.mlp.w1.weight` | blocks.0.mlp.w1.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w3.weight |
-| `blocks.0.mlp.w3.weight` | blocks.0.mlp.w3.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight | — | gated: blocks.0.mlp.w1.weight |
-| `blocks.0.mlp.w2.weight` | blocks.0.mlp.w2.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.1.attn_norm.weight` | blocks.1.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.g_proj.weight, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | gated: blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.g_proj.weight, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv |
-| `blocks.1.mixer.wq.weight` | blocks.1.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.q_conv` | blocks.1.mixer.q_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.wk.weight` | blocks.1.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.k_conv` | blocks.1.mixer.k_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.wv.weight` | blocks.1.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.v_conv` | blocks.1.mixer.v_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.b_proj.weight` | blocks.1.mixer.b_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.f_down.weight` | blocks.1.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.f_up.weight` | blocks.1.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.decay_bias` | blocks.1.mixer.decay_bias | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.g_proj.weight | — | gated: blocks.1.mixer.g_proj.weight |
-| `blocks.1.mixer.g_proj.weight` | blocks.1.mixer.g_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | gated: blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv |
-| `blocks.1.mixer.wo.weight` | blocks.1.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.1.mlp_norm.weight` | blocks.1.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight |
-| `blocks.1.mlp.w1.weight` | blocks.1.mlp.w1.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w3.weight |
-| `blocks.1.mlp.w3.weight` | blocks.1.mlp.w3.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight | — | gated: blocks.1.mlp.w1.weight |
-| `blocks.1.mlp.w2.weight` | blocks.1.mlp.w2.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.2.attn_norm.weight` | blocks.2.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.g_proj.weight, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | gated: blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.g_proj.weight, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv |
-| `blocks.2.mixer.wq.weight` | blocks.2.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.q_conv` | blocks.2.mixer.q_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.wk.weight` | blocks.2.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.k_conv` | blocks.2.mixer.k_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.wv.weight` | blocks.2.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.v_conv` | blocks.2.mixer.v_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.b_proj.weight` | blocks.2.mixer.b_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.f_down.weight` | blocks.2.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.f_up.weight` | blocks.2.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.decay_bias` | blocks.2.mixer.decay_bias | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.g_proj.weight | — | gated: blocks.2.mixer.g_proj.weight |
-| `blocks.2.mixer.g_proj.weight` | blocks.2.mixer.g_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | gated: blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv |
-| `blocks.2.mixer.wo.weight` | blocks.2.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.2.mlp_norm.weight` | blocks.2.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight |
-| `blocks.2.mlp.w1.weight` | blocks.2.mlp.w1.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w3.weight |
-| `blocks.2.mlp.w3.weight` | blocks.2.mlp.w3.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight | — | gated: blocks.2.mlp.w1.weight |
-| `blocks.2.mlp.w2.weight` | blocks.2.mlp.w2.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.3.attn_norm.weight` | blocks.3.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.b_proj.weight, blocks.3.mixer.decay_bias, blocks.3.mixer.g_proj.weight, blocks.3.mixer.k_conv, blocks.3.mixer.q_conv, blocks.3.mixer.v_conv | — | gated: blocks.3.mixer.b_proj.weight, blocks.3.mixer.decay_bias, blocks.3.mixer.g_proj.weight, blocks.3.mixer.k_conv, blocks.3.mixer.q_conv, blocks.3.mixer.v_conv |
-| `blocks.3.mixer.wq.weight` | blocks.3.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.q_conv` | blocks.3.mixer.q_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.wk.weight` | blocks.3.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.k_conv` | blocks.3.mixer.k_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.wv.weight` | blocks.3.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.v_conv` | blocks.3.mixer.v_conv | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.b_proj.weight` | blocks.3.mixer.b_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.f_down.weight` | blocks.3.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.f_up.weight` | blocks.3.mixer.a_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1/2 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.decay_bias` | blocks.3.mixer.decay_bias | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.g_proj.weight | — | gated: blocks.3.mixer.g_proj.weight |
-| `blocks.3.mixer.g_proj.weight` | blocks.3.mixer.g_proj.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.b_proj.weight, blocks.3.mixer.decay_bias, blocks.3.mixer.k_conv, blocks.3.mixer.q_conv, blocks.3.mixer.v_conv | — | gated: blocks.3.mixer.b_proj.weight, blocks.3.mixer.decay_bias, blocks.3.mixer.k_conv, blocks.3.mixer.q_conv, blocks.3.mixer.v_conv |
-| `blocks.3.mixer.wo.weight` | blocks.3.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `blocks.3.mlp_norm.weight` | blocks.3.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight |
-| `blocks.3.mlp.w1.weight` | blocks.3.mlp.w1.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w3.weight |
-| `blocks.3.mlp.w3.weight` | blocks.3.mlp.w3.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight | — | gated: blocks.3.mlp.w1.weight |
-| `blocks.3.mlp.w2.weight` | blocks.3.mlp.w2.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `norm.weight` | norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-| `out.weight` | out.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
-
-- Stated: kappa at init, factorised rate split
 - [1] first-step constants refused: first-step coefficients of normalize: an L2 norm
 
-### granularity: moe1 (A) → moe4 (B)
+### kda: dense (A) → kda (B)
 
-- Cannot fire: moe1's engine arm refuses: engine derivation issues: ['the built shares of the changes are not derived (a reduced scale of 41 monomials (more than 32)): read as the whole change built (the operator-norm bound)']; moe4's engine arm refuses: engine derivation issues: ['the built shares of the changes are not derived (a reduced scale of 41 monomials (more than 32)): read as the whole change built (the operator-norm bound)']; no group is converted (gated 24, κ undetermined 19; first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use).
-- Runs 215 on moe1, 363 on moe4: 8.8 GPU-h, wall-clock 1.6 h on 8 GPUs, before extensions.
+- Cannot fire: no group is converted (gated 12, unmatched 44, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm).
+- Runs 195 on dense, 523 on kda: 10.9 GPU-h, wall-clock 2.0 h on 8 GPUs, before extensions.
 
 | B group | A match | agreement | κ_A | κ_B | κ_A/κ_B | e_h/e_g | share | gates | moved (octaves) | U, or differences |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `tok.weight` | tok.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.0.attn_norm.weight` | blocks.0.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight | — | gated: blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight |
-| `blocks.0.mixer.wq.weight` | blocks.0.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.0.mixer.wk.weight` | blocks.0.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.0.mixer.wv.weight` | blocks.0.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight | — | gated: blocks.0.mixer.wk.weight, blocks.0.mixer.wq.weight |
-| `blocks.0.mixer.wo.weight` | blocks.0.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.0.mlp_norm.weight` | blocks.0.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.router.weight, blocks.0.mlp.w1, blocks.0.mlp.w3 | — | gated: blocks.0.mlp.router.weight, blocks.0.mlp.w1, blocks.0.mlp.w3 |
-| `blocks.0.mlp.router.weight` | blocks.0.mlp.router.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.0.mlp.w1` | blocks.0.mlp.w1 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.router.weight, blocks.0.mlp.w3 | — | gated: blocks.0.mlp.router.weight, blocks.0.mlp.w3 |
-| `blocks.0.mlp.w3` | blocks.0.mlp.w3 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.router.weight, blocks.0.mlp.w1 | — | gated: blocks.0.mlp.router.weight, blocks.0.mlp.w1 |
-| `blocks.0.mlp.w2` | blocks.0.mlp.w2 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.0.mlp.router.weight | — | gated: blocks.0.mlp.router.weight |
-| `blocks.1.attn_norm.weight` | blocks.1.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight | — | gated: blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight |
-| `blocks.1.mixer.wq.weight` | blocks.1.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.1.mixer.wk.weight` | blocks.1.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.1.mixer.wv.weight` | blocks.1.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight | — | gated: blocks.1.mixer.wk.weight, blocks.1.mixer.wq.weight |
-| `blocks.1.mixer.wo.weight` | blocks.1.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.1.mlp_norm.weight` | blocks.1.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.router.weight, blocks.1.mlp.w1, blocks.1.mlp.w3 | — | gated: blocks.1.mlp.router.weight, blocks.1.mlp.w1, blocks.1.mlp.w3 |
-| `blocks.1.mlp.router.weight` | blocks.1.mlp.router.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.1.mlp.w1` | blocks.1.mlp.w1 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.router.weight, blocks.1.mlp.w3 | — | gated: blocks.1.mlp.router.weight, blocks.1.mlp.w3 |
-| `blocks.1.mlp.w3` | blocks.1.mlp.w3 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.router.weight, blocks.1.mlp.w1 | — | gated: blocks.1.mlp.router.weight, blocks.1.mlp.w1 |
-| `blocks.1.mlp.w2` | blocks.1.mlp.w2 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.1.mlp.router.weight | — | gated: blocks.1.mlp.router.weight |
-| `blocks.2.attn_norm.weight` | blocks.2.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight | — | gated: blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight |
-| `blocks.2.mixer.wq.weight` | blocks.2.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.2.mixer.wk.weight` | blocks.2.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.2.mixer.wv.weight` | blocks.2.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight | — | gated: blocks.2.mixer.wk.weight, blocks.2.mixer.wq.weight |
-| `blocks.2.mixer.wo.weight` | blocks.2.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.2.mlp_norm.weight` | blocks.2.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.router.weight, blocks.2.mlp.w1, blocks.2.mlp.w3 | — | gated: blocks.2.mlp.router.weight, blocks.2.mlp.w1, blocks.2.mlp.w3 |
-| `blocks.2.mlp.router.weight` | blocks.2.mlp.router.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.2.mlp.w1` | blocks.2.mlp.w1 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.router.weight, blocks.2.mlp.w3 | — | gated: blocks.2.mlp.router.weight, blocks.2.mlp.w3 |
-| `blocks.2.mlp.w3` | blocks.2.mlp.w3 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.router.weight, blocks.2.mlp.w1 | — | gated: blocks.2.mlp.router.weight, blocks.2.mlp.w1 |
-| `blocks.2.mlp.w2` | blocks.2.mlp.w2 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.2.mlp.router.weight | — | gated: blocks.2.mlp.router.weight |
-| `blocks.3.attn_norm.weight` | blocks.3.attn_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | gated: blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight |
-| `blocks.3.mixer.wq.weight` | blocks.3.mixer.wq.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.3.mixer.wk.weight` | blocks.3.mixer.wk.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.3.mixer.wv.weight` | blocks.3.mixer.wv.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | gated: blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight |
-| `blocks.3.mixer.wo.weight` | blocks.3.mixer.wo.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.3.mlp_norm.weight` | blocks.3.mlp_norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.router.weight, blocks.3.mlp.w1, blocks.3.mlp.w3 | — | gated: blocks.3.mlp.router.weight, blocks.3.mlp.w1, blocks.3.mlp.w3 |
-| `blocks.3.mlp.router.weight` | blocks.3.mlp.router.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `blocks.3.mlp.w1` | blocks.3.mlp.w1 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.router.weight, blocks.3.mlp.w3 | — | gated: blocks.3.mlp.router.weight, blocks.3.mlp.w3 |
-| `blocks.3.mlp.w3` | blocks.3.mlp.w3 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.router.weight, blocks.3.mlp.w1 | — | gated: blocks.3.mlp.router.weight, blocks.3.mlp.w1 |
-| `blocks.3.mlp.w2` | blocks.3.mlp.w2 | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 | blocks.3.mlp.router.weight | — | gated: blocks.3.mlp.router.weight |
-| `norm.weight` | norm.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
-| `out.weight` | out.weight | exact key | undetermined [1] | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use |
+| `tok.weight` | tok.weight | exact key | 1929.26 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.0.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.g_proj.weight, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.0.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.f_down.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.f_up.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.0.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.0.mixer.b_proj.weight, blocks.0.mixer.decay_bias, blocks.0.mixer.k_conv, blocks.0.mixer.q_conv, blocks.0.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.0.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.0.mlp_norm.weight` | blocks.0.mlp_norm.weight | exact key | 11.9221 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w1.weight, blocks.0.mlp.w3.weight |
+| `blocks.0.mlp.w1.weight` | blocks.0.mlp.w1.weight | exact key | 3629.98 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w3.weight | — | gated: blocks.0.mlp.w3.weight |
+| `blocks.0.mlp.w3.weight` | blocks.0.mlp.w3.weight | exact key | 3525.11 | undetermined [1] | — | 1 | 1 | blocks.0.mlp.w1.weight | — | gated: blocks.0.mlp.w1.weight |
+| `blocks.0.mlp.w2.weight` | blocks.0.mlp.w2.weight | exact key | 5845.73 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.1.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.g_proj.weight, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.1.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.f_down.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.f_up.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.1.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.1.mixer.b_proj.weight, blocks.1.mixer.decay_bias, blocks.1.mixer.k_conv, blocks.1.mixer.q_conv, blocks.1.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.1.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.1.mlp_norm.weight` | blocks.1.mlp_norm.weight | exact key | 8.73393 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w1.weight, blocks.1.mlp.w3.weight |
+| `blocks.1.mlp.w1.weight` | blocks.1.mlp.w1.weight | exact key | 2658.85 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w3.weight | — | gated: blocks.1.mlp.w3.weight |
+| `blocks.1.mlp.w3.weight` | blocks.1.mlp.w3.weight | exact key | 2582.88 | undetermined [1] | — | 1 | 1 | blocks.1.mlp.w1.weight | — | gated: blocks.1.mlp.w1.weight |
+| `blocks.1.mlp.w2.weight` | blocks.1.mlp.w2.weight | exact key | 4283.23 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.2.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.g_proj.weight, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.2.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.q_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.k_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.v_conv` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.b_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.f_down.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.f_up.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.decay_bias` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.g_proj.weight | — | unmatched: no candidate |
+| `blocks.2.mixer.g_proj.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.2.mixer.b_proj.weight, blocks.2.mixer.decay_bias, blocks.2.mixer.k_conv, blocks.2.mixer.q_conv, blocks.2.mixer.v_conv | — | unmatched: no candidate |
+| `blocks.2.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: no candidate |
+| `blocks.2.mlp_norm.weight` | blocks.2.mlp_norm.weight | exact key | 6.97756 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w1.weight, blocks.2.mlp.w3.weight |
+| `blocks.2.mlp.w1.weight` | blocks.2.mlp.w1.weight | exact key | 2125.43 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w3.weight | — | gated: blocks.2.mlp.w3.weight |
+| `blocks.2.mlp.w3.weight` | blocks.2.mlp.w3.weight | exact key | 2062.16 | undetermined [1] | — | 1 | 1 | blocks.2.mlp.w1.weight | — | gated: blocks.2.mlp.w1.weight |
+| `blocks.2.mlp.w2.weight` | blocks.2.mlp.w2.weight | exact key | 3419.71 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `blocks.3.attn_norm.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | unmatched: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight'] |
+| `blocks.3.mixer.wq.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight'] |
+| `blocks.3.mixer.wk.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight'] |
+| `blocks.3.mixer.wv.weight` | — | — | — | undetermined [1] | — | — | 1 | blocks.3.mixer.wk.weight, blocks.3.mixer.wq.weight | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight'] |
+| `blocks.3.mixer.wo.weight` | — | — | — | undetermined [1] | — | — | 1 |  | — | unmatched: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight'] |
+| `blocks.3.mlp_norm.weight` | blocks.3.mlp_norm.weight | exact key | 5.86934 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w1.weight, blocks.3.mlp.w3.weight |
+| `blocks.3.mlp.w1.weight` | blocks.3.mlp.w1.weight | exact key | 1789.67 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w3.weight | — | gated: blocks.3.mlp.w3.weight |
+| `blocks.3.mlp.w3.weight` | blocks.3.mlp.w3.weight | exact key | 1732.76 | undetermined [1] | — | 1 | 1 | blocks.3.mlp.w1.weight | — | gated: blocks.3.mlp.w1.weight |
+| `blocks.3.mlp.w2.weight` | blocks.3.mlp.w2.weight | exact key | 2873.46 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `norm.weight` | norm.weight | exact key | 12.7659 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
+| `out.weight` | out.weight | exact key | 27087.6 | undetermined [1] | — | 1 | 1 |  | — | κ undetermined: first-step constants refused: first-step coefficients of normalize: an L2 norm |
 
-- Stated: kappa at init
-- [1] first-step constants refused: first-step coefficients of blocks.0.mlp.w1: a transposed (tied), convolutional or grouped use
+- Unmatched A group `blocks.0.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.0.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.0.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.0.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.0.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.1.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.1.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.1.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.1.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.1.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.2.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.2.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.2.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.2.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.2.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- Unmatched A group `blocks.3.attn_norm.weight`: ambiguous at its exact key: sources ['blocks.0.attn_norm.weight', 'blocks.1.attn_norm.weight', 'blocks.2.attn_norm.weight', 'blocks.3.attn_norm.weight'] <-> targets ['blocks.3.attn_norm.weight']
+- Unmatched A group `blocks.3.mixer.wq.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wq.weight', 'blocks.1.mixer.wq.weight', 'blocks.2.mixer.wq.weight', 'blocks.3.mixer.wq.weight'] <-> targets ['blocks.3.mixer.wq.weight']
+- Unmatched A group `blocks.3.mixer.wk.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wk.weight', 'blocks.1.mixer.wk.weight', 'blocks.2.mixer.wk.weight', 'blocks.3.mixer.wk.weight'] <-> targets ['blocks.3.mixer.wk.weight']
+- Unmatched A group `blocks.3.mixer.wv.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wv.weight', 'blocks.1.mixer.wv.weight', 'blocks.2.mixer.wv.weight', 'blocks.3.mixer.wv.weight'] <-> targets ['blocks.3.mixer.wv.weight']
+- Unmatched A group `blocks.3.mixer.wo.weight`: ambiguous at its exact key: sources ['blocks.0.mixer.wo.weight', 'blocks.1.mixer.wo.weight', 'blocks.2.mixer.wo.weight', 'blocks.3.mixer.wo.weight'] <-> targets ['blocks.3.mixer.wo.weight']
+- target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=bounded_decay,act[0]=sigmoid,act[0]=sigmoid,act[0]=silu,act[0]=silu,act[0]=silu,delta_rule[0],delta_rule[1],delta_rule[2],delta_rule[3],delta_rule[4],mul[0],mul[1]}
+- Stated: kappa at init, data law, independent tokens and targets, normalisation statistic at its mean, independent score rows, masked-row effects unconfirmed, first-step coherence ratios, first-step betas
+- [1] first-step constants refused: first-step coefficients of normalize: an L2 norm
 
 <!-- /arm (d) inputs -->
 
@@ -390,38 +407,44 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 τ = 0.08333 octaves per doubling (`verdicts.drift_tolerance` over log₂(2048/256) doublings).
 
-### qk_norm: qk (A) → noqk (B)
+### gdn: dense (A) → gdn (B)
 
-- Engine rule diff, shared parameters: 0 differ (0 along width); only in A: 0, only in B: 0. Along width the shared rules are identical.
-- Cross-variant (B at A's proxy constants): no engine prediction (a structural change, not a scaling axis: the engine leaves the O(1) base constants open); measured and reported.
+- Engine rule diff, shared parameter names: 0 of 39 differ; only in A: 0, only in B: 21.
+  - only in B: `blocks.*.mixer.a_proj.weight`: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.b_proj.weight`: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.decay_bias`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.g_proj.weight`: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.k_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.q_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.v_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base constants open); measured and reported ("Statistics").
 
-### decay: gdn (A) → kda (B)
+### kda: dense (A) → kda (B)
 
-- Engine rule diff, shared parameters: 0 differ (0 along width); only in A: 4, only in B: 8. Along width the shared rules are identical.
-- Cross-variant (B at A's proxy constants): no engine prediction (a structural change, not a scaling axis: the engine leaves the O(1) base constants open); measured and reported.
-
-### granularity: moe1 (A) → moe4 (B)
-
-The engine refuses moe1, moe4: no prediction (see the refusal below).
+- Engine rule diff, shared parameter names: 0 of 39 differ; only in A: 0, only in B: 24.
+  - only in B: `blocks.*.mixer.b_proj.weight`: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.decay_bias`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.f_down.weight`: init_std n^-1, lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2), weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.f_up.weight`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.g_proj.weight`: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.*.mixer.k_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.q_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+  - only in B: `blocks.*.mixer.v_conv`: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base constants open); measured and reported ("Statistics").
 
 ### Width transfer, per variant
 
 | variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | engine factors (unread) |
 |---|---|---|---|---|---|---|---|
-| qk | 29 | Engine | width | fixed (within ±τ) | | | |
-| qk | | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| qk | | μP | width | none | [0, 0] |  |  |
-| noqk | 29 | Engine | width | fixed (within ±τ) | | | |
-| noqk | | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
-| noqk | | μP | width | none | [0, 0] |  |  |
-| gdn | 24 | Engine | width | fixed (within ±τ) | | | |
-| gdn | | SP | width | falls | [-1, 0] | `blocks.0.mixer.a_proj.weight` 1, `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.a_proj.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.a_proj.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.a_proj.weight` 1, `blocks.3.mixer.b_proj.weight` 1, `blocks.3.mixer.g_proj.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
+| dense | 29 | Engine | width | fixed (within ±τ) | | | |
+| dense | | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
+| dense | | μP | width | none | [0, 0] |  |  |
+| gdn | 29 | Engine | width | fixed (within ±τ) | | | |
+| gdn | | SP | width | falls | [-1, 0] | `blocks.0.mixer.a_proj.weight` 1, `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.a_proj.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.a_proj.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | gdn | | μP | width | none | [0, 0] |  |  |
-| kda | 27 | Engine | width | fixed (within ±τ) | | | |
-| kda | | SP | width | falls | [-1, 0] | `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.f_down.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.f_down.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.f_down.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.b_proj.weight` 1, `blocks.3.mixer.f_down.weight` 1, `blocks.3.mixer.g_proj.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
+| kda | 32 | Engine | width | fixed (within ±τ) | | | |
+| kda | | SP | width | falls | [-1, 0] | `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.f_down.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.f_down.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.f_down.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | kda | | μP | width | none | [0, 0] |  |  |
-| moe1 | refused: engine derivation issues: ['the built shares of the changes are not derived (a reduced scale of 41 monomials (more than 32)): read as the whole change built (the operator-norm bound)'] | | | | | | |
-| moe4 | refused: engine derivation issues: ['the built shares of the changes are not derived (a reduced scale of 41 monomials (more than 32)): read as the whole change built (the operator-norm bound)'] | | | | | | |
 
 <!-- /predictions -->
 

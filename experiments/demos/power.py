@@ -1,8 +1,5 @@
-"""Gate 2.1's size and power at the demos' designs (PROTOCOL.md, "Statistics"): the release's calibration laws through
-`plan`'s runs and `analyze.drift_test`, for the width drift (`plan.WIDTHS`, `plan.TAU`) and the granularity pair's
-cross-variant optimum (A's and B's proxy curves on log₂ granularity, `verdicts.drift_tolerance` of its octaves). The
-engine refuses the granularity pair's variants at DEPTH 4 today (`plan.refused`), so the pair's table holds only if they
-come to derive.
+"""Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Statistics"): the release's calibration laws
+through `plan`'s runs and `analyze.drift_test`, for the width drift (`plan.WIDTHS`, `plan.TAU`).
 
     python -m experiments.demos.power [--designs width pair] [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
 """
@@ -19,19 +16,23 @@ from experiments import coupled_optimum, verdicts
 from experiments.demos import analyze, plan
 
 LAWS = ("cubic", "edge", "quartic", "mnar", "diverge")
-VARIANT = "qk"    # the width design's runs carry one variant's shape so `plan` reads them as one cell
-PAIR = plan.PAIRS["granularity"]    # the one pair with a predicted cross-variant optimum
+VARIANT = plan.SOURCE    # the width design's runs carry one variant's shape so `plan` reads them as one cell
 EXPECTED = {"engine": "fixed", "sp": "falls"}    # `coupled_optimum.gate_rates`' tests, by arm
 EXTENSION = 2 * plan.EXTENSION_ROUNDS    # the most points `plan.extension` adds past an edge
 
 
-def decider(cells, tau, beyond_decides):
+def gate(levels=verdicts.DRIFT_LEVELS):
+    """Gate 2.1 at ``levels`` (`analyze.drift_test`) as a `decider` test: (curves, axis, tau, expected) -> passed."""
+    return lambda curves, axis, tau, expected: analyze.drift_test(curves, axis, tau, expected, levels)[0] == "PASS"
+
+
+def decider(cells, tau, beyond_decides, test=gate()):
     """``decide`` of a `coupled_optimum.GateDesign` whose curve k is ``cells[k]`` = (variant, width), read along the
-    law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts` / `pair_verdicts`) on `plan`'s
+    law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts`) on `plan`'s
     runs, seed 1 on each cell's registered grid (in order: the wider grids centre on the proxy optimum) plus
     `plan.extension` until it adds none, compared seeds 2..n + 1 (for `plan.compared`) on `plan.block`, read by
     `analyze.curve`. A `plan.BeyondGrid` passes where ``beyond_decides`` and its side is the expected drift's
-    (`analyze.CONSISTENT`, as `width_verdicts`), else fails (`pair_verdicts`: undetermined); its blocks are then the
+    (`analyze.CONSISTENT`, as `width_verdicts`), else fails; its blocks are then the
     law's whole offsets, so the truth is the law's own argmin."""
     def decide(law, n, arm, loss):
         if len(law.widths) != len(cells):
@@ -51,7 +52,7 @@ def decider(cells, tau, beyond_decides):
                 for lr in lrs:
                     value = loss(k, lr, seed)
                     rows.append({"stage": "W", **plan.VARIANTS[variant], "arm": arm, "width": width, "log2_lr": lr,
-                                 "seed": seed, "val_loss": float(value) if math.isfinite(value) else None})
+                                 "seed": seed, plan.LOSS: float(value) if math.isfinite(value) else None})
 
         for k, (variant, width) in enumerate(cells):
             run(k, plan.registered(rows, variant, arm, width), [1])
@@ -62,7 +63,7 @@ def decider(cells, tau, beyond_decides):
         for k, block in enumerate(blocks):
             run(k, block, compared)
         curves = [analyze.curve(rows, variant, arm, width, compared) for variant, width in cells]
-        passed = analyze.drift_test(curves, np.log2(law.widths), tau, EXPECTED[arm])[0] == "PASS"
+        passed = test(curves, np.log2(law.widths), tau, EXPECTED[arm])
         return passed, blocks, curves if passed else None
     return decide
 
@@ -72,22 +73,18 @@ def centre(arm):
     return float(np.mean(plan.registered([], VARIANT, arm, plan.PROXY)))
 
 
-def design(axis, cells, tau, reach, beyond_decides):
-    """The `coupled_optimum.GateDesign` of ``cells`` (`decider`) at 2^``axis`` (the law's widths), offsets out to
-    ``reach`` steps."""
+def design(axis, cells, tau, reach, beyond_decides, test=gate()):
+    """The `coupled_optimum.GateDesign` of ``cells`` (`decider` with ``test``) at 2^``axis`` (the law's widths), offsets
+    out to ``reach`` steps."""
     grid = np.asarray(plan.registered([], VARIANT, "engine", plan.PROXY)) - centre("engine")
     return coupled_optimum.GateDesign(tau, tuple(axis), grid, verdicts.STEP * np.arange(-reach, reach + 1), centre,
-                                      decider(cells, tau, beyond_decides))
+                                      decider(cells, tau, beyond_decides, test))
 
 
 PROXY_REACH = plan.POINTS["proxy"] // 2 + EXTENSION    # the proxy grid's half and its extensions
-GRANULARITY = tuple(plan.VARIANTS[variant]["granularity"] for variant in PAIR)
-DESIGNS = {
-    "width": design(plan.WIDTHS, [(VARIANT, width) for width in plan.WIDTHS], plan.TAU,
-                    PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION, True),    # then a width grid's and its
-    "pair": design(GRANULARITY, [(variant, plan.PROXY) for variant in PAIR],
-                   verdicts.drift_tolerance(math.log2(GRANULARITY[1] / GRANULARITY[0])), PROXY_REACH, False),
-}
+REACH = PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION    # then a width grid's and its
+CELLS = [(VARIANT, width) for width in plan.WIDTHS]
+DESIGNS = {"width": design(plan.WIDTHS, CELLS, plan.TAU, REACH, True)}
 
 
 def table(name, laws, reps, seed, counts):
