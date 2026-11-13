@@ -457,15 +457,20 @@ def _paths(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> list[list
 
 
 def _disjoint(lineages: list) -> bool:
-    """Whether the slices read disjoint boxes of the root's source (its rows); unknown (another frame) is not."""
+    """Whether the slices read disjoint boxes of the root's source (its rows): disjoint blocks of it, or disjoint
+    images in one frame; unknown (another frame over a shared block) is not."""
     if any(pieces is None for pieces in lineages):
         return False
     for i, a in enumerate(lineages):
         for b in lineages[i + 1:]:
-            if any(p.frame != q.frame or all(max(p0, q0) < min(p1, q1) for (p0, p1), (q0, q1) in zip(p.image, q.image))
+            if any(_meet(p.frame.block, q.frame.block) and (p.frame != q.frame or all(map(_meet, p.image, q.image)))
                    for p in a for q in b):
                 return False
     return True
+
+
+def _meet(a: tuple, b: tuple) -> bool:
+    return max(a[0], b[0]) < min(a[1], b[1])
 
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:

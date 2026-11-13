@@ -16,7 +16,8 @@ Each read a sum over an axis its terms copy as CLT (executed through the shipped
 them: expand copies along h1 no longer make W a copy along h2, and GQA's repeated k needs no statement once the norm
 stops hiding the spread. A selection of one entry of a fixed axis (an unbind: a fused qkv's thirds) keeps its own
 pieces (`Reshape.lineage`), so the contract's correlation test does not read spread rows as copies (a CLT sum,
-executed). Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
+executed); `parts._disjoint` reads its thirds' disjoint frame blocks as disjoint rows, so the fused-slice split
+still applies. Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
 Break-it (34 executed cases): no under-state added. Open: a rope before a fixed-head norm now over-states a sum over
 heads (1 vs 0.5; master's ½ held only because the norm hid rope's spread); a const-init bias broadcast on a dense
 input, averaged over c, under-states on master and branch alike (−½ vs 0: a deterministic shift is no lineage source).
