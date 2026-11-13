@@ -116,8 +116,8 @@ def _sizes(pointer: str, *scales: Scale) -> str:
     return f"sizes: {pointer}" if all(isinstance(s, Mono) for s in scales) else PIECEWISE
 
 
-def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
-    fix = "resolve the undetermined exponent the reason names"
+def _unchecked(analysis: str, params, why: Undetermined | Open,
+               fix: str = "resolve the undetermined exponent the reason names") -> tuple:
     if isinstance(why, Open):       # an open schedule axis
         axes = ", ".join(sorted(why.axes))
         return UNCHECKED, params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}", fix, ()
@@ -188,6 +188,10 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             continue
         if t.open:
             items.append(_unchecked(what, params, t.open))
+        if t.range_law is not None:
+            items.append(_unchecked(what, params, t.range_law,
+                                    "derive the whole-tensor entry and support law before choosing scales"))
+            continue
         if t.kind is Kind.EFFECTIVE_WEIGHT and stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
             continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
@@ -239,13 +243,15 @@ def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
     width = _binades(fmt)
     items = []
     for regime in Regime:
-        scaled = [t for t in at_regime(tensors, regime) if t.loss_scaled and not isinstance(t.rms, Undetermined)]
+        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled]
+        refused = {t.param for t in rows if t.range_law is not None or isinstance(t.rms, Undetermined)}
+        scaled = [t for t in rows if t.param not in refused]
         if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
-            items += _shared_scale(scaled, regime, fmt, width, upstream)
+            items += _shared_scale(scaled, regime, fmt, width, upstream, refused)
     return items
 
 
-def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -> list[tuple]:
+def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, refused=()) -> list[tuple]:
     items = []
     alone = sorted(set().union(*(t.rms.axes for t in scaled)))
     joint = sorted({ray for t in scaled for ray in _rays(t.rms) if len(ray) > 1}, key=lambda ray: (len(ray), ray))
@@ -268,7 +274,9 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
         params = {g for g in off if g is not None}
         if None in off:     # tensors of no parameter: the parameters upstream of them
             params.update(q for t in members if t.param is None for q in upstream(t.name))
-        named = sorted(g for g in powers if g is not None)     # tensors of no parameter have no per-group scale
+        # tensors of no parameter have no per-group scale; a group with a row open along the ray has no checked one
+        partial = sorted({t.param for t in scaled if t.param is not None and t.open and t.open.axes & set(ray)})
+        named = sorted(g for g in powers if g is not None and g not in partial)
         flat = [g for g in named if max(powers[g]) == min(powers[g])]
         loose = [g for g in named if max(powers[g]) != min(powers[g])]
         if flat:
@@ -280,9 +288,15 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
                    + (f"; {PIECEWISE}" if piecewise else ""))
         else:
             fix = "no group's own window stays open: per-tensor scales or a wider-range format"
+        if partial:
+            fix += f"; {', '.join(partial)} not checked along {_label(ray)} (rows open there)"
+        if refused:
+            labels = sorted(g if g is not None else "tensors of no parameter" for g in refused)
+            fix += f"; {', '.join(labels)} unchecked (entry law not derived)"
         unowned = sorted({t.name for t in members if t.param is None})
         assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
-        items.append(("range", tuple(sorted(params)), f"one loss scale shared by every group ({regime.value}): its "
+        scope = "checked groups" if refused else "every group"
+        items.append(("range", tuple(sorted(params)), f"one loss scale shared by {scope} ({regime.value}): its "
                       f"window in {fmt.name} is at most {width:.1f} binades wide and closes as the loss-scaled "
                       "tensors spread apart"
                       + (f"; tensors of no parameter: {', '.join(unowned)}" if unowned else ""),

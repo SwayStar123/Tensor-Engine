@@ -1,7 +1,7 @@
 """Optimizer calculus (`tensor_engine/calculus.py`): each transform's entry scale and where its damping sits.
 
 The claims are about the *mathematical* transform (plain Mathlib matrices, sums, square roots, the continuous
-functional calculus): the transforms are executed by `torch_optim.py` / `torch_precond.py`, and the Newton-Schulz
+functional calculus): the transforms are executed by `torch_optim.py`, and the Newton-Schulz
 iteration behind Muon belongs to the Updates area. Exceptions state executed Lean ops: `spectral_entry_scale`
 (`Ops.orthogonalise`) and `adam_damping` (`Ops.adamUpdate`).
 Where a claim restates an executed recursion (Adam's moments, Lion's momentum, SGD momentum) the recursion is
@@ -23,7 +23,7 @@ AREA = "Calculus"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.OpsReal.Updates")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
-# `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs
+# `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
 _ADAM_BETAS = "0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1"
 
@@ -815,7 +815,7 @@ ROTATED_RANK_ONE = Claim(
                "QL's first column a/|a|: the sign step is (a/|a|) sign(b)^T with ||S||_F^2 = #{b != 0}: the "
                "rotated side collects into one coordinate, the unrotated side keeps Adam's dense +-1 entries "
                "(the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op "
-               "(tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1)."),
+               "(tests/test_claims_calculus.py checks (1) on the executed `torch_optim` SOAP at step 1)."),
     terms=(),
     facts={"own_eigenbasis_sign_step_is_unit_rank_one": _OWN_EIGENBASES + "\n      " + _UNIT_RANK_ONE_STEP},
     lean_identity="\n(" + _OWN_EIGENBASES + """
@@ -872,7 +872,7 @@ ROTATED_DAMPING = Claim(
     name="rotated_damping",
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
              "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
-    statement=("SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised "
+    statement=("SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised "
                "EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient "
                "R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps "
                "added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading "
@@ -889,7 +889,7 @@ ROTATED_DAMPING = Claim(
                "reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The "
                "full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical "
                "transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with "
-               "the executed `torch_precond` code (the one-sided variant is not executed anywhere). Blocked "
+               "the executed `torch_optim` code (the one-sided variant is not executed anywhere). Blocked "
                "SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the "
                "identity per block (each block is its own rank-one problem with its own bases). The claim is "
                "about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA "

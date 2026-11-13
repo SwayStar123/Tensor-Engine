@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import functools
 import io
 import itertools
@@ -53,7 +54,7 @@ from tensor_engine.primitives import of
 from tensor_engine import roles
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ray_label
+from tensor_engine.exponents import Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -69,7 +70,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
+from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
 from tests import slope_null
@@ -286,6 +287,22 @@ def test_broadcast_backward_sums_the_members_at_init():
     assert dx == sigma + e.size / 2 + gy                     # the group adds G / 2
     op.attrs.update(support_over=e, support=Mono())          # one active member: unchanged at init
     assert rules.backward(op, [Mono()], gy, p, Mono(), Assumptions(gradient_scale="init")) == [dx]
+
+
+def test_a_support_declared_without_a_route_states_its_spread():
+    """A use declaring a routed support with no route carrying it (support and members on independent axes, which no
+    route builds): `refresh_routed_support` records SPREAD_ROUTING, nothing deciding it, and the derivation states it."""
+    from tensor_engine.primitives.route import SPREAD_ROUTING
+    g = Graph()
+    members, active = g.dim("members", groups=1), g.dim("active", experts=1)
+    y = g.grouped(g.input("x", g.dim("in", width=1), encoding="dense"), members, g.dim("out", width=1), "W_group",
+                  zero_init=True)
+    y.producer.attrs.update(support_over=members, support=active.size)
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    for optimizer in (SGD, ADAM, MUON):
+        d = derive_for(g, optimizer)
+        assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
+        assert SPREAD_ROUTING in d.stated
 
 
 def test_broadcast_backward_grown_part_sums_the_active_members_aligned():
@@ -543,8 +560,8 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),
-    "biased": (False, True, True, 3, 2),      # Codex #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
-    "signed": (False, False, False, 2, 2),    # Codex #168: scores (1, -1 + 1/n)
+    "biased": (False, True, True, 3, 2),      # review #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # review #168: scores (1, -1 + 1/n)
 }
 
 
@@ -1361,15 +1378,18 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller (the first route's own change, read by its tanh: the flip term
     n^-1/2 under the held Theta(1)), stated otherwise (the second block's reads below the flip, where the unattained
-    part is bounded only by the whole change). The second route's tanh reads no attained change (its rule needs a new
-    exact minimum at the attained-change variables, `solve._attained_change`), so it rests on neither."""
+    part is bounded only by the whole change, and the second route's tanh: its attained change, through an exact
+    minimum at the attained-change variables that joins the LP, `solve._attained_change`, is Theta(1) beside an
+    unattained part of the same size)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
     assert first[0].change_attained and not Mono().le(d.forward["routed0"] + first[0].gain)
     assert d.attained_delta["routed0"] == Mono() and d.unattained_delta["routed0"] == Mono.of(width=Fraction(-1, 2))
-    assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
+    assert second[0].change_attained and d.regimes()[second[0]] is None
+    assert d.attained_delta["routed1"] == d.unattained_delta["routed1"] == Mono()
     uncancelled = solve._uncancelled_reads(d)
-    assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
+    assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1"),
+                                                         ("squash1", "routed1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
@@ -1415,7 +1435,7 @@ def _route_case_derivation(optimizer):
 
 
 def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
-    """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
+    """A7 (docs/research/fuzz_report.md): along the experts at a fixed number of tokens per step each member is selected by
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
     leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
@@ -1988,7 +2008,7 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_one_use_step=executed.first_one_use_step)
+    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
@@ -1996,7 +2016,7 @@ def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step)."""
     (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
-                       first_one_use_step=False)
+                       first_step=None)
     return check
 
 
@@ -2131,6 +2151,147 @@ def test_granularity_conformance_scores_frozen():
         aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
     assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
                       ratios, data)
+
+
+def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
+    """The derivation and, per seed, the slope along granularity of half the log effective member count
+    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
+    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
+    The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
+    position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
+    calls, executed = [], torch_ops.route
+    with monkeypatch.context() as patch:
+        patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
+                                                                                  v.detach().double(), k))
+                      or executed(s, v, k, *a, **kw))
+        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
+    normalize = next(op for op in d.graph.ops if op.kind == "route").attrs["normalize"]
+    halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
+    generator = torch.Generator().manual_seed(0)
+    for i, ((s0, v0, k), (s1, v1, _)) in enumerate(zip(calls[::2], calls[1::2])):
+        held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)      # no bias: the executed draw
+        w0, w1 = (s * held / ((s * held).sum(-1, keepdim=True) if normalize else 1) for s in (s0, s1))
+        x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
+        signs = torch.randint(0, 2, x.shape[:-1], generator=generator).double().mul(2).sub(1).unsqueeze(-1)
+        for out, terms in ((halves, x), (nulls, signs * x)):
+            out.flat[i] = 0.5 * math.log(terms.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
+    return d, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
+
+
+def _subexpressions(expr):
+    """``expr`` and every rule-language expression below it."""
+    yield expr
+    if dataclasses.is_dataclass(expr):
+        for field in dataclasses.fields(expr):
+            for child in (value if isinstance(value := getattr(expr, field.name), tuple) else (value,)):
+                yield from _subexpressions(child)
+
+
+def _uncorrelated_product():
+    """The refuted reading of `route.PRODUCT`: the members' terms uncorrelated (claims.ROUTE_FORWARD)."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=module.DWEIGHT, top=module.TOP,
+                            value=module.DVALUES)
+
+
+def _product_excess(monkeypatch) -> set:
+    """The granularity exponent by which the shipped route rule's product term (`route.PRODUCT`, a part of
+    `Route.rule_set`'s change) exceeds the refuted uncorrelated reading's, both evaluated by `rulelang.semantics` on
+    every route use of the unnormalised graph's derivation whose change is a scale (the others are the solve's
+    symbolic iterates), with the rule's own arguments there."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    from tensor_engine.rulelang import semantics
+    assert module.PRODUCT in set(_subexpressions(module.Route.rule_set.delta))
+    calls, executed = [], semantics.delta
+    with monkeypatch.context() as patch:
+        patch.setattr(semantics, "delta", lambda rs, op, *args: calls.append((op, *args))
+                      or executed(rs, op, *args))
+        derive_for(moe_block(shared_act=None, normalize=False), ADAM, INIT)
+
+    def term(expr, call):
+        rules = rulelang.RuleSet("route", forward=module.FORWARD, delta=expr, backward=(), ranks=0)
+        return semantics.delta(rules, *call)
+    scaled = [call for call in calls if call[0].kind == "route" and all(
+        isinstance(t, (Mono, Envelope)) for t in term(module.Route.rule_set.delta, call))]
+    return {term(module.PRODUCT, call)[0].get("granularity") - term(_uncorrelated_product(), call)[0].get("granularity")
+            for call in scaled if term(module.Route.rule_set.delta, call)}
+
+
+def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
+    """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
+    unnormalised weights at d_model 2 its members' terms correlate at order 1 / D, so the effective member count
+    rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly signed terms reads 0)
+    against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
+    measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
+    rule reads is no checked equality."""
+    ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
+    d, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
+                                      monkeypatch)
+    rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
+
+    def reading(values, expected):
+        return Check("delta", "routed product", expected, float(values.mean()),
+                     float(values.std(ddof=1) / math.sqrt(seeds)), seeds)
+    zero, uncorrelated = reading(null, 0.0), reading(slopes, 0.0)       # sqrt(k): exactly k_eff = 1
+    assert abs(zero.error) <= _band(zero, seeds, ratios), zero          # the statistic's null: no estimator bias
+    assert uncorrelated.error > rise + _band(uncorrelated, seeds, ratios), uncorrelated
+    excess = _product_excess(monkeypatch)
+    assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
+
+
+def test_aligned_routed_product_is_stated_where_the_product_is_read():
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below k ~ D / c) is in
+    `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a normalised
+    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen."""
+    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
+        graph = moe_block(shared_act=None, normalize=normalize)
+        graph.freeze(*frozen)
+        return "aligned routed product" in {s.name for s in derive_for(graph, ADAM).stated}
+    assert stated(False)
+    assert not stated(True)
+    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
+    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+
+
+def _route_reading(monkeypatch, held) -> None:
+    """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    monkeypatch.setattr(module.Route, "rule_set", rulelang.RuleSet(
+        "route", forward=module.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, module.K), module.FLIP),
+        backward=(module.D_SCORES, module.D_VALUES), ranks=0))
+
+
+def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
+    """Normalised routing: every MUL_DELTA term of the routed change read uncorrelated over the k members
+    (claims.ROUTE_FORWARD) leaves the inits and lrs along granularity and width x granularity (no shared expert; Adam,
+    SGD; both readings) at the shipped rule's, which each member's own update sets. Only the routed change row moves,
+    so the patch bites."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+
+    def uncorrelated(weight, value):
+        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=module.TOP, value=value)
+    reading = rulelang.Cat(uncorrelated(module.DWEIGHT, module.VALUES), uncorrelated(module.WEIGHT, module.DVALUES),
+                           uncorrelated(module.DWEIGHT, module.DVALUES))
+
+    def derived(ray: str, optimizer, gradient: str):
+        graph = moe_block(shared_act=None).along({axis: Fraction(1) for axis in ray.split("+")}, axis="t")
+        d = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient))
+        return (tuple(d.unresolved), {n: (p.sigma, p.mu) for n, p in d.params.items()}), d.delta["routed"]
+    for ray, optimizer, reading_name in itertools.product(("granularity", "width+granularity"), (ADAM, SGD),
+                                                         ("init", "training")):
+        shipped, routed = derived(ray, optimizer, reading_name)
+        assert shipped[0] == (), (ray, optimizer.name, reading_name)
+        with monkeypatch.context() as patch:
+            _route_reading(patch, reading)
+            patched, moved = derived(ray, optimizer, reading_name)
+        assert patched == shipped, (ray, optimizer.name, reading_name)
+        assert moved != routed, (ray, optimizer.name, reading_name, moved)
 
 
 def _down_projection_block(inputs: str) -> Graph:

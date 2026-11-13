@@ -747,6 +747,34 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
     assert ablated.sinkhorn_defect_decay == Mono()
 
 
+def test_a_derived_overlap_is_ablated_to_the_coherent_end():
+    """Each derived `Assumptions.across_overlaps` entry is toggled off: the average then reads the values' scale (a
+    vocabulary growing like the width, so the overlap read falls below it)."""
+    from tensor_engine.model_zoo.models import attention_block
+    vocab = Mono.of(width=1)
+    derivation = derive(attention_block(vocab=vocab), Assumptions(value_independence="1"))
+    assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
+    ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
+    assert set(ablations) == {"assumption:across_overlaps:attn"}
+    ablated = derive(attention_block(vocab=vocab), ablations["assumption:across_overlaps:attn"])
+    assert ablated.forward["attn"] == ablated.forward["W_v"]
+    assert ablated.forward["attn"] != derivation.forward["attn"]
+
+
+def test_an_overlap_override_is_one_member_ablated_to_the_coherent_end():
+    """A user's `Assumptions.across_overlaps` entry replaces the derived one for its average: one ablation, its
+    alternative the coherent end (no entry), which provenance exports as needing that end's issue."""
+    from tensor_engine.model_zoo.models import attention_block
+    override = Assumptions(across_overlaps=(("attn", Mono.of(width="-1/4")),))
+    derivation = derive(attention_block(), override)
+    ablations = [(label, a) for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")]
+    assert [(label, a.across_overlaps) for label, a in ablations] == [("assumption:across_overlaps:attn", ())]
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32},
+                        include_provenance=True)
+    (issue,) = data["provenance"]["requires"]["assumption:across_overlaps:attn"]
+    assert issue.startswith("attn: attend reads probs and W_v across its growing count through 'tokens' only")
+
+
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     # only the tie and the grown map align depth sums
     patch_depth_coherence(monkeypatch, shared="independent", local="independent")

@@ -14,12 +14,14 @@ from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
+                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
+                   suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -215,6 +217,9 @@ class Norm(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
 
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
+
     def carried(self, op):
         return op.inputs
 
@@ -276,8 +281,20 @@ class Norm(Primitive):
         return over.extents if unit else None
 
     def renormalises_output(self, op):
-        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
-        return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+        constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
+        return (op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and constant
+                and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
+
+    def overlap_carry(self, op, i):
+        over = op.attrs["over"]
+        dims = op.output.dims
+        layout = op.inputs[0].physical_layout
+        executed = (dims[len(dims) - len(over.extents):] if over.axes is None
+                    else None if layout is None else tuple(layout[a] for a in over.executed(len(layout))))
+        if (len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims)
+                or executed != over.extents):
+            return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
+        return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).

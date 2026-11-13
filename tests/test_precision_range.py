@@ -2,20 +2,22 @@
 of the entry law's event fractions with real casts to fp16 / bf16 / fp8 and MX blocks."""
 import math
 from fractions import Fraction
+from statistics import NormalDist
 
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
-from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, lookup_mlp, mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
     EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
+from tensor_engine.update_norms import PostSecondMoment
 
 DTYPES = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16, "e4m3": torch.float8_e4m3fn,
           "e5m2": torch.float8_e5m2}
@@ -110,6 +112,467 @@ def test_second_moment_only_where_the_transform_keeps_one():
     assert INSTANTANEOUS_SQUARE in stored_tensors(d, ADAM)[1]
 
 
+def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
+    """`Transform.second_moment_statistics`: a post-moment's V averages its inner step's squares (executed: a 10x
+    gradient leaves it unchanged where Adam's v grows 100x), Shampoo's Gram statistics sum over a fan; neither row is
+    read as g^2."""
+    g = torch.randn(16, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    post = PostSecondMoment(Orthogonal())
+    for transform, ratio in ((Elementwise(), 100), (post, 1)):
+        states = [{}, {}]
+        for scale, state in zip((1, 10), states):
+            transform.execute(scale * g, state, 1, (0.9, 0.95), 1e-12)
+        assert torch.allclose(states[1]["v"], ratio * states[0]["v"])
+    for optimizer in (Sphere(Chain(post)), SHAMPOO2):
+        d = derive_for(mlp(biases=False), optimizer)
+        tensors, stated = stored_tensors(d, optimizer)
+        v = by_key(tensors)[Kind.SECOND_MOMENT, "W_h1", TRAINED].rms
+        r = d.params["W_h1"]
+        reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        assert isinstance(v, Undetermined) and reason in v.reason
+        assert INSTANTANEOUS_SQUARE not in stated
+
+
+@pytest.mark.parametrize("optimizer", [Sphere(Chain(PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"),
+                                                                  block="rows"))),
+                                       Sphere(Chain(PostSecondMoment(Orthogonal()))), SHAMPOO2],
+                         ids=["polar-row-moment", "post-moment", "gram"])
+def test_an_undeclared_moment_law_has_no_format_placement(optimizer):
+    """An unknown law of Q(G)^2 or a Gram statistic supplies neither a window nor a calibrated placement."""
+    d = derive_for(mlp(biases=False), optimizer)
+    rows = [t for t in stored_tensors(d, optimizer)[0] if t.kind is Kind.SECOND_MOMENT]
+    assert rows
+    for row in rows:
+        r = d.params[row.param]
+        reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        assert isinstance(reason, str)
+        assert isinstance(row.rms, Undetermined) and reason in row.rms.reason
+        assert isinstance(row.law, Undetermined) and reason in row.law.reason
+        for fmt in (BF16, FP16):
+            assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+            found = crossings((row,), fmt, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+            assert found and all(c.size is None and c.why == row.law.reason for c in found)
+
+
+def _executed_statistics(transform, rows: int, cols: int) -> dict[str, float]:
+    """Exact first stored sums on unit entries; beta2=1/2 makes the EMA arithmetic dyadic."""
+    g = torch.ones(rows, cols, dtype=torch.float64)
+    state = {}
+    transform.execute(g, state, 1, (0.5, 0.5), 0.0)
+    assert torch.equal(state["r"], torch.full_like(state["r"], cols / 2))
+    assert torch.equal(state["c"], torch.full_like(state["c"], rows / 2))
+    return {key: 2 * state[key].flatten()[0].item() for key in ("r", "c")}
+
+
+def test_factored_statistics_are_stored_as_the_sums_the_executor_keeps():
+    """Adafactor's executor stores R and C as sums of g^2 over a fan, not as g^2: the stored rows carry each fan's sum,
+    whose width ratio is the executed states' (a hidden n x n matrix: both sum n squares; the input matrix's fan-in and
+    the readout's fan-out are fixed)."""
+    transform = Elementwise(power=2, moment="factored")
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(mlp(biases=False), optimizer)
+    rows = by_key(stored_tensors(d, optimizer)[0])
+    widths = (64, 256)
+    for name in ("W_in", "W_h1", "W_out"):
+        r = d.params[name]
+        statistics = {s.label: s.read for s in transform.second_moment_statistics(r.geometry)}
+        grad = rows[Kind.GRADIENT, name, TRAINED].rms
+        size = {"W_in": lambda n: (n, 8), "W_h1": lambda n: (n, n), "W_out": lambda n: (8, n)}[name]
+        executed = [_executed_statistics(transform, *size(n)) for n in widths]
+        # the executed (out, in) matrix: R sums each row over the fan-in, C each column over the fan-out
+        for label, key in (("row sums", "r"), ("column sums", "c")):
+            v = rows[Kind.SECOND_MOMENT, f"{name} {label}", TRAINED]
+            assert v.power == 2 and v.rms - grad == statistics[label] * Fraction(1, 2)
+            ratio = (widths[1] / widths[0]) ** float(statistics[label].get("width"))
+            assert executed[1][key] / executed[0][key] == ratio
+        assert (Kind.SECOND_MOMENT, name, TRAINED) not in rows
+
+
+def test_a_damped_factored_moment_on_a_sparse_lookup_sums_eps_over_its_stored_fan():
+    """A lookup's step reads a fixed number of columns, but eps on g^2 (power 2) enters every stored term: R's entry
+    sums the read g^2 and the whole vocabulary's eps. Executed on a gradient of the derived scale on 4 read columns,
+    with the derived eps. Unit read entries and beta2=1/2 give exact dyadic sums. Removing R's known read term
+    isolates its leading stored-fan contribution; C's unread entries isolate the same epsilon contribution."""
+    transform = Elementwise(power=2, moment="factored")
+    optimizer = Chain(transform)
+    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    tensors = stored_tensors(d, optimizer)[0]
+    grad = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED].rms
+    eps = parameterize(d, optimizer)["embed"].eps
+    assert eps == 2 * grad and d.params["embed"].geometry.read_fan_in == Mono()     # eps co-scaled; fixed reads
+    rows = [t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed" and t.regime is TRAINED]
+    widths, executed = (256, 1024), []
+    for n in widths:
+        g = torch.zeros(n, n, dtype=torch.float64)
+        magnitude = n ** float(grad.get("width"))
+        damping = n ** float(eps.get("width"))
+        g[:, :4] = magnitude
+        state = {}
+        transform.execute(g, state, 1, (0.5, 0.5), damping)
+        assert torch.equal(state["r"], torch.full_like(state["r"], (4 * magnitude ** 2 + n * damping) / 2))
+        expected_c = torch.full_like(state["c"], n * damping / 2)
+        expected_c[..., :4] += n * magnitude ** 2 / 2
+        assert torch.equal(state["c"], expected_c)
+        executed.append([state["r"].flatten()[0].item() - 2 * magnitude ** 2,
+                         state["c"].flatten()[-1].item()])
+    assert [row.name for row in rows] == ["embed row sums", "embed column sums"]
+    for i, row in enumerate(rows):
+        expected = (widths[1] / widths[0]) ** float(row.power * row.rms.get("width"))
+        assert executed[1][i] / executed[0][i] == expected, row
+
+
+def _slope(values, widths) -> float:
+    return math.log(values[1] / values[0]) / math.log(widths[1] / widths[0])
+
+
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_an_undamped_statistic_on_a_sparse_lookup_holds_its_law_on_its_read_columns(detached_readout):
+    """With eps on sqrt(V) (power 1) nothing fills a lookup's unread columns: the gradient's and C's entries there are
+    exact zeros, C's read entries each sum n squares. Executed on a gradient of the derived scale on 4 read columns:
+    unit read magnitudes and beta2=1/2 make support, nonzero magnitudes and all-entry mean squares exact dyadic
+    quantities. Their width ratios must equal the support, conditional-scale and combined declarations exactly."""
+    transform = Elementwise(moment="factored")
+    optimizer = Chain(transform)
+    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, optimizer)
+    tensors = stored_tensors(d, optimizer)[0]
+    rows = [by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]] + [
+        t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed" and t.regime is TRAINED]
+    widths, executed = (256, 1024), []
+    for n in widths:
+        g = torch.zeros(n, n, dtype=torch.float64)
+        magnitude = n ** float(rows[0].rms.get("width"))
+        g[:, :4] = magnitude
+        state = {}
+        transform.execute(g, state, 1, (0.5, 0.5), 1e-8)
+        assert torch.equal(state["r"], torch.full_like(state["r"], 2 * magnitude ** 2))
+        expected_c = torch.zeros_like(state["c"])
+        expected_c[..., :4] = n * magnitude ** 2 / 2
+        assert torch.equal(state["c"], expected_c)
+        samples = []
+        for t in (g, state["r"], state["c"]):
+            nonzero = t[t.ne(0)]
+            assert torch.equal(nonzero, nonzero[0].expand_as(nonzero))
+            samples.append((nonzero.numel() / t.numel(), nonzero[0].item(), t.square().mean().item()))
+        executed.append(samples)
+    assert [row.name for row in rows] == ["embed", "embed row sums", "embed column sums"]
+    for i, row in enumerate(rows):
+        support, rms = float(row.support.get("width")), float(row.power * row.rms.get("width"))
+        for j, exponent in enumerate((support, rms, 2 * rms + support)):
+            assert executed[1][i][j] / executed[0][i][j] == (widths[1] / widths[0]) ** exponent, row
+
+
+@pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing", "fixed"])
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_sparse_lookup_range_consumers_refuse_whole_tensor_rates(vocab_grows, detached_readout):
+    """Four ids leave at least 1020/1024 columns below normal at every scale; a conditional 5% window cannot fit."""
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    torch.manual_seed(0)
+    graph = lookup_mlp(vocab_grows=vocab_grows, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, ADAM)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 1024, "hidden": 64, "out": 8}, {"width": 1.0}, {})).double()
+    (logits,), _ = model(torch.tensor([[0], [1], [2], [3]]))
+    torch.nn.functional.cross_entropy(logits.reshape(4, -1), torch.zeros(4, dtype=torch.long)).backward()
+    embedding = model.params["embed__0"]
+    gradient = embedding.grad.clone()
+    opt = torch.optim.Adam([embedding], betas=(0.5, 0.5))
+    opt.step()
+    statistic = opt.state[embedding]["exp_avg_sq"] / 0.5
+    rows = by_key(stored_tensors(d, ADAM)[0])
+    for kind, sample in ((Kind.GRADIENT, gradient), (Kind.SECOND_MOMENT, statistic)):
+        row = rows[kind, "embed", TRAINED]
+        assert sample.ne(0).any(0).sum().item() == 4
+        bounds = window(FP16, row.power, 1e-3, 0.05)
+        assert not bounds.empty
+        conditional_base = math.sqrt(bounds.subnormal * bounds.overflow)
+        active_rms = sample[sample.ne(0)].abs().pow(2 / row.power).mean().sqrt().item()
+        placed_sample = sample * (conditional_base / active_rms) ** row.power
+        assert fractions(FP16, conditional_base, row.power).subnormal < 0.05
+        assert _events(placed_sample, torch.float16)["subnormal"] >= 1020 / 1024
+        assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), FP16, {row.key: conditional_base}, {"width": 64}, 1e-3, 0.05)
+        assert {(c.axis, c.threshold) for c in found} == {("width", threshold) for threshold in Threshold}
+        assert all(c.size is None and "sparse-support-range" in c.why for c in found)
+
+    row = rows[Kind.GRADIENT, "embed", TRAINED]
+    dense = Stored("dense", Kind.BACKWARD, TRAINED, Mono.of(width=1), "other")
+    base = {row.key: 1.0, dense.key: 1.0}
+    for group in (None, "embed"):
+        for ratio in (1.0, 2.0):
+            scale = loss_scale((row, dense), FP16, base, {"width": ratio}, {"width": 64},
+                               1e-3, 0.05, TRAINED, group)
+            assert scale.low is scale.high is None
+            assert scale.closes == (("width", None),)
+            assert "sparse-support-range" in scale.why
+    control = loss_scale((row, dense), FP16, base, {"width": 1}, {"width": 64},
+                         1e-3, 0.05, TRAINED, "other")
+    assert control.low < control.high and control.why is None
+
+
+@pytest.mark.parametrize("support", [Mono.of(width=-1), Undetermined("unknown-support")])
+def test_range_consumers_require_a_whole_tensor_support_law(support):
+    """The support contract applies to any stored row, including unknown support and constant conditional RMS."""
+    row = Stored("arbitrary", Kind.GRADIENT, TRAINED, Mono(), "parameter", support=support)
+    assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+    expected = support.reason if isinstance(support, Undetermined) else row.range_law.reason
+    found = crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+    assert {(c.axis, c.threshold) for c in found} == {("width", threshold) for threshold in Threshold}
+    assert all(c.size is None and c.why == expected for c in found)
+    scale = loss_scale((row,), FP16, {row.key: 1.0}, {"width": 1}, {"width": 64}, 1e-3, 0.05, TRAINED)
+    assert scale.low is scale.high is None and scale.closes == (("width", None),)
+    assert scale.why == expected
+
+
+def test_loss_scale_refuses_an_unproved_entry_law():
+    law = Undetermined("unproved-entry-law")
+    row = Stored("arbitrary", Kind.GRADIENT, TRAINED, Mono(), "parameter", law=law)
+    scale = loss_scale((row,), FP16, {row.key: 1.0}, {}, {"width": 64}, 1e-3, 0.05, TRAINED)
+    assert scale.low is scale.high is None and scale.closes == (("width", None),)
+    assert scale.why == law.reason
+
+
+@pytest.mark.parametrize("undeclared", [False, True], ids=["lookup-beside-a-dense-use", "undeclared-primitive"])
+def test_gradient_support_discharge_requires_declared_support(monkeypatch, undeclared):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
+    if undeclared:
+        primitive = of(graph.ops[0])
+        monkeypatch.setattr(primitive, "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
+    optimizer = Chain(Elementwise(moment="factored"))
+    d = derive_for(graph, optimizer)
+    assert d.params["embed"].geometry.gradient_support is None
+    rows = [t for t in stored_tensors(d, optimizer, training=TrainingScale.weak_force())[0]
+            if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
+    assert rows and all(t.range_law is not None for t in rows)
+    assert all(isinstance(t.rms, Undetermined) or (t.open is not None and "batch" in t.open.axes) for t in rows)
+    statistics = optimizer.second_moment_statistics_for(d.params["embed"].param, d.params["embed"].geometry)
+    assert isinstance(statistics, str) and "gradient-support-statistic" in statistics
+    assert fixed_scale(rows, FP16, 0.5, 1e-3, 0.05) == {}
+    assert all(c.size is None for c in crossings(rows, FP16, {t.key: 1.0 for t in rows},
+                                               {"batch": 4}, 1e-3, 0.05))
+    scale = loss_scale(rows, FP16, {t.key: 1.0 for t in rows}, {}, {"batch": 4}, 1e-3, 0.05, TRAINED, "embed")
+    assert scale.low is scale.high is None and scale.why
+
+
+@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
+def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(gauge):
+    """Rendered coupled decay fills unread columns before the first factored EMA; the data-gradient law cannot
+    describe it. Dyadic weights, gradients and beta2 make both stored sums exact."""
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
+    training = TrainingScale.weak_force()
+    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    rules = parameterize(d, optimizer, gauge, training=training)
+    tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
+    gradient = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]
+    base_point = {axis: low for axis, low, _ in training.axis_ranges}    # batch and tokens at the scale's base
+    for n in (64, 256):
+        ratios = {"width": n, **base_point}
+        magnitude = gradient.rms.value(ratios)
+        signs = torch.ones(n, n, dtype=torch.float64)
+        signs[:, 1::2] = -1
+        weight = torch.nn.Parameter(signs * rules["embed"].init_std.value(ratios))
+        groups = param_groups({"embed": weight}, rules, ratios, 2 ** -10, 2 ** -20,
+                              base_betas=(0.5, 0.5), base_weight_decay=1.0, optimizer=optimizer, graph=d.graph)
+        (group,) = groups
+        assert group["gradient_coupled_l2"] and group["weight_decay"] > 0
+        assert group["betas"][1] == 0.5
+        assert group["weight_decay"] * rules["embed"].init_std.value(ratios) == magnitude
+        weight.grad = torch.zeros_like(weight)
+        weight.grad[:, :4] = magnitude * signs[:, :4]
+        assert weight.grad.ne(0).sum().item() == 4 * n
+        executed = EngineOptimizer(groups)
+        executed.step()
+        state = executed.state[weight]
+        assert torch.equal(state["r"], torch.full_like(state["r"], (n + 12) * magnitude ** 2 / 2))
+        expected_c = torch.full_like(state["c"], n * magnitude ** 2 / 2)
+        expected_c[..., :4] *= 4
+        assert torch.equal(state["c"], expected_c)
+        assert state["c"].ne(0).all()      # the data-gradient support 4/n no longer describes C
+
+    rows = [t for t in tensors if t.kind is Kind.SECOND_MOMENT and t.param == "embed"]
+    assert rows
+    for row in rows:
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (row.rms, row.support, row.law))
+        assert fixed_scale((row,), FP16, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), FP16, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+        assert found and all(c.size is None and "coupled-l2-statistic" in c.why for c in found)
+    assert INSTANTANEOUS_SQUARE not in stated
+
+
+@pytest.mark.parametrize("moment", ["entry", "rows", "columns", "block", "factored"])
+@pytest.mark.parametrize("graph", [lookup_mlp(vocab_grows=True), mlp(biases=False)], ids=["lookup", "dense"])
+def test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer(moment, graph):
+    """The missing joint law applies to every partition, including dense gradients; no moment keeps the raw law."""
+    optimizer = Chain(Elementwise(moment=moment), gradient_coupled_l2=True)
+    training = TrainingScale.weak_force()
+    d = derive_for(graph, optimizer)
+    rows = [t for t in stored_tensors(d, optimizer, training=training)[0] if t.kind is Kind.SECOND_MOMENT]
+    assert rows
+    for row in rows:
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (row.rms, row.support, row.law))
+    conditions = compounding.exponents(d, optimizer, training=training)
+    assert conditions
+    for e in conditions.values():
+        assert all(isinstance(x, Undetermined) and "coupled-l2-statistic" in x.reason
+                   for x in (e.freeze, e.flush, e.eps))
+        assert e.statistic is None
+
+
+def _lookup_gradient(batch: int, seed: int, detached_readout: bool = False) -> tuple[float, float, float]:
+    """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
+    column share, nonzero-entry RMS and first factored column-statistic RMS on its support, over 1 - beta2."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    d = derive_for(graph, SGD)
+    torch.manual_seed(seed)
+    model = GraphModel(d.graph, d, parameterize(d, SGD), Shape({"vocab": 1024, "hidden": 64, "out": 8},
+                                                                {"width": 1.0}, {})).double()
+    # Equal columns and targets fix the per-token derivative while distinct ids keep disjoint gradient support.
+    with torch.no_grad():
+        embedding = model.params["embed__0"]
+        # Other columns keep a tied readout nonconstant while selected tokens have identical derivatives.
+        embedding[:, :32].copy_(embedding[:, :1].clone().expand(-1, 32))
+    (logits,), _ = model(torch.arange(batch).view(batch, 1))
+    torch.nn.functional.cross_entropy(logits.reshape(batch, -1), torch.zeros(batch, dtype=torch.long)).backward()
+    g = model.params["embed__0"].grad
+    state = {}
+    Elementwise(moment="factored").execute(g, state, 1, (0.9, 0.95), 1e-8)
+    c = state["c"] / 0.05
+    assert g.ne(0).any(0).sum().item() == batch
+    assert c.ne(0).sum().item() == batch
+    return (g.ne(0).any(0).double().mean().item(), g[g.ne(0)].square().mean().sqrt().item(),
+            c[c.ne(0)].square().mean().sqrt().item())
+
+
+@pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
+def test_a_lookups_batch_law_on_its_read_columns_is_not_derived(detached_readout):
+    """Executed: on B distinct ids the read share grows like B and a read entry falls like B^-1, not the minibatch
+    mean's B^-1/2; the stored active column statistics fall like B^-2. The range rows of the gradient and of its
+    statistics leave batch open, and the compounding conditions reading the gradient are undetermined."""
+    batches = (4, 32)
+    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed, detached_readout) for seed in range(3)))]
+                for b in batches]
+    share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
+    assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
+    training = TrainingScale.weak_force()
+    for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
+        graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+        if detached_readout:
+            graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+        d = derive_for(graph, optimizer)
+        rows = [t for t in stored_tensors(d, optimizer, training=training)[0]
+                if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
+        assert rows and all(t.open is not None and "batch" in t.open.axes for t in rows), rows
+        assert all("support" in t.open.why.reason and "read column" in t.open.why.reason for t in rows)
+        found = crossings(rows, FP16, {t.key: 1.0 for t in rows}, {"batch": 4}, 1e-3, 0.05)
+        assert found and all(c.size is None and c.why != EMPTY for c in found), found
+        scale = loss_scale(rows, FP16, {t.key: 1.0 for t in rows}, {"batch": 2}, {"batch": 4},
+                           1e-3, 0.05, TRAINED, "embed")
+        assert scale.low is scale.high is None and dict(scale.closes)["batch"] is None
+    e = compounding.exponents(d, ADAM, training=training)["embed"]
+    assert isinstance(e.flush, Undetermined) and "batch" in e.flush.reason
+
+
+def _first_statistic(transform, sigma: float, eps: float) -> torch.Tensor:
+    """The executed first second-moment state over 1 - beta2 on a 4096 x 16 gradient of iid N(0, sigma^2) entries."""
+    g = sigma * torch.randn(4096, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    state = {}
+    transform.execute(g, state, 1, (0.9, 0.95), eps)
+    return state["v"] / 0.05
+
+
+@pytest.mark.parametrize("transform, eps", [(Elementwise(moment="rows"), 1e-30), (Elementwise(power=2), 1e-3)],
+                         ids=["row-mean", "eps-floor"])
+def test_a_block_or_floored_statistic_has_no_square_law_window(transform, eps):
+    """Executed at the square law's FP16 subnormal bound (5% of a squared Gaussian below the normal boundary): a mean
+    of 16 squares (chi^2_16 / 16) or g^2 + eps (a floor above the boundary) puts none there. Their rows keep their
+    exponents but no event rates: no crossing, no fixed scale."""
+    sigma = window(FP16, 2, 1e-3, 0.05).subnormal
+    v = _first_statistic(transform, sigma, eps)
+    assert fractions(FP16, sigma, power=2).subnormal == pytest.approx(0.05)
+    assert (v.abs() < float(FP16.normal)).double().mean().item() < 0.005
+    g = Graph()
+    x = g.input("x", g.dim("in", base_size=16), encoding="dense")
+    g.loss(g.linear(g.linear(x, g.dim("hidden", width=1, base_size=64), "W_in"), g.dim("out", base_size=8), "W_out"))
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(g, optimizer)
+    row = by_key(stored_tensors(d, optimizer)[0])[Kind.SECOND_MOMENT, "W_in", TRAINED]
+    assert row.power == 2 and isinstance(row.rms, Mono)
+    assert isinstance(row.law, Undetermined)
+    assert ("floors each entry" if eps == 1e-3 else "block law") in row.law.reason
+    for fmt in (FP16, E4M3):
+        assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), fmt, {row.key: 1.0}, {"width": 64}, 1e-3, 0.05)
+        assert found and all(c.size is None and c.why == row.law.reason for c in found), found
+
+
+@pytest.mark.parametrize("memory_class", ["fixed", "slow", "hybrid"])
+def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
+    """Two beta2=1/2 steps store g1^2/4 + g2^2/2, even with one square per spatial entry.
+    At the claimed 5% bound its Gaussian probability is <= 0.42% (ellipse area times peak density).
+    A product quantile grid executes that law without dividing away the EMA gain."""
+    from tensor_engine.torch_optim import EngineOptimizer, update_config
+
+    optimizer = Sphere(Chain(Elementwise(memory_class=memory_class)))
+    graph = Graph()
+    x = graph.input("x", graph.dim("in", base_size=16), encoding="dense")
+    graph.loss(graph.linear(graph.linear(x, graph.dim("hidden", width=1, base_size=64), "W_in"),
+                            graph.dim("out", base_size=8), "W_out"))
+    d = derive_for(graph, optimizer)
+    tensors, stated = stored_tensors(d, optimizer)
+    row = by_key(tensors)[Kind.SECOND_MOMENT, "W_in", TRAINED]
+    r = d.params["W_in"]
+    assert optimizer.second_moment_statistics_for(r.param, r.geometry)[0].counts == (1, 1)
+    root_scale = window(FP16, 2, 1e-3, 0.05).subnormal
+    sigma = root_scale / math.sqrt(3 / 4)     # the actual root second moment, including both EMA coefficients
+    count = 512
+    quantiles = torch.tensor([NormalDist().inv_cdf((i + 0.5) / count) for i in range(count)], dtype=torch.float64)
+    gradients = (sigma * quantiles[:, None].expand(count, count),
+                 sigma * quantiles[None, :].expand(count, count))
+    weight = torch.nn.Parameter(torch.ones(count, count, dtype=torch.float64))
+    opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+                            "lr": 0.125, "betas": (0.0, 0.5), "eps": 1e-30}])
+    for gradient in gradients:
+        weight.grad = gradient
+        opt.step()
+    v = opt.state[weight]["v"]
+    expected = gradients[0].square() / 4 + gradients[1].square() / 2
+    # Products, EMA addition and the independent expression: at most eight rounded operations per entry.
+    unit_roundoff = torch.finfo(torch.float64).eps / 2
+    error = 8 * unit_roundoff / (1 - 8 * unit_roundoff)
+    torch.testing.assert_close(v, expected, rtol=error, atol=0)
+    gaussian_bound = float(FP16.normal) / sigma ** 2 / (2 * math.sqrt(1 / 8))
+    assert gaussian_bound < 0.0042
+    # In probability coordinates the ellipse's boundary crosses at most 4*count grid cells.
+    grid_error = 4 / count
+    assert (v < float(FP16.normal)).double().mean().item() <= gaussian_bound + grid_error < 0.05
+    assert fractions(FP16, root_scale, power=2).subnormal == pytest.approx(0.05)
+    assert row.power == 2 and isinstance(row.rms, Mono)
+    assert INSTANTANEOUS_SQUARE in stated
+    assert isinstance(row.law, Undetermined) and "temporal-second-moment-law" in row.law.reason
+    for fmt in (FP16, E4M3):
+        assert fixed_scale((row,), fmt, 0.5, 1e-3, 0.05) == {}
+        found = crossings((row,), fmt, {row.key: root_scale}, {"width": 64, "batch": 1}, 1e-3, 0.05)
+        assert {(c.axis, c.threshold) for c in found} == {
+            (axis, threshold) for axis in ("width", "batch") for threshold in Threshold}
+        assert all(c.size is None and c.why == row.law.reason for c in found)
+
+
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
     (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""
@@ -202,7 +665,7 @@ def test_fixed_scale_drift_needs_no_base_value():
         tensors = stored_tensors(d, ADAM, gauge)[0]
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
-        assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: empty window
+        assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: temporal law unknown
         assert any(c.tensor.kind is Kind.WEIGHT and c.tensor.regime is INIT for c in out) is weight_drifts
         assert any(c.tensor.kind is Kind.GRADIENT for c in out)     # unit scaling does not hold gradients still
         bounds = window(E4M3, 1, 1e-6, 1e-2)

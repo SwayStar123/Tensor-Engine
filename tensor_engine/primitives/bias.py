@@ -10,8 +10,8 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   param_axes, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw,
-                   stored_std, suffix_axes, weight_gradient, weight_std)
+                   param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -25,6 +25,10 @@ class Bias(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
+
+    def gradient_support(self, op):
+        # an unsliced bias receives the backward signal at every stored coordinate
+        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
     def axis_links(self, op):
         links = same_axes(op, [0])

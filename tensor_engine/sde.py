@@ -9,11 +9,12 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+                     SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
@@ -157,7 +158,7 @@ SLOW_MEMORY_RESPONSE = Stated(
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1, refereed); assumed for other "
+    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
     "readouts.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
@@ -216,7 +217,7 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
     "effective coefficients: proved on paper only in subclasses (P47 4, its moving-variance case for a < 1/4; every a "
-    "< 1 in pro_answers_open/P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
+    "< 1 in external derivation P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )
@@ -388,6 +389,19 @@ class Undetermined:
 
     def __str__(self):
         return f"undetermined ({self.reason})"
+
+
+def sparse_batch_law(name: str, geometry) -> Undetermined | None:
+    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
+    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
+    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
+    if geometry.gradient_support == "full":
+        return None
+    if not geometry.lookup_only:
+        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
+                            "is not derived")
+    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
+                        "the gradient on a read column scale with the batch is not derived")
 
 
 @dataclass(frozen=True)
@@ -880,6 +894,18 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
+    `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
+    to stay in [1/2, 1)."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
+                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps {eps} > 0: |step| <= "
+                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, the same at every size whose rendered betas stay "
+                   ">= 1/2 but possibly astronomical (at b2 <= b1^2 the worst case itself grows like "
+                   "e^((c2 - 2 c1)/2)), under `run within its declared steps`")
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
@@ -919,8 +945,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
+        raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
@@ -951,17 +977,25 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # eps > 0 excludes executed 0/0; representability at rendered coefficients remains a numerical premise.
     damped = eps is not None and eps > 0
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
-    if data.second_moment_normalised and second_moves:
+    if data.second_moment_sized and second_moves:
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
+        adam_step = damped and data.transform.step_form is StepForm.ADAM
+        proved = one_slow_clock and adam_step
+        # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
+        # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`
+        run_clock = (adam_step and not proved and not equal_betas and beta1 == beta2 == horizon
+                     and betas is not None and all(0.5 <= b < 1 for b in betas))
         if proved and not equal_betas:     # decided at this use, under its guard
             decided.append(clock_bound_record(betas, eps))
+        elif run_clock:
+            decided.append(horizon_bound_record(betas, eps))
+            assumptions.append(RUN_WITHIN_STEPS)
         elif not (equal_betas and damped):
             assumptions.append(MOVING_BETA_STEP_BOUND)
-        if proved or (equal_betas and damped):
+        if proved or run_clock or (equal_betas and damped):
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
@@ -973,7 +1007,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
-    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
+    uncorrected = data.uncorrected_damped_moment
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
