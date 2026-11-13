@@ -617,8 +617,8 @@ def _feature_statistics(op) -> None:
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "
-        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
-                                  "statistic")
+        raise FirstStepRefused(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
+                               "statistic")
 
 
 def _normalise(op, x, w, ctx, eps=None):

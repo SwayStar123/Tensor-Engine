@@ -17,7 +17,6 @@ import functools
 from typing import Callable
 
 from .assumptions import Choice, Stated
-from .errors import FirstStepRefused
 
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
 
@@ -38,7 +37,7 @@ def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int
     if not transposed:
         return numel(param.group_dims), numel(param.out_dims)
     if param.group_dims:
-        raise FirstStepRefused(f"{param.name}: orthogonal init of a stack of matrices stored transposed")
+        raise NotImplementedError(f"{param.name}: orthogonal init of a stack of matrices stored transposed")
     return 1, numel(param.in_dims)
 
 

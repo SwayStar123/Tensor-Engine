@@ -38,6 +38,7 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -761,7 +762,7 @@ def executed_k(op, ctx) -> int:
     """The executed number of selected members: the size of the op's ``top`` dim at the current shape."""
     top_dim = op.attrs.get("top_dim")
     if top_dim is None:
-        raise NotImplementedError(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
+        raise FirstStepRefused(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
     return ctx.size(top_dim)
 
 

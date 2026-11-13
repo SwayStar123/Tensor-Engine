@@ -5,6 +5,7 @@ import math
 
 from .. import provenance, rulelang
 from ..capture import shifted
+from ..errors import FirstStepRefused
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
@@ -282,7 +283,8 @@ def _constant(op, like=None, ctx=None, whole=False):
             shape[op.attrs["buffer_axis"]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
-    raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+    error = FirstStepRefused if like is None else NotImplementedError
+    raise error(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 
 def runtime_leaf(ctx):

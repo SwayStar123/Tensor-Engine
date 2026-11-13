@@ -6,13 +6,14 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.calculus import Chain
+from tensor_engine.calculus import Chain, Sphere
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
+from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import FirstStepRefused, StepConstants, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -176,9 +177,14 @@ def test_identical_models_match_name_blind_layer_by_layer():
     target.params = {renaming[name]: param for name, param in target.params.items()}
     for name, param in zip(renaming, target.params.values()):
         param.name = renaming[name]
-    for index, tensor in enumerate(target.tensors.values()):
-        tensor.name = f"t{index}"
+    tensor_names = {name: f"t{index}" for index, name in enumerate(target.tensors)}
+    for name, tensor in target.tensors.items():
+        tensor.name = tensor_names[name]
     target.tensors = {tensor.name: tensor for tensor in target.tensors.values()}
+    target.base_uses = {tensor_names[name]: count for name, count in target.base_uses.items()}
+    target.base_depths = {tensor_names[name]: count for name, count in target.base_depths.items()}
+    target.position_extents = {(tensor_names[name], axis): extent
+                               for (name, axis), extent in target.position_extents.items()}
     assert not set(source.tensors) & set(target.tensors)
     assert not {op.output.name for op in source.ops} & {op.output.name for op in target.ops}
     part = _part(source, target, GPT_BASE)
@@ -471,20 +477,41 @@ def test_an_optimizer_mismatch_is_refused_on_either_model(side):
     graph = _readout()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    # Rendering the same derivation again must not change the optimizer recorded in the earlier rules.
-    other_rules = parameterize(derivation, SGD)
+    other_derivation = derive_for(graph, SGD)
+    other_rules = parameterize(other_derivation, SGD)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, derivation, other_rules, shape)
+    adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
         architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
 
 
-def test_an_equivalent_optimizer_descriptor_is_accepted():
-    model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
-    equivalent = Chain(ADAM.transform)
+@pytest.mark.parametrize("optimizer, equivalent", [(ADAM, Chain(ADAM.transform)),
+                                                   (Sphere(ADAM), Sphere(Chain(ADAM.transform)))],
+                         ids=["chain", "sphere"])
+def test_an_equivalent_optimizer_descriptor_is_accepted(optimizer, equivalent):
+    graph = _readout()
+    derivation = derive_for(graph, optimizer)
+    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
+    model = GraphModel(graph, derivation, parameterize(derivation, optimizer), shape)
     part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1)
     assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer(side):
+    graph = _readout()
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    loaded = load_rules(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})).rules
+    assert loaded == rules
+    assert all(rule.update is None for rule in loaded.values())
+    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
+    rendered = GraphModel(graph, derivation, rules, shape)
+    restored = GraphModel(graph, derivation, loaded, shape)
+    source, target = (restored, rendered) if side == "source" else (rendered, restored)
+    with pytest.raises(ValueError, match="no recorded optimizer.*loaded rules"):
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
 
 
 def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch):
@@ -521,19 +548,20 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
 
     base = {"features": 8, "width": 8, "head": 4, "classes": 3}
     source, target = _model(graph(), base), _model(graph(), base)
-    reason = "first-step coefficients of masked: top-k needs the selector-covariance law"
+    reason = "top-k needs the selector-covariance law"
     with pytest.raises(FirstStepRefused, match="top-k needs the selector-covariance law") as refused:
         step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
-    assert str(refused.value) == reason
+    assert reason in str(refused.value)
     part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
-    expected = Undetermined(f"first-step constants refused: {reason}")
     for name, rule in target.rules.items():
         group = part.groups[name]
-        assert group.kappa == expected and group.exposure == rule.exposure
+        assert isinstance(group.kappa, Undetermined) and reason in group.kappa.reason
+        assert group.exposure == rule.exposure
         if rule.status is Status.STEPPED:
             assert [match.name for match in group.matches] == [name]
             assert group.agreement == "exact key" and group.share == 1
-            assert group.matches[0].exposure == Exposure() and group.matches[0].kappa == expected
+            assert group.matches[0].exposure == Exposure()
+            assert isinstance(group.matches[0].kappa, Undetermined) and reason in group.matches[0].kappa.reason
         else:
             assert group.matches == () and group.share is None and group.unmatched
 

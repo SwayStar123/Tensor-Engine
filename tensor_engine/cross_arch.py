@@ -115,7 +115,8 @@ class _Model:
         for name in self.stepped:
             param, role = graph.params[name], self.roles[name]
             if self.rules[name].update is None:
-                raise ValueError(f"{name}: rules have no recorded optimizer; render them with parameterize")
+                raise ValueError(f"{name}: rules have no recorded optimizer (including loaded rules); "
+                                 "render them with parameterize")
             update = update_descriptor(optimizer, param, geometry[name])
             if self.rules[name].update != update:
                 raise ValueError(f"{name}: optimizer does not match the one recorded by parameterize")
@@ -385,7 +386,9 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     graph with its rules at a shape: what the step constants run on) rendered for ``optimizer``. ``betas``, ``batch``,
     ``seq_len``, ``data``: the first step's (`step_constants.step_constants`). A model whose first-step constants refuse
     gets every kappa undetermined with the refusal; a function-space refusal affects only its group. Matching,
-    exposures and shares are reported regardless. An optimizer differing from the rules' recorded update is refused."""
+    exposures and shares are reported regardless. Loaded rules have no recorded optimizer and are refused, as is an
+    optimizer differing from the rules' recorded update. The optimizer must be the same object or have value-equal
+    resolved descriptors."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
     common = source_axes & target_axes
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)

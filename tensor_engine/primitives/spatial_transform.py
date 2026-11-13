@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -120,7 +121,7 @@ class SpatialTransform(Gather, Primitive):
         raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
+        raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]

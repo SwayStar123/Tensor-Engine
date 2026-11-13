@@ -2,6 +2,7 @@
 import math
 
 from .. import provenance, rulelang
+from ..errors import FirstStepRefused
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
@@ -171,7 +172,7 @@ class SpatialPool(Reshape):
         return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
+        raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]

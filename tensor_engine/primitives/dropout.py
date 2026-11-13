@@ -173,8 +173,8 @@ class Dropout(Primitive):
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
             if ctx.training:
-                raise NotImplementedError("prediction of dropout on attention probabilities: dropped softmax weights "
-                                          "are not supported by the attention moment rules")
+                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
+                                       "are not supported by the attention moment rules")
             ctx.notes[op.output] = ctx.notes[op.inputs[0]]
         x, rho = xs[0]
         if not ctx.training:
