@@ -95,6 +95,12 @@ ROW_BLOCK_SPECTRA = Stated(
     "others'.")
 
 
+GRADIENT_FREE_SLICE = Stated(
+    "gradient-free slice",
+    "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
+    "left out of the row-block comparison and stays at its init; the others' steps read their own slices.")
+
+
 @dataclass
 class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
@@ -122,6 +128,9 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
             "parameter's rule, which holds when their gradients have one scale.")
         _state(steps, statement, [s.param for s in unchecked])
+    if free := [name for name, grads in slice_gradients(d, slices=slices).items()
+                if name in steps_of and None in grads]:
+        _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
     if shared:
@@ -198,10 +207,10 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
 
 
-def _gradients_by_slice(d, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
-    """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where the split
-    graph does not train it. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
-    slices = slices_of(d.graph)
+def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
+    """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
+    identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
+    settle."""
     if slices.graph is None:
         return {}
     at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
@@ -209,33 +218,36 @@ def _gradients_by_slice(d, gradient_scale: GradientScale | None) -> dict[str, Mo
     return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
 
 
-def slice_gradients(d, gradient_scale: GradientScale | None = None) -> dict[str, list[Mono | None]]:
+def slice_gradients(d, gradient_scale: GradientScale | None = None,
+                    slices: Slices | None = None) -> dict[str, list[Mono | None]]:
     """Each sliced parameter's slices' gradients (`_gradients_by_slice`)."""
+    slices = slices or slices_of(d.graph)
     found: dict[str, list[Mono | None]] = {}
-    for name, grad in _gradients_by_slice(d, gradient_scale).items():
-        if (param := slices_of(d.graph).parts[name].param) in d.params:
+    for name, grad in _gradients_by_slice(d, slices, gradient_scale).items():
+        if (param := slices.parts[name].param) in d.params:
             found.setdefault(param, []).append(grad)
     return found
 
 
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
-    split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
+    split graph, a slice without a gradient left out; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
     init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
     if not coupled:
         return []
-    at = _gradients_by_slice(d, None)
+    at = _gradients_by_slice(d, slices, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = (_gradients_by_slice(d, GradientScale.INIT)
+    at_init = (_gradients_by_slice(d, slices, GradientScale.INIT)
                if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():
         if part.param not in roots:         # not coupled, or a use split with its root's (a bias)
             continue
-        grad = at[name]
+        if (grad := at[name]) is None:      # no gradient: no step (`GRADIENT_FREE_SLICE`)
+            continue
         if at_init is not None and part.param in peaked:
-            grad = grad.max(at_init[name])
+            grad = grad if at_init[name] is None else grad.max(at_init[name])
         rows = d.params[part.param].param.fan_out + d.graph.tensors[part.reader].size - roots[part.param].size
         blocks.setdefault(part.param, {})[part.reader] = grad, rows
     return list(blocks.items())

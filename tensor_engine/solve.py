@@ -2891,6 +2891,11 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
+# row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
+# undeclared (None) step is read per slice
+WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
+
+
 def damped_params(d: Derivation, optimizer) -> list[str]:
     """The trained parameters whose step has an eps."""
     return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
@@ -2902,7 +2907,7 @@ def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | 
     """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
     ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
     them where that reading is refused or does not settle. A fused parameter's every row slice is read
-    (`parts.slice_gradients`) where its eps is per row block (`RowBlocks.OWN`), else its whole gradient."""
+    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
@@ -2912,7 +2917,7 @@ def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | 
     found = []
     for name in damped:
         r = d.params[name]
-        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks is RowBlocks.OWN
+        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
         at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)

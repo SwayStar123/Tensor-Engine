@@ -26,7 +26,7 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parts import below_maximum, sliced, split
-from tensor_engine.update_norms import SignOrthogonal
+from tensor_engine.update_norms import Clipped, SignOrthogonal
 from tensor_engine.validate import BASE_EPS
 
 T, V, HEADS = 4, 32, 2
@@ -712,7 +712,9 @@ def bottlenecked_halves():
     return g
 
 
-@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (MUON, False)], ids=["adam", "muon"])
+# Clipped declares no row-block share (None): its per-entry eps is read per slice
+@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (Chain(Clipped(ADAM.transform)), True), (MUON, False)],
+                         ids=["adam", "clipped-adam", "muon"])
 def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, stated):
     """A slice's init-scale gradient below the matrix's is no onset where eps reads the whole matrix (Muon's Frobenius
     damping: sized at the whole gradient, which does not fall); where it is per row block (Adam's) the slice is below
@@ -722,3 +724,26 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, s
     low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)["W_ab"], key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is stated
+
+
+class DetachedValue(Attention):
+    """`Attention` whose value slice of the fused projection is detached: its gradient is identically zero."""
+
+    def forward(self, tokens):
+        b = tokens.shape[0]
+        q, k, v = self.qkv(self.norm1(self.emb(tokens))).chunk(3, -1)
+        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in (q, k, v))
+        a = F.scaled_dot_product_attention(q, k, v.detach()).transpose(1, 2).reshape(b, T, -1)
+        return self.head(self.norm2(self.emb(tokens) + self.o(a)))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
+    """A slice no gradient reaches takes no step: it is left out of the row-block comparison (`GRADIENT_FREE_SLICE`)
+    rather than read as a gradient (it crashed `row_block_steps`); Adam's eps per row block states its exactly zero
+    gradient as an onset (`EPS_DAMPED_ONSET`)."""
+    d = derived(lambda w: DetachedValue(w, "chunk"), optimizer)[1]
+    assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
+    assert None in parts.slice_gradients(d)["qkv.weight"]
+    if optimizer is ADAM:
+        assert EPS_DAMPED_ONSET in d.param_stated["qkv.weight"]

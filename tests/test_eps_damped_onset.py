@@ -15,6 +15,8 @@ def stated(d) -> set[str]:
 
 
 def damped(d) -> set[str]:
+    """The damped parameters, as `solve` filters them (not an independent oracle: the other tests compare the stated
+    set with derived gradients)."""
     return set(solve.damped_params(d, ADAM))
 
 
