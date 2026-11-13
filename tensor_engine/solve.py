@@ -3021,9 +3021,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    if damped and not isinstance(other, DerivationError):      # their reading of the other scale's gradients
-        for name, stated in backward_regimes_at(graph, d.assumptions, d.scales, other_scale, damped).items():
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
     for name in eps_damped(d, damped, other, other_scale):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
