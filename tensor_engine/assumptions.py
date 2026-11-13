@@ -1015,7 +1015,7 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for pairs (x_j, G_j) independent across j with E x_j^2 = 1, "
     "a common mu and G_j != 0 almost surely, `sign_response_sum`; ties, zero-gradient atoms with sign(0) = 0, lower "
     "the n term). The "
-    "covariance-based P_eff gives mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated "
+    "covariance-based P_eff satisfies P_sign = (pi/2) P_eff for conditionally Gaussian coordinates; for activated "
     "coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance "
     "included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong "
     "sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, "
@@ -1044,23 +1044,24 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
+    "Assume a common mean mu = E Z_j across the n terms Z_j = x_j sign G_j. "
     "A sign-like matrix update U acting on a tested input x (fan-in n, coordinates normalised to E x_j^2 = 1, "
-    "mu = E[x_j sign G_j] common to the coordinates, P_eff = mu^-2, infinite at mu = 0) has an action whose root second "
+    "P_sign = mu^-2, infinite at mu = 0) has an action whose root second "
     "moment over the joint law is at least a fixed "
-    "fraction of the rule's diluted prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and "
+    "fraction of the response prediction rms(U) rms(x) sqrt(n + n^2/P_sign), fluctuation term included, and "
     "exceeds a fixed fraction of it with fixed probability (kappa, tau uniform in width). Not on every "
     "draw: independent Rademacher inputs at "
-    "P_eff = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
+    "P_sign = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
     "`sign_sum_small_ball`, `sign_sum_coherent`) for independent Z_j = x_j sign G_j with tau <= E Z_j^2 <= 1, "
     "E Z_j^4 <= kappa, E Z_j E Z_j^3 >= 0 and tau > 0: take s in {-1, 1} with s mu = |mu|, rho := s mu = |mu| "
     "and a = b = 1. Then E y^2 >= tau n + n (n - 1) mu^2 and Pr(y^2 >= lambda A_* D) >= "
     "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 mu^2, A_* = min(tau/2, 1), K_0 = (kappa + 3)/tau^2 and "
     "K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). For 0 < delta <= 1, "
     "Pr(y^2 >= D/8) >= 1 - delta holds in the "
-    "coherent regime n/P_eff >= 4/delta. For G = c x + R, the prose steps from conditional symmetry to "
+    "coherent regime n/P_sign >= 4/delta. For G = c x + R, the prose steps from conditional symmetry to "
     "E Z E Z^3 >= 0, and from atomless conditional laws to tau = 1 (or small-ball bounds to tau = 1/2), are "
     "not formalised. Under dependence the bound holds in a conditional-independence setting or with an aggregate "
-    "covariance / fourth-moment certificate: scalar marginals, P_eff and a nonzero aggregate gradient do not imply "
+    "covariance / fourth-moment certificate: scalar marginals, P_sign and a nonzero aggregate gradient do not imply "
     "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
@@ -1371,8 +1372,9 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
     "that average is open. Risks: over the whole sphere, or trained, the bound can fail polynomially in width for "
-    "activations whose derivative grows polynomially (p32 Thm 4.1, Thm 5.1: auxiliary loss, one Adam step, fixed "
-    "large L). P32 section 9's plausibility discussion covers only a depth-first limit with bounded phi' and phi'' "
+    "activations whose derivative grows polynomially (p32, unverified gpt-pro answer, Thm 4.1, Thm 5.1: auxiliary "
+    "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
+    "limit with bounded phi' and phi'' "
     "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
     "joint width-depth limits. The engine enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))

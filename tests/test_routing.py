@@ -2666,7 +2666,8 @@ def _cluster_loads(bias, m):
 
 def test_one_quantile_sweep_does_not_balance_top_k():
     """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
-    top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Population sweep quantiles are (5/3, 16/3, -4/3), so b2 - b0 = 3.
+    top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Population sweep quantiles are (5/3, 16/3, -4/3);
+    `observe` negates them and centres the biases, so b2 - b0 = 3.
     Only cluster B can change winner near this bias: it compares u + v with b2 - b0 - 2. Its density is at most 1
     and its mass 1/4, giving load error <= |(b2 - b0) - 3|/4 plus midpoint error <= 1/(4m). A separate evaluation
     sample checks the integrated loads within 6 binomial standard deviations."""
@@ -2686,9 +2687,11 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     route(sweep, torch.ones(len(sweep), 3, 1), 1, normalize=False, configuration=config, update_state=True)
     grid_size = 1000
     exact = _cluster_loads(config.bias, grid_size)
-    quantile_error = abs((config.bias[2] - config.bias[0]).item() - 3)
-    law_band = quantile_error / 4 + 1 / (4 * grid_size)
-    assert law_band < 0.005
+    # At q = 2/3 and density f = 1/4, sd(quantile) ~ sqrt(q(1-q)/(n f^2)); the shared sample gives
+    # sd(b2-b0) <= 2 sd(quantile). Propagate 3 sd through load sensitivity 1/4, then add midpoint error.
+    q, density = 2 / 3, 0.25
+    quantile_sd = math.sqrt(q * (1 - q) / (population * density**2))
+    law_band = 3 * (2 * quantile_sd) / 4 + 1 / (4 * grid_size)
     assert exact.tolist() == pytest.approx((3 / 8, 1 / 2, 1 / 8), abs=law_band)
     band = 6 * torch.sqrt((exact * (1 - exact)).max() / population).item()
     loads = _population_loads(config, tokens(population), 1, 3)

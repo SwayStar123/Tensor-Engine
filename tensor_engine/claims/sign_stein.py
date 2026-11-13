@@ -21,8 +21,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _TERMS = ("Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update "
           "on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. "
-          "For `assumptions.TESTED_USE_NONCANCELLATION`, take common mu = E Z_j, s mu = |mu|, rho = |mu| and "
-          "a = b = 1: D = n + n^2/P_eff with the rule's response count P_eff = mu^-2 (infinite at mu = 0). ")
+          "For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, "
+          "take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 "
+          "(infinite at mu = 0). ")
 
 SIGN_RESPONSE_SUM = Claim(
     name="sign_response_sum",
@@ -31,8 +32,7 @@ SIGN_RESPONSE_SUM = Claim(
     statement=("For pairs (x_j, G_j) independent across j (any law within a pair), E x_j^2 = 1, G_j != 0 almost "
                "surely and the common actual response mu = E[x_j sign G_j]: E (sum_j x_j sign G_j)^2 = n + n (n - 1) "
                "mu^2 exactly. So the coherent term is governed by mu (P_sign = mu^-2, infinite at mu = 0); the "
-               "Gaussian model's mu = sqrt(2/pi) rho (`sign_update_coherence`) is the case where it is the covariance "
-               "count's."),
+               "Gaussian model's mu = sqrt(2/pi) rho gives P_sign = (pi/2) P_eff (`sign_update_coherence`)."),
     terms=(),
     lean_identity=PROBABILITY + """
   {n : ℕ} (X G : Fin n → Ω → ℝ) (μ : ℝ),
@@ -104,9 +104,9 @@ SIGN_SUM_SMALL_BALL = Claim(
 SIGN_SUM_COHERENT = Claim(
     name="sign_sum_coherent",
     used_by=("assumptions.TESTED_USE_NONCANCELLATION (the coherent-regime high-confidence bound: "
-             "n / P_eff >= 4 / delta, instantiated at a = 1 and rho = |mu|)"),
+             "n / P_sign >= 4 / delta, instantiated at a = 1 and rho = |mu|)"),
     statement=(_TERMS + "Z_j pairwise independent in L^2 with E Z_j^2 <= 1 and a rho <= s E Z_j (s^2 = 1, 0 < a <= 1), "
-               "0 < delta <= 1: if n / P_eff = n rho^2 >= 4 / (a^2 delta) then Pr(y^2 >= a^2 D / 8) >= 1 - delta "
+               "0 < delta <= 1: if n rho^2 >= 4 / (a^2 delta) then Pr(y^2 >= a^2 D / 8) >= 1 - delta "
                "(Chebyshev about E y, whose size is at least a n rho, against Var y <= n)."),
     terms=(),
     lean_identity=PROBABILITY + """
