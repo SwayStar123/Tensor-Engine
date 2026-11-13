@@ -391,6 +391,19 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
+def sparse_batch_law(name: str, geometry) -> Undetermined | None:
+    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
+    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
+    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
+    if geometry.gradient_support == "full":
+        return None
+    if not geometry.lookup_only:
+        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
+                            "is not derived")
+    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
+                        "the gradient on a read column scale with the batch is not derived")
+
+
 @dataclass(frozen=True)
 class ScheduleExponents:
     steps: Mono
@@ -932,8 +945,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
+        raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
@@ -964,7 +977,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # eps > 0 excludes executed 0/0; representability at rendered coefficients remains a numerical premise.
     damped = eps is not None and eps > 0
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
-    if data.second_moment_normalised and second_moves:
+    if data.second_moment_sized and second_moves:
         # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
@@ -994,7 +1007,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
-    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
+    uncorrected = data.uncorrected_damped_moment
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")

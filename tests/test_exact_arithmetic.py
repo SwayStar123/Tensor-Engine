@@ -27,7 +27,7 @@ from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.torch_precond import KINDS
+from tensor_engine.calculus import executed_transforms
 from tensor_engine.working_precision import working_dtype
 from tensor_engine.dual import Dual
 from tensor_engine.grades import Formed
@@ -35,6 +35,7 @@ from tensor_engine.unit_ball import UnitBall
 from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
+KINDS = tuple(t.name for t in executed_transforms())
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)

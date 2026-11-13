@@ -20,9 +20,9 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
-                   identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
+                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -300,6 +300,10 @@ class Residual(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
+
+    def gradient_support(self, op):
+        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
+        return per_entry_support(op, declared)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned

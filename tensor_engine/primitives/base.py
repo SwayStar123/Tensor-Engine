@@ -18,6 +18,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
+  gradient-support eligibility for range and batch laws (`gradient_support`, refused unless declared);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
   its operands (`rescaling`; `rescaling.gauges`);
@@ -374,6 +375,15 @@ class _DepthReading:
         self.required.append(expr)
 
 
+def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
+    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
+    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
+    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
+    member's, a silent op's, an attribute not yet read)."""
+    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -641,6 +651,15 @@ class Primitive:
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
+        return False
+
+    def gradient_support(self, op: Op) -> str | None:
+        """Structural support of this parameter-gradient application: full, columns, or undeclared.
+        Full permits the stated dense entry law; it does not prove that probability law."""
+        return None
+
+    def gradient_outer_product(self, op: Op) -> bool:
+        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
         return False
 
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
