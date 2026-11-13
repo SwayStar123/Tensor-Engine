@@ -100,3 +100,15 @@ def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does():
         proxy = sorted(lr for k, lr, seed in asked if (k, seed) == (0, 1))
         grid = sweep.half_grid(power.centre(arm), plan.POINTS["proxy"])
         assert len(proxy) == len(grid) + 2 * plan.EXTENSION_ROUNDS and set(grid) < set(proxy)
+
+
+def test_calibration_laws_diverge_from_the_designs_top_grid_point():
+    """The divergent laws diverge from the registered grid's top point on: the proxy grid's (2 octaves) under the
+    demos' designs, W's (1.5) under the release's."""
+    for found, top_point in ((power.DESIGNS["width"], 2.0), (power.DESIGNS["pair"], 2.0), (coupled_optimum.RELEASE, 1.5)):
+        assert found.grid[-1] == top_point
+        top = found.offsets >= top_point
+        diverge = coupled_optimum.calibration_law("diverge", 0.0, design=found)
+        assert (diverge.diverge[:, top] == 0.15).all() and (diverge.diverge[:, ~top] == 0).all()
+        mnar = coupled_optimum.calibration_law("mnar", 0.0, design=found)
+        assert np.isfinite(mnar.ceiling[:, top]).all() and np.isinf(mnar.ceiling[:, ~top]).all()

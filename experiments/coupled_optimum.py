@@ -354,8 +354,8 @@ def _double_well(k, x):
 
 
 # PROTOCOL "Gate 2.1, size and power"'s synthetic laws at W's widths: `curve_law` shape, noise sd per run, per-seed tilt sd
-# per octave of offset common to all widths, centre; from the top grid point on (`law_offsets` >= 1.5) a run diverges
-# with probability ``diverge`` (at random) or where its loss exceeds its mean by ``excess`` of its sd (on its loss: MNAR)
+# per octave of offset common to all widths, centre; from the design's top grid point on (the release's 1.5) a run
+# diverges with probability ``diverge`` (at random) or where its loss exceeds its mean by ``excess`` of its sd (MNAR)
 CALIBRATION_LAWS = {
     "cubic": dict(shape=_cubic(1), sd=0.3, tilt=0.1),
     "quartic": dict(shape=_double_well, sd=0.01, tilt=0.005),
@@ -375,7 +375,7 @@ def calibration_law(name, slope, record=None, design=RELEASE):
     spec = dict(CALIBRATION_LAWS[name])
     offsets = np.tile(design.offsets, len(design.widths))
     sigma = spec.pop("sd")**2 * np.eye(len(offsets)) + spec.pop("tilt")**2 * np.outer(offsets, offsets)
-    top = design.offsets >= 1.5
+    top = design.offsets >= design.grid[-1]
     excess = spec.pop("excess", np.inf)
     law = curve_law(design.widths, slope=slope, sigma=sigma, diverge=np.where(top, spec.pop("diverge", 0.0), 0.0),
                     design=design, **spec)

@@ -1,6 +1,8 @@
 """Gate 2.1's size and power at the demos' designs (PROTOCOL.md, "Statistics"): the release's calibration laws through
 `plan`'s runs and `analyze.drift_test`, for the width drift (`plan.WIDTHS`, `plan.TAU`) and the granularity pair's
-cross-variant optimum (A's and B's proxy curves on log₂ granularity, `verdicts.drift_tolerance` of its octaves).
+cross-variant optimum (A's and B's proxy curves on log₂ granularity, `verdicts.drift_tolerance` of its octaves). The
+engine refuses the granularity pair's variants at DEPTH 4 today (`plan.refused`), so the pair's table holds only if they
+come to derive.
 
     python -m experiments.demos.power [--designs width pair] [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
 """
@@ -10,8 +12,6 @@ import argparse
 import math
 from pathlib import Path
 import sys
-from unittest import mock
-
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
@@ -29,8 +29,8 @@ def decider(cells, tau, beyond_decides):
     """``decide`` of a `coupled_optimum.GateDesign` whose curve k is ``cells[k]`` = (variant, width), read along the
     law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts` / `pair_verdicts`) on `plan`'s
     runs, seed 1 on each cell's registered grid (in order: the wider grids centre on the proxy optimum) plus
-    `plan.extension` until it adds none, compared seeds 2..n + 1 (standing in for `plan.COMPARED`) on `plan.block`,
-    read by `analyze.curve`. A `plan.BeyondGrid` passes where ``beyond_decides`` and its side is the expected drift's
+    `plan.extension` until it adds none, compared seeds 2..n + 1 (for `plan.compared`) on `plan.block`, read by
+    `analyze.curve`. A `plan.BeyondGrid` passes where ``beyond_decides`` and its side is the expected drift's
     (`analyze.CONSISTENT`, as `width_verdicts`), else fails (`pair_verdicts`: undetermined); its blocks are then the
     law's whole offsets, so the truth is the law's own argmin."""
     def decide(law, n, arm, loss):
@@ -61,8 +61,7 @@ def decider(cells, tau, beyond_decides):
         blocks = [plan.block(rows, variant, arm, width) for variant, width in cells]
         for k, block in enumerate(blocks):
             run(k, block, compared)
-        with mock.patch.object(plan, "COMPARED", compared):
-            curves = [analyze.curve(rows, variant, arm, width) for variant, width in cells]
+        curves = [analyze.curve(rows, variant, arm, width, compared) for variant, width in cells]
         passed = analyze.drift_test(curves, np.log2(law.widths), tau, EXPECTED[arm])[0] == "PASS"
         return passed, blocks, curves if passed else None
     return decide

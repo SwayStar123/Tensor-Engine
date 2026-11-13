@@ -16,13 +16,13 @@ from experiments import verdicts
 from experiments.demos import plan, predictions
 
 
-def curve(rows, variant, arm, width):
+def curve(rows, variant, arm, width, seeds=None):
     """Gate 2.1's input at one width (as `collect._seed_curves`): seed 1's finite block and the compared seeds' losses
-    there, a diverged run's inf a missing value; `verdicts.Pending` while a run is absent, `plan.Diverged` where every
-    seed-1 run diverged."""
+    there (``seeds``, default `plan.compared`), a diverged run's inf a missing value; `verdicts.Pending` while a run is
+    absent, `plan.Diverged` where every seed-1 run diverged."""
     lrs = plan.block(rows, variant, arm, width)
     found = plan.losses(rows, variant, arm, width)
-    seeds = plan.compared(arm)
+    seeds = plan.compared(arm) if seeds is None else seeds
     if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
         raise verdicts.Pending(f"{variant} {arm} d{width} lacks runs (lr, seed) {missing}", missing)
     return lrs, [[found[lr, seed] for lr in lrs] for seed in seeds]
