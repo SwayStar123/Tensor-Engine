@@ -255,8 +255,18 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
         g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
         return g
 
+    def routed_linear():                            # zero-init members as one linear map onto (experts, hidden): its
+        g = Graph(positions=Mono.of(positions=1))   # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+        members = g.linear(h, (group, n), "W_m", zero_init=True)
+        g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
+        return g
+
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
-            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
+            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM), (routed_linear(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
             (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
