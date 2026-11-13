@@ -79,6 +79,7 @@ a phase's runs from the finished ones. Compared seeds (`plan.compared`): 2–41 
 | Wx | as Px at d512–d2048 |
 | W2 | every width whose optimum is bracketed: the arm's compared seeds on seed 1's finite block (`sweep.finite_block`) |
 | X | cross-variant: B at A's proxy optimum and at its own, every width, the arm's compared seeds (mostly already on B's grid) |
+| D | arm (d) ("Arm (d)"), only for pairs its frozen export lets fire; relisted round by round within a launch (the sequential coordinate pass) |
 
 ## Statistics
 
@@ -426,3 +427,6 @@ tiles, so its MFU may fall well below the assumed one. Running it: `vast/README.
   TOKENS 2²⁸ → 2²⁷; compared seeds 16 → 40 (Engine, SP), μP 3 and descriptive (the owner's budget); edge optima
   extended up to 3 times, then "beyond grid"; μP's proxy runs are SP's; X drops seed 1; the headline comparison
   added; refused variants have no runs; the predictions generated and frozen.
+- 2026-11-13, before any run: arm (d)'s inputs frozen (`arm_d_inputs.json`, generated block), its conversion and
+  verdict committed (`arm_d.py`), a per-group lr in the runner (`RunConfig.group_lr`) and phase D; no registered pair can
+  fire (qk_norm vacuous, decay unconverted, granularity pending task 132's depth-4 derivation and #235's route step).
