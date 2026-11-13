@@ -198,17 +198,23 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
 
 
-def slice_gradients(d, gradient_scale: GradientScale) -> dict[str, list[Mono | None]]:
-    """Each sliced parameter's slices' gradients at ``d``'s point on the split graph, at ``gradient_scale``."""
+def _gradients_by_slice(d, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
+    """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where the split
+    graph does not train it. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
     slices = slices_of(d.graph)
     if slices.graph is None:
         return {}
     at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
                               gradient_scale)
+    return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
+
+
+def slice_gradients(d, gradient_scale: GradientScale | None = None) -> dict[str, list[Mono | None]]:
+    """Each sliced parameter's slices' gradients (`_gradients_by_slice`)."""
     found: dict[str, list[Mono | None]] = {}
-    for name, part in slices.parts.items():
-        if part.param in d.params:
-            found.setdefault(part.param, []).append(at.params[name].grad if name in at.params else None)
+    for name, grad in _gradients_by_slice(d, gradient_scale).items():
+        if (param := slices_of(d.graph).parts[name].param) in d.params:
+            found.setdefault(param, []).append(grad)
     return found
 
 
@@ -218,19 +224,18 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
     init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
     if not coupled:
         return []
-    assumptions = _aliased(d.assumptions, slices.copies, originals=False)
-    at = solve.evaluated_copy(d, slices.graph, assumptions, slices.copies)
+    at = _gradients_by_slice(d, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = (solve.evaluated_copy(d, slices.graph, assumptions, slices.copies, GradientScale.INIT)
+    at_init = (_gradients_by_slice(d, GradientScale.INIT)
                if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():
         if part.param not in roots:         # not coupled, or a use split with its root's (a bias)
             continue
-        grad = at.params[name].grad
+        grad = at[name]
         if at_init is not None and part.param in peaked:
-            grad = grad.max(at_init.params[name].grad)
+            grad = grad.max(at_init[name])
         rows = d.params[part.param].param.fan_out + d.graph.tensors[part.reader].size - roots[part.param].size
         blocks.setdefault(part.param, {})[part.reader] = grad, rows
     return list(blocks.items())

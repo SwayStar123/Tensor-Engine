@@ -2756,6 +2756,8 @@ class Grafted(Transform):
         return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
 
     def below_damping_degree(self):
+        if self.eps(Mono.of(gradient=1), ONE, ONE) is None:
+            return None         # neither part is damped
         probe = Mono.of(gradient=1)
         return (self.norm.entry(probe, ONE, ONE) + self.direction.entry(probe, ONE, ONE)).get("gradient")
 
@@ -3143,6 +3145,7 @@ class Manifold(Constraint):
         return self.step != "raw" or inner
 
     def below_damping_degree(self, inner: int | None) -> int | None:
+        # a normalized step has gradient degree 0: eps cannot shrink its size, only its direction (todo P0.10)
         return inner if self.step == "raw" else None
 
     def output(self, inner):

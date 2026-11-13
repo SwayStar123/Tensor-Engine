@@ -15,6 +15,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP
     limit (`test_delta_mixers_gate.py`); stated per parameter (`eps-damped onset`), not fixed. Fix ε sizing at its
     root (ε at the smaller of the init-time and trained gradient orders): its own task.
+  - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
+    in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
   - `DeltaRule.predict` reads one E[α²] over channels: a per-channel decay with unequal laws (KDA) is stated, not
     computed (P54: no rank law).
   - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)

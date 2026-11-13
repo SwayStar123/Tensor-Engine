@@ -20,6 +20,7 @@ from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
@@ -660,12 +661,35 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     assert mean.rejects(other, at=expected), (mean, other)
 
 
+def stated_sets(d) -> dict[str, bool]:
+    """Whether each parameter states `EPS_DAMPED_ONSET`; the separate q / k / v projections read as the fused one."""
+    fused = {f"{p}.weight": "qkv.weight" for p in "qkv"}
+    found: dict[str, bool] = {}
+    for name in d.params:
+        key = fused.get(name, name)
+        found[key] = found.get(key, False) or EPS_DAMPED_ONSET in d.param_stated.get(name, ())
+    return found
+
+
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
 def test_a_fused_projection_states_its_eps_damped_onset_as_its_slices_do(slicing):
     """Adam's eps is per entry: a fused q / k / v step is eps-damped at onset where any slice's init-scale gradient is
-    below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not."""
+    below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not: the whole
+    stated sets agree (the fused projection standing for the three), embedding, head and norms included."""
     separate = derived(lambda w: Attention(w, "separate"))[1]
     fused = derived(lambda w: Attention(w, slicing))[1]
-    assert {name for name, items in separate.param_stated.items() if EPS_DAMPED_ONSET in items} == {"q.weight",
-                                                                                                   "k.weight"}
-    assert EPS_DAMPED_ONSET in fused.param_stated["qkv.weight"]
+    assert {n for n, on in stated_sets(separate).items() if on} == {"qkv.weight"}
+    assert {n for n, on in stated_sets(fused).items() if on} == {n for n, on in stated_sets(separate).items() if on}
+
+
+def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeypatch):
+    """Negative control: with the slices' gradients never read, every damped fused step is stated, so the stated sets
+    no longer agree: the test above does read them."""
+    separate = derived(lambda w: Attention(w, "separate"))[1]
+
+    def refused(d, gradient_scale=None):
+        raise DerivationError("planted refusal")
+
+    monkeypatch.setattr(parts, "slice_gradients", refused)
+    fused = derived(lambda w: Attention(w, "chunk"))[1]
+    assert {n for n, on in stated_sets(fused).items() if on} != {n for n, on in stated_sets(separate).items() if on}
