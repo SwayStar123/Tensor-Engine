@@ -15,8 +15,9 @@ def stated(d) -> set[str]:
 
 
 def damped(d) -> set[str]:
-    return {name for name, r in d.params.items() if r.mu is not None and r.grad is not None
-            and ADAM.below_damping_degree(r.param, r.geometry) is not None}
+    """The damped parameters, as `solve` filters them (not an independent oracle: the other tests compare the stated
+    set with derived gradients)."""
+    return set(solve.damped_params(d, ADAM))
 
 
 def test_an_init_sized_eps_above_the_trained_gradient_is_stated():
@@ -24,10 +25,12 @@ def test_an_init_sized_eps_above_the_trained_gradient_is_stated():
     init than in training, so every trained step is eps-damped. Sized at the training gradient nothing is: the init
     one is the larger."""
     init = derive_for(normalised_projection(), ADAM, Assumptions(gradient_scale="init"))
-    assert stated(init) == {"embed", "ln", "W_r"}
-    assert all(r.grad.le(init.params[n].grad) for n, r in derive_for(normalised_projection(), ADAM).params.items()
-               if n in stated(init))
-    assert stated(derive_for(normalised_projection(), ADAM)) == set()
+    trained = derive_for(normalised_projection(), ADAM)
+    # stated where the init gradient (its eps's size) is above the trained one on some ray
+    assert stated(init) == {n for n in damped(init) if not init.params[n].grad.le(trained.params[n].grad)} != set()
+    assert all(trained.params[n].grad.le(init.params[n].grad) and trained.params[n].grad != init.params[n].grad
+               for n in stated(init))
+    assert stated(trained) == set()
 
 
 @pytest.mark.parametrize("failure", ["refused", "unsettled"])
@@ -50,7 +53,7 @@ def test_an_unread_other_scale_states_every_damped_step(monkeypatch, failure):
 
 
 def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):
-    def refused(d, gradient_scale):
+    def refused(*args, **kwargs):
         raise DerivationError("planted refusal")
 
     monkeypatch.setattr(parts, "slice_gradients", refused)

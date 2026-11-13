@@ -104,7 +104,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          broadcast_parameter_means, coherent_averages, copy_common, correlated_operands,
                          damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
@@ -2891,11 +2891,23 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
-def eps_damped(d: Derivation, damped: list[str], other: Derivation | DerivationError | None,
+# row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
+# undeclared (None) step is read per slice
+WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
+
+
+def damped_params(d: Derivation, optimizer) -> list[str]:
+    """The trained parameters whose step has an eps."""
+    return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
+            and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+
+
+def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
                scale: GradientScale) -> list[str]:
     """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
-    ``scale``; a fused parameter's every row slice, `parts.slice_gradients`) is below the gradient their eps is sized at
-    on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of them where that reading is refused or does not settle."""
+    ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
+    them where that reading is refused or does not settle. A fused parameter's every row slice is read
+    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
@@ -2905,7 +2917,8 @@ def eps_damped(d: Derivation, damped: list[str], other: Derivation | DerivationE
     found = []
     for name in damped:
         r = d.params[name]
-        at = sliced.get(name) or [other.params[name].grad if name in other.params else None]
+        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
+        at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)
     return found
@@ -2945,8 +2958,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     other_scale = GradientScale.INIT if training else GradientScale.TRAINING
     grows = steps_grow_with_gradient(graph, optimizer, geometry)
-    damped = [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
-              and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+    damped = damped_params(d, optimizer)
     other = None
     if grows or damped:
         try:
@@ -3015,7 +3027,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    for name in eps_damped(d, damped, other, other_scale):
+    for name in eps_damped(d, optimizer, damped, other, other_scale):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
