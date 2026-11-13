@@ -33,9 +33,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Copy-axis under-states (soundness).** A sum over an axis its terms copy is read CLT where it is coherent:
-  `contract` over copies, an rms norm over a fixed head of copies, a random bias broadcast along a prefix axis (strict
-  xfails: `tests/test_lineage.py::test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size`).
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
     2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
@@ -188,9 +185,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
-- **Copy-axis coherence, over-stated (findings 2026-11-12 'One weight along a prefix axis is a copy...').** A
-  partly correlated prefix axis, expand as a spread piece, copy times centred factor, cancelling means. A sum over a
-  copy axis and an own axis needs a mixed (coherent x CLT) verdict.
+- **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
+  means that cancel (`zero_mean`'s parity heuristic). A sum over a copy axis and a CLT axis together (C√B; a
+  feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
+  coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
+  - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
+    source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
+    read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
+    Cov(y_c, y_c') = Var b): it needs that convention replaced first.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is

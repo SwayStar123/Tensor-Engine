@@ -172,14 +172,21 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law. Both
+        # operands correlated along a growing contracted dim (copies of one entry, shared means): coherent along it
+        # (read coherent over all of ``over``, an upper bound where another dim of it is a CLT sum)
         apart = provenance.apart(a, b, xs[1], sweep.out)
         pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
-        coherent = not provenance.odd_product(pa, pb)
+        along = [d.name for d in op.attrs["over"] if provenance.grows((d,))
+                 and all(provenance.correlated_along(t, t.dims.index(d), sweep.out) for t in (a, b))]
+        even = not provenance.odd_product(pa, pb)
+        coherent = even or bool(along)
         if a is b:
             reason = "an operand with itself"
-        elif coherent:
+        elif even:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
+        elif along:
+            reason = f"both operands correlate along {', '.join(along)}"
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))

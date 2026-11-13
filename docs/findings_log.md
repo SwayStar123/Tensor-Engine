@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-13 — Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies
+
+Each read a sum over an axis its terms copy as CLT (executed through the shipped ops, c growing; derived now = executed):
+- a random bias broadcast along a prefix axis (+½ vs +1.01): `Bias.lineage` gives it the copy axis (`source(along)`);
+- an rms norm over a fixed head of copies (+½ vs +1.0): `lineage.normed`'s "read only through a norm" and a norm's
+  "scaled" shared one marker, so the norm hid the repetition; they are now "normed" and "scaled";
+- a `contract` over an axis both operands copy along (0 vs +0.47): it is coherent where both operands
+  `correlated_along` a growing contracted dim; over a copy dim and a CLT dim together (C√B) it reads coherent over
+  both, an upper bound.
+`expand` now hands its pieces on with copy axes and repeats (`lineage.copied`, `Piece.repeats`) instead of spreading
+them: expand copies along h1 no longer make W a copy along h2, and GQA's repeated k needs no statement once the norm
+stops hiding the spread. Derivation golden unchanged.
+
 ## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
 
 y[h,m] = Σ_i W[m,i] x[h,i] with one W along h: Cov(y[h1,m], y[h2,m]) = σ² E⟨x_h1, x_h2⟩, so a sum over h is coherent
@@ -15,7 +28,8 @@ Break-it, executed, still open (`tests/test_lineage.py` holds the fixed cases):
 - over-stated by the branch (master right): a prefix axis only part of which correlates (the copy axis is decided for
   the whole axis); expand copies along h1 making W a copy along h2 (expand is a spread piece); a copy times an
   independent centred factor; relu means that cancel exactly (`zero_mean`'s parity heuristic);
-- a sum over a copy axis and W's own axis together is C√B: the binary verdict reads +2 (master +1, truth 1.5).
+- a sum over a copy axis and W's own axis together is C√B (truth 1.5): master under-stated it (+1); the branch
+  over-states it (+2), the binary verdict's upper bound.
 
 ## 2026-11-12 — KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)
 

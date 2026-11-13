@@ -1417,6 +1417,8 @@ def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
                     g.dims["vocab"], "split_head"))
     read = provenance.init_provenance(g).lineage["split"]
     assert [lineage.repeated_along(read, axis, None) for axis in range(3)] == [["W"], [], []]
+    (verdict,) = [c for c in provenance.init_coherence(g) if c.op == "split_sum"]
+    assert not verdict.coherent
 
 
 def _contracted_copies(g, x, c):
@@ -1442,12 +1444,7 @@ def _broadcast_bias(g, x, c):
 
 
 @pytest.mark.parametrize("build", [
-    pytest.param(_contracted_copies, marks=pytest.mark.xfail(strict=True, reason="Contract reads parity only: +0 "
-                                                                                 "against an executed +0.47")),
-    pytest.param(_normed_copies, marks=pytest.mark.xfail(strict=True, reason="a fixed-head norm's 'scaled' hides the "
-                                                                             "copies: +1/2 against an executed +1.0")),
-    pytest.param(_broadcast_bias, marks=pytest.mark.xfail(strict=True, reason="a bias has no copy piece: +1/2 "
-                                                                              "against an executed +1.01"))])
+    _contracted_copies, _normed_copies, _broadcast_bias])
 def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
     a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the executed one, never
@@ -1740,8 +1737,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
-                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     torch.manual_seed(0)

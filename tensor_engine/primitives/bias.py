@@ -157,10 +157,15 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
+        # a draw another read sees, or one applied along axes it lacks (one entry at every coordinate along them: a
+        # copy), is read as its own entries; a sliced one in its block of the stored parameter
         read = super().lineage(op, ins, sweep)
-        if not _reread_draw(op, sweep):
+        rank, added = len(op.output.dims), len(op.attrs.get("bias_dims", op.param.out_dims))
+        if not _draw(op, sweep) or rank == added and op.param.name not in sweep.out.reread:
             return read
-        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
+        block = op.attrs.get("param_slice") or lineage.WHOLE
+        along = tuple(range(rank - added, rank))
+        return lineage.merged([read, lineage.source(op.param.name, op.output.dims, along=along, block=block)])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -260,8 +265,12 @@ def _shifts(op, sweep) -> bool:
     return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
 
 
+def _draw(op, sweep) -> bool:
+    """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
+    return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
+
+
 def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
-    flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    p = op.param
-    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread
+    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
+    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
+    return _draw(op, sweep) and op.param.name in sweep.out.reread
