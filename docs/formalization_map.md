@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (31079 of 341688 lines); **claim-count share: 20%** (218 of 1093 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47143 of 341688 lines).
+- **single-source (claims the engine reads): 9%** (31079 of 341811 lines); **claim-count share: 20%** (218 of 1093 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47143 of 341811 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40182 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 49158 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 103395 | 30.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 103518 | 30.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 107546 | 31.5% | none (research) |
 | unreached | 3037 | 0.9% | none (no root uses it) |
 
@@ -108,8 +108,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamSde | 3258 | 88% | rule | 15 / 22 | calculus, filter_transforms | 275 (0) |
 | shared: TransposeBounds, Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
+| TransposeBounds | 2927 | 0% | extra | 0 / 6 | - | 122 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
-| TransposeBounds | 2804 | 0% | extra | 0 / 6 | - | 122 (0) |
 | RuleBundles | 2645 | 33% | extra | 1 / 13 | primitives | 179 (0) |
 | UpdateActions | 2403 | 64% | rule | 2 / 13 | sde | 134 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
@@ -241,7 +241,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-480 of 3338 theorem roots.
+480 of 3339 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
