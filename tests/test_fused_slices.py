@@ -687,7 +687,7 @@ def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeyp
     no longer agree: the test above does read them."""
     separate = derived(lambda w: Attention(w, "separate"))[1]
 
-    def refused(d, gradient_scale=None):
+    def refused(*args, **kwargs):
         raise DerivationError("planted refusal")
 
     monkeypatch.setattr(parts, "slice_gradients", refused)

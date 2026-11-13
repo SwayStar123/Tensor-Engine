@@ -53,7 +53,7 @@ def test_an_unread_other_scale_states_every_damped_step(monkeypatch, failure):
 
 
 def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):
-    def refused(d, gradient_scale=None):
+    def refused(*args, **kwargs):
         raise DerivationError("planted refusal")
 
     monkeypatch.setattr(parts, "slice_gradients", refused)
