@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _inputs, _mean_loss, _ratios
+from tensor_engine.validate import BASE_EPS, _inputs, mean_loss, _ratios
 from tensor_engine.model_zoo import models as M
 
 CASES = {
@@ -70,7 +70,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
             inputs = _inputs(graph, shape, 2, 8)
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             targets = torch.randint(0, spec["classes"], (2, 8))
-            _mean_loss(graph, logits, targets, 2).backward()
+            mean_loss(graph, logits, targets, 2).backward()
             before = rec[spec["tensor"]][0].detach().clone()
             w0 = {name: next(v for k, v in model.params.items() if k.startswith(name + "__")).detach().clone()
                   for name in spec["weights"]}
