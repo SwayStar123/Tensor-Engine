@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 9%** (31238 of 339053 lines); **claim-count share: 20%** (220 of 1089 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47165 of 339053 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40075 lines, of which 20235 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40078 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
-| RuleModel | 1594 | 99% | rule model | - | - | 980 (0) |
+| RuleModel | 1594 | 99% | rule model | - | - | 983 (0) |
 | Recurrence | 1490 | 31% | extra | 11 / 13 | primitives | 203 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
@@ -246,11 +246,12 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (35):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (36):
 
 - Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only); consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
 - Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only); consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term at init is layer_norm_backward_lower_init; consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
+- aligned routed product — conditional modelling approximation — the weights' and values' changes' product over the members is summed aligned, an upper bound that measures above sqrt(k) below k ~ D / c, c not derived; consequence proved: `Elementwise.mul_delta` (rule). At `primitives.route.ALIGNED_ROUTED_PRODUCT`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - beta clock kept — transfer convention — each 1 - beta moves by its declared clock factor, -log beta within 1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal; consequence proved: `Schedules.sde_beta_clock` (cited). At `sde.BETA_CLOCK_KEPT`
 - bounded input range at … — structural at init, derived from the graph (`primitives.base.entry_tail`): an on-range activation's input lies a.s. in an O(1) range; its persistence through training is stated (caps aside), M not derived by the derivation (the Lipschitz certificate reports it, `lipschitz.certify`; its claims and AbsInt's act_range are proved under it); consequence proved: `Elementwise.act_exp_forward` (rule), `Elementwise.act_exp_lipschitz` (rule), `Elementwise.act_exp_backward` (rule). At `assumptions.bounded_input_range`
@@ -303,7 +304,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (251):
+*(c) Explicit assumption, nothing proved* (253):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -487,6 +488,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - representable second moment — numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 does not underflow at the rendered betas, eps and state dtype (Lean's reals do not underflow). At `assumptions.REPRESENTABLE_SECOND_MOMENT`, `sde.REPRESENTABLE_SECOND_MOMENT`
 - resonant base constants — stated exclusion, not checked — the base constants avoid p25's codimension-one resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse). At `assumptions.RESONANT_BASE_CONSTANTS`, `primitives.route.RESONANT_BASE_CONSTANTS`
 - rounding position — conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law. At `precision.rounding.ROUNDING_POSITION`
+- routed first-step draw — conditional modelling approximation — a route's first step reads its weights' law and the selection's derivatives on one fixed-seed draw through the executed route (relative standard error reported per factor); kept uses counted as independent Bernoulli(k / N). At `primitives.route.ROUTED_DRAW`
 - routed member selected every step — conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope. At `assumptions.ROUTED_SELECTION`, `calculus.ROUTED_SELECTION`, `primitives.route.ROUTED_SELECTION`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law. At `assumptions.ROUTED_SIGN_COHERENCE`, `rules.ROUTED_SIGN_COHERENCE`
 - router's own maximality — convention — the router's lr is sized by its scores' own Theta(1) step; the routed output's maximality does not force it (p22 Theorem 13). At `assumptions.ROUTER_MAXIMALITY`, `primitives.route.ROUTER_MAXIMALITY`
@@ -497,6 +499,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`). At `primitives.delta_rule.GRADIENT_INDEPENDENCE`
 - second-moment blocks are dense — conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested). At `calculus.BLOCK_SECOND_MOMENT`
 - selected-mean centering — conditional modelling approximation — the members' deviations from their selected mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's contribution to the rise at a small base, not the total rise); the part along the output gradient is proved only for an update linear in the gradient. At `primitives.route.SELECTED_MEAN_CENTERING`
+- selection bias zero at the first step — conditional modelling assumption — a route's balancing bias is read at zero at init, as the executed route and aux-free balancing start. At `primitives.route.ZERO_SELECTION_BIAS`
 - selection fixed over a step — conditional modelling assumption — a top-k key mask omits its re-selection term (a route's claims.ROUTE_FLIP), which dominates at a vanishing step over a fixed margin. At `primitives.keymask.SELECTION_FIXED`, `primitives.keymask.Keymask.assumes`
 - sgd sized by its largest gradient — conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue). At `assumptions.SGD_PEAK`, `solve.SGD_PEAK`
 - shared batch mean — conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries). At `assumptions.SHARED_BATCH_MEAN`, `primitives.norm.SHARED_BATCH_MEAN`
