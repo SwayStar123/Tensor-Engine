@@ -137,7 +137,7 @@ def regrouped(lineage: dict, before, after) -> dict:
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
     entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with copy axes
     keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
-    regrouped alike); any other piece is spread."""
+    regrouped alike) unless it gathers a frame axis; any other piece is spread."""
     kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
     regrouping = tuple(range(kept, len(before)))
 
@@ -148,7 +148,8 @@ def regrouped(lineage: dict, before, after) -> dict:
                 and p.frame.dims[1:] == tuple(before[1:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
             return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after), axes=None)
-        if (p.own and p.axes is not None and regrouping and p.axes[-len(regrouping):] == regrouping
+        if (p.own and p.axes is not None and None not in p.axes and regrouping
+                and p.axes[-len(regrouping):] == regrouping
                 and p.region == whole(before) and p.image == whole(p.frame.dims)):
             frame = p.frame.dims[:-len(regrouping)] + tuple(after[kept:])
             return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
