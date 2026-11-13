@@ -3,7 +3,7 @@
 Interpretive note (task 73, item 3). Paper entries: `docs/papers/scg_batch.md`, `docs/papers/scg_trust_region.md`.
 Anchors: `[main:N]` = `references/papers/scg_batch/main_arxiv.tex:N` (Islamov et al.); `[tr:N]` =
 `references/papers/scg_trust_region/main.tex:N` (Kovalev); `[p9:N]`, `[p15:N]` =
-`origin/pro-answers:pro_answers/p9.txt`, `p15.txt`; `[REPORT.md:N]` = `results/fuzz/REPORT.md`. Derivations marked *(derived here)* are ours, unreviewed.
+answers p9, p15 (unverified); `[fuzz_report.md:N]` = `docs/research/fuzz_report.md`. Derivations marked *(derived here)* are ours, unreviewed.
 
 ## 0. Dictionary
 
@@ -39,7 +39,7 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 
 | transform | class | engine lr / wd (weak force) | paper | p9 / p15 / fuzzer |
 |---|---|---|---|---|
-| Muon `Orthogonal` | fixed (default) | `undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)` | at b = 2/3 this is the paper's class: lr ~ K^{−1} | fuzzer A10: (B/D)^{1/2}, B^{+0.51}, K^{−0.56} (μ = 0.5) [REPORT.md:241, 302] |
+| Muon `Orthogonal` | fixed (default) | `undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)` | at b = 2/3 this is the paper's class: lr ~ K^{−1} | fuzzer A10: (B/D)^{1/2}, B^{+0.51}, K^{−0.56} (μ = 0.5) [fuzz_report.md:241, 302] |
 | | slow | `B D^-1` / `1` (executes and declares β1) | — | — |
 | | hybrid | `ValueError: keeps_second_moment: transform muon has no running second moment` (the constructor `Orthogonal(memory_class="hybrid")` refuses earlier, calculus.py:1317) | — | — |
 | `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`); task 79: columns / rows `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |
@@ -47,9 +47,9 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 | `Dual` sign | fixed | as Muon fixed; task 79: `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |
 | | slow | `B D^-1` / `1` (executes β1, checked by `sde._memory_error`) | — | — |
 | Lion / sign `Elementwise(damped=False)` | fixed (default) | `undetermined (transform lion fixed-beta ...)`; task 79: `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` under stated certificates | at b = 2/3: lr ~ K^{−1} | A10: B^{+0.48}, K^{−0.57} |
-| | slow | `B D^-1` / `1` | — | p9 Thm 14: K^{−1} the unique nontrivial exponent at zero force [p9:758-796]; fuzzer −1.002 [REPORT.md:281] |
+| | slow | `B D^-1` / `1` | — | p9 Thm 14: K^{−1} the unique nontrivial exponent at zero force [p9:758-796]; fuzzer −1.002 [fuzz_report.md:281] |
 | | hybrid | refused (no second moment) | — | — |
-| Adam `Elementwise` | slow / hybrid / fixed | `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` (all three) | not an LMO: not covered | fixed 0.50 / −0.53 [REPORT.md:283] |
+| Adam `Elementwise` | slow / hybrid / fixed | `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` (all three) | not an LMO: not covered | fixed 0.50 / −0.53 [fuzz_report.md:283] |
 | SGD `Identity` (linear reference) | slow (heavy ball) | `B^2 D^(-3/2)` / `B^-1 D^(1/2)` | not covered | — |
 | | fixed | `B D^(-1/2)` / `D^(-1/2)` | — | — |
 | | hybrid | refused | — | — |
@@ -71,7 +71,7 @@ first-moment tail's clock against the declared one on every class (M9).
 - **Disjoint domains** *(derived here)*. In the weak-force family put f_T = s f, s = T^{−1/2}, σ fixed: μ-KL is
   scale-invariant (‖∇(sf)‖_* ≥ μ(sf − sf*)), L → sL. Over the loss scale sΔ the corollary's third term is
   T^{(1−b)/6} → ∞ and its second O(1): the paper's bound is vacuous there. In the paper's family the engine's
-  weak-force premise fails (fuzzer A3, [REPORT.md:234]): its rule is inapplicable, not wrong. Neither tests the other.
+  weak-force premise fails (fuzzer A3, [fuzz_report.md:234]): its rule is inapplicable, not wrong. Neither tests the other.
 
 ## 4. Mismatches, classified
 
@@ -207,7 +207,7 @@ one value below c.
 For the optimizer-calculus upgrade; sources: §4 above and the β-clock check (findings 2026-11-05).
 
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
-  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`). Done (task 79, p16 unverified):
+  §7); gate on Q1′ (§9; problem P16). Done (task 79, p16 unverified):
   `docs/research/optimizer_calculus.md`.
 - Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
   (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,

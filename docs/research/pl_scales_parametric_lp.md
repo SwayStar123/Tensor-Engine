@@ -1,6 +1,6 @@
 # Piecewise-linear scales and certified parametric-LP coverage
 
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15b:staged/results/q1_piecewise_parametric_lp.txt`).
+External, unverified (gpt-pro 2026-10-15; raw text not public).
 Bears on P0.10.1's region-wise change scales and on PR #10's missing cone coverage.
 
 - **Two types.** A scale is a continuous, positively homogeneous rational PL function on the axis cone

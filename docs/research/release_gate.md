@@ -29,7 +29,7 @@ and 2026-11-10, pilot size (registered pilots minimise pilot + count: Llama 46 +
   not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
-Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`). Its stream rows read as path mixes and
+Module conformance, 273 checks (P0.10.2; task 38). Its stream rows read as path mixes and
 pass on CPU (Engine, μP), but its decoder stream's change cannot be shown free of a slow decay ("Mix law").
 
 ## Mix law (task 78, done)

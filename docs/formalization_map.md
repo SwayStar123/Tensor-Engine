@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 9%** (31078 of 338953 lines); **claim-count share: 20%** (218 of 1087 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47165 of 338953 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40053 lines, of which 20235 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40056 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
-| RuleModel | 1594 | 99% | rule model | - | - | 980 (0) |
+| RuleModel | 1594 | 99% | rule model | - | - | 983 (0) |
 | Recurrence | 1490 | 31% | extra | 11 / 13 | primitives | 203 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
@@ -246,11 +246,12 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (35):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (36):
 
 - Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only); consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
 - Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only); consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
 - LayerNorm uncorrelated coordinates — conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term at init is layer_norm_backward_lower_init; consequence proved: `Sums.centred_mean_square` (rule). At `assumptions.LAYER_NORM_UNCORRELATED`, `primitives.norm.LAYER_NORM_UNCORRELATED`
+- aligned routed product — conditional modelling approximation — the weights' and values' changes' product over the members is summed aligned, an upper bound that measures above sqrt(k) below k ~ D / c, c not derived; consequence proved: `Elementwise.mul_delta` (rule). At `primitives.route.ALIGNED_ROUTED_PRODUCT`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router; consequence proved: `Routing.routed_effective_positions` (rule). At `assumptions.BALANCED_EXPOSURE`, `calculus.BALANCED_EXPOSURE`, `primitives.keymask.BALANCED_EXPOSURE`, `primitives.keymask.Keymask.assumes`, `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - beta clock kept — transfer convention — each 1 - beta moves by its declared clock factor, -log beta within 1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal; consequence proved: `Schedules.sde_beta_clock` (cited). At `sde.BETA_CLOCK_KEPT`
 - bounded input range at … — structural at init, derived from the graph (`primitives.base.entry_tail`): an on-range activation's input lies a.s. in an O(1) range; its persistence through training is stated (caps aside), M not derived by the derivation (the Lipschitz certificate reports it, `lipschitz.certify`; its claims and AbsInt's act_range are proved under it); consequence proved: `Elementwise.act_exp_forward` (rule), `Elementwise.act_exp_lipschitz` (rule), `Elementwise.act_exp_backward` (rule). At `assumptions.bounded_input_range`
@@ -380,7 +381,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - exchange execution arithmetic — conditional numerical assumption — `exchange.certify` proves real update identities; finite-precision trajectory equality additionally requires representable intermediates and states without lost underflow contributions, and rounding that commutes with the rescaling; neither is checked. At `assumptions.EXCHANGE_EXECUTION_ARITHMETIC`, `exchange.EXCHANGE_EXECUTION_ARITHMETIC`, `parameterization.EXCHANGE_EXECUTION_ARITHMETIC`
 - exchange midpoint — solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their solutions (`solve._order_choices`): the gauge point no spelling picks. At `solve._order_choices.fix`
 - factored second moment tracks g^2 — conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic. At `calculus.FACTORED_SECOND_MOMENT`
-- fast-state diffusion limit — conditional transfer regime — a readout of a filter faster than the run converges jointly with the parameters to a diffusion with a corrector drift; proved on paper in subclasses only (P47 4, (FV) for a < 1/4; pro_answers_open/P47 item 2 for every a < 1); refused where a run-clock tail carries the filter's DC gain. At `sde.FAST_STATE_DIFFUSION_LIMIT`
+- fast-state diffusion limit — conditional transfer regime — a readout of a filter faster than the run converges jointly with the parameters to a diffusion with a corrector drift; proved on paper in subclasses only (P47 4, (FV) for a < 1/4; external derivation P47 item 2 for every a < 1); refused where a run-clock tail carries the filter's DC gain. At `sde.FAST_STATE_DIFFUSION_LIMIT`
 - filtered step RMS — conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated. At `sde.FILTERED_RMS`
 - finite Sinkhorn mixing — reading under bounded sinkhorn logits — entries and defect sensitivity from `claims.SINKHORN_EXECUTED`, exact column sums annihilating copies from `claims.FIXED_SUM_ANNIHILATION`; the constant depends on the fixed iteration count. At `primitives.sinkhorn.Sinkhorn.mixing_bound`
 - finite Sinkhorn mixing with eps — reading under bounded sinkhorn logits — the eps-tightened column-defect variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed iteration count. At `primitives.sinkhorn.Sinkhorn.mixing_bound`
