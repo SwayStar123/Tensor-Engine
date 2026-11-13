@@ -502,14 +502,27 @@ The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
 private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
 builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
-wrong result:
+wrong result, as long as an artifact holds what its entry says (the upload checks that, below; the cached proofs
+themselves are not kernel-rechecked):
 
 ```bash
 python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
 python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
+python tools/lean_cache.py evict --input-hash H # drop entries (or `--module M`'s current object) and the artifacts no object names
 ```
+
+`lake build -o` records, under each module's input hash, the `.ltar` already lying in `formal/.lake/build`, or packs one
+from the files there, and a consumer unpacks it unchecked. Hardlinked build directories (worktrees made with `cp -al`)
+share their traces, which Lake rewrites in place: one tree's rebuild gives the other's older olean the new input hash,
+and the archive made from it reaches every machine. So the tool clears a build directory whose traces another path
+links to, shares nothing from one linked during the build, and checks each pair new to a module object before it is
+published: the archive must hash to its name, hold what its trace records and be the files of this build directory.
+`evict` bans a dropped pair that fails the same check (`--ban`: every dropped pair) so that no machine publishes it
+again; a machine that fetched it must also delete its `LAKE_CACHE_DIR` and `formal/.lake/build`. Nothing shares
+`formal/.lake/build` between checkouts, and oleans embed the checkout's path, so two sound archives for one input hash
+can differ.
 
 Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
 objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc

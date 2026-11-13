@@ -3,11 +3,23 @@
     python tools/lean_cache.py build [targets...] [--no-cache]   # fetch, `lake build`, upload what was built
     python tools/lean_cache.py fetch                              # only the download
     python tools/lean_cache.py gc                                 # expire old module objects and unreferenced artifacts
+    python tools/lean_cache.py evict [--module M ...] [--input-hash H ...]   # drop entries, then artifacts nothing names
 
 Needs R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. Lake's artifact cache keys every output by an
 input hash; the closure digest below only selects which mappings to download, Lake's own input hash decides what is
-used, so a stale or missing entry costs a rebuild, never a wrong result. Module objects expire by age (live ones are
-re-put weekly); an artifact is deleted once no module object names it and it is older than the in-flight grace.
+used. A missing entry costs a rebuild. A wrong one does not: Lake records whatever `.ltar` lies in the build directory
+under the current input hash (nothing ties it to that hash), and a consumer unpacks it unchecked, so a build directory
+shared in place between checkouts (hardlinks) publishes oleans of another source version. The tool therefore refuses a
+shared build directory, and checks every archive by content (`lean_artifact.py`) before it is put: it must hash to its
+name, hold what its trace records, and be the files of this build directory. This proves nothing about the proofs
+themselves, which no cache kernel-rechecks: release verification is `build --no-cache`. Oleans embed the checkout's path,
+so two sound archives for one input hash may differ.
+
+Module objects expire by age (live ones are re-put weekly); an artifact is deleted once no module object names it and it
+is older than the in-flight grace. `evict` removes entries by input hash, or a module's current object, from the current
+scope, deletes the artifacts no module object names afterwards, and bans pairs that fail the content check (`--ban`:
+all) from upload for as long as the gc keeps the ban. A machine that fetched a dropped entry keeps it in its Lake cache
+and records it again: it must delete its `LAKE_CACHE_DIR` and `formal/.lake/build`.
 
 Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
 records the toolchain and compiler digest, written before each build: a toolchain changed in place (or a compiler
@@ -28,6 +40,7 @@ import base64
 import collections
 import contextlib
 import errno
+import functools
 import hashlib
 import hmac
 import http.client
@@ -56,7 +69,7 @@ from urllib.parse import quote, unquote, urlencode, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
-from tools import lean_identity  # noqa: E402
+from tools import lean_artifact, lean_identity  # noqa: E402
 from tools.lean_import_closure import imports  # noqa: E402
 
 FORMAL = ROOT / "formal"
@@ -73,6 +86,7 @@ TRIES = 8                           # conditional puts of one module object befo
 GC_EVERY = timedelta(days=1)
 COMPILER_CHANGED = 4                # exit status of a build whose compiler was replaced during it
 STAMP = "lake/gc-stamp"
+EVICTED = "evicted"                 # `<scope>/evicted/<input hash>.<artifact hash>`: a pair `evict` banned from upload
 CREDENTIALS = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 SERVICE = ('[[cache.service]]\nname = "r2"\nkind = "s3"\n'
            'artifactEndpoint = "{url}"\nrevisionEndpoint = "{url}"\n')
@@ -203,9 +217,11 @@ class Store:
 
     def head(self, key: str) -> datetime | None:
         """Last-Modified of the object, None if absent (a one-byte ranged GET: unlike HEAD it names a missing bucket)."""
-        status, headers, _ = self.request("GET", key, ok=(200, 206, 404), extra={"range": "bytes=0-0"})
+        status, headers, _ = self.request("GET", key, ok=(200, 206, 404, 416), extra={"range": "bytes=0-0"})
         if status == 404:
             return None
+        if status == 416:       # an empty object cannot satisfy a range: its listing has the time
+            return next((modified for found, modified, *_ in self.list(key) if found == key), None)
         with parsing(f"Last-Modified of {key}"):
             return parsedate_to_datetime(headers["Last-Modified"])
 
@@ -384,6 +400,14 @@ def guard_toolchain() -> tuple[str, str, str]:
     return known
 
 
+def shared_files() -> list[str]:
+    """The traces and hash sidecars of the build directory that another path links to. Lake writes them in place, so
+    another checkout's build changes them here: a trace then carries that checkout's input hash over this one's older
+    olean, and Lake reuses the olean as up to date."""
+    return sorted(path.relative_to(BUILD).as_posix() for pattern in ("*.trace", "*.hash")
+                  for path in BUILD.rglob(pattern) if path.stat().st_nlink > 1)
+
+
 def closure_digests() -> dict[str, str]:
     """Per project module, a Merkle digest of the config, its source and its project imports' digests."""
     sources = {}
@@ -414,6 +438,18 @@ def closure_digests() -> dict[str, str]:
         return {module: digest(module) for module in sources}
     except RecursionError as error:
         raise CacheError("import chain too deep to digest") from error
+
+
+def settled(before: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """The ``before`` digests of the modules whose closure is unchanged on disk now, and the warnings for the others: a
+    module edited during the build may have been built from either version, so it is not shared."""
+    try:
+        after = closure_digests()
+    except FAILURES as error:
+        return {}, [f"WARNING: the sources could not be read again after the build ({error}): nothing from it is shared."]
+    edited = sorted(module for module, digest in before.items() if after.get(module) != digest)
+    note = [aggregate("modules changed during the build and are not shared", edited)] if edited else []
+    return {module: digest for module, digest in before.items() if module not in edited}, note
 
 
 def warn(message: str) -> str:
@@ -460,6 +496,10 @@ def read_object(blob: bytes) -> tuple[str, dict[str, str]]:
 
 def artifact_key(prefix: str, name: str) -> str:
     return f"{prefix}/{name.split('.')[0]}.art"
+
+
+def tombstone(prefix: str, input_hash: str, name: str) -> str:
+    return f"{prefix}/{EVICTED}/{input_hash}.{name.split('.')[0]}"
 
 
 def fetch(prefix: str, notes: list[str], seen: dict | None = None) -> None:
@@ -566,19 +606,21 @@ class Published(NamedTuple):
     replaced: str | None            # the key and why, when the stored object was unreadable or had another schema
     puts: list[int]                 # the size of every object put
     missing: set[str]               # own artifacts found neither locally nor in the store: left out of the object
+    refused: dict[str, str]         # own artifacts failing the content check (local file name -> why): not uploaded
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path, listing: dict[str, datetime], known: dict[str, Blob]) -> Published:
+                  artifacts: Path, listing: dict[str, datetime], known: dict[str, Blob], check) -> Published:
     """Put a module's mappings, merged over the stored ones, after their artifacts.
 
     ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the module objects already
-    fetched and unchanged since. Local artifacts are read only for this build's own ``entries``: a stored entry stays
-    only if its artifact is already listed. An unchanged fresh object is left. The put is conditional on the
-    merged-over object: if another writer changed it meanwhile (or our own PUT's lost response made the retry fail its
-    condition), merge over the stored one and try again.
+    fetched and unchanged since. Local artifacts are read only for this build's own ``entries`` that the stored object
+    does not have yet: such an entry is kept only if ``check(name, bytes)`` finds no defect in its artifact, which is put
+    if not listed. A stored entry stays only if its artifact is already listed. An unchanged fresh object is left. The
+    put is conditional on the merged-over object: if another writer changed it meanwhile (or our own PUT's lost response
+    made the retry fail its condition), merge over the stored one and try again.
     """
-    key, puts, have = f"{prefix}/modules/{digest}.jsonl", [], set()
+    key, puts, have, refused = f"{prefix}/modules/{digest}.jsonl", [], set(), {}
     own = {artifact_key(prefix, json.loads(line)[1]): json.loads(line)[1] for line in entries.values()}
     blob = known[key] if key in known else store.get(key) if key in listing else None
     for attempt in range(TRIES):
@@ -596,9 +638,16 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
         kept, refs, missing = {}, {}, set()
         for input_hash, line in {**old, **entries}.items():
             art_key = artifact_key(prefix, json.loads(line)[1])
+            # a pair new to the object is vetted from the local file, also when the artifact is stored already: Lake
+            # records the `.ltar` lying in the build directory under the current input hash, old or not
+            data = (local_artifact(artifacts, own[art_key])
+                    if art_key in own and (old.get(input_hash) != line or art_key not in listing) else None)
+            if data is not None and (defect := check(own[art_key], data)):
+                refused[own[art_key]] = defect
+                continue
             if art_key in listing:
                 have.add(art_key)
-            elif art_key in own and art_key not in have and (data := local_artifact(artifacts, own[art_key])) is not None:
+            elif data is not None and art_key not in have:
                 store.put(art_key, data)
                 have.add(art_key)
                 puts.append(len(data))
@@ -612,9 +661,9 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
         modified = listing.get(key)
         if (blob is not None and body == blob.data and modified is not None
                 and datetime.now(timezone.utc) - modified < REFRESH):
-            return Published(key, {}, replaced, puts, missing)
+            return Published(key, {}, replaced, puts, missing, refused)
         if store.put_if(key, body, None if blob is None else blob.etag):
-            return Published(key, refs, replaced, [*puts, len(body)], missing)
+            return Published(key, refs, replaced, [*puts, len(body)], missing, refused)
         blob = store.get(key)
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
@@ -625,6 +674,16 @@ def cache_artifacts() -> Path:
     if done.returncode or not done.stdout.strip():
         raise CacheError("`lake env` gave no cache directory")
     return Path(done.stdout.strip(), "artifacts")
+
+
+def leantar() -> Path | None:
+    """The `leantar` of the toolchain Lake runs (None: it has none)."""
+    done = lake("env", sys.executable, "-c", "import os; print(os.environ['LEAN_SYSROOT'])",
+                capture_output=True, text=True)
+    if done.returncode or not done.stdout.strip():
+        raise CacheError("`lake env` gave no toolchain directory")
+    found = shutil.which("leantar", path=str(Path(done.stdout.strip(), "bin")))
+    return None if found is None else Path(found)
 
 
 def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]:
@@ -648,11 +707,11 @@ def drop_missing(store, key: str, lost: set[str]) -> tuple[int | None, set[str]]
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
 
-def verify(store, prefix: str, published: list[Published], artifacts: Path) -> tuple[list[int], list[str]]:
+def verify(store, prefix: str, published: list[Published], artifacts: Path, check) -> tuple[list[int], list[str]]:
     """After publishing, restore artifacts a concurrent gc deleted: (sizes put, warnings).
 
-    Only this build's own artifacts can be restored (from the local cache); a module object that lost any other loses
-    that entry.
+    Only this build's own artifacts can be restored (from the local cache, and only if they pass ``check``); a module
+    object that lost any other loses that entry.
     """
     if not published:
         return [], []
@@ -661,7 +720,7 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path) -> t
         for art_key, name in module.refs.items():
             if art_key in present:
                 continue
-            if name is not None and (data := local_artifact(artifacts, name)) is not None:
+            if name is not None and (data := local_artifact(artifacts, name)) is not None and not check(name, data):
                 store.put(art_key, data)
                 present.add(art_key)
                 sizes.append(len(data))
@@ -685,20 +744,31 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     (owners, unreadable), started, notes = trace_owners(), time.time(), []
     if unreadable:
         notes.append(aggregate("target traces are unreadable and skipped", unreadable))
-    per_module, orphans = {}, []
+    per_module, orphans, evicted = {}, [], []
+    artifacts, listing = cache_artifacts(), {key: modified for key, modified, *_ in store.list(f"{prefix}/")}
     for input_hash, line in entries.items():
-        if (module := owners.get(input_hash)) in digests:
+        if tombstone(prefix, input_hash, json.loads(line)[1]) in listing:
+            evicted.append(line)
+        elif (module := owners.get(input_hash)) in digests:
             per_module.setdefault(module, {})[input_hash] = line
         else:
             orphans.append(line)
+    if evicted:
+        notes.append(f"WARNING: {len(evicted)} mappings were evicted from the cache and are not uploaded: {evicted[:3]}")
     if orphans:
         notes.append(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}")
-    artifacts, listing = cache_artifacts(), {key: modified for key, modified, *_ in store.list(f"{prefix}/")}
     known = {key: blob for key, blob in (seen or {}).items() if blob is not None and listing.get(key, since) < since}
+    tool = functools.cache(leantar)         # only a module archive needs it
+
+    def check(name: str, data: bytes, module: str | None = None) -> str | None:
+        folders = Path(*module.split(".")[:-1]) if module else None
+        tree = None if module is None else (BUILD / "lib" / "lean" / folders, BUILD / "ir" / folders)
+        return lean_artifact.defect(name, data, tool() if name.endswith(".ltar") else None, tree)
 
     def publish(module: str) -> Published | str:
         try:
-            return upload_module(store, prefix, digests[module], schema, per_module[module], artifacts, listing, known)
+            return upload_module(store, prefix, digests[module], schema, per_module[module], artifacts, listing, known,
+                                 lambda name, data: check(name, data, module))
         except FAILURES as error:
             return f"{module} ({error})"
 
@@ -710,7 +780,10 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     if absent := sorted(set().union(*(module.missing for module in sent))):
         notes.append(aggregate("own artifacts are missing locally and remotely and are left out of the published "
                                "module objects", absent))
-    restored, found = verify(store, prefix, [module for module in sent if module.refs], artifacts)
+    if refused := sorted({name: why for module in sent for name, why in module.refused.items()}.items()):
+        notes.append(aggregate("own artifacts fail the content check and are not uploaded", [why for _, why in refused])
+                     + f": the files in {BUILD} disagree with their traces, so delete it")
+    restored, found = verify(store, prefix, [module for module in sent if module.refs], artifacts, check)
     sizes = [size for module in sent for size in module.puts] + restored
     print(f"lean cache: uploaded {len(sizes)} objects, {sum(sizes)} bytes ({time.time() - started:.0f}s)", flush=True)
     if replaced := [module.replaced for module in sent if module.replaced]:
@@ -782,6 +855,56 @@ def gc(store) -> None:
           f"({sum(listing[key][1] for key in gone & listing.keys())} bytes)", flush=True)
 
 
+def evict(store, prefix: str, objects: set[str], hashes: set[str], check=None,
+          ban: bool = False) -> tuple[list[str], list[str], list[str]]:
+    """Drop the entries for input ``hashes`` from every module object of the scope, and every entry of the ``objects``
+    named; then delete the artifacts they named that no module object names any more. Each dropped pair whose artifact
+    fails ``check(name, bytes)`` (every pair, with ``ban``) gets a tombstone, which makes `upload` refuse the pair for as
+    long as the gc keeps it: a machine whose Lake cache holds the pair would otherwise publish it again. Returns (the
+    entries dropped as `object: input hash`, the artifact keys deleted, the tombstones written).
+
+    Each touched object is rewritten conditionally and re-merged over writers that changed it meanwhile. An uploader that
+    names a deleted artifact after the final read has it restored or its entry dropped by its own `verify`.
+    """
+    keys = [key for key, *_ in store.list(f"{prefix}/modules/")]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        blobs = list(pool.map(store.get, keys))
+    dropped, named, pairs = [], set(), set()
+    for key, blob in zip(keys, blobs):
+        for _ in range(TRIES):
+            if blob is None:
+                break
+            try:
+                schema, entries = read_object(blob.data)
+            except CacheError:      # names nothing; only an object asked for by name is removed
+                if key in objects:
+                    store.delete(key)
+                break
+            gone = {h: line for h, line in entries.items() if key in objects or h in hashes}
+            kept = [line for h, line in entries.items() if h not in gone]
+            if gone and kept and not store.put_if(key, ("\n".join([schema, *sorted(kept)]) + "\n").encode(), blob.etag):
+                blob = store.get(key)
+                continue
+            if gone and not kept:
+                store.delete(key)
+            dropped += [f"{key.rsplit('/', 1)[1]}: {h}" for h in gone]
+            pairs |= {(h, json.loads(line)[1]) for h, line in gone.items()}
+            named |= {artifact_key(prefix, json.loads(line)[1]) for line in kept}
+            break
+        else:
+            raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
+    banned = []
+    for input_hash, name in pairs:
+        blob = store.get(artifact_key(prefix, name))
+        if ban or (blob is not None and check is not None and check(name, blob.data)):
+            store.put(tombstone(prefix, input_hash, name), b"1")        # not empty: `head` is a ranged GET
+            banned.append(f"{input_hash}.{name}")
+    lost = sorted({artifact_key(prefix, name) for _, name in pairs} - named)
+    for art_key in lost:
+        store.delete(art_key)
+    return dropped, lost, banned
+
+
 def gc_if_due(store) -> None:
     """Run `gc` if the stamp is old (not atomic: two machines may both run it, and each gc is safe on its own)."""
     modified = store.head(STAMP)
@@ -819,12 +942,14 @@ def build(targets: list[str], no_cache: bool) -> int:
             print(untrusted(fault), file=sys.stderr, flush=True)
             return COMPILER_CHANGED
         return status
+    if shared := shared_files():
+        clear_build(f"{len(shared)} trace or hash files are linked from another path ({shared[0]}, ...)")
     seen, since, banners, notes, uploaded, digests = {}, datetime.now(timezone.utc), [], [], 0, {}
     prefix = scope_of(known[0], known[2])
     fetch_banners = try_fetch(prefix, seen, notes)
     banners += fetch_banners
     with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
-        digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
+        digests = closure_digests()     # before the build: `settled` drops the modules edited meanwhile
     notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
@@ -835,6 +960,13 @@ def build(targets: list[str], no_cache: bool) -> int:
         if fault:
             digests = {}
             notes.append(untrusted(fault))
+        if digests and (shared := shared_files()):
+            digests = {}
+            notes.append(aggregate("build files are linked from another path and nothing from this build is shared: "
+                                   "never link formal/.lake/build between checkouts", shared))
+        if digests:
+            digests, edited = settled(digests)
+            notes += edited
         if digests and mappings.exists():
             uploaded, failed = share(prefix, mappings, digests, seen, since)
             notes += failed
@@ -857,8 +989,15 @@ def build(targets: list[str], no_cache: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("build", "fetch", "gc"))
+    parser.add_argument("command", choices=("build", "fetch", "gc", "evict"))
     parser.add_argument("targets", nargs="*", help="`build` only: the Lake targets")
+    parser.add_argument("--module", action="append", default=[], metavar="M",
+                        help="`evict` only: a module whose current module object is removed with all its entries")
+    parser.add_argument("--input-hash", action="append", default=[], metavar="H",
+                        help="`evict` only: an input hash whose entries are removed from every module object")
+    parser.add_argument("--ban", action="store_true",
+                        help="`evict` only: also ban every dropped pair from upload (default: only pairs whose "
+                             "artifact fails the content check)")
     parser.add_argument("--no-cache", action="store_true",
                         help="`build` only: delete formal/.lake/build, elaborate every module locally, no "
                              "fetch or upload (the toolchain guard still refuses unsupported or changed ones)")
@@ -872,7 +1011,28 @@ def main() -> int:
             for note in notes:
                 print(note, file=sys.stderr, flush=True)
             return 1 if banners else 0
-        gc(Store())
+        if args.command == "evict":
+            if not (args.module or args.input_hash) or any(not INPUT_HASH.fullmatch(h) for h in args.input_hash):
+                parser.error("evict needs --module and/or --input-hash (16 lowercase hex digits)")
+            prefix, digests = scope(), closure_digests()
+            if unknown := [m for m in args.module if m not in digests]:
+                parser.error(f"unknown modules: {', '.join(unknown)}")
+            tool = functools.cache(leantar)
+            dropped, deleted, banned = evict(
+                Store(), prefix, {f"{prefix}/modules/{digests[m]}.jsonl" for m in args.module}, set(args.input_hash),
+                lambda name, data: lean_artifact.defect(name, data, tool() if name.endswith(".ltar") else None), args.ban)
+            print(f"lean cache evict: dropped {len(dropped)} entries, deleted {len(deleted)} artifacts, "
+                  f"banned {len(banned)} pairs", flush=True)
+            for line in dropped:
+                print(f"  dropped {line}", flush=True)
+            for line in banned:
+                print(f"  banned {line}", flush=True)
+            if dropped:
+                print("A machine that fetched a dropped entry keeps it in its Lake cache: delete that machine's "
+                      "$LAKE_CACHE_DIR (`lake env printenv LAKE_CACHE_DIR`) and `formal/.lake/build`, or it re-records "
+                      "the entry.", flush=True)
+        else:
+            gc(Store())
     except FAILURES as error:
         raise SystemExit(f"the Lean cache {args.command} failed: {error}")
     return 0
