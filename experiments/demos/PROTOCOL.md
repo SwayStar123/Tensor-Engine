@@ -155,10 +155,10 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 - **Preconditions** per pair (`arm_d.blockers`, evaluated from the export): both variants' engine arms run; some
   stepped B group is converted; no converted group needs α̂; and the conversion is not vacuous: a one-sided paired t
   test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the conversion is right (`arm_d.power`). The power
-  reads the quadratic model in log₂ lr with every converted group's curvature the global κ (an upper bound on each), so
-  the gain is κ Σ_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired sd √2σ, at
-  r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at any noise
-  the release plans for.
+  reads the quadratic model in log₂ lr with every converted group's curvature the global κ (stated: read as an upper
+  bound on each), so the gain is κ Σ_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired
+  sd √2σ, at r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at
+  any noise the release plans for.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more; the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best. Per pair below.

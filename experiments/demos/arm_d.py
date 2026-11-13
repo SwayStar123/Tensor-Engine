@@ -95,8 +95,8 @@ def moves(pair, alpha=None):
 def power(pair, seeds, alpha=None, r=FAVOURABLE_R):
     """The power of a one-sided paired t test (`verdicts.LEVEL`, ``seeds`` − 1 df) to see d0 below b when the
     conversion is right, at noise ratio r = σ/(κh²) (h = `verdicts.STEP`): quadratic loss in log2 lr with every converted
-    group's curvature the global κ (an upper bound on each), so the gain is κ Σ m_h²/2 over the `moves` m_h, against a
-    paired sd √2σ (seed pairing cancels the common shift)."""
+    group's curvature the global κ (stated: read as an upper bound on each), so the gain is κ Σ m_h²/2 over the
+    `moves` m_h, against a paired sd √2σ (seed pairing cancels the common shift)."""
     gain = sum(m * m for m in moves(pair, alpha).values()) / (2 * math.sqrt(2) * r * verdicts.STEP**2)
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(verdicts.LEVEL, df), df, gain * math.sqrt(seeds)))
