@@ -5,7 +5,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-13 — Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies
 
-Each read a sum over an axis its terms copy as CLT (executed through the shipped ops, c growing; derived now = executed):
+Each read a sum over an axis its terms copy as CLT (executed through the shipped ops, c growing; derived now =
+executed):
 - a random bias broadcast along a prefix axis (+½ vs +1.01): `Bias.lineage` gives it the copy axis (`source(along)`);
 - an rms norm over a fixed head of copies (+½ vs +1.0): `lineage.normed`'s "read only through a norm" and a norm's
   "scaled" shared one marker, so the norm hid the repetition; they are now "normed" and "scaled";
