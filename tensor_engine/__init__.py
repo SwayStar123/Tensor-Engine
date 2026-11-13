@@ -31,6 +31,7 @@ _EXPORTS = {
     "exponents": ("Envelope", "Mono"),
     "sde": ("NO_JOINT_DRIFT_DIFFUSION_SCALING", "CorrectorStatus", "EpsilonResponse", "Exposure", "SkewBatchRegime",
             "StationaryResponse", "TrainingScale", "Undetermined"),
+    "cross_arch": ("ArchitecturePart", "GroupPart", "SourceMatch", "architecture_part"),
     "solve": ("Derivation", "DerivationError", "ParamResult", "derive", "derive_for"),
     "step_damping": ("Damping", "damping"),
     "frontend": ("trace", "Traced"),

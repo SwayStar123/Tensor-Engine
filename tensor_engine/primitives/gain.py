@@ -6,9 +6,9 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
+                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
+                   passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -27,6 +27,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change x w: claims.GAIN_DELTA
     elementwise = True
@@ -170,7 +171,9 @@ class Gain(Primitive):
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
+        # one init value for every entry: second moments along fixed axes per unit mean square are x's
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
+                        structured=True, along=x.along, vanishing=x.vanishing)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

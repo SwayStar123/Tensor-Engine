@@ -2,20 +2,32 @@
 graph check, derives without unresolved issues, builds every arm's groups with its training executors checked against
 the traced paths, and takes two AdamW steps; the plan's phases follow the finished runs."""
 from dataclasses import replace
+from fractions import Fraction
+from functools import lru_cache
 import math
 import random
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
 from experiments import verdicts
-from experiments.demos import analyze, plan, predictions
+from experiments.demos import analyze, architecture_part, plan, predictions
 from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import ADAM
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.exponents import ONE
+from tensor_engine.sde import Exposure, Undetermined
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import param_groups
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
+from tensor_engine.validate import _draw_inputs, _draw_targets, _mean_loss
+from tests.step_constants_cases import sampling_sds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -51,7 +63,7 @@ def tiny(variant, arm="engine"):
 def test_variant_derives_builds_and_steps(variant):
     cfg = tiny(variant)
     try:
-        _, derivation, _ = arms._engine(cfg)
+        _, derivation, _ = arms.engine(cfg)
     except arms.EngineRefusal as refusal:    # names the unresolved issues or the undetermined rule
         if str(refusal) != BLOCKERS.get(variant):
             pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
@@ -72,6 +84,116 @@ def test_variant_derives_builds_and_steps(variant):
             assert math.isfinite(loss.item()), (variant, arm)
         moved = [not torch.equal(a, b) for a, b in zip(before, model.parameters())]
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
+
+
+# what the first-step constants of each variant whose engine arm runs refuse today, verbatim (the first refusal in graph
+# order; an arm (d) blocker)
+KAPPA_REFUSALS = dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm")
+KAPPA_SEEDS = 16         # inits and batches of the measured first step
+EPS_STEP = 1e-6          # base lr of the measured step: small enough that the logits move linearly in it
+
+
+@lru_cache(maxsize=None)
+def _pair_part(name):
+    return architecture_part.pair_part(name, tiny)
+
+
+def _routed_fractions(variant):
+    """{engine group: k / N} of the variant's routed experts' parameters (router included: a row's score enters the loss
+    only where it is selected), by construction of `llama.RoutedSwiGLU`."""
+    cfg = tiny(variant)
+    traced, _, _ = arms.derived(cfg)
+    return {traced.engine_name(f"{prefix}.{name}"): Fraction(module.k, module.router.out_features)
+            for prefix, module in arms.construct(cfg).named_modules() if isinstance(module, llama.RoutedSwiGLU)
+            for name, _ in module.named_parameters()}
+
+
+@pytest.mark.parametrize("name", list(plan.PAIRS))
+def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exact_exposures(name):
+    """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why; every A
+    group matched or listed unmatched; κ undetermined with the engine arm's refusal (pinned in BLOCKERS), else with the
+    first-step constants' (pinned in KAPPA_REFUSALS), else a positive number (its value: the measured-step test below);
+    exposure ratios the rules' at the targets, k / N of each routed variant's construction."""
+    part = _pair_part(name)
+    cfgs = {variant: tiny(variant) for variant in plan.PAIRS[name]}
+    models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
+    (a, source), (b, target) = ((variant, model.graph.params) for variant, model in models.items())
+    assert list(part.groups) == list(target)
+    for group in part.groups.values():
+        assert bool(group.matches) != bool(group.unmatched), group.name
+        names = [m.name for m in group.matches]
+        if group.name in source:
+            assert names == [group.name]
+        else:
+            assert set(names) <= source.keys() - target.keys(), group.name
+    taken = {m.name for group in part.groups.values() for m in group.matches}
+    assert taken | part.unmatched_sources.keys() == source.keys() and not taken & part.unmatched_sources.keys()
+    kappas = {a: {m.name: m.kappa for group in part.groups.values() for m in group.matches},
+              b: {group.name: group.kappa for group in part.groups.values()}}
+    for variant, cfg in cfgs.items():
+        refused = architecture_part.refusal(cfg)
+        assert refused == BLOCKERS.get(variant), variant
+        if refused is not None:
+            assert set(kappas[variant].values()) == {Undetermined(f"engine arm refuses: {refused}")}
+            continue
+        try:
+            step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq)
+        except FirstStepRefused as step_refused:
+            assert str(step_refused) == KAPPA_REFUSALS.get(variant), variant
+            assert set(kappas[variant].values()) == {Undetermined(f"first-step constants refused: {step_refused}")}
+            continue
+        assert variant not in KAPPA_REFUSALS
+        assert all(isinstance(kappa, float) and math.isfinite(kappa) and kappa > 0
+                   for kappa in kappas[variant].values()), variant
+    fractions = {variant: _routed_fractions(variant) for variant in cfgs}
+    for variant, model in models.items():
+        for group, rule in model.rules.items():
+            exposure = rule.exposure.constant * Fraction(rule.exposure.scale.value(model.shape.ratios))
+            assert exposure == fractions[variant].get(group, 1), (variant, group)
+    for group in part.groups.values():
+        for match in group.matches:
+            ratio = fractions[b].get(group.name, Fraction(1)) / fractions[a].get(match.name, Fraction(1))
+            assert match.exposure == Exposure(ONE, ratio), (group.name, match.name)
+
+
+def _measured_kappa(cfg, group, seed):
+    """The logits' first-order move along -dL/df per unit base lr when only ``group`` takes its first executed engine
+    step (`param_groups`, `EngineOptimizer`), on a fresh init and batch: <Δf, -dL/df> / (lr ||dL/df||)."""
+    torch.manual_seed(seed)
+    model = architecture_part.graph_model(cfg).double()
+    inputs = _draw_inputs(model, cfg.batch_seqs, cfg.seq)
+    (logits,), _ = model(None, inputs=inputs)
+    logits.retain_grad()
+    targets = _draw_targets(None, cfg.batch_seqs, cfg.seq, logits.shape[-1])
+    _mean_loss(model.graph, [logits], targets, cfg.batch_seqs).backward()
+    groups = param_groups(model, EPS_STEP, DEFAULT_EPS, optimizer=ADAM, base_betas=tuple(cfg.betas))
+    EngineOptimizer([{**g, "lr": g["lr"] if g["name"].rsplit("__", 1)[0] == group else 0.0} for g in groups]).step()
+    with torch.no_grad():
+        (after,), _ = model(None, inputs=inputs)
+    return float(-((after - logits.detach()) * logits.grad).sum()) / (EPS_STEP * float(logits.grad.norm()))
+
+
+def test_qk_norm_pair_matches_every_group_at_its_exact_key():
+    part = _pair_part("qk_norm")
+    assert {group.agreement for group in part.groups.values()} == {"exact key"} and not part.unmatched_sources
+
+
+# the query and key projections (whose κ QK-norm moves) and two controls it leaves
+QK_GROUPS = [f"blocks.0.{group}.weight" for group in ("mixer.wq", "mixer.wk", "mixer.wv", "mlp.w1")]
+
+
+@pytest.mark.parametrize("group", QK_GROUPS)
+def test_qk_norm_kappa_ratio_is_the_measured_paired_first_step_ratio(group):
+    """κ_A / κ_B of a qk_norm group (what the conversion reads) against the ratio of the measured first steps on the
+    same init and batch (the two variants have the same parameters), within the sampling margin of the paired ratios'
+    mean over the QK_GROUPS comparisons."""
+    part = _pair_part("qk_norm")
+    a, b = plan.PAIRS["qk_norm"]
+    engine = part.groups[group].matches[0].kappa / part.groups[group].kappa
+    ratios = np.array([_measured_kappa(tiny(a), group, seed) / _measured_kappa(tiny(b), group, seed)
+                       for seed in range(KAPPA_SEEDS)])
+    se = ratios.std(ddof=1) / np.sqrt(KAPPA_SEEDS)
+    assert abs(engine - ratios.mean()) <= sampling_sds(KAPPA_SEEDS, len(QK_GROUPS)) * se, (engine, ratios.mean(), se)
 
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])

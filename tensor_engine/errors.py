@@ -23,3 +23,7 @@ class FrontendError(RuntimeError):
 
 class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot observe a quantity required by the traced graph."""
+
+
+class FirstStepRefused(NotImplementedError):
+    """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""

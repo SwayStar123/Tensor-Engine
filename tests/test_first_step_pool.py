@@ -1,0 +1,237 @@
+"""`Pool.first_step` against the executed path: first-step gains (`validate.measure_first_step`, float64, hashed seeds)
+and the logits' and values' backward signals (`validate.measure_signals_batched`) of a pool read out at the T / r
+pooled positions, plain, overlapped and with a positional bias, at random and at zero logits.
+
+The values and the logits are maps of independent inputs, so the rule's stated independence of the values from the
+logits and of the logits' gradient from their map's input holds by construction; maps of one input break both at
+finite width by (r - 1) / D_eff, D_eff the participation ratio of the logit map's input (findings 2026-11-12,
+`pool.POOLED_SHARED_INPUT`), which a test pins as an open gap.
+"""
+import functools
+
+import numpy as np
+import pytest
+
+from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine.graph import DENSE
+from tensor_engine.primitives import pool as pool_module
+from tensor_engine.primitives import softmax
+from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.validate import measure_first_step, measure_signals_batched
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
+
+BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
+BATCH, SEQ = 4, 16                  # four blocks of four positions
+SEED_BLOCK = 11                     # `hashed_seeds` block of this file
+# the model error of a gain: the Gamma root of `step_constants.expected_l1` reads one use's kurtosis while the n uses
+# of a block share one signal (+5 to +8% on W_v, W_z and the bias at uniform weights, findings 2026-11-12), and the
+# finite width (up to 5% on W_in)
+GAIN_BUDGET = 0.12
+OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
+GROUPS = {"pool": ("W_v", "W_z", "pooled_bias"), "readout": ("W_out",)}
+# (overlap, bias, zero logits)
+VARIANTS = {"plain": (False, False, False), "uniform": (False, False, True), "overlap bias": (True, True, False),
+            "uniform overlap bias": (True, True, True)}
+
+
+def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, random_bias=False):
+    """x -> W_in -> W_v (values) and x_z -> W_z (logits; with ``shared`` W_in's output) pooled over blocks of r,
+    read out by W_out at the pooled positions."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    source = h if shared else g.input("x_z", d, encoding=DENSE)
+    wide = g.dim("d2", width=1) if overlap else d
+    values, logits = g.linear(h, wide, "W_v"), g.linear(source, wide, "W_z", zero_init=zero_logits)
+    pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=bias,
+                    zero_init=not random_bias)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    return g
+
+
+@functools.cache
+def measured(optimizer, variant, seeds=120, shared=False):
+    g = pool_graph(*VARIANTS[variant], shared=shared)
+    derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
+    return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=BATCH, seq=SEQ, seed=s,
+                               derivation=derivation, groups={"all": list(g.params)})
+            for s in hashed_seeds(seeds, SEED_BLOCK)]
+
+
+def predicted(optimizer, variant, shared=False):
+    return predict(pool_graph(*VARIANTS[variant], shared=shared), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
+
+
+def assert_aligned(sc, ms):
+    """The loss-aligned step of all parameters (`StepConstants.function_space`: the gain over ||dL/df|| on the loss's
+    batch x T / r uses) against the measured, within the gain budget and the sampling margin."""
+    values = np.array([m.aligned["all"] for m in ms])
+    ratio = sc.function_space()["aligned"] / values.mean()
+    assert abs(ratio - 1) <= GAIN_BUDGET + sampling_sds(len(ms), 1) * values.std() / np.sqrt(len(ms)) / values.mean()
+
+
+def assert_group_constants(sc, ms):
+    """`StepConstants.group_constants` (the readout's gain over each group's) against the measured gains' ratio, within
+    twice the gain budget (a ratio of two gains) and the sampling margin."""
+    constants = sc.group_constants(GROUPS, "readout")
+
+    def gains(names):
+        values = np.array([sum(v for key, v in m.gain.items() if key[0] in names) for m in ms])
+        return values.mean(), values.std() / np.sqrt(len(ms)) / values.mean()
+    reference, reference_se = gains(GROUPS["readout"])
+    k = sampling_sds(len(ms), len(GROUPS))
+    for group, names in GROUPS.items():
+        mean, se = gains(names)
+        assert abs(constants[group] * mean / reference - 1) <= 2 * GAIN_BUDGET + k * np.hypot(se, reference_se)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_pool_gains_match_the_executed_first_step(optimizer, variant):
+    sc, ms = predicted(optimizer, variant), measured(optimizer, variant)
+    assert sc.uses == BATCH * SEQ // BASE["block"]
+    assert_gains_within(sc, ms, lambda key: True, lambda key: GAIN_BUDGET)
+    assert_group_constants(sc, ms)
+    assert {s.name for s in sc.stated} >= {"independent score rows", "pooled first-step law"}
+    assert pool_module.POOLED_SHARED_INPUT not in sc.stated
+    if VARIANTS[variant][1]:        # the bias is used at the T / r blocks, W_v and W_z at the T positions
+        with pytest.raises(NotImplementedError, match="needs both templates on the loss's positions"):
+            sc.function_space()
+    else:
+        assert_aligned(sc, ms)
+
+
+def test_the_gain_gate_catches_a_rule_that_drops_the_logits_law(monkeypatch):
+    """Mutant: weights read uniform whatever the logits (each row's centred share 0): the pooled output's power falls
+    from E sum p^2 = 0.39 to 1/4 and the gains with it."""
+    monkeypatch.setattr(softmax, "centred_share", lambda visible, cov: np.zeros(len(visible)))
+    with pytest.raises(AssertionError, match="off"):
+        assert_gains_within(predicted("adam", "plain"), measured("adam", "plain"), lambda key: True,
+                            lambda key: GAIN_BUDGET)
+
+
+def test_the_gain_gate_catches_overlap_halves_summed(monkeypatch):
+    """Mutant: the two channel halves' covariances summed, not averaged, on the positions (`_SlotKeys.fold`)."""
+    fold = pool_module._SlotKeys.fold
+    monkeypatch.setattr(pool_module._SlotKeys, "fold", lambda self, m: fold(self, m) * self.halves)
+    with pytest.raises(AssertionError, match="off"):
+        assert_gains_within(predicted("sgd", "overlap bias"), measured("sgd", "overlap bias"), lambda key: True,
+                            lambda key: GAIN_BUDGET)
+
+
+def test_the_aligned_gate_catches_the_unpooled_use_count(monkeypatch):
+    """Mutant: the loss's uses read as batch x T, not batch x T / r (the pre-pool count): the aligned step is off by
+    sqrt(r)."""
+    sc, ms = predicted("adam", "plain"), measured("adam", "plain")
+    monkeypatch.setattr(type(sc), "uses", property(lambda self: float(self.batch * self.seq_len)))
+    with pytest.raises(AssertionError):
+        assert_aligned(sc, ms)
+
+
+@functools.cache
+def measured_profiles():
+    """Per-position mean squares of the executed values' and logits' gradients at uniform weights with overlap (the
+    boundary blocks: block 0's current half pooled over r slots, the last block's first half unread): (mean, se)."""
+    seeds = hashed_seeds(200, SEED_BLOCK + 1)
+    signals = measure_signals_batched(pool_graph(*VARIANTS["uniform overlap bias"]), ADAM, BASE, {}, batch=BATCH,
+                                      seq=SEQ, seeds=seeds)
+    energies = {name: (signals[name][0] ** 2).mean(axis=(1, 3)) for name in ("W_v", "W_z")}     # (seed, position)
+    return {name: (e.mean(axis=0), e.std(axis=0) / np.sqrt(len(seeds))) for name, e in energies.items()}
+
+
+def profile_error(name):
+    """The predicted profile's distance from the measured one, and the allowance: 3% for the finite width (the
+    profile is exact at uniform weights) plus the sampling margin of `norm_sds`."""
+    delta = predicted("adam", "uniform overlap bias").params[(name, 0)].law.delta
+    mean, se = measured_profiles()[name]
+    engine = delta.rms ** 2 * np.diag(delta.uses.within)
+    return np.linalg.norm(engine - mean), 0.03 * np.linalg.norm(mean) + norm_sds(2) * np.linalg.norm(se)
+
+
+@pytest.mark.parametrize("name", ["W_v", "W_z"])
+def test_overlap_boundary_gradient_profiles_match_the_executed_signals(name):
+    error, allowance = profile_error(name)
+    assert error <= allowance
+
+
+def test_the_profile_gate_catches_a_wrapped_boundary(monkeypatch):
+    """Mutant: block 0 pools the last block's first half (a wrap-around), so the first output reads 2r slots and the
+    last block's first half is read."""
+    init = pool_module._SlotKeys.__init__
+
+    def wrapped(self, ratio, overlap, positions):
+        init(self, ratio, overlap, positions)
+        self.visible[0, (self.rows - 1) * ratio:self.rows * ratio] = overlap
+    monkeypatch.setattr(pool_module._SlotKeys, "__init__", wrapped)
+    error, allowance = profile_error("W_z")
+    assert error > allowance
+
+
+def test_maps_of_one_input_are_an_open_gap_of_sgds_logit_map():
+    """Values and logits maps of one input, at uniform weights: the logits' gradient p (v - out) g carries v = W_v h,
+    correlated with W_z's input h, a coherent part per block that adds (r - 1) / D_eff to W_z's SGD gradient energy,
+    D_eff the participation ratio of h (here h = W_in x of rank feats = 16, D_eff ~ 10: measured 1.33x the rule's at
+    r = 4; a full-rank h has D_eff ~ its width). The rule states it (`pool.POOLED_SHARED_INPUT`); fails when the gap
+    closes."""
+    sc = predicted("sgd", "uniform", shared=True)
+    assert pool_module.POOLED_SHARED_INPUT in sc.stated
+    assert_gains_within(sc, measured("sgd", "uniform", shared=True), lambda key: True, lambda key: GAIN_BUDGET,
+                        gaps={("W_z", 0)})
+
+
+def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
+    """`pool._slot_kurtoses` against explicit coefficient matrices per weight draw (output c = p sigma; logit factor of
+    slot s c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value
+    variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts them: the draws are exchangeable) and a fifth
+    key no row reads (its gradients exactly zero). The reference takes 400000 independent draws; the allowance is the
+    rule's 20000-draw tables' error (`softmax.RowLaw`), 1%."""
+    from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
+    kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
+    predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
+    p = softmax.softmax_draws(4, 1.0, samples=400_000)[20_000:]
+    sigma = np.sqrt(variances[:4])
+
+    def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
+        return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
+    out2, out4 = moments(p * sigma)
+    logit2, logit4 = moments(p[:, :, None] * (np.eye(4) - p[:, None, :]) * sigma)      # (draw, slot s, k)
+    keys = 5                                        # every key, the unread one's moments zero
+    expected = [out4.mean() / out2.mean() ** 2,
+                keys * (p ** 4).sum(-1).mean() / (p ** 2).sum(-1).mean() ** 2,
+                keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2]
+    np.testing.assert_allclose(predicted_kurt, expected, rtol=0.01)
+    with pytest.raises(ValueError, match="constant keys"):
+        pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
+
+
+def strided_graph():
+    """No pool: x -> W_in, every other position kept, read out by W_out: the logits sit at T / 2 positions."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), g.dim("d", width=1), "W_in")
+    g.loss(g.linear(g.slice(h, h.dims, "strided", position_index=(1, slice(0, None, 2))), g.dim("classes"), "W_out"))
+    return g
+
+
+def test_the_loss_uses_are_the_logits_positions_without_a_pool():
+    """`StepConstants.uses` is the loss's rows, batch x the logits' positions, for any op that changes the extent (here
+    a strided slice to T / 2), so `function_space`'s aligned step reads those uses, against the executed one."""
+    g = strided_graph()
+    sc = predict(g, ADAM, BASE, {}, BATCH, SEQ)
+    assert sc.uses == BATCH * SEQ // 2
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    ms = [measure_first_step(g, ADAM, BASE, {}, batch=BATCH, seq=SEQ, seed=s, derivation=derivation,
+                             groups={"all": list(g.params)}) for s in hashed_seeds(120, SEED_BLOCK + 2)]
+    assert_aligned(sc, ms)
+
+
+def test_refusals_name_what_is_missing():
+    with pytest.raises(UnsupportedFirstStepError, match="random positional bias"):
+        predict(pool_graph(bias=True, random_bias=True), ADAM, BASE, {}, BATCH, SEQ)
+    g = Graph()
+    d = g.dim("d")
+    h = g.linear(g.input("x", d, encoding=DENSE), d, "W")
+    g.loss(g.linear(g.pool(h, h, g.dim("block"), "pooled", bias=False), g.dim("classes"), "W_out"))
+    with pytest.raises(NotImplementedError, match="pool reads W and W as independent.*no rule for correlated"):
+        predict(g, ADAM, {"d": 8, "block": 2, "classes": 4}, {}, 2, 4)
+    with pytest.raises(UnsupportedFirstStepError, match="no complete block"):
+        predict(pool_graph(), ADAM, BASE, {}, BATCH, 2)

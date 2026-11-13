@@ -159,7 +159,8 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
-def test_feature_selection_first_step_is_rejected(operation):
+def test_feature_selection_first_step_pads_the_kept_feature(operation):
+    import math
     from types import SimpleNamespace
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
@@ -187,8 +188,11 @@ def test_feature_selection_first_step_is_rejected(operation):
     output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    with pytest.raises(NotImplementedError, match=rf"{op.output.name}.*selection.*first-step"):
-        Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
+    sizes = traced.base_sizes
+    step = SimpleNamespace(ctx=SimpleNamespace(size=lambda d: sizes[d.name],
+                                               numel=lambda dims: math.prod(sizes[d.name] for d in dims)))
+    g = Reshape().first_step(op, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
+    np.testing.assert_array_equal(g.profile, [3.0, 0.0, 0.0])       # the executed gradient's zeros, as `run` selects
 
 
 @pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
@@ -9521,7 +9525,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
     the joint law of its two parts."""
-    return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
+    return pytest.raises(NotImplementedError, match=r"several parts carrying signal: their uses' cross-part correlation")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal

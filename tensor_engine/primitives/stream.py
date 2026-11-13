@@ -6,12 +6,13 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
 from .dependence import pointwise
 
 
 class Stream(Primitive):
     kind = "stream"
+    first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True
     affine = True
@@ -101,7 +102,8 @@ class Stream(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # the identity
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
+                        structured=True, along=xs[0].along, vanishing=xs[0].vanishing)
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

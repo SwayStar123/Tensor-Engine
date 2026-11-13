@@ -61,6 +61,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
+from ..errors import FirstStepRefused
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -224,7 +225,10 @@ class Dependence:
     across_moment: bool = False
 
 
-class UnsupportedFirstStepError(NotImplementedError):
+CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
+
+
+class UnsupportedFirstStepError(FirstStepRefused):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
     def __init__(self, kind: str, op, reason: str | None):
@@ -593,6 +597,10 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
+    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
+    # sets each input's); None: a profiled gradient is refused
+    first_step_profile: str | None = None
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
@@ -1044,8 +1052,15 @@ class Primitive:
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded``."""
+        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
+        if self.first_step_excluded is None:
+            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+
+    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+        """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
+        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
+        return frozenset()
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -1379,8 +1394,8 @@ def refuse_unknown_gain(op: Op) -> None:
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
     if op.param is not None and (unknown := unknown_value(op)):
-        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
-                                  f"{unknown} at init, read as a known value")
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                               f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):

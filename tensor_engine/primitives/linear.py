@@ -5,7 +5,10 @@ import math
 from dataclasses import replace
 from functools import reduce
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
+from ..errors import FirstStepRefused
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
@@ -20,9 +23,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, stored_std, weight_gradient, weight_std)
+from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed,
+                   param_along, passes, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -161,6 +164,7 @@ def spatial(op, ctx) -> dict:
 
 class Linear(Primitive):
     kind = "linear"
+    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
     sums = Sums.DECLARED
     equivariant = True
     affine = True
@@ -575,29 +579,56 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian
+        from ..along import INDEPENDENT, structured
+        from ..step_constants import GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                      "grouped use")
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                   "grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
         stored = stored_std(op, ctx)
+        copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
-                    mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
+            if selects:
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
+            mixed = mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows)
+            if g.profile is None:
+                return (mixed,)
+            # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs
+            return (with_profile(mixed, np.repeat(g.profile.reshape(copies, rows).mean(axis=1), fan_in)),)
 
         def gradient(g):
             uses = sc.uses(op, x)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
+            if g.profile is not None:
+                g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
-        return StepRule(backward, gradient=gradient, inherit=True)
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
+        # carries (not summed) keep their correlation, not derived here
+        carried = len(op.inputs[0].dims) > len(summed_side(op))
+        # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
+        # i.i.d. Gaussian outputs of one variance
+        fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
+        gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
+        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
+                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        vanishing=x.vanishing)
+
+    def _row_profile(self, op, profile, copies, rows):
+        """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
+        between them gives the summed uses unequal scales, a law not derived)."""
+        per_copy = profile.reshape(copies, rows)
+        if not np.allclose(per_copy, per_copy[0]):
+            raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) that differs between the "
+                                                           "uncontracted coordinates the weight's gradient sums")
+        return per_copy[0]
 
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)

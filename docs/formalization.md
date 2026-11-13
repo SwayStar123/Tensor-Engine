@@ -2575,8 +2575,8 @@ numbering starts at 2; item 1 is gone):
   (`Attend.predict` takes the query count from it); soft-capped scores at unequal extents (no record of which queries
   see each key). A score tensor read by several softmaxes merges their gradients without row moments: dense operands
   take the stated independent rows (not the sum of the readers' `ScoreRows`), zero / unequal positions reject. Gaps
-  inside the law: P0.10.3. Feature concat needs size-weighted forward marginal statistics and sliced backward
-  statistics; position concat needs a joint cross-part-use law and changed position count. Pool likewise still needs
+  inside the law: P0.10.3. Feature concat refuses parts of different mean squares (a law per feature); position
+  concat of several signal parts needs their cross-part use correlation, which no `Stat` carries. Pool likewise still needs
   output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len). Other
   exclusions are route, depth operations, hyper_residual, sinkhorn, delta_rule, tied/grouped parameters and four
   optimizer transforms, each with its missing joint law stated explicitly (formalization.md "L2 -- first-step

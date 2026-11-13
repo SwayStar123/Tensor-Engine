@@ -16,8 +16,10 @@ a base-constant vector $c\in\mathbb R_{>0}^{G_X}$ (lr constants; the $\epsilon$ 
 functionals). $R_X(c)$ is the init-averaged expected terminal loss; $c^*_X$ a minimiser.
 
 **Role matching $\pi$** is a partial injection $G_A\to G_B$ defined from structure only: equal `ParamGeometry`
-(fan growth, input norm, lookup-only, vector), equal assigned transform and manifold, equal derived exponents
-(`Rule`), and the same stream position (reads a graph input, written to the loss, inside a residual branch).
+(fan growth, input norm, lookup-only, vector), equal assigned transform and manifold, equal derived forward exponents
+(`Rule` init and multiplier; the lr / ε / decay exponents carry the gradient's scale, which the Jacobian and exposure
+changes move), and the same stream position (reads a graph input, written to the loss, inside a residual branch);
+executed as `cross_arch.architecture_part`.
 For Llama → V4.1 this matches embedding, head and final gain, K / V ↔ the shared KV latent (both fixed fan-out when
 the GQA KV heads are held fixed), W_o ↔ `wo_b`, the FFN gate / up / down ↔ the shared expert, and the FFN ↔ each
 routed expert up to the exposure $k/N$ of its gradient (`claims.ROUTE_BACKWARD_VALUES`). Unmatched in B: router,
@@ -120,6 +122,8 @@ multiplicative nonlinearity (conjecture: nearly flat, as in C2'). Groups with no
 
 1. Gauge: for the entrywise degree-0 groups, μP-style and unit gauges give the same trajectories for the same base
    constants (Proposition 4); a systematic gap there is a bug or a convention. Manifold groups are not covered.
+   Executed on the release P models, every group AdamW (PROTOCOL change log 2026-11-12): the gauges agree to the
+   init's fp32 rounding, so the release arm dropped its unit-gauge runs.
 2. (b) fails beyond noise, role-specifically. Hypothesis to test (C2 and C2' cover an additive and a diagonal gate
    only): matched groups whose branch output carries a new trainable factor (expert `w_down`, `shared_down`, `wo_b`,
    and the branch's upstream matrices) have B-optima below A's constants. Derived in (Q): routed experts shift by

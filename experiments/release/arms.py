@@ -21,7 +21,6 @@ from tensor_engine import (
     MultiplierFree,
     TrainingScale,
     Undetermined,
-    UnitInit,
     derive_for,
     parameterize,
     trace,
@@ -76,7 +75,7 @@ def initialize(cfg, model):
             nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
-        traced, derivation, rules = _engine(cfg)
+        traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
     traced.init_(model, rules, scale)
     info = {
@@ -247,8 +246,21 @@ def _engine_key(cfg):
     )
 
 
-def _engine(cfg):
-    return _cached_engine(_engine_key(cfg), cfg.gauge)
+def derived(cfg):
+    """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
+    included (`engine` refuses them)."""
+    return _cached_engine(_engine_key(cfg))
+
+
+def engine(cfg):
+    traced, derivation, rules = derived(cfg)
+    if derivation.unresolved:
+        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
+    for name, rule in rules.items():
+        for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
+            if isinstance(getattr(rule, coefficient), Undetermined):
+                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
+    return traced, derivation, rules
 
 
 TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
@@ -280,7 +292,7 @@ def predicted(cfg):
     """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
     SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
     zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
-    traced, derivation, _ = _engine(cfg)
+    traced, derivation, _ = engine(cfg)
     if cfg.arm == "engine":
         return traced, derivation
     scales = ordinary_scales(cfg, traced, ADAM)
@@ -361,7 +373,7 @@ def _update_entry(optimizer, param, geometry):
 def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
-    traced, derivation, rules = _engine(cfg)
+    traced, derivation, rules = engine(cfg)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
 
 
@@ -370,28 +382,14 @@ class EngineRefusal(RuntimeError):
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key, gauge):
+def _cached_engine(key):
     builder, example = _builders(key)
     axes = dict(key[7])
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
-    if derivation.unresolved:
-        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
-    gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced, derivation))
-    for name, rule in rules.items():
-        for coefficient in (
-            "lr",
-            "eps",
-            "weight_decay",
-            "one_minus_beta1",
-            "one_minus_beta2",
-        ):
-            if isinstance(getattr(rule, coefficient), Undetermined):
-                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
-    return traced, derivation, rules
+    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(traced, derivation))
 
 
 def engine_training(traced, derivation):

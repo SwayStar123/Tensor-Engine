@@ -1,4 +1,11 @@
 # Done
+- **Cross-architecture transfer, the architecture part (task 134, 2026-11-12).** `architecture_part(source, target,
+  ...)` exports Theorem S's κ_h, e_h, the structural group match and the shares for any pair of traced models, theory
+  only. First-step rules for concat / slice (per-coordinate gradient profile), pool, feature and sink softmax,
+  hyper_residual, sinkhorn (quadrature through the executed op), and route on #225 (fixed-seed draw); `roles.shares`,
+  `roles.factor_chains`, the stated first-order split `FACTORISED_RATE_SPLIT`. The norm reads its statistic by a row
+  law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
+  (Proposition 4) and is dropped; arm (d-init) registered. Lean: sink softmax backward, weighted fourth moment.
 - **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
   sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
   fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:

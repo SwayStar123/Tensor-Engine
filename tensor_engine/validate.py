@@ -1661,7 +1661,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
     return logits, rec, t_out
 
 
-def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
@@ -1682,9 +1682,9 @@ def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
                     init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
-    """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
+    """The backward signals of one pass (`backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
@@ -1704,14 +1704,14 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+    _, _, logits, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                              base_depth=base_depth, data=data, derivation=d,
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
-    for seed in seeds:                              # `_backward_pass`'s draws, in its order
+    for seed in seeds:                              # `backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
@@ -1745,7 +1745,7 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
     them), for the tensors with at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
 

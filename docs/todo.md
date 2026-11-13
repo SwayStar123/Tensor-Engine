@@ -20,8 +20,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
-  exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+- **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
+  - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
+    (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
+    gaps pinned at 1/32 seeds' resolution.
+  - `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules record
+    none). The demo arm (d) needs a per-group lr field in the runner.
+  - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
+    (`NORM_STATISTIC_AT_MEAN`); later-block mHC read gates 0.62-0.67 under SGD; `grouped_block` rms over-read.
+  - Refused: sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a
+    feature concat of parts of unequal mean square, several signal parts' joint law along positions, a gradient
+    profile through expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
+  - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4
 - **R4 Release readiness (task 135).** The public-tree export, the `docs/papers/` licence audit, a quickstart that runs
@@ -98,6 +108,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
+  pool, or a pool's bias: templates at different position extents need both on the loss's positions); the shared-input
+  gap of `pool.POOLED_SHARED_INPUT` and `expected_l1`'s one-use kurtosis are open (findings 2026-11-12).
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
