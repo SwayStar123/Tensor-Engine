@@ -117,7 +117,19 @@ a phase's runs from the finished ones. Compared seeds (`plan.compared`): 2–41 
 (descriptive, not gated), τ = 1/12. Gate 2.1's power at this design (`python -m experiments.demos.power`, the demos'
 grids and centres at τ = 1/12):
 
-POWER_TABLE
+Width drift (`--designs width`, 200 draws, seed 7, at 5420d7d; columns as the release's calibration table, the pass
+rates at 16 / 40 compared seeds):
+
+| law | seeds for 0.95 power [band] | fixed at +τ / −τ, max over n | falls at 0, max | se at 0.05 | drift-0 pass | beyond t | a compared divergence in the block |
+|---|---|---|---|---|---|---|---|
+| cubic | 38 [36, 44] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.14 / 0.96 | 0.01 / 0.00 | 0.00 / 0.00 |
+| quartic | 45 [43, 49] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.04 / 0.90 | 0.00 / 0.00 | 0.00 / 0.00 |
+| edge | 35 [34, 43] | 0.005 / 0.005 | 0.000 | 0.0154 | 0.17 / 0.96 | 0.00 / 0.01 | 0.00 / 0.00 |
+| mnar | 38 [36, 44] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.10 / 0.96 | 0.06 / 0.80 | 0.56 / 0.82 |
+| diverge | 47 [42, 58] | 0.000 / 0.000 | 0.000 | 0.0154 | 0.07 / 0.88 | 0.01 / 0.70 | 0.78 / 0.82 |
+
+At 40 seeds the Engine's power is 0.88–0.96 across the laws and the size under the null at most 0.005. The granularity
+pair's cross-variant power (`--designs pair`) is conditional on its variants deriving; not regenerated at 5420d7d.
 
 ## Arm (d): theory-converted constants across a pair (d-init)
 
