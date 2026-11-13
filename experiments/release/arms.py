@@ -28,6 +28,7 @@ from tensor_engine import (
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -110,6 +111,7 @@ def make_groups(cfg, model, info):
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     apply_role_lr(traced, groups, roles, cfg.role_lr)
+    apply_group_lr(traced, groups, rules, cfg.group_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
@@ -427,6 +429,15 @@ def apply_role_lr(traced, groups, roles, role_lr):
         role = roles[traced.engine_name(group["name"])]
         group["lr"] *= role_lr.get(role, 1.0)
         group["role"] = role
+
+
+def apply_group_lr(traced, groups, rules, group_lr):
+    """Multiply each engine group's lr by 2 ** its ``group_lr`` entry (default 0); a name no stepped group has raises."""
+    unknown = set(group_lr) - {name for name, rule in rules.items() if rule.status is Status.STEPPED}
+    if unknown:
+        raise ValueError(f"group_lr names no stepped engine group: {sorted(unknown)}")
+    for group in groups:
+        group["lr"] *= 2.0 ** group_lr.get(traced.engine_name(group["name"]), 0.0)
 
 
 def _fast_switch(module):

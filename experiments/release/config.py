@@ -51,6 +51,7 @@ class RunConfig:
     nodes: int
     stop_at_step: int | None = None
     role_lr: dict[str, float] | None = None
+    group_lr: dict[str, float] | None = None    # the engine arm's {engine group: log2 multiplier of its lr}
     bench: bool = False
     planned_stage: str | None = None
     duration_factor: float = 1.0
@@ -63,7 +64,7 @@ class RunConfig:
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT", "armd"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -84,11 +85,10 @@ class RunConfig:
             raise ValueError("mixer and granularity are Llama variants")
         if len(self.betas) != 2:
             raise ValueError(f"betas must contain two values, got {self.betas!r}")
-        object.__setattr__(
-            self, "role_lr", {} if self.role_lr is None else self.role_lr
-        )
-        if self.arm != "engine" and self.role_lr:
-            raise ValueError("role_lr is an engine-arm control")
+        for control in ("role_lr", "group_lr"):
+            object.__setattr__(self, control, getattr(self, control) or {})
+            if self.arm != "engine" and getattr(self, control):
+                raise ValueError(f"{control} is an engine-arm control")
         if self.stage == "bench" and (
             not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
         ):

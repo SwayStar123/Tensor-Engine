@@ -402,6 +402,22 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
+def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "group-lr", width=128, role_lr={"hidden": 3.0})
+    _, plain, info = build(cfg)
+    group = info["traced"].engine_name("blocks.0.mixer.wq.weight")
+    _, scaled, _ = build(replace(cfg, group_lr={group: -1.5}))
+    for before, after in zip(plain, scaled):
+        assert before["name"] == after["name"]
+        moved = info["traced"].engine_name(after["name"]) == group
+        assert after["lr"] == before["lr"] * (2**-1.5 if moved else 1.0), after["name"]
+    assert any(info["traced"].engine_name(g["name"]) == group for g in scaled)
+    with pytest.raises(ValueError, match="names no stepped engine group"):
+        build(replace(cfg, group_lr={"no.such.weight": 1.0}))
+    with pytest.raises(ValueError, match="group_lr is an engine-arm control"):
+        replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
+
+
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=128)

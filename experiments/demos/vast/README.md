@@ -47,6 +47,9 @@ done
 python -m experiments.demos.analyze --root $RELEASE_ROOT
 ```
 
+Arm (d) (phase D, `../PROTOCOL.md` "Arm (d)") runs only the pairs its frozen export lets fire, one sequential scan step
+per launch: rerun `vast.run D` until its job list holds no runs.
+
 Every rank trains one run at a time on its own GPU. A run whose trainer failed is listed in `$RELEASE_ROOT/failed/`
 (its log: `$RELEASE_ROOT/runs/<name>/log.jsonl`); rerunning the phase retries it. If the smoke phase runs out of
 memory, lower `micro_seqs` for that variant in `plan.config` and commit before continuing.

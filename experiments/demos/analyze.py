@@ -12,7 +12,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
-from experiments.demos import plan, predictions
+from experiments.demos import arm_d, plan, predictions
+from experiments.release import analyze as release_analyze
 
 
 def curve(rows, variant, arm, width):
@@ -96,6 +97,31 @@ def pair_verdicts(rows, data):
     return out
 
 
+def arm_d_verdicts(rows):
+    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`) and per converted group
+    log₂(c_B,h / c*_B,h); "undetermined" where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid;
+    `verdicts.Pending` while a run is absent."""
+    out = {}
+    for name, pair in arm_d.inputs().items():
+        if arm_d.blockers(pair, len(plan.ARM_D_SEEDS)):
+            continue
+        try:
+            planned = plan.arm_d_plan(rows, pair)
+        except (plan.Diverged, plan.BeyondGrid) as undetermined:
+            out[name] = {"verdict": "undetermined", "why": str(undetermined)}
+            continue
+        if planned["missing"]:
+            raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
+        found = {row["name"]: release_analyze.measured_loss(row) for row in rows}
+        runs = planned["runs"]
+        records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
+                       "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
+                   for s in plan.ARM_D_SEEDS}
+        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))),
+                     "signature": {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}}
+    return out
+
+
 def report(root):
     rows = plan.finished(root)
     data = json.loads(predictions.JSON.read_text(encoding="utf-8"))
@@ -108,6 +134,15 @@ def report(root):
         lines.append(f"| {name} | {arm} | {expected or 'none'} | {verdict or 'no test'} | {slope} | {bounds} | "
                      + ", ".join(f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in costs.items())
                      + " |")
+    try:
+        found = arm_d_verdicts(rows)
+    except verdicts.Pending as wait:
+        return "\n".join([*lines, "", f"Arm (d): pending ({wait})"])
+    lines += ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | log₂(c_B,h / c*_B,h) |",
+              "|---|---|---|---|---|---|---|---|"]
+    for name, result in found.items():
+        cells = [result.get(key, result.get("why")) for key in ("verdict", "secondary", "I_b", "D - S", "D - H", "D1")]
+        lines.append(f"| {name} | " + " | ".join(map(str, cells)) + f" | {result.get('signature', '')} |")
     return "\n".join(lines)
 
 

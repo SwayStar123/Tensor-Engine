@@ -213,17 +213,18 @@ def render(data):
     return "\n".join([*lines, "", END])
 
 
-def _spliced(text, block):
-    head, found, rest = text.partition(BEGIN)
-    if not found or END not in rest:
-        raise ValueError(f"{PROTOCOL} lacks the generated block's markers")
-    return head + block + rest.split(END, 1)[1]
+def spliced(text, block, begin=BEGIN, end=END):
+    """``text`` with its generated block between ``begin`` and ``end`` replaced by ``block`` (markers included)."""
+    head, found, rest = text.partition(begin)
+    if not found or end not in rest:
+        raise ValueError(f"{PROTOCOL} lacks the markers {begin!r}, {end!r}")
+    return head + block + rest.split(end, 1)[1]
 
 
 def outputs(data):
     """{path: its generated text} of ``data`` (`generate`)."""
     return {JSON: json.dumps(data, indent=1, sort_keys=True) + "\n",
-            PROTOCOL: _spliced(PROTOCOL.read_text(encoding="utf-8"), render(data))}
+            PROTOCOL: spliced(PROTOCOL.read_text(encoding="utf-8"), render(data))}
 
 
 def stale(seq=TRACE_SEQ):

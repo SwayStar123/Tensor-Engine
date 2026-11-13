@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -19,6 +20,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
+from experiments.demos import arm_d
 from experiments.release import analyze, sweep
 from experiments.release.config import RunConfig
 
@@ -44,12 +46,13 @@ COMPARED_SEEDS = 40                    # gate 2.1's compared seeds on the Engine
 MUP_SEEDS = 3                          # μP's compared seeds: descriptive, not gated
 GATED = ("engine", "sp")
 COMPARED = tuple(range(2, COMPARED_SEEDS + 2))    # seeds 2..41 on seed 1's finite block
-ARM_D_SEEDS = COMPARED[:3]             # arm (d)'s repeats (PROTOCOL "Arm (d)")
+ARM_D_SEEDS = (2, 3, 4)                # arm (d)'s repeats (PROTOCOL "Arm (d)")
 ARM_D_SCAN = (-2, -1, 0, 1, 2)         # arm (d)'s per-group scan: log2 multipliers of a group's lr
 ARM_D_GRID = 7                         # d1's half-octave grid points
+ARM_D_GPUS = 8                         # the instance's GPUs, for arm (d)'s wall-clock (`arm_d_cost`)
 TAU = verdicts.drift_tolerance(math.log2(WIDTHS[-1] / PROXY))    # ±τ octaves per doubling over the 3 doublings
 SMOKE_STEPS = 40
-PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X")
+PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X", "D")
 EXTENDING = ("Px", "Wx")               # phases relisted until their extensions are bracketed (`vast.run`)
 CONTINGENCY = sweep.PROTOCOL["contingency"]
 USD_PER_GPU_HOUR = (2.0, 1.5)
@@ -241,6 +244,8 @@ def phase_configs(phase, rows):
     """(the phase's configs, notes): `verdicts.Pending` (every missing prerequisite) while a cell waits for runs; a
     variant the registered predictions mark refused, and a cell the data leave undetermined (every seed-1 run of a grid
     diverged, or the proxy optimum beyond its extended grid), get a note and no runs."""
+    if phase == "D":
+        return arm_d_phase(rows)
     notes = [f"{variant}: refused by the engine, no runs ({why})" for variant, why in refused().items()]
     if phase == "smoke":
         return [smoke(variant) for variant in VARIANTS if variant not in refused()], notes
@@ -258,6 +263,113 @@ def phase_configs(phase, rows):
     if pending:
         raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
     return list(configs.values()), notes
+
+
+def arm_d_config(variant, log2_lr, group_lr, seed):
+    """One arm (d) run on ``variant``: its engine proxy run at base lr 2^log2_lr, each engine group's lr times
+    2^group_lr[group] (zeros dropped), named by a digest of both (one point is one run, whichever step asks for it)."""
+    group_lr = {group: m for group, m in sorted(group_lr.items()) if m}
+    c = config(variant, "engine", PROXY, log2_lr, seed)
+    digest = hashlib.sha256(json.dumps([log2_lr, group_lr]).encode()).hexdigest()[:16]
+    c.update(stage="armd", group_lr=group_lr, name=f"{variant}-armd-{digest}-s{seed}")
+    return c
+
+
+def arm_d_scan(found, variant, groups, centre):
+    """(fitted {group: log2 multiplier}, missing runs): one coordinate pass over ``groups`` in order at base lr
+    2^centre, seed 1, a group's lr times 2^m over ARM_D_SCAN with the groups before it at their fits, two points beyond
+    an edge best (at most EXTENSION_ROUNDS times, then `BeyondGrid`), its fit `arm_d.vertex`; it stops at the first
+    group whose runs are missing (``found``: {name: loss}), as each step waits for the one before."""
+    fitted = {}
+    for group in groups:
+        points = list(ARM_D_SCAN)
+        while True:
+            runs = [arm_d_config(variant, centre, {**fitted, group: m}, 1) for m in points]
+            if missing := [c for c in runs if c["name"] not in found]:
+                return fitted, missing
+            values = [found[c["name"]] for c in runs]
+            lowest = best(values, f"{variant} arm (d) scan of {group}")
+            if 0 < lowest < len(points) - 1:
+                break
+            if len(points) == len(ARM_D_SCAN) + 2 * EXTENSION_ROUNDS:
+                raise BeyondGrid(f"{variant} arm (d) scan of {group}", "below" if lowest == 0 else "above")
+            beyond = [points[0] - 2, points[0] - 1] if lowest == 0 else [points[-1] + 1, points[-1] + 2]
+            points = sorted([*points, *beyond])
+        fitted[group] = arm_d.vertex(points, values)
+    return fitted, []
+
+
+def arm_d_plan(rows, pair):
+    """Arm (d) on one exported pair (`arm_d.inputs`) from the finished runs: {"runs": {label: {key: config}} (a, b, d0,
+    d1 by seed; grid by log2 lr; replaced by (group, seed)), "missing": the runs the next step waits for (the scans
+    first), "conversion": {converted group: log2 c_B,h}, "optima": B's {group: log2 c*_B,h}}. Each variant's scan
+    starts at its Engine proxy optimum; b, d0 and d1's grid run at A's, U at its b value."""
+    a, b = pair["A"], pair["B"]
+    found = {row["name"]: analyze.measured_loss(row) for row in rows if row["stage"] == "armd"}
+    centres = {variant: proxy_optimum(rows, variant, "engine") for variant in (a, b)}
+    fitted, missing = {}, []
+    for variant in (a, b):
+        fitted[variant], wait = arm_d_scan(found, variant, pair["stepped"][variant], centres[variant])
+        missing += wait
+    if missing:
+        return {"runs": {}, "missing": missing}
+    optima = {variant: {g: centres[variant] + fitted[variant].get(g, 0.0) for g in pair["stepped"][variant]}
+              for variant in (a, b)}
+    zero = arm_d.zero_shot(pair, optima[a], centres[a])
+    conversion = arm_d.conversion(pair, optima[a])
+    at_a = {label: {h: x - centres[a] for h, x in lrs.items()} for label, lrs in
+            (("b", zero), ("d0", {**zero, **conversion}))}
+    runs = {"a": {s: arm_d_config(b, centres[b], fitted[b], s) for s in ARM_D_SEEDS},
+            **{label: {s: arm_d_config(b, centres[a], shifts, s) for s in ARM_D_SEEDS} for label, shifts in at_a.items()},
+            "grid": {lr: arm_d_config(b, lr, at_a["d0"], 1) for lr in sweep.half_grid(centres[a], ARM_D_GRID)},
+            "replaced": {(h, s): arm_d_config(b, centres[b], {**fitted[b], h: zero[h] - centres[b]}, s)
+                         for h in pair["stepped"][b] for s in ARM_D_SEEDS}}
+    grid = list(runs["grid"].values())
+    if all(c["name"] in found for c in grid):
+        top = grid[best([found[c["name"]] for c in grid], f"{b} arm (d) d1 grid")]
+        runs["d1"] = {s: arm_d_config(b, top["log2_lr"], at_a["d0"], s) for s in ARM_D_SEEDS}
+    missing = [c for label in runs.values() for c in label.values() if c["name"] not in found]
+    return {"runs": runs, "missing": missing, "conversion": conversion, "optima": optima[b]}
+
+
+def arm_d_phase(rows):
+    """(arm (d)'s next runs on every exported pair that can fire, notes): a pair that cannot (`arm_d.blockers`) or
+    whose scan the data leave undetermined gets a note and no runs; `verdicts.Pending` while a proxy optimum waits."""
+    configs, notes, pending = {}, [], []
+    for name, pair in arm_d.inputs().items():
+        if why := arm_d.blockers(pair, len(ARM_D_SEEDS)):
+            notes.append(f"arm (d) {name}: cannot fire, no runs ({'; '.join(why)})")
+            continue
+        try:
+            configs.update((c["name"], c) for c in arm_d_plan(rows, pair)["missing"])
+        except verdicts.Pending as wait:
+            pending.append(wait)
+        except (Diverged, BeyondGrid) as undetermined:
+            notes.append(f"arm (d) {name}: {undetermined}")
+    if pending:
+        raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
+    return list(configs.values()), notes
+
+
+def arm_d_cost(pairs=None):
+    """{pair: {"runs": {variant: count}, "gpu_hours", "wall_hours", "fires"}} of arm (d) on each exported pair
+    (``pairs``, default `arm_d.inputs`) before extensions: on A and B a seed-1 scan of every stepped group over
+    ARM_D_SCAN; on B also a, b, d0, a replacement per stepped group and d1's best over ARM_D_SEEDS, and d1's grid. The
+    wall-clock on ARM_D_GPUS GPUs at the slower variant's run time: each scan step waits for the one before (A's and
+    B's side by side), then B's runs, then d1's best."""
+    out = {}
+    for name, pair in (arm_d.inputs() if pairs is None else pairs).items():
+        stepped = {variant: len(pair["stepped"][variant]) for variant in (pair["A"], pair["B"])}
+        hours = {variant: sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) for variant in stepped}
+        tail = [(stepped[pair["B"]] + 3) * len(ARM_D_SEEDS) + ARM_D_GRID, len(ARM_D_SEEDS)]
+        runs = {variant: len(ARM_D_SCAN) * count for variant, count in stepped.items()}
+        runs[pair["B"]] += sum(tail)
+        rounds = [len(ARM_D_SCAN) * sum(count > step for count in stepped.values())
+                  for step in range(max(stepped.values()))] + tail
+        out[name] = {"runs": runs, "gpu_hours": sum(runs[variant] * hours[variant] for variant in runs),
+                     "wall_hours": max(hours.values()) * sum(math.ceil(count / ARM_D_GPUS) for count in rounds),
+                     "fires": not arm_d.blockers(pair, len(ARM_D_SEEDS))}
+    return out
 
 
 def write_jobs(root, phase):

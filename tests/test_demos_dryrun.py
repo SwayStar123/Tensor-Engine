@@ -10,11 +10,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import stats
 import torch
 import torch.nn.functional as F
 
 from experiments import verdicts
-from experiments.demos import analyze, architecture_part, plan, predictions
+from experiments.demos import analyze, architecture_part, arm_d, plan, predictions
 from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
@@ -26,7 +27,7 @@ from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
-from tensor_engine.validate import _draw_inputs, _draw_targets, _mean_loss
+from tensor_engine.validate import draw_inputs, draw_targets, mean_loss
 from tests.step_constants_cases import sampling_sds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -65,7 +66,13 @@ def test_variant_derives_builds_and_steps(variant):
 
 # what the first-step constants of each variant whose engine arm runs refuse today, verbatim (the first refusal in graph
 # order; an arm (d) blocker)
-KAPPA_REFUSALS = dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm")
+KAPPA_REFUSALS = {**dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm"),
+                  **dict.fromkeys(("moe1", "moe4"), "first-step coefficients of blocks.0.mlp.w1: a transposed (tied), "
+                                                    "convolutional or grouped use")}    # route's first step: PR #235
+# what the engine arm refuses at the plan's depth (untraced): the routed variants' built shares (task 132's monomial cap)
+DEPTH_REFUSALS = dict.fromkeys(("moe1", "moe4"), "engine derivation issues: ['the built shares of the changes are not "
+                               "derived (a reduced scale of 41 monomials (more than 32)): read as the whole change built "
+                               "(the operator-norm bound)']")
 KAPPA_SEEDS = 16         # inits and batches of the measured first step
 EPS_STEP = 1e-6          # base lr of the measured step: small enough that the logits move linearly in it
 
@@ -129,21 +136,27 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exa
             assert match.exposure == Exposure(ONE, ratio), (group.name, match.name)
 
 
-def _measured_kappa(cfg, group, seed):
-    """The logits' first-order move along -dL/df per unit base lr when only ``group`` takes its first executed engine
-    step (`param_groups`, `EngineOptimizer`), on a fresh init and batch: <Δf, -dL/df> / (lr ||dL/df||)."""
+def _measured_kappas(cfg, seed):
+    """{stepped group: the logits' first-order move along -dL/df per unit base lr when only it takes its first executed
+    engine step (`param_groups`, `EngineOptimizer`)}, each from the same init and batch: <Δf, -dL/df> / (lr ||dL/df||)."""
     torch.manual_seed(seed)
     model = architecture_part.graph_model(cfg).double()
-    inputs = _draw_inputs(model, cfg.batch_seqs, cfg.seq)
+    inputs = draw_inputs(model, cfg.batch_seqs, cfg.seq)
     (logits,), _ = model(None, inputs=inputs)
     logits.retain_grad()
-    targets = _draw_targets(None, cfg.batch_seqs, cfg.seq, logits.shape[-1])
-    _mean_loss(model.graph, [logits], targets, cfg.batch_seqs).backward()
+    targets = draw_targets(None, cfg.batch_seqs, cfg.seq, logits.shape[-1])
+    mean_loss(model.graph, [logits], targets, cfg.batch_seqs).backward()
     groups = param_groups(model, EPS_STEP, DEFAULT_EPS, optimizer=ADAM, base_betas=tuple(cfg.betas))
-    EngineOptimizer([{**g, "lr": g["lr"] if g["name"].rsplit("__", 1)[0] == group else 0.0} for g in groups]).step()
-    with torch.no_grad():
-        (after,), _ = model(None, inputs=inputs)
-    return float(-((after - logits.detach()) * logits.grad).sum()) / (EPS_STEP * float(logits.grad.norm()))
+    init = [p.detach().clone() for p in model.parameters()]
+    out = {}
+    for group in dict.fromkeys(g["name"].rsplit("__", 1)[0] for g in groups):
+        EngineOptimizer([{**g, "lr": g["lr"] if g["name"].rsplit("__", 1)[0] == group else 0.0} for g in groups]).step()
+        with torch.no_grad():
+            (after,), _ = model(None, inputs=inputs)
+            out[group] = float(-((after - logits.detach()) * logits.grad).sum()) / (EPS_STEP * float(logits.grad.norm()))
+            for p, p0 in zip(model.parameters(), init):
+                p.copy_(p0)
+    return out
 
 
 def test_qk_norm_pair_matches_every_group_at_its_exact_key():
@@ -151,22 +164,36 @@ def test_qk_norm_pair_matches_every_group_at_its_exact_key():
     assert {group.agreement for group in part.groups.values()} == {"exact key"} and not part.unmatched_sources
 
 
-# the query and key projections (whose κ QK-norm moves) and two controls it leaves
-QK_GROUPS = [f"blocks.0.{group}.weight" for group in ("mixer.wq", "mixer.wk", "mixer.wv", "mlp.w1")]
+def _ratio_misses(kappas, measured):
+    """The groups whose κ_A / κ_B (``kappas``) lies outside the sampling margin of the measured paired first steps'
+    ratio of means (``measured``: {variant: seeds x groups}): the delta-method SE sd(m_A − R m_B) / (√n mean m_B), the
+    two-sided t quantile with n − 1 = 15 df at `validate.ERROR_RATE` split over the groups (`sampling_sds`)."""
+    a, b = (np.array([[seed[group] for group in kappas] for seed in seeds]) for seeds in measured.values())
+    ratio = a.mean(axis=0) / b.mean(axis=0)
+    se = (a - ratio * b).std(axis=0, ddof=1) / (np.sqrt(KAPPA_SEEDS) * b.mean(axis=0))
+    margin = sampling_sds(KAPPA_SEEDS, len(kappas))
+    return {group: (kappa, ratio[i], se[i]) for i, (group, kappa) in enumerate(kappas.items())
+            if abs(kappa - ratio[i]) > margin * se[i]}
 
 
-@pytest.mark.parametrize("group", QK_GROUPS)
-def test_qk_norm_kappa_ratio_is_the_measured_paired_first_step_ratio(group):
-    """κ_A / κ_B of a qk_norm group (what the conversion reads) against the ratio of the measured first steps on the
-    same init and batch (the two variants have the same parameters), within the sampling margin of the paired ratios'
-    mean over the QK_GROUPS comparisons."""
-    part = _pair_part("qk_norm")
+def test_qk_norm_kappa_ratio_is_the_measured_paired_first_step_ratio(monkeypatch):
+    """Regression check written after the measurement (2026-11-13): every matched qk_norm group's κ_A / κ_B (what the
+    conversion reads) lies within the sampling margin of the measured first steps' ratio of means on the same inits and
+    batches (the two variants share their parameters). Negative control: the norm's E 1/m read at its mean (the
+    chi^2 average `step_constants.chi2_mean` replaced by its integrand at the mean statistic; W_q's ratio 0.935
+    instead of 1.080 at head dim 8) misses."""
     a, b = plan.PAIRS["qk_norm"]
-    engine = part.groups[group].matches[0].kappa / part.groups[group].kappa
-    ratios = np.array([_measured_kappa(tiny(a), group, seed) / _measured_kappa(tiny(b), group, seed)
-                       for seed in range(KAPPA_SEEDS)])
-    se = ratios.std(ddof=1) / np.sqrt(KAPPA_SEEDS)
-    assert abs(engine - ratios.mean()) <= sampling_sds(KAPPA_SEEDS, len(QK_GROUPS)) * se, (engine, ratios.mean(), se)
+    measured = {variant: [_measured_kappas(tiny(variant), seed) for seed in range(KAPPA_SEEDS)] for variant in (a, b)}
+
+    def kappas(part):
+        assert part.groups.keys() == measured[a][0].keys()    # every matched group pinned
+        return {h: group.matches[0].kappa / group.kappa for h, group in part.groups.items()}
+
+    assert _ratio_misses(kappas(_pair_part("qk_norm")), measured) == {}
+    monkeypatch.setattr("tensor_engine.step_constants.chi2_mean", lambda h, ms, dof, eps: h(ms))
+    mutant = kappas(architecture_part.pair_part("qk_norm", tiny))
+    assert mutant["blocks.0.mixer.wq.weight"] == pytest.approx(0.935, abs=5e-4)
+    assert "blocks.0.mixer.wq.weight" in _ratio_misses(mutant, measured)
 
 
 @pytest.mark.parametrize("variant", ["gdn", "kda", "moe4"])
@@ -320,3 +347,190 @@ def test_registered_predictions_are_current_and_qk_norm_is_the_null_control():
              if not path.exists() or path.read_text(encoding="utf-8") != text]
     assert stale == [], f"stale {stale}: python -m experiments.demos.predictions --write"
     assert data["pairs"]["qk_norm"]["same_along_width"]
+
+
+def test_graph_model_holds_every_block_of_an_untraced_depth():
+    """With depth untraced the trace unrolls every block (no stack, so no base depth); the engine's model then carries
+    exactly the module's parameters."""
+    cfg = replace(tiny("qk"), depth=2)
+    model = architecture_part.graph_model(cfg)
+    assert model.shape.base_depth == {}
+    assert sorted(p.numel() for p in model.parameters()) == sorted(p.numel() for p in arms.construct(cfg).parameters())
+
+
+def test_query_and_key_kappa_ratios_do_not_depend_on_the_sequence():
+    """What the export's reduced trace sequence leaves exact: W_q's and W_k's κ_A / κ_B at sequence 32 and 64."""
+    def ratios(seq):
+        part = architecture_part.pair_part("qk_norm", lambda variant: replace(tiny(variant), seq=seq))
+        return [part.groups[f"blocks.0.mixer.{w}.weight"].matches[0].kappa / part.groups[f"blocks.0.mixer.{w}.weight"].kappa
+                for w in ("wq", "wk")]
+    assert ratios(2 * llama.SCAN_CHUNK) == pytest.approx(ratios(4 * llama.SCAN_CHUNK), rel=1e-12)
+
+
+def _match(name, kappa, exposure=1.0):
+    return {"name": name, "kappa": kappa, "why": None, "exposure": exposure}
+
+
+def _export(exposure=1.0, scale=1.0, **engine_arm):
+    """A synthetic arm (d) export (`arm_d`'s module doc) of the pair qk → noqk: a matched group, the two factors of a
+    composed map matched to one A group, a gated, an unmatched and an undetermined one; κ ratios scaled by ``scale``."""
+    def group(kappa, matches, share="1", gates=(), unmatched=None, why=None):
+        return {"kappa": kappa, "why": why, "matches": matches, "share": share, "gates": list(gates),
+                "unmatched": unmatched}
+    groups = {"w1": group(2.0, [_match("w1", 2.0 * scale, exposure)]),
+              "f_down": group(1.0, [_match("a", 2.0 * scale)], share="1/2"),
+              "f_up": group(1.0 / scale, [_match("a", 2.0 * scale)], share="1/2"),
+              "gate": group(1.0, [_match("gate", 2.0)], gates=["w1"]),
+              "new": group(1.0, [], unmatched="no candidate"),
+              "odd": group(None, [_match("odd", 1.0)], why="first-step constants refused: an L2 norm")}
+    return {"A": "qk", "B": "noqk", "engine_arm": {"qk": None, "noqk": None, **engine_arm},
+            "stepped": {"qk": ["w1", "a", "gate", "odd"], "noqk": list(groups)}, "groups": groups}
+
+
+def test_arm_d_conversion_follows_the_export():
+    """c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) on the converted groups; U = gated, unmatched and κ
+    undetermined; b at the match's optimum, an unmatched group at A's; e_h/e_g ≠ 1 refused without α̂."""
+    pair = _export(scale=2.0)
+    optima = {"w1": -8.0, "a": -9.0, "gate": -10.0, "odd": -7.0}
+    assert {h: kind for h, (kind, _) in arm_d.unconverted(pair).items()} == {
+        "gate": "gated", "new": "unmatched", "odd": "κ undetermined"}
+    expected = {"w1": -8.0 + 1.0, "f_down": math.log2(0.5 * 2.0**-9 * 4.0), "f_up": math.log2(0.5 * 2.0**-9 * 4.0 * 2.0)}
+    assert arm_d.conversion(pair, optima) == pytest.approx(expected)
+    zero = {"w1": -8.0, "f_down": -9.0, "f_up": -9.0, "gate": -10.0, "new": -8.5, "odd": -7.0}
+    assert arm_d.zero_shot(pair, optima, -8.5) == zero
+    assert arm_d.moves(pair) == pytest.approx({h: expected[h] - zero[h] for h in expected})
+    routed = _export(exposure=0.25, scale=2.0)
+    with pytest.raises(ValueError, match="needs α̂"):
+        arm_d.conversion(routed, optima)
+    assert arm_d.conversion(routed, optima, alpha=1.0)["w1"] == pytest.approx(expected["w1"] + math.log2(0.25**0.5))
+    assert any("needs α̂" in why for why in arm_d.blockers(routed, 3))
+
+
+def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
+    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ Σ m²/2, 2σ²), σ = r κ h², the one-sided t
+    test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo SEs."""
+    pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
+    expected = arm_d.power(pair, seeds, r=r)
+    assert 0.2 < expected < 0.8
+    gain = sum(m * m for m in arm_d.moves(pair).values()) / 2
+    sigma = r * verdicts.STEP**2
+    d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
+    t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
+    rate = float(np.mean(t < -stats.t.isf(verdicts.LEVEL, seeds - 1)))
+    assert abs(rate - expected) <= 4 * math.sqrt(expected * (1 - expected) / draws), (rate, expected)
+
+
+def test_arm_d_blockers_name_a_refusal_a_vacuous_pair_and_let_a_detectable_one_fire():
+    assert arm_d.blockers(_export(scale=2.0), 3) == []
+    vacuous = arm_d.blockers(_export(scale=1.01), 3)
+    assert len(vacuous) == 1 and vacuous[0].startswith("vacuous: ")
+    assert arm_d.blockers(_export(scale=2.0, qk="engine derivation issues"), 3) == [
+        "qk's engine arm refuses: engine derivation issues"]
+
+
+def test_arm_d_vertex_is_the_parabolas_and_the_best_point_beside_a_divergence():
+    points = [-2, -1, 0, 1, 2]
+    assert arm_d.vertex(points, [(x - 0.3) ** 2 for x in points]) == pytest.approx(0.3)
+    assert arm_d.vertex(points, [4.0, 1.0, 0.5, math.inf, math.inf]) == 0.0
+    with pytest.raises(ValueError, match="edge"):
+        arm_d.vertex(points, [0.0, 1.0, 2.0, 3.0, 4.0])
+
+
+def _arm_d_runs(noise):
+    """Synthetic arm (d) losses over seeds 2-4 (U = {"gate"}): reg(w1) 0.02, reg(gate) 0.01, b − a 0.03, d0 − a 0.01
+    (= S) plus ``noise`` {label: per-seed offsets}."""
+    runs = {}
+    for i, seed in enumerate(plan.ARM_D_SEEDS):
+        a = 3.0 + 0.1 * i
+        def at(label, value):
+            return a + value + noise.get(label, (0.0,) * 3)[i]
+        runs[seed] = {"a": a, "b": at("b", 0.03), "d0": at("d0", 0.01), "d1": at("d1", 0.005),
+                      "replaced": {"w1": at("w1", 0.02), "gate": at("gate", 0.01)}}
+    return runs
+
+
+def test_arm_d_verdict_reads_void_pass_fail_and_the_secondary_rule():
+    noise = {"b": (0.001, -0.002, 0.0015), "d0": (-0.001, 0.0005, 0.001)}
+    found = arm_d.verdict(_arm_d_runs(noise), {"gate"})
+    assert (found["verdict"], found["secondary"]) == ("pass", "substantial")    # D − H ≈ 0.01 − 0.015
+    assert found["D"][0] == pytest.approx(0.01 + sum(noise["d0"]) / 3)
+    assert found["D1"][0] == pytest.approx(0.005)
+    assert arm_d.verdict(_arm_d_runs({**noise, "d0": (0.03, 0.031, 0.029)}), {"gate"})["verdict"] == "fail"
+    assert arm_d.verdict(_arm_d_runs({**noise, "b": (0.05, 0.051, 0.049)}), {"gate"})["verdict"] == "void"
+    insufficient = arm_d.verdict(_arm_d_runs({**noise, "d0": (0.01, 0.0105, 0.011)}), {"gate"})["secondary"]
+    assert insufficient == "insufficient"
+    assert arm_d.verdict(_arm_d_runs({"d1": (math.inf, 0.0, 0.0)}), {"gate"})["verdict"] == "undetermined"
+
+
+def test_arm_d_phase_scans_each_group_in_turn_then_runs_b_and_reads_the_rule(monkeypatch):
+    """Phase D on a synthetic export whose losses are separable quadratics in each group's log2 lr, B's optimum the
+    conversion of A's on the converted groups: rerun until it lists nothing, the scans recover every per-group optimum,
+    and the analysis reads I_b = 0 and D = S (the additive premise and a right conversion) and a zero signature; a pair
+    that cannot fire gets a note and no runs."""
+    pair = _export(scale=2.0)
+    blocked = {**pair, "engine_arm": {"qk": "refused", "noqk": None}}
+    monkeypatch.setattr(arm_d, "inputs", lambda: {"qk_norm": pair, "decay": blocked})
+    centre = -9.0
+    truth = {"qk": {"w1": -9.3, "a": -8.6, "gate": -9.0, "odd": -9.4}}
+    truth["noqk"] = {"gate": -8.7, "new": -9.2, "odd": -9.1, **arm_d.conversion(pair, truth["qk"])}
+
+    def loss(c):
+        variant = plan.variant_of(c)
+        lrs = {g: c["log2_lr"] + c["group_lr"].get(g, 0.0) for g in truth[variant]}
+        return 3.0 + 0.01 * c["seed"] + sum((lrs[g] - x) ** 2 for g, x in truth[variant].items())
+
+    rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), "val_loss": (lr - centre) ** 2} for variant in truth
+            for lr in plan.registered([], variant, "engine", plan.PROXY)]    # phase P's seed 1: the proxy optima
+    rounds = 0
+    while configs := plan.phase_configs("D", rows)[0]:
+        rows += [{**c, "val_loss": loss(c)} for c in configs]
+        rounds += 1
+    # each scan step waits for the one before (f_up's optimum lies beyond the scan: one extension), then B's runs; d1's
+    # best is d0's base lr here, so its seeds are d0's runs
+    assert rounds == len(pair["stepped"]["noqk"]) + 1 + 1
+    assert plan.arm_d_plan(rows, pair)["runs"]["d1"] == plan.arm_d_plan(rows, pair)["runs"]["d0"]
+    _, notes = plan.phase_configs("D", rows)
+    assert notes == ["arm (d) decay: cannot fire, no runs (qk's engine arm refuses: refused)"]
+    planned = plan.arm_d_plan(rows, pair)
+    assert planned["optima"] == pytest.approx(truth["noqk"])
+    found = analyze.arm_d_verdicts(rows)["qk_norm"]
+    for key in ("I_b", "D - S"):
+        assert found[key][0] == pytest.approx(0.0, abs=1e-12), key
+    assert found["signature"] == pytest.approx(dict.fromkeys(arm_d.conversion(pair, truth["qk"]), 0.0), abs=1e-12)
+
+
+def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
+    pair = _export()
+    hours = sweep.config_gpu_hours(plan.config("noqk", "engine", plan.PROXY, 0.0, 1))
+    cost = plan.arm_d_cost({"qk_norm": pair})["qk_norm"]
+    assert cost["runs"] == {"qk": 5 * 4, "noqk": 5 * 6 + (6 + 4) * 3 + plan.ARM_D_GRID}
+    assert cost["gpu_hours"] == pytest.approx(sum(cost["runs"].values()) * hours)
+    monkeypatch.setattr(plan, "ARM_D_GPUS", 10**6)    # no queueing: one run time per sequential step
+    assert plan.arm_d_cost({"qk_norm": pair})["qk_norm"]["wall_hours"] == pytest.approx((6 + 2) * hours)
+
+
+def test_granularity_pair_is_pending_on_both_blockers():
+    """The frozen export holds arm (d)'s moe1 → moe4 pair back on both engine arms' refusal at the plan's depth
+    (DEPTH_REFUSALS: task 132's monomial cap, live in the slow test below) and on route's first step (KAPPA_REFUSALS: PR
+    #235, live in `test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exact_exposures`). When a
+    live test fails, its blocker cleared: regenerate the export (`python -m experiments.demos.architecture_part --write`)
+    and update these."""
+    pair = arm_d.inputs()["granularity"]
+    assert pair["engine_arm"] == {variant: DEPTH_REFUSALS[variant] for variant in plan.PAIRS["granularity"]}
+    route = f"first-step constants refused: {KAPPA_REFUSALS[pair['B']]}"
+    assert {kind for kind, _ in arm_d.unconverted(pair).values()} <= {"gated", "κ undetermined"}
+    assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ undetermined"} == {route}
+    blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
+    assert any(DEPTH_REFUSALS["moe1"] in why for why in blocked) and any(route in why for why in blocked)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("variant", sorted(DEPTH_REFUSALS))
+def test_routed_engine_arms_refuse_at_the_plans_depth(variant):
+    assert architecture_part.refusal(replace(tiny(variant), depth=plan.DEPTH)) == DEPTH_REFUSALS[variant]
+
+
+@pytest.mark.slow
+def test_arm_d_inputs_are_current():
+    """arm_d_inputs.json and PROTOCOL.md's arm (d) block equal a regeneration (every variant's proxy trace)."""
+    assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
