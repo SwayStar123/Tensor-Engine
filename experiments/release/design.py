@@ -6,7 +6,6 @@ gain power with seeds, not how many they need (`seeds.plan`). The search derives
 
 import argparse
 from fractions import Fraction
-from itertools import product
 import json
 import math
 from pathlib import Path
@@ -17,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono
+from tensor_engine import Mono, crossover
 
 from . import coord
 
@@ -122,45 +121,22 @@ def _linear(power, e, shift, drops, ratios):
     return None
 
 
-MAX_VERTICES = 4096    # `_bounded`'s box vertices for an unmixed row (2 per reach)
-
-
 def _bounded(direction, power, e, reached, mix, ratios, side):
     """(why not certified or None) that the row's decay bound on ``side`` (`coord.decay_contrast`) has power on its
     whole family: every law in it has E x > 0, its end ratio f_W / f_1 strictly on the unmoved side of the bound's
-    constant c (`coord.contrast_constant`). A mix: one `coord.polar_support` bound, on (c e_1 − e_W)·f / f_W over its
-    atoms (negated where the deviation raises y), decided and negative. An unmixed row: y = a r^(q e) (1 + Σ_k β_k
-    r^−rate_k), one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k (the mix's one-factor atom, rate_k = p (leading −
-    dropped)); f_W / f_1 is linear-fractional in β, so its extreme over the box (least where the deviation lowers y,
-    else greatest) is at a vertex, each bounded outward in interval arithmetic."""
-    q, c, lowers = coord.contrast_constant(direction, power, e, ratios, side)
-    if mix is not None:
-        fit = {"ratios": list(ratios), "mix": {**mix, "lead": str(q * e)}}
-        sign = 1 if lowers else -1
-        vector = [sign * Fraction(c), *[Fraction(0)] * (len(ratios) - 2), Fraction(-sign)]
-        bound, decided = coord.polar_support(vector, fit, 0, 0)
-        if not decided:
-            return "the polar search on the family's end ratio did not decide"
-        return None if bound < 0 else f"some law of the family has its end ratio within the bound ({float(bound):.3g})"
-    if any(_ratio(r) is None for r in reached):
-        return "a reaching crossover's ratio is unknown, so its term has no bound"
-    if 2 ** len(reached) > MAX_VERTICES:
-        return f"{len(reached)} reaches: more than {MAX_VERTICES} box vertices"
-    first, last = (coord.iv.log(coord._interval(Fraction(r))) for r in (ratios[0], ratios[-1]))
-    terms = []
-    for r in reached:
-        rate = coord._interval(Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped))
-        beta = coord.iv.exp(rate * coord.iv.log(coord._interval(Fraction(_ratio(r)))))
-        terms.append((beta * coord.iv.exp(-rate * last), beta * coord.iv.exp(-rate * first)))
-    lead = coord.iv.exp(coord._interval(q * e) * (last - first))
-    # the bound needs every law's end ratio past c on its unmoved side: above where the deviation lowers y, else below
-    worst = (min if lowers else max)(
-        coord._endpoint(lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked)), 0 if lowers else 1)
-        for picked in (tuple(t for t, on in zip(terms, vertex) if on)
-                       for vertex in product((False, True), repeat=len(terms))))
+    constant c (`coord.contrast_constant`): K's least end ratio above c where the deviation lowers y, else its
+    greatest below, each an outward bound (`coord.family_end_ratio`, which also sets the closed side's c)."""
+    end = None if direction is None else coord.family_end_ratio(power, e, reached, mix, ratios,
+                                                                 direction == crossover.LOWERS)
+    if isinstance(end, str):
+        return f"the closed decay bound has no constant: {end}"
+    q, c, lowers = coord.contrast_constant(direction, power, e, ratios, side, end)
+    worst = coord.family_end_ratio(q, e, reached, mix, ratios, lowers)
+    if isinstance(worst, str):
+        return worst
     if (worst > c) if lowers else (worst < c):
         return None
-    return f"at its box's corner the law's end ratio {float(worst):.4g} is within the bound {c:.4g}"
+    return f"some law of the family has its end ratio {float(worst):.4g} within the bound {c:.4g}"
 
 
 def _row(arm, derivation, key, reached, widths, cache):

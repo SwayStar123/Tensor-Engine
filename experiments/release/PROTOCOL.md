@@ -193,15 +193,16 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     16, every other stack at 2 blocks; a measurement error fails; change log 2026-10-30) under `validate.gate` at
     allowance 0.4 (fails outside 0.4 plus k·se, or underpowered), at the same looks.
   - **Design** (`design.DESIGN`): per step Llama 1 sequence × 32 positions, vocabulary 64; DeepSeek 1 × 32, vocabulary
-    64; uniform tokens. These are the largest powers of two at which every crossover reaching a gated row lies below
-    width 128 and both decay bounds have power on K (`design.search`, from `Derivation.crossover_reach`: sign coherence crosses at uses·π/2, 2× that for the
-    down-projections; the head's vocabulary split at the vocabulary). Before any seed, `design.certificate` certifies
-    for every low-side row that the decayed family d⊙K (RMS × n^−0.3) meets K only at 0: a mix by a separating
-    functional, polar to K and strictly positive on d⊙K, each side bounded by `polar_support`; an exact law by
-    disjoint exponent sets at enough widths (Descartes' rule of signs). A failing design refuses every run. The design
-    tests the regime n ≫ uses, where the theory's leading exponent is claimed. The release regime, uses ≫ n, is the
-    other side of the same crossovers and is not tested: it needs every crossover above the largest width (uses
-    ≳ 7000 per step for Llama, ≳ 10 000 for DeepSeek's sign crossovers; the experts' and hc's splits do not move with
+    64; uniform tokens. Each is the first design along `design.search` (from START, halving the counts the crossovers
+    propose) at which every crossover reaching a gated row lies below width 128 and both decay bounds have power on K
+    (from `Derivation.crossover_reach`: sign coherence crosses at uses·π/2, 2× that for the down-projections; the head's
+    vocabulary split at the vocabulary); larger vocabularies at 1 × 32 were not tried. Before any seed,
+    `design.certificate` certifies for every low-side row that the decayed family d⊙K (RMS × n^−0.3) meets K only at 0:
+    a mix by a separating functional, polar to K and strictly positive on d⊙K, each side bounded by `polar_support`; an
+    exact law by disjoint exponent sets at enough widths (Descartes' rule of signs). A failing design refuses every run.
+    The design tests the regime n ≫ uses, where the theory's leading exponent is claimed. The release regime, uses ≫ n,
+    is the other side of the same crossovers and is not tested: it needs every crossover above the largest width (uses ≳
+    7000 per step for Llama, ≳ 10 000 for DeepSeek's sign crossovers; the experts' and hc's splits do not move with
     uses), compared with the engine's reading of that side.
   - **Tests.** A row's law must hold: its lack-of-fit test rejects only on a certified bound against the
     p-dimensional Hotelling quantile (`experiments.quantiles`), level ≤ α at any cross-width covariance. An unmixed
@@ -217,27 +218,30 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     `coord.decay_exclusion` rejects H_dec: E y ∈ d⊙K by the same certified test on the law with its leading exponent
     lowered by 0.3 (d⊙K's image in the shifted coordinates is K's; the statistic is unchanged by the normaliser). A
     fit is refused only on certified degeneracy, never on a numerical rank threshold.
-  - **Decay bounds** (`coord.decay_contrast`; every row with a derived exponent, reached by a crossover or not), one
-    per side. Per seed, x = y_W / c − y_1, y = RMS^q at the last and first widths (q the row's law power; 1 on a row
-    no crossover reaches), r the last width over the first. Open side: c = r^{q(e−0.3)} (e + 0.3 where crossovers
-    raise the row). Closed side: c = r^{q(e+0.3)} (e − 0.3 where they raise it). x is negated wherever the move
-    raises y. A row passes only if both one-sided t's reject H_slow: E x ≤ 0. Coverage
-    (`claims.DECAY_CONTRAST_NULL`, Lean): a law f ≥ 0 whose end ratio is at most the derived power law's, f_W ≤
-    r^{qe} f_1 (lowering crossovers, or none), decayed like n^−δ with δ ≥ 0.3, has mean (f_1, τ f_W) with τ ≤
-    r^{−0.3q}, so E x ≤ 0: H_slow holds every such law, whatever its terms and constants, inside K's box or not. x is
-    linear in y, so under Gaussian seeds its t is exactly Student's on the boundary and smaller inside: level ≤ the
-    look's pass level on all of H_slow, and ≤ α_B over the nested looks by the union bound (`spent_level`; a
-    pass-class test takes no Bonferroni divisor, so the data-dependent test count does not enter). The closed side is
-    the same claim's mirror: a law whose end ratio is at least the derived one's, moved like n^+δ, δ ≥ 0.3 (growth on a
-    row no crossover reaches; past the derived law on a lowered row's closed side), has E x ≤ 0 (change log
-    2026-11-13).
+  - **Decay bounds** (`coord.decay_contrast`; every row with a derived exponent, reached by a crossover or not), one per
+    side. Per seed, x = y_W / c − y_1, y = RMS^q at the last and first widths (q the row's law power; 1 on a row no
+    crossover reaches), r the last width over the first. Open side: c = r^{q(e−0.3)} (e + 0.3 where crossovers raise the
+    row). Closed side: c = ρ_K r^{0.3q} (r^{−0.3q} where they raise it), ρ_K an outward bound on the least end ratio f_W
+    / f_1 of the row's family K (its greatest where crossovers raise the row; r^{qe} on a row no crossover reaches,
+    whose K is its power law; `coord.family_end_ratio`: box vertices, or `polar_support` on a mix). x is negated
+    wherever the move raises y. A row passes only if both one-sided t's reject H_slow: E x ≤ 0. Coverage
+    (`claims.DECAY_CONTRAST_NULL`, Lean): a law f ≥ 0 whose end ratio is at most the derived power law's, f_W ≤ r^{qe}
+    f_1 (lowering crossovers, or none), decayed like n^−δ with δ ≥ 0.3, has mean (f_1, τ f_W) with τ ≤ r^{−0.3q}, so E x
+    ≤ 0: H_slow holds every such law, whatever its terms and constants, inside K's box or not. x is linear in y, so
+    under Gaussian seeds its t is exactly Student's on the boundary and smaller inside: level ≤ the look's pass level on
+    all of H_slow, and ≤ α_B over the nested looks by the union bound (`spent_level`; a pass-class test takes no
+    Bonferroni divisor, so the data-dependent test count does not enter). The closed side is the same claim's mirror at
+    ρ = ρ_K: a law of K (end ratio at least ρ_K on a lowered row) moved like n^+δ, δ ≥ 0.3, has E x ≤ 0; growth on a row
+    no crossover reaches. Here K's box enters: a law outside K past ρ_K is not in the closed side's null, and only the
+    fail-class lack-of-fit test speaks against it (change log 2026-11-13, review). Its power on K needs m κ > 1, m = ρ_K
+    / r^{qe} and κ = r^{0.3|q|}, which for a lowering row is the open side's condition too.
   - **Levels.** Two shares (`claims.SPENT_LEVEL`): α_A = 0.025 for tests whose rejection fails the engine (slope
     checks, lack of fit, module_conformance), Bonferroni over a run's such tests and the two models; α_B = 0.025 for
     tests whose rejection is needed to pass (both decay bounds, a > 0, the decay exclusion), each at the full share:
     passing needs every one to reject, so one true null bounds the pass (intersection-union). α_A bounds failing a
     correct engine by a rejection; α_B passing an engine some row of which is a law moved past its derived end ratio
-    by n^∓δ, δ ≥ 0.3, on either side (the decay bounds' nulls), or whose law's fitted leading coefficient has mean
-    ≤ 0. Gaussian seeds
+    by n^∓δ, δ ≥ 0.3, on its open side, or a law of K moved past K's extreme end ratio on its closed side (the decay
+    bounds' nulls), or whose law's fitted leading coefficient has mean ≤ 0. Gaussian seeds
     (`assumptions.GAUSSIAN_GATE_SEEDS`) are the one approximation.
   - **Looks** (`coord.LOOKS`, `coord.look_schedule`): n_k = ⌈n₀·2^{k/2}⌉ ≤ cap, seeds 1..n_k; look k spends
     2^−(k+1) of each share (`coord.look_level`; Lean `spent_level`, `sequential_rejection_level`,
@@ -1378,13 +1382,14 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     reaches): the band's margin admits up to 2 × SLOPE_TOLERANCE, so the fail-class slope check alone passes it, in
     simulations of the looks from the first powered one, with probability 0.009 / 0.034 / 0.084 / 0.20 / 0.27 at
     per-seed CV 2 / 5 / 10 / 20 / 30 % (0.34-0.71 at +0.25).
-  - Closed-side decay bound (added 2026-11-13, before any seed): the mirrored contrast closes that gap. Each row now
-    carries a bound per side (`coord.SIDES`), the closed one with c = r^{q(e+0.3)} (mirrored for a raising row), its
-    null the mirror conjunct of `claims.DECAY_CONTRAST_NULL`; a row passes only where both reject (intersection-union:
-    no change to α_B). The planner sizes the looks on both, and `design._bounded` certifies both on K. In the
-    shipped `coord.judge`, a lowered row measured 0.3 above its exponent (lognormal 30 % noise, 8 seeds, 4000 draws)
-    held its powered slope check in 13.7 % of draws, all with the open bound rejecting; with the closed bound it passed
-    in 0.53 %, within the first look's 1.25 %.
+  - Closed-side decay bound (added 2026-11-13, before any seed): a mirrored contrast for that gap. Each row now carries
+    a bound per side (`coord.SIDES`), the closed one with c = r^{q(e+0.3)} (mirrored for a raising row), its null the
+    mirror conjunct of `claims.DECAY_CONTRAST_NULL`; a row passes only where both reject (intersection-union: no change
+    to α_B). Superseded the same day (the review entry below): that c started from the derived end ratio. The planner
+    sizes the looks on both, and `design._bounded` certifies both on K. In the shipped `coord.judge`, a lowered row
+    measured 0.3 above its exponent (lognormal 30 % noise, 8 seeds, 4000 draws) held its powered slope check in 13.7 %
+    of draws, all with the open bound rejecting; with the closed bound it passed in 0.53 %, within the first look's 1.25
+    %.
   - Llama's design 1 × 64 was refused by the bound's certificate: on the delta `blocks.stream` row of both arms
     (mixed, five sign-coherence reaches at ratios 0.785 ×4 and 0.286, lead 0, q = 2, r = 32) the family's atom with
     every crossover at its bound has end ratio ≈ 0.085, below c = 32^−0.6 ≈ 0.125, so a correct engine at those
@@ -1392,5 +1397,14 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     derivation bounds their sum. `design.proposal` now also halves the counts of a failing row's crossovers below the
     smallest width (verified by the next certificate); the search goes START → 1 × 64 → 1 × 32, which certifies
     every Llama row on both sides (2026-11-13). Registered: Llama 1 × 32 positions, vocabulary 64.
+  - Closed-side constant (review, 2026-11-13, before any seed). On a lowered row K's end ratios lie in [ρ_K, r^{qe}], so
+    c = r^{q(e+0.3)} put K's own laws, moved up by n^0.3, outside the closed null: a wrong engine at e + 0.3 near K's
+    box corner rejected it while its slope (≈ e − 0.05) held the one-sided check. Now c = ρ_K r^{0.3q}
+    (`coord.family_end_ratio`, its greatest for a raising row), the Lean mirror conjunct at ρ = ρ_K. In the shipped
+    `coord.judge`, K's corner law moved up (RMS² = (1 + 16/r) r^0.6, lognormal 30 % noise, 8 seeds, 2000 draws): its
+    powered slope check held with the open bound rejecting in 76 % of draws; it passed in 0.85 % (first look's level
+    1.25 %), against 73 % with the derived end ratio as ρ. Llama's 1 × 32 still certifies both sides (m κ = 1.96 on
+    delta `blocks.stream`, 3.94 on `out.weight`); so does DeepSeek's.
   - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
-    selector pilots and the calibrations.
+    selector pilots and the calibrations. Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's
+    measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).

@@ -27,12 +27,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
-    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`), one per side, hold every law moved
-    past its derived end ratio by n^∓δ, δ ≥ 0.3, in their nulls, in or out of K's box, on uncrossed rows too; the
-    planner sizes on both (change log 2026-11-13). Open, in order: (1) The selector pilot, then `coord.LOOKS`
-    (pending: `--gate` refuses the model). (2) The decay exclusion is implied in coverage by the bound for a lowering
+    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`): the open side holds every law moved
+    past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out of K's box; the closed side every law of K moved past K's
+    extreme end ratio (`coord.family_end_ratio`); the planner sizes on both (change log 2026-11-13). Open, in order:
+    (1) Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's measured per-seed
+    distribution (`assumptions.GAUSSIAN_GATE_SEEDS`: few uses inflate them). (2) The selector pilot, then
+    `coord.LOOKS` (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering
     family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
-    (3) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
+    (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and

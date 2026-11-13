@@ -1,6 +1,6 @@
-/- Gate 1a.1's decay bounds: each one's null holds every law on its side moved at least as far as the registered
-   rate (`coord.decay_contrast`; the second conjunct is the closed side's and a raising mix's), whatever the law's
-   constants. -/
+/- Gate 1a.1's decay bounds: each one's null holds every law on its side of its start ratio ρ moved at least as far
+   as the registered rate (`coord.decay_contrast`). Open side: ρ the derived power law's, whatever the law's constants;
+   closed side: ρ the row's family's extreme end ratio (`coord.family_end_ratio`), every law of the family. -/
 import Mathlib.Data.Real.Basic
 import Mathlib.Tactic.Linarith
 namespace TensorEngine.GateLevel

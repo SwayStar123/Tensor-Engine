@@ -948,6 +948,42 @@ def decay_shift(direction):
     return {crossover.LOWERS: -DECAY, crossover.RAISES: DECAY}[direction]
 
 
+MAX_VERTICES = 4096    # `family_end_ratio`'s box vertices for an unmixed row (2 per reach of known ratio)
+
+
+def family_end_ratio(power, e, reached, mix, ratios, least):
+    """An outward bound (a Fraction) on the end ratio f_W / f_1 of a row's null family K at its least (``least``) or
+    greatest, or why there is none (a string). A mix: `polar_support` on ±f_1 / f_W over its atoms (lead power·e), inverted. An
+    unmixed row: f = a r^(q e) (1 + Σ_k β_k r^−rate_k), q = ``power``, one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k
+    (the mix's one-factor atom, rate_k = p (leading − dropped); unbounded where the ratio is unknown); f_W / f_1 is
+    linear-fractional in β, so its extreme is at a vertex of the box or, along an unbounded β_k, its limit
+    r^(q e − rate_k) (r the last width over the first), each bounded outward in interval arithmetic."""
+    q = Fraction(power)
+    if mix is not None:
+        sign = 1 if least else -1
+        bound, _ = polar_support([Fraction(sign), *[Fraction(0)] * (len(ratios) - 1)],
+                                 {"ratios": list(ratios), "mix": {**mix, "lead": str(q * e)}}, 0, math.inf)
+        if sign * bound <= 0:     # greatest: −f_1 / f_W ≤ bound must be negative
+            return "the polar bound on the family's first-width share is not positive"
+        return 1 / (sign * bound)
+    first, last = (iv.log(_interval(Fraction(r))) for r in (ratios[0], ratios[-1]))
+    lead = iv.exp(_interval(q * e) * (last - first))
+    terms, limits = [], []
+    for r in reached:
+        rate = _interval(Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped))
+        if r.crossover.crossover is None:
+            limits.append(lead * iv.exp(-rate * (last - first)))
+            continue
+        beta = iv.exp(rate * iv.log(_interval(Fraction(r.crossover.crossover))))
+        terms.append((beta * iv.exp(-rate * last), beta * iv.exp(-rate * first)))
+    if 2 ** len(terms) > MAX_VERTICES:
+        return f"{len(terms)} reaches of known ratio: more than {MAX_VERTICES} box vertices"
+    vertices = [lead * (1 + sum(t[0] for t in picked)) / (1 + sum(t[1] for t in picked))
+                for picked in (tuple(t for t, on in zip(terms, vertex) if on)
+                               for vertex in product((False, True), repeat=len(terms)))]
+    return (min if least else max)(_fraction(x._mpi_[0 if least else 1]) for x in vertices + limits)
+
+
 def law_fit(reached, engine, ratios, seeds):
     """(why the low side is undetermined, else None; its fits; whether more seeds can lift it) of a row of derived width
     exponent ``engine`` (a Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly
@@ -978,33 +1014,37 @@ def decay_exclusion(fit, level):
     return lack_of_fit(fit["decayed"], level)
 
 
-def contrast_constant(direction, power, e, ratios, side):
+def contrast_constant(direction, power, e, ratios, side, end):
     """(q, c, whether the deviation lowers y's end ratio) of a row's decay bound on ``side`` (`decay_contrast`): y =
-    RMS^q, q the row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None); c = r^(q
-    (e + s)), the end ratio of the derived power law moved at the registered rate (s `decay_shift` on the open side,
-    −DECAY for a row no crossover reaches, its negative on the closed side; r the last width over the first), moved
-    outward by a relative 1e-12 so the null holds its own boundary whatever the float power's rounding."""
+    RMS^q, q the row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None); c = ρ κ,
+    κ = r^(q s) the registered rate's move (s `decay_shift` on the open side, −DECAY for a row no crossover reaches, its
+    negative on the closed side; r the last width over the first) and ρ the end ratio the side's null starts from: the
+    derived power law's r^(q e) on the open side and wherever no crossover reaches the row, else ``end``, K's extreme
+    end ratio on its crossovers' side (`family_end_ratio`); moved outward by a relative 1e-12 so the null holds its
+    own boundary whatever the float power's rounding."""
     q = Fraction(1) if direction is None else Fraction(power)
     shift = (-DECAY if direction is None else decay_shift(direction)) * {"open": 1, "closed": -1}[side]
     lowers = q * shift < 0
-    c = (ratios[-1] / ratios[0]) ** float(q * (Fraction(e) + shift))
+    r = ratios[-1] / ratios[0]
+    rho = r ** float(q * Fraction(e)) if side == "open" or direction is None else float(end)
+    c = rho * r ** float(q * shift)
     return q, c * (1 + 1e-12 if lowers else 1 - 1e-12), lowers
 
 
-def decay_contrast(direction, power, e, ratios, seeds, side):
+def decay_contrast(direction, power, e, ratios, seeds, side, end):
     """PROTOCOL 1a.1's decay bound on ``side`` of a row of derived exponent ``e``: {"side", "power", "constant",
     "mean", "se", "df"} of the per-seed contrast x = y_W / c − y_1 (its negative where the deviation raises y's end
-    ratio), y = RMS^q at the last and first widths (`contrast_constant`; ``seeds``: per seed, the RMS at each of
-    ``ratios``), or None (fewer than two seeds, an RMS zero or not finite). `decay_bound_rejects` rejects H_slow: E x
-    ≤ 0 by a one-sided t. Coverage (`claims.DECAY_CONTRAST_NULL`): write ρ = r^(q e) and κ = r^(q s), so c = ρ κ. On
-    the open side a law f ≥ 0 has f_W ≤ ρ f_1 (its RMS end ratio is at most the derived power law's: lowering
-    crossovers, or none), whatever its terms and constants; moved like n^−δ, δ ≥ DECAY, its mean is (f_1, τ f_W) at the
-    two widths with τ ≤ κ, so E x = τ f_W / c − f_1 ≤ 0: H_slow holds every such law, inside K's box or not. The
-    mirror (f_W ≥ ρ f_1, τ ≥ κ) is a law at least the derived one moved the other way: the raising mix's open side,
-    and every row's closed side (a law past ρ there moved by n^+δ; growth on a row no crossover reaches). x is linear
-    in y, so under `assumptions.GAUSSIAN_GATE_SEEDS` its t is exactly Student's at E x = 0 and smaller below: level ≤
-    the look's pass level on all of H_slow; a row passes only where both sides reject (intersection-union)."""
-    q, c, lowers = contrast_constant(direction, power, e, ratios, side)
+    ratio), y = RMS^q at the last and first widths (`contrast_constant`, ``end`` K's extreme end ratio; ``seeds``: per
+    seed, the RMS at each of ``ratios``), or None (fewer than two seeds, an RMS zero or not finite).
+    `decay_bound_rejects` rejects H_slow: E x ≤ 0 by a one-sided t. Coverage (`claims.DECAY_CONTRAST_NULL`), c = ρ κ:
+    a law with f_W ≤ ρ f_1 moved by τ ≤ κ, or f_W ≥ ρ f_1 moved by τ ≥ κ, has E x ≤ 0 (x's sign taken). The open side
+    (ρ = r^(q e)) holds every law the crossovers move toward their side, inside K or not, moved past the registered
+    rate the way the slope check leaves open; the closed side (ρ K's extreme toward the crossovers' side, an outward
+    bound) holds every law of K moved past it the other way (growth or vanishing on a row no crossover reaches: K is
+    its power law). x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS` its t is exactly Student's at E x =
+    0 and smaller below: level ≤ the look's pass level on all of H_slow; a row passes only where both sides reject
+    (intersection-union)."""
+    q, c, lowers = contrast_constant(direction, power, e, ratios, side, end)
     ys = np.asarray(seeds, dtype=float) ** float(q)
     if len(ys) < 2 or not (np.isfinite(ys).all() and (ys > 0).all()):
         return None
@@ -1112,10 +1152,17 @@ def criteria(arm, derivation, widths, rms, steps):
         fits, bound = [], None
         if reason is None:
             engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
-            bound = {side: decay_contrast(direction, laws[key][1], engine, ratios, seeds, side) for side in SIDES}
-            bound = None if None in bound.values() else bound
+            end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
+            if reason is None and direction is not None:
+                end = family_end_ratio(laws[key][1], engine, reached, mix_atoms(reached) if mixed else None, ratios,
+                                       direction == crossover.LOWERS)
+                if isinstance(end, str):
+                    reason = f"its closed decay bound has no constant: {end}"
+        if reason is None:
+            bound = {side: decay_contrast(direction, laws[key][1], engine, ratios, seeds, side, end) for side in SIDES}
+            bound = None if None in bound.values() else bound
         rows.append({
             "arm": arm,
             "quantity": key[0],

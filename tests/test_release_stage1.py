@@ -401,10 +401,15 @@ def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, ski
     return code, json.loads(out.read_text())
 
 
+# at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 seeds bring
+# their margins to about a third of SLOPE_TOLERANCE
+COORD_RUN_SEEDS = 5
+
+
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
     # four widths: a tied row's path mix to second order (`coord.law_drops`)
-    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512,1024", 2, 3,
+    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512,1024", 2, COORD_RUN_SEEDS,
                       engine_conformance=lambda cfg, **options: _CHECKS)
 
 
@@ -436,8 +441,8 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             f"{r.crossover} ({r.direction})" for r in found] + below
         assert len(row["low_side"]) == bool(found)
         fitted += bool(found)
-        if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
-            assert row["passed"] is True, row
+        if row["arm"] != "sp":      # the engine and μP arms pass, powered, the low side included
+            assert row["slope_seeds_needed"] is None and row["passed"] is True, row
     assert fitted
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
@@ -1973,17 +1978,21 @@ def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the
     """`coord.decay_contrast` on each side, on a pure power law RMS ~ n^(e + shift) at Llama's widths (0.5 % noise, 8
     seeds, the first look's pass level), for a row no crossover reaches (RMS itself: vanishing on the open side,
     growing on the closed), a lowered row (RMS^2), a raised one (RMS^-2) and a raised mix (RMS^2, the contrast negated,
-    `coord.contrast_constant`): moved at the registered rate to the side's null boundary it rejects at its level within
+    `coord.contrast_constant`; K the power law itself): moved at the registered rate to the side's null boundary it
+    rejects at its level within
     four binomial standard errors; twice as far it rejects no more; unmoved it rejects every time."""
     rng = np.random.default_rng(5)
     ratios = np.asarray(_ratios("llama"))
     e, level, draws = Fraction(1, 2), coord.pass_level(0), 4000
     away = float(coord.DECAY) * (1 if direction == crossover.RAISES else -1) * (1 if side == "open" else -1)
 
+    end = None if direction is None else coord.family_end_ratio(power, e, (), None, ratios.tolist(),
+                                                                 direction == crossover.LOWERS)
+
     def rate(shift, draws):
         rms = ratios ** (float(e) + shift) * (1 + NOISE * rng.standard_normal((draws, 8, len(ratios))))
         return np.mean([coord.decay_bound_rejects(
-            coord.decay_contrast(direction, power, e, ratios.tolist(), seeds, side), level) for seeds in rms])
+            coord.decay_contrast(direction, power, e, ratios.tolist(), seeds, side, end), level) for seeds in rms])
 
     assert abs(rate(away, draws) - level) <= 4 * math.sqrt(level * (1 - level) / draws)
     assert rate(2 * away, 400) <= level + 4 * math.sqrt(level * (1 - level) / 400)
@@ -2022,30 +2031,86 @@ def test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_insi
     assert _slope_holds(unbounded) and unbounded["slope_powered"] and not unbounded["passed"]
 
 
-def test_a_lowered_row_past_its_closed_side_by_the_decay_passes_only_at_the_closed_bounds_level():
-    """The closed-side gap (PROTOCOL change log 2026-11-12): a row its crossovers lower, measured 0.3 above its
-    derived exponent (RMS^1, lognormal 30 % noise, 8 seeds at Llama's widths, the closed bound's null boundary), with
-    its low side not read. Its one-sided slope check holds and is powered in more than 5 % of draws (over 4× the
-    level), each with the open bound rejecting; `coord.judge` passes it at most at the first look's pass level within
-    four binomial standard errors: the closed bound alone bounds the wrong pass."""
+def _unmixed_reach(ratio, direction, leading, dropped):
+    """An unmixed reach of crossover ``ratio``: its law term β r^-rate, rate = 2 (leading − dropped), 0 ≤ β ≤
+    ratio^rate (`coord.family_end_ratio`)."""
+    return crossover.Reach(crossover.Crossover("x", "delta", "width", "claim", "identity", leading, dropped, (), ratio,
+                                               2, None, (), True), direction, Fraction(1))
+
+
+@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2),
+                                              (crossover.RAISES, 2)])
+def test_the_contrast_constant_meets_the_null_lemmas_hypotheses(direction, power):
+    """`coord.contrast_constant` against `claims.DECAY_CONTRAST_NULL` in exact arithmetic (60-digit intervals) at
+    Llama's widths, e = 1/2: where x = y_W / c − y_1 (the deviation lowers y's end ratio) the first conjunct's c ≥ ρκ,
+    else the mirror's c ≤ ρκ. On the open side ρ = r^(qe) and the deviation is the side the slope check leaves open;
+    on the closed side the deviation is the other and ρ, `coord.family_end_ratio`'s, bounds K's end ratios toward
+    the crossovers: at most the least, at a lowering term's box corner (1 + 4/32) / (1 + 4) times r^(qe), where they
+    lower y, at least the greatest, a raising term's (1 + 32/4) / (1 + 1/4), where they raise it."""
+    ratios = [2.0 ** k for k in range(6)]
+    e = Fraction(1, 2)
+    q = Fraction(1) if direction is None else Fraction(power)
+    lead = None if direction is None else Fraction(32) ** (q * e)     # q e = ±1: exact
+    reach, corner = {None: ((), None), crossover.LOWERS: ((_unmixed_reach(4.0, crossover.LOWERS, 1, Fraction(1, 2)),),
+                                                          Fraction(9, 8) / 5),
+                     crossover.RAISES: ((_unmixed_reach(4.0, crossover.RAISES, Fraction(1, 2), 1),),
+                                        Fraction(9) / Fraction(5, 4))}[direction]
+    end = None if direction is None else coord.family_end_ratio(power, e, reach, None, ratios,
+                                                                direction == crossover.LOWERS)
+    if direction == crossover.LOWERS:
+        assert end <= lead * min(1, corner)
+    elif direction == crossover.RAISES:
+        assert end >= lead * max(1, corner)
+    precision, iv.dps = iv.dps, 60
+    log_r = iv.log(32)
+    for side in coord.SIDES:
+        got, c, lowers = coord.contrast_constant(direction, power, e, ratios, side, end)
+        shift = (-coord.DECAY if direction is None else coord.decay_shift(direction)) * (1 if side == "open" else -1)
+        assert got == q and lowers == (q * shift < 0)      # y's end ratio times r^(q shift)
+        rho = (iv.exp(coord._interval(q * e) * log_r) if side == "open" or direction is None
+               else coord._interval(end))
+        bound = rho * iv.exp(coord._interval(q * shift) * log_r)
+        if lowers:
+            assert Fraction(c) >= coord._fraction(bound._mpi_[1]), side
+        else:
+            assert Fraction(c) <= coord._fraction(bound._mpi_[0]), side
+    iv.dps = precision
+
+
+def test_a_lowered_row_at_its_familys_corner_moved_up_by_the_decay_passes_only_at_the_closed_bounds_level():
+    """The closed side's null starts from K's least end ratio, not the derived law's. A row its crossovers lower,
+    RMS^2 = (1 + 16 / r) r^0.6: the law of K at its box corner (one reach of ratio 16, rate 1; end ratio 0.088 of the
+    derived law's 1), moved up by n^0.3 (lognormal 30 % noise, 8 seeds at Llama's widths), the closed bound's null
+    boundary, its low side not read. Its slope (≈ −0.05) holds its one-sided check, powered, with the open bound
+    rejecting in more than half the draws (0.76); `coord.judge` passes it at most at the first look's pass level within
+    four binomial standard errors (0.0085). With the derived law's end ratio as the closed side's ρ the same rows
+    pass in more than half the draws (0.73): the family's corner is what bounds the wrong pass."""
     rng = np.random.default_rng(13)
     ratios = np.asarray(_ratios("llama"))
-    level, draws, held, passed = coord.pass_level(0), 2000, 0, 0
+    reach = (_unmixed_reach(16.0, crossover.LOWERS, 1, Fraction(1, 2)),)
+    corner = coord.family_end_ratio(2, Fraction(0), reach, None, ratios.tolist(), True)
+    level, draws, held, passed, derived = coord.pass_level(0), 2000, 0, 0, 0
     for _ in range(draws):
-        rms = ratios ** float(coord.DECAY) * np.exp(0.3 * rng.standard_normal((8, len(ratios))))
+        rms = np.sqrt((1 + 16 / ratios) * ratios ** (2 * float(coord.DECAY))) * np.exp(
+            0.3 * rng.standard_normal((8, len(ratios))))
         slopes = np.polyfit(np.log(ratios), np.log(rms).T, 1)[0]
-        (row,) = coord.judge([{
-            "quantity": "forward", "tensor": "x", "direction": crossover.LOWERS, "predicted": 0.0,
-            "measured": float(slopes.mean()), "low_side": [],
-            "decay_bounds": {side: coord.decay_contrast(crossover.LOWERS, 1, Fraction(0), ratios.tolist(), rms, side)
-                             for side in coord.SIDES},
-            "slope": {"se": float(slopes.std(ddof=1) / math.sqrt(len(slopes))), "seeds": len(slopes)}}], 0, 0)
-        if _slope_holds(row) and row["slope_powered"]:
-            held += 1
-            assert row["decay_bounds"]["open"]["rejects"]
+
+        def judged(end):
+            (row,) = coord.judge([{
+                "quantity": "delta", "tensor": "x", "direction": crossover.LOWERS, "predicted": 0.0,
+                "measured": float(slopes.mean()), "low_side": [],
+                "decay_bounds": {side: coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios.tolist(), rms,
+                                                            side, end) for side in coord.SIDES},
+                "slope": {"se": float(slopes.std(ddof=1) / math.sqrt(len(slopes))), "seeds": len(slopes)}}], 0, 0)
+            return row
+
+        row = judged(corner)
+        held += _slope_holds(row) and row["slope_powered"] and row["decay_bounds"]["open"]["rejects"]
         passed += row["passed"]
-    assert held / draws > 0.05
+        derived += judged(1)["passed"]
+    assert held / draws > 0.5
     assert passed / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert derived / draws > 0.5
 
 
 SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
@@ -2057,9 +2122,11 @@ def _sequential(mean_square, mix, rng):
     certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with both its decay
     bounds rejecting (`coord.decay_bound_rejects`) and its decay excluded (`coord.decay_exclusion`), else "continue"
     (underpowered at the cap). The row's one-sided slope check is not read: it is open on the side these laws
-    fall."""
+    fall. K: the tie's mix, or the exact law's one term of crossover ratio MIX_CROSSOVER."""
     ratios = _ratios("llama")
     drops = [0.5] if mix is None else [float(x) for x in _drops("llama")]
+    reach = () if mix else (_unmixed_reach(MIX_CROSSOVER, crossover.LOWERS, 1, Fraction(1, 2)),)
+    end = coord.family_end_ratio(2, Fraction(0), reach, mix, ratios, True)
     scale = np.sqrt(mean_square(np.asarray(ratios)))
     rms = scale * (1 + NOISE * rng.standard_normal((SEQUENTIAL_LOOKS[-1], len(ratios))))
     for look, n in enumerate(SEQUENTIAL_LOOKS):
@@ -2070,7 +2137,7 @@ def _sequential(mean_square, mix, rng):
         if fit["D2_rejects"]:
             return "FAIL"
         if (passed and all(coord.decay_bound_rejects(coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios,
-                                                                          rms[:n], side), coord.pass_level(look))
+                                                                          rms[:n], side, end), coord.pass_level(look))
                                for side in coord.SIDES)
                 and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]):
             return "PASS"

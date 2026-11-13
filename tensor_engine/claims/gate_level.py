@@ -303,18 +303,22 @@ SEQUENTIAL_EXACT_LEVEL = Claim(
 
 DECAY_CONTRAST_NULL = Claim(
     name="decay_contrast_null",
-    used_by=("gate 1a.1's decay bounds, `decay_contrast` and `contrast_constant` in experiments/release/coord.py, "
+    used_by=("gate 1a.1's decay bounds, `decay_contrast`, `contrast_constant` and `family_end_ratio` in "
+             "experiments/release/coord.py, "
              "both sides (their nulls H_slow; each one-sided t's level over the looks is `spent_level` given the "
              "Student-t law under `assumptions.GAUSSIAN_GATE_SEEDS`, a hypothesis)"),
-    statement=("Each decay bound's null holds every law on its side moved at least as far as the registered rate. "
-               "f_1, f_W: a law's means at the first and last width (f_1 >= 0); rho: the derived power law's end "
-               "ratio r^(q e); kappa: the registered move's factor at the last width, r^(q s); tau: the truth's; c: "
-               "the shipped constant. A law not above the derived end ratio (f_W <= rho f_1) moved down at least as "
-               "far (0 <= tau <= kappa) has tau f_W - c f_1 <= 0 whenever c >= rho kappa (the constant moved "
-               "outward), so the contrast's mean is in H_slow: the open side of a row its crossovers lower or none "
-               "reach. The mirror (f_W >= rho f_1, tau >= kappa, c <= rho kappa) is a law not below it moved up: the "
-               "open side of a raising mix and the closed side of every row. No constant of the law enters: K's box "
-               "is not used."),
+    statement=("Each decay bound's null holds every law on its side of its start ratio moved at least as far as the "
+               "registered rate. f_1, f_W: a law's means at the first and last width (f_1 >= 0); rho: the end ratio "
+               "the side's null starts from; kappa: the registered move's factor at the last width, r^(q s); tau: "
+               "the truth's; c: the shipped constant. A law not above rho (f_W <= rho f_1) moved down at least as far "
+               "(0 <= tau <= kappa) has tau f_W - c f_1 <= 0 whenever c >= rho kappa (the constant moved outward); "
+               "the mirror (f_W >= rho f_1, tau >= kappa, c <= rho kappa) has c f_1 - tau f_W <= 0. Open side: rho "
+               "is the derived power law's r^(q e), so the null holds every law its crossovers move toward their "
+               "side (a lowered row's or one none reach: the first conjunct; a raising mix: the mirror), no constant "
+               "of the law entering. Closed side: rho is an outward bound on the row's family K's extreme end ratio "
+               "toward its crossovers (`family_end_ratio`; r^(q e) where none reach), so the null holds every law of "
+               "K moved the other way (a lowered row: the mirror at rho = K's least; a raised one: the first "
+               "conjunct at K's greatest): there K's box enters."),
     terms=(),
     lean_identity="""
 ∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ →
