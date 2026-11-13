@@ -266,7 +266,15 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
         with claims_used() as read:
             derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
         assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
-        read_in.append((graph, derivation, {claim.name for claim in read}))
+        # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
+        # or damped by an eps (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+        other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
+            GradientScale.TRAINING
+        crossed = any(optimizer.sized_by_peak(r.param, r.geometry)
+                      or optimizer.below_damping_degree(r.param, r.geometry) is not None
+                      for r in derivation.params.values() if r.mu is not None)
+        scales = (derivation.assumptions.gradient_scale,) + ((other,) if crossed else ())
+        read_in.append((graph, derivation, scales, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -276,18 +284,17 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
+            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
-                readers_ = [(graph, op, derivation, _inputs_reading(claim, op, derivation))
-                            for graph, op, derivation in ops]
-                readers_ = [reader for reader in readers_ if reader[3]]
+                readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
+                            for graph, op, derivation, scales in ops for scale in scales]
+                readers_ = [reader for reader in readers_ if reader[4]]
                 assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
                 checked = 0
-                for graph, op, derivation, inputs in readers_:
-                    regime = ((claim.regime.trained or claim.regime)
-                              if derivation.assumptions.gradient_scale == GradientScale.TRAINING else claim.regime)
+                for graph, op, derivation, scale, inputs in readers_:
+                    regime = (claim.regime.trained or claim.regime) if scale == GradientScale.TRAINING else claim.regime
                     for i in inputs:
                         upstream = _trained_upstream(op.inputs[i], op)
                         checked += bool(upstream)
@@ -296,19 +303,22 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                             f"of it states `{regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
             else:
-                for _, op, derivation in ops:
+                for _, op, derivation, _ in ops:
                     assert claim.regime in of(op).stated(op, derivation.assumptions), \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
 
 
-def _inputs_reading(claim, op, derivation) -> list[int]:
+def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
-    derivation's parameter scales, when the rule reads ``claim``."""
+    derivation's parameter scales and gradient ``scale``, when the rule reads ``claim``."""
+    from dataclasses import replace
+
     from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
+    assumptions = replace(derivation.assumptions, gradient_scale=scale)
     with claims_used() as used, regimes_read(len(op.inputs)) as log:
-        rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, derivation.assumptions)
+        rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
     if claim not in used:
         return []
     return sorted({index for index, regime in log if regime == claim.regime})
