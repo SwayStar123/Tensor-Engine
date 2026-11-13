@@ -2756,7 +2756,7 @@ class Grafted(Transform):
         return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
 
     def below_damping_degree(self):
-        if self.eps(Mono.of(gradient=1), ONE, ONE) is None:
+        if self.norm.below_damping_degree() is None and self.direction.below_damping_degree() is None:
             return None         # neither part is damped
         probe = Mono.of(gradient=1)
         return (self.norm.entry(probe, ONE, ONE) + self.direction.entry(probe, ONE, ONE)).get("gradient")

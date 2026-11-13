@@ -37,12 +37,12 @@ class Attention(nn.Module):
     """Embedding, pre-norm attention added to the stream, norm, head. ``slicing``: "separate" q / k / v projections,
     or one fused projection cut by "chunk" or by a head-major "unbind" (with a bias, as timm and GPT-2 have)."""
 
-    def __init__(self, width, slicing="chunk", out_proj=True):
+    def __init__(self, width, slicing="chunk", out_proj=True, separate_bias=False):
         super().__init__()
         self.slicing, self.out_proj = slicing, out_proj
         self.emb, self.norm1, self.norm2 = nn.Embedding(V, width), nn.LayerNorm(width), nn.LayerNorm(width)
         if slicing == "separate":
-            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=separate_bias) for _ in range(3))
         else:
             self.qkv = nn.Linear(width, 3 * width, bias=slicing == "unbind")
         self.o = nn.Linear(width, width, bias=False) if out_proj else None
@@ -137,7 +137,7 @@ class Block(nn.Module):
         super().__init__()
         self.slicing, self.norm = slicing, nn.LayerNorm(width)
         if slicing == "separate":
-            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=separate_bias) for _ in range(3))
         else:
             self.qkv = nn.Linear(width, 3 * width, bias=False)
         self.o = nn.Linear(width, width, bias=False) if out_proj else None
@@ -663,7 +663,7 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
 
 def stated_sets(d) -> dict[str, bool]:
     """Whether each parameter states `EPS_DAMPED_ONSET`; the separate q / k / v projections read as the fused one."""
-    fused = {f"{p}.weight": "qkv.weight" for p in "qkv"}
+    fused = {f"{p}.{kind}": f"qkv.{kind}" for p in "qkv" for kind in ("weight", "bias")}
     found: dict[str, bool] = {}
     for name in d.params:
         key = fused.get(name, name)
@@ -676,9 +676,9 @@ def test_a_fused_projection_states_its_eps_damped_onset_as_its_slices_do(slicing
     """Adam's eps is per entry: a fused q / k / v step is eps-damped at onset where any slice's init-scale gradient is
     below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not: the whole
     stated sets agree (the fused projection standing for the three), embedding, head and norms included."""
-    separate = derived(lambda w: Attention(w, "separate"))[1]
+    separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
     fused = derived(lambda w: Attention(w, slicing))[1]
-    assert {n for n, on in stated_sets(separate).items() if on} == {"qkv.weight"}
+    assert {"qkv.weight"} <= {n for n, on in stated_sets(separate).items() if on}
     assert {n for n, on in stated_sets(fused).items() if on} == {n for n, on in stated_sets(separate).items() if on}
 
 
@@ -693,3 +693,32 @@ def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeyp
     monkeypatch.setattr(parts, "slice_gradients", refused)
     fused = derived(lambda w: Attention(w, "chunk"))[1]
     assert {n for n, on in stated_sets(fused).items() if on} != {n for n, on in stated_sets(separate).items() if on}
+
+
+def bottlenecked_halves():
+    """A fused [W_a; W_b] over a fixed-rank code c = f_down h, whose gradient at init is n^-1/2 below its trained
+    Theta(1): a's rows reach the loss through a normaliser, b's through a growing layer. b's init-scale gradient is
+    n^-1/2 below a's and below the whole matrix's, b's trained one is a's."""
+    from fractions import Fraction
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, rank, half, out = g.dim("vocab"), g.dim("d", width=1), g.dim("rank"), g.dim("half"), g.dim("out")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "W_in"), "h")
+    fused = g.linear(g.linear(h, rank, "f_down"), g.dim("rows"), "W_ab")
+    a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
+    b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"))
+    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (MUON, False)], ids=["adam", "muon"])
+def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, stated):
+    """A slice's init-scale gradient below the matrix's is no onset where eps reads the whole matrix (Muon's Frobenius
+    damping: sized at the whole gradient, which does not fall); where it is per row block (Adam's) the slice is below
+    the eps sized at the smallest slice's trained gradient, and the step is stated."""
+    from tensor_engine.assumptions import GradientScale
+    d = derive_for(bottlenecked_halves(), optimizer)
+    low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)["W_ab"], key=lambda g: g.get("width"))
+    assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
+    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is stated
