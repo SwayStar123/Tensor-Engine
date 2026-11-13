@@ -49,6 +49,7 @@ GATED = ("engine", "sp")
 COMPARED = tuple(range(4, COMPARED_SEEDS + 4))    # seeds 4..43 on seed 1's finite block: disjoint from the pilot
 PILOT_WINDOW = 2                       # the pilot's curvature: a parabola over the seed-mean's best ± 2 grid points
 SEED_COUNTS = Path(__file__).with_name("seed_counts.json")    # the frozen r -> seeds table (`seed_design counts`)
+SEED_LAWS = {False: ("cubic", "edge"), True: ("cubic", "edge", "mnar", "diverge")}    # by a divergence in the pilot
 EMA_HALFLIFE = 32                      # the evaluated weights' EMA half-life in steps (1/16 of every run's 512)
 LOSS = "ema_val_loss"                  # the loss every verdict reads: the EMA weights' on the fixed val windows
 ARM_D_SEEDS = (2, 3, 4)                # arm (d)'s repeats (PROTOCOL "Arm (d)")
@@ -92,15 +93,17 @@ def pilot_ratio(lrs, table):
     return verdicts.run_noise(y.tolist()) / (kappa * verdicts.STEP**2) if kappa > 0 else math.inf
 
 
-def seed_count(ratio, counts=None):
+def seed_count(ratio, counts=None, diverged=False):
     """The compared seeds for gate 2.1's power at a pilot's r̂ ``ratio``: per law of the frozen table (``counts``,
-    default SEED_COUNTS: {law: [[r, seeds or None], ...]}, r increasing) the largest seeds at any tabled r up to its
-    least r ≥ r̂ (a running maximum: the table's Monte Carlo noise never lowers the count as r̂ grows; None, or r̂
+    default SEED_COUNTS' laws SEED_LAWS[``diverged``], the divergence laws only where a pilot run diverged: {law:
+    [[r, seeds or None], ...]}, r increasing) the largest seeds at any tabled r
+    up to its least r ≥ r̂ (a running maximum: the table's Monte Carlo noise never lowers the count as r̂ grows; None, or r̂
     beyond the table: the cap), their largest over the laws, within [MIN_SEEDS, COMPARED_SEEDS]."""
     if counts is None:
         if not SEED_COUNTS.exists():
             raise FileNotFoundError(f"{SEED_COUNTS} is missing: python -m experiments.demos.seed_design counts, commit")
-        counts = json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"]
+        counts = {law: rows for law, rows in json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"].items()
+                  if law in SEED_LAWS[diverged]}
     if not counts:
         raise ValueError("an empty seed table")
     found = []
@@ -112,18 +115,22 @@ def seed_count(ratio, counts=None):
 
 
 def pilot(rows, variant, arm):
-    """`pilot_ratio` of the cell's P runs (PROXY_SEEDS on the proxy's registered grid); `verdicts.Pending` until they
-    are in."""
+    """(`pilot_ratio`, whether any run diverged) of the cell's P runs (PROXY_SEEDS on the proxy's registered grid);
+    `verdicts.Pending` until they are in."""
     lrs = registered(rows, variant, arm, PROXY)
     found = losses(rows, variant, arm, PROXY)
     if missing := [(lr, seed) for seed in PROXY_SEEDS for lr in lrs if (lr, seed) not in found]:
         raise verdicts.Pending(f"{variant} {arm}: the pilot lacks (lr, seed) {missing}", missing)
-    return pilot_ratio(lrs, [[found[lr, seed] for lr in lrs] for seed in PROXY_SEEDS])
+    table = [[found[lr, seed] for lr in lrs] for seed in PROXY_SEEDS]
+    return pilot_ratio(lrs, table), not all(math.isfinite(x) for row in table for x in row)
 
 
 def compared(rows, variant, arm):
     """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's `seed_count` at its pilot's r̂ (`pilot`)."""
-    return COMPARED[:MUP_SEEDS if arm == "mup" else seed_count(pilot(rows, variant, run_arm(arm, PROXY)))]
+    if arm == "mup":
+        return COMPARED[:MUP_SEEDS]
+    ratio, diverged = pilot(rows, variant, run_arm(arm, PROXY))
+    return COMPARED[:seed_count(ratio, diverged=diverged)]
 
 
 def refused():

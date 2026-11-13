@@ -165,9 +165,11 @@ def _decide(found, losses, n, test, arm):
 
 
 def pilot(found, losses, arm):
-    """The pilot's r̂ (`plan.pilot_ratio`) on the draw's seeds 1..PILOT_ROWS at the proxy's registered grid."""
+    """(r̂, whether a run diverged) of the draw's pilot, seeds 1..PILOT_ROWS at the proxy's registered grid, as
+    `plan.pilot` reads it."""
     index = [int(np.argmin(np.abs(found.offsets - x))) for x in DESIGN.grid]
-    return plan.pilot_ratio(DESIGN.centre(arm) + DESIGN.grid, losses[:PILOT_ROWS, 0, index])
+    table = losses[:PILOT_ROWS, 0, index]
+    return plan.pilot_ratio(DESIGN.centre(arm) + DESIGN.grid, table), not np.isfinite(table).all()
 
 
 def levels(share):
@@ -180,18 +182,19 @@ def _sequential(job):
     name, noise, slope, kind, reps, seed = job
     found = law(name, slope, noise)
     arm = "engine"
-    counts = json.loads(plan.SEED_COUNTS.read_text(encoding="utf-8"))["counts"] if kind == "ssr" else None
     out = []
     for rep in range(reps):
         losses = _draw(found, PILOT_ROWS + plan.COMPARED_SEEDS, seed, rep)
         if kind == "ssr":
-            n = plan.seed_count(pilot(found, losses, arm), counts)
+            ratio, diverged = pilot(found, losses, arm)
+            n = plan.seed_count(ratio, diverged=diverged)
             out.append((_decide(found, losses, n, power.gate(), arm), n))
             continue
         for n, share in zip(LOOKS, SPENDING[kind]):
             if passed := _decide(found, losses, n, power.gate(levels(share)), arm):
                 break
         out.append((passed, n))
+    print(f"{job}: power {np.mean([p for p, _ in out]):.3f}, seeds {np.mean([n for _, n in out]):.1f}", flush=True)
     return job, out
 
 
@@ -205,24 +208,25 @@ def _estimator(job):
                                    verdicts.POWER, reps, 2, COUNT_CAP)
     size = max(coupled_optimum.gate_rates(law(law_name, slope, 1.0), n, reps, seed, "fixed", design)["pass"]
                for slope in (plan.TAU, -plan.TAU) for n in SIZE_COUNTS)
+    print(f"{job}: {found and found['n']}, size {size}", flush=True)
     return job, {"count": None if found is None else found["n"], "size": size}
 
 
-SIZE_COUNTS = (8, 16, 40, 128)    # beyond the cap too: a shape bias seeds do not shrink grows the size
+SIZE_COUNTS = (8, 16, 40)
 TABLE_NOISE = (0.5, 0.7, 1.0)
 SEQUENTIAL = ("ssr", "pocock", "obf")
 
 
-def table(designs, reps, seed, workers):
+def table(designs, reps, seed, workers, noises=TABLE_NOISE):
     """PROTOCOL "Seeds"' tables for ``designs``: the estimators at the registered laws (f = 1), then the sequential
-    designs per law at TABLE_NOISE."""
+    designs per law at ``noises``."""
     estimators = [name for name in ESTIMATORS if name in designs]
     sequential = [kind for kind in SEQUENTIAL if kind in designs]
     with Pool(workers) as pool:
         found = dict(pool.map(_estimator, [(name, law_name, reps, seed) for name in estimators
                                            for law_name in power.LAWS]))
         runs = dict(pool.map(_sequential, [(law_name, noise, slope, kind, reps, seed) for kind in sequential
-                                           for noise in TABLE_NOISE for law_name in power.LAWS
+                                           for noise in noises for law_name in power.LAWS
                                            for slope in (0.0, plan.TAU, -plan.TAU)]))
     lines = [f"{reps} draws, seed {seed}."]
     if estimators:
@@ -238,7 +242,7 @@ def table(designs, reps, seed, workers):
                   "(the larger pass rate at drift ±τ) / mean seeds at ±τ.", "",
                   "| design | f | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 2) + "|"]
         for kind in sequential:
-            for noise in TABLE_NOISE:
+            for noise in noises:
                 cells = []
                 for law_name in power.LAWS:
                     at = [runs[law_name, noise, slope, kind, reps, seed] for slope in (0.0, plan.TAU, -plan.TAU)]
@@ -274,6 +278,7 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--designs", nargs="+", choices=(*ESTIMATORS, *SEQUENTIAL), default=(*ESTIMATORS, *SEQUENTIAL))
     parser.add_argument("--write", action="store_true", help="table: write PROTOCOL's generated block")
+    parser.add_argument("--noise", type=float, nargs="+", default=TABLE_NOISE, help="table: the sequential designs' f")
     args = parser.parse_args(argv)
     if args.command == "counts":
         found = counts(args.reps, args.seed, args.workers)
@@ -281,7 +286,7 @@ def main(argv=None):
         plan.SEED_COUNTS.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
         write_block(render_counts(data), COUNTS_BLOCK)
         return 0
-    found = table(args.designs, args.reps, args.seed, args.workers)
+    found = table(args.designs, args.reps, args.seed, args.workers, tuple(args.noise))
     if args.write:
         write_block("\n".join([DESIGNS_BLOCK[0], "", found, "", DESIGNS_BLOCK[1]]), DESIGNS_BLOCK)
     print(found)

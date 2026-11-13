@@ -31,7 +31,7 @@ from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import step_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
-COUNTS = {"law": [[0.01, 8], [0.1, 16]]}    # a synthetic frozen seed table: r̂ ≤ 0.01 gets 8, ≤ 0.1 16, else the cap
+COUNTS = {"cubic": [[0.01, 8], [0.1, 16]]}    # a synthetic frozen seed table: r̂ ≤ 0.01 gets 8, ≤ 0.1 16, else the cap
 
 
 @pytest.fixture(autouse=True)

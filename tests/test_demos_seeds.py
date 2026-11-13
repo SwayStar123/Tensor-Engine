@@ -12,7 +12,8 @@ from experiments import verdicts
 from experiments.demos import plan, power, predictions, seed_design
 from experiments.release import sweep
 
-COUNTS = {"law": [[0.01, 8], [0.1, 16], [1.0, None]]}    # a synthetic frozen table: r̂ > 0.1 gets the cap
+COUNTS = {"cubic": [[0.01, 8], [0.1, 16], [1.0, None]],    # a synthetic frozen table: r̂ > 0.1 gets the cap
+          "diverge": [[0.01, 30], [1.0, 30]]}    # read only where the pilot saw a divergence
 REAL_COUNTS = plan.SEED_COUNTS    # the committed frozen table (the fixture below replaces plan's)
 LRS = sweep.half_grid(-8.0, plan.POINTS["proxy"])    # -10 .. -6
 U, V = [1, 0, -1], [1, -1] + [0] * (len(LRS) - 2)    # zero-sum seed and lr patterns: a pure two-way residual
@@ -101,8 +102,9 @@ def test_compared_seeds_grow_with_the_pilots_noise_and_never_reuse_the_pilots():
         for arm in plan.GATED:
             rows = _pilot_rows("gdn", arm, sd)
             found[sd, arm] = plan.compared(rows, "gdn", arm)
-            assert found[sd, arm] == plan.COMPARED[:plan.seed_count(plan.pilot(rows, "gdn", arm))]
-    assert 0.01 < plan.pilot(_pilot_rows("gdn", "engine", 0.02), "gdn", "engine") <= 0.1
+            ratio, diverged = plan.pilot(rows, "gdn", arm)
+            assert not diverged and found[sd, arm] == plan.COMPARED[:plan.seed_count(ratio, diverged=diverged)]
+    assert 0.01 < plan.pilot(_pilot_rows("gdn", "engine", 0.02), "gdn", "engine")[0] <= 0.1
     for arm in plan.GATED:
         assert [len(found[sd, arm]) for sd in (0.0, 0.02, 1.0)] == [plan.MIN_SEEDS, 16, plan.COMPARED_SEEDS]
     assert plan.compared([], "gdn", "mup") == plan.compared(_pilot_rows("gdn", "sp", 1.0), "gdn", "mup") == (4, 5, 6)
@@ -192,7 +194,8 @@ def test_sequential_designs_return_a_decision_and_the_seeds_spent_per_draw(kind,
     for rep, (passed, seeds) in enumerate(out):
         losses = seed_design._draw(law, seed_design.PILOT_ROWS + plan.COMPARED_SEEDS, 7, rep)
         if kind == "ssr":
-            n = plan.seed_count(seed_design.pilot(law, losses, "engine"), COUNTS)
+            ratio, diverged = seed_design.pilot(law, losses, "engine")
+            n = plan.seed_count(ratio, diverged=diverged)
             assert (passed, seeds) == (seed_design._decide(law, losses, n, power.gate(), "engine"), n)
             continue
         decisions = [seed_design._decide(law, losses, n, power.gate(seed_design.levels(share)), "engine")
@@ -221,3 +224,15 @@ def test_law_ratio_is_the_pilots_expected_noise_over_its_curvature_reading():
     standard_error = variance.std(ddof=1) / math.sqrt(draws)
     assert abs(variance.mean() - analytic) < 4 * standard_error
     assert standard_error < 0.01 * analytic    # the tolerance is tight enough to see a wrong trace or df
+
+
+def test_a_pilot_divergence_brings_in_the_divergence_laws():
+    """The same r̂ gets the clean laws' count without a pilot divergence and the divergence laws' with one; `plan.pilot`
+    reports a diverged pilot run."""
+    assert plan.seed_count(0.005) == plan.MIN_SEEDS and plan.seed_count(0.005, diverged=True) == 30
+    rows = _pilot_rows("gdn", "engine", 0.0)
+    clean = plan.pilot(rows, "gdn", "engine")
+    top = max(row["log2_lr"] for row in rows)
+    rows = [{**row, plan.LOSS: None} if (row["log2_lr"], row["seed"]) == (top, 2) else row for row in rows]
+    assert clean[1] is False and plan.pilot(rows, "gdn", "engine")[1] is True
+    assert len(plan.compared(rows, "gdn", "engine")) == 30
