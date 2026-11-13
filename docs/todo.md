@@ -24,8 +24,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
     (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
     gaps pinned at 1/32 seeds' resolution.
-  - `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules record
-    none). The demo arm (d) needs a per-group lr field in the runner.
+  - The demo arm (d) needs a per-group lr field in the runner.
+  - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
     (`NORM_STATISTIC_AT_MEAN`); later-block mHC read gates 0.62-0.67 under SGD; `grouped_block` rms over-read.
   - Refused: sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a

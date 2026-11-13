@@ -664,7 +664,7 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise NotImplementedError(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(f"first-step coefficients of transform {self}")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -3348,13 +3348,17 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
+def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
+    """One parameter's resolved optimizer data, recorded by `parameterize`."""
+    return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
+            optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
+
+
 def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
     """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
     memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
     and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
-    return {name: (optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry),
-                   optimizer.gradient_coupled_l2_for(r.param, r.geometry),
-                   optimizer.memory_clocks_for(r.param, r.geometry))
+    return {name: update_descriptor(optimizer, r.param, r.geometry)
             for name, r in params.items() if r.mu is not None}
 
 

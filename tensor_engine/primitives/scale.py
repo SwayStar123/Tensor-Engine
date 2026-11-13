@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..errors import FirstStepRefused
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
@@ -146,13 +147,13 @@ class Scale(Primitive):
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
         from dataclasses import replace
 
         from ..step_constants import StepRule, scaled

@@ -219,9 +219,10 @@ class Keymask(Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
+        from ..errors import FirstStepRefused
         from ..step_constants import StepRule
         if op.attrs["mode"] == "topk":
-            raise NotImplementedError(
+            raise FirstStepRefused(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
         return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 

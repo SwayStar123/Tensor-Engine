@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -236,7 +237,7 @@ class FeatureReduce(Primitive):
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
+        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s

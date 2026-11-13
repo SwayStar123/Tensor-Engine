@@ -5,14 +5,16 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine.calculus import Chain
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
+from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.step_constants import FirstStepRefused, step_constants
+from tensor_engine.step_constants import FirstStepRefused, StepConstants, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -168,13 +170,17 @@ def test_factor_chains_are_maps_composed_through_transparent_ops():
 # ----- role matching ------------------------------------------------------------------------------------------------
 
 def test_identical_models_match_name_blind_layer_by_layer():
-    """The target's parameters renamed: the matching reads no name, so it is the renaming, with each layer's groups
-    paired in graph order."""
+    """Rename every target parameter and tensor (ops are named by their outputs); layers still pair in graph order."""
     source, target = _gpt(2), _gpt(2)
     renaming = {name: f"p{index}" for index, name in enumerate(target.params)}
     target.params = {renaming[name]: param for name, param in target.params.items()}
     for name, param in zip(renaming, target.params.values()):
         param.name = renaming[name]
+    for index, tensor in enumerate(target.tensors.values()):
+        tensor.name = f"t{index}"
+    target.tensors = {tensor.name: tensor for tensor in target.tensors.values()}
+    assert not set(source.tensors) & set(target.tensors)
+    assert not {op.output.name for op in source.ops} & {op.output.name for op in target.ops}
     part = _part(source, target, GPT_BASE)
     assert {(name, renaming[name]) for name in source.params} == {
         (group.matches[0].name, renamed) for renamed, group in part.groups.items()}
@@ -427,6 +433,7 @@ def test_a_chain_without_candidates_leaves_its_factors_unmatched():
     part = _part(_readout(), _gpt(1, latent=True), {"in": 8, "out": 8, "hidden": 32, **GPT_BASE}, batch=2,
                  seq_len=8)
     assert {part.groups[name].unmatched for name in ("W_qa0", "W_qb0")} == {"no candidate"}
+    assert all(group.share is None for group in part.groups.values() if not group.matches)
 
 
 def test_an_activation_before_the_loss_is_a_difference():
@@ -458,6 +465,78 @@ def test_a_product_inserted_on_an_embedded_path_is_a_difference():
     assert "target passes a product the other side does not: ['mul[1]']" in gate.differences
 
 # ----- kappa --------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_an_optimizer_mismatch_is_refused_on_either_model(side):
+    graph = _readout()
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    # Rendering the same derivation again must not change the optimizer recorded in the earlier rules.
+    other_rules = parameterize(derivation, SGD)
+    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
+    adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, derivation, other_rules, shape)
+    source, target = (sgd, adam) if side == "source" else (adam, sgd)
+    with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+
+
+def test_an_equivalent_optimizer_descriptor_is_accepted():
+    model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
+    equivalent = Chain(ADAM.transform)
+    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
+
+
+def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch):
+    model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
+    original = StepConstants.function_space
+    reason = "templates need the loss's positions"
+
+    def refusing(self, names=None):
+        if names == {"W_in"}:
+            raise FirstStepRefused(reason)
+        return original(self, names)
+
+    monkeypatch.setattr(StepConstants, "function_space", refusing)
+    part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    assert part.groups["W_in"].kappa == Undetermined(f"first-step constants refused: {reason}")
+    assert isinstance(part.groups["W"].kappa, float)
+    assert part.groups["W"].matches[0].kappa == part.groups["W"].kappa
+
+
+def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
+    def graph():
+        g = Graph()
+        features, width = g.dim("features", width=1), g.dim("width", width=1)
+        head, classes = g.dim("head"), g.dim("classes")
+        h = g.linear(g.input("x", features, encoding="dense"), width, "W_in")
+        q, k, v = (g.linear(h, head, f"W_{c}") for c in "qkv")
+        scores = g.contract(q, k, over=head, name="scores")
+        selector = g.contract(h, g.linear(h, width, "W_s"), over=width, name="selector")
+        g.freeze("W_s")
+        masked = g.keymask(scores, "masked", "topk", count=2, selector=selector)
+        out = g.attend(g.softmax(masked, "probs", mask="none"), v, "attended")
+        g.loss(g.linear(out, classes, "W_out"))
+        return g
+
+    base = {"features": 8, "width": 8, "head": 4, "classes": 3}
+    source, target = _model(graph(), base), _model(graph(), base)
+    reason = "first-step coefficients of masked: top-k needs the selector-covariance law"
+    with pytest.raises(FirstStepRefused, match="top-k needs the selector-covariance law") as refused:
+        step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
+    assert str(refused.value) == reason
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
+    expected = Undetermined(f"first-step constants refused: {reason}")
+    for name, rule in target.rules.items():
+        group = part.groups[name]
+        assert group.kappa == expected and group.exposure == rule.exposure
+        if rule.status is Status.STEPPED:
+            assert [match.name for match in group.matches] == [name]
+            assert group.agreement == "exact key" and group.share == 1
+            assert group.matches[0].exposure == Exposure() and group.matches[0].kappa == expected
+        else:
+            assert group.matches == () and group.share is None and group.unmatched
+
 
 def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():
     base = {key: GPT_BASE[key] for key in ("vocab", "ctx", "d_model", "heads", "head_dim", "d_ff")}

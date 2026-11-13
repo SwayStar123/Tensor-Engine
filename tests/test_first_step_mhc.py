@@ -1,8 +1,8 @@
 """First-step rules on mHC graphs (sinkhorn, hyper_residual, mixes of copied streams) against the shipped execution.
 
 Predictions come from the rules (`step_constants`); measurements from `validate.measure_first_step` (float64, the shipped
-`GraphModel` and `EngineOptimizer`) at hashed seeds. Budget per parameter: the model error the gain tests of
-`tests/step_constants_cases.py` allow (Adam 15%, SGD 30%) plus three measured standard errors; a parameter whose
+`GraphModel` and `EngineOptimizer`) at hashed seeds. Budget per parameter: `BUDGET` (Adam / Muon 15%, SGD 25%)
+plus two measured standard errors; a parameter whose
 gradient the structure annihilates (a normalised read of exact copies, the Sinkhorn logits of copied streams) must be
 zero in both: measured below `ZERO` of the total measured gain (the executed step's rounding), predicted below
 `PREDICTED_ZERO` (a cancellation of composed second moments in float64 leaves a relative energy of order tens of
@@ -13,6 +13,7 @@ import functools
 import importlib
 import math
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -25,7 +26,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import Stat, step_constants
+from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -286,6 +287,22 @@ def test_a_step_that_is_not_entrywise_refuses_copied_inputs():
     model, _ = _model("multi_stream", MUON)
     with pytest.raises(UnsupportedFirstStepError, match="correlated along fixed axes.*not entrywise"):
         step_constants(model, MUON, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+
+
+def test_hyper_residual_rms_keeps_the_cross_term_of_nonzero_means():
+    """Constant streams and writes add coherently: RMS(2 + 3 * 5) = 17, including the means' cross term."""
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
+                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+    xs = [Stat(rms, rho=1.0, along=Along(1.0)) for rms in (2.0, 1 / BASE["n"], 3.0, 5.0)]
+    primitive = PRIMITIVES["hyper_residual"]
+    rule = primitive.first_step(op, xs, None, StepContext(ctx, batch=1, seq_len=1))
+    values = [torch.full((1, 1, *(BASE[d.name] for d in tensor.dims)), stat.rms, dtype=torch.float64)
+              for tensor, stat in zip(op.inputs, xs)]
+    actual = primitive.run(op, values, None, ctx)
+    assert rule.rms == pytest.approx(float(actual.square().mean().sqrt()), rel=1e-12)
+    assert rule.rms == pytest.approx(17.0, rel=1e-12)
+    assert rule.along.mean * rule.rms == pytest.approx(float(actual.mean()), rel=1e-12)
 
 
 def test_executed_law_reads_the_executed_sinkhorn():

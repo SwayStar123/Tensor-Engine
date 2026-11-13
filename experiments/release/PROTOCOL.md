@@ -507,11 +507,11 @@ measured. It tests whether the init-κ ratio predicts the conversion as well as 
   (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
   length. Per DeepSeek group h it gives the matched Llama groups g, κ on each side at init (`KAPPA_AT_INIT`: the
   aligned first-step output change of `step_constants`, or undetermined with the reason where the engine refuses a
-  primitive), the exposure ratios e_h / e_g, the factorised share s_h, `shares` and the gates. It is theory only; c*_A,g
+  primitive), the exposure ratios e_h / e_g, the factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g
   and α̂ stay as in (d).
-- **Conversion** (the export's first-order rule, κ_h c_h = s_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
-  c_B,h = s_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with s_h = 1/m for one of m factors of a composed
-  map and 1 otherwise. With one match, s_h = 1 and e_g = 1 this is (d)'s formula.
+- **Conversion** (the export's first-order rule, κ_h c_h = φ_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
+  c_B,h = φ_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with φ_h = 1/m for one of m factors of a composed
+  map and 1 otherwise. With one match, φ_h = 1 and e_g = 1 this is (d)'s formula.
 - **κ in one definition per arm:** (d) takes both sides' κ from the step-200 directional derivative, d-init both from
   the init aligned step, so each ratio κ_g / κ_h compares like with like and the definitions' units cancel.
 - **U:** (d)'s unmatched and gated groups, plus the matched groups whose engine κ is undetermined on either side (these
@@ -1331,4 +1331,5 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16; pinned
   in fp64 by `tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory`). Dropped from the procedure and
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
-  predicts the conversion as well as the measured κ. Cost recomputed from run counts: 166 GPU-h before, about 123 now.
+  predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
+  undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.

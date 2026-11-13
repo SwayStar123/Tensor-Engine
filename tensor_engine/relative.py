@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from .assumptions import Stated
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
+from .errors import FirstStepRefused
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
@@ -117,8 +118,8 @@ class Relative(Wrapper):
         `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero weight has none to step relative to."""
         from .step_constants import StepResponse
         if law.stored_std <= 0:
-            raise NotImplementedError(f"first-step coefficients of transform {self.name}: no init scale in the "
-                                      f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
+            raise FirstStepRefused(f"first-step coefficients of transform {self.name}: no init scale in the "
+                                   f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
         inner = self.inner.first_step(law, betas)
         factor = law.stored_std * min(max(1.0, self.floor), self.ceiling)
         if self.normalised:

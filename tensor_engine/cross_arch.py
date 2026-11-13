@@ -1,19 +1,10 @@
-"""Theorem S's architecture part (`docs/research/cross_arch_conversion.md`) between two models: per target group its
-role-matched source groups, kappa on each side, the exposure ratio, its additive shares and gates. Theory only: alpha,
-rho_h and the conversion stay experiment side.
+"""Theorem S's architecture part: structural matches, init kappa, exposures, shares and gates; no fitted constants.
 
-Role matching. Criterion: equal `ParamRole.geometry` fields (`MATCHED_FIELDS`), transform, manifold and forward
-exponents on the axes both models scale. Step exponents (lr, eps, decay) carry the gradient's scale, which Theorem S's
-Jacobian and exposure changes move, so they are differences; so is the member count (routed experts) and any axis one
-model alone scales (heads and experts are told apart by axis name only). Among candidates, the closest path agreement
-decides (`AGREEMENTS`). Paths compare only into aligned writes: the two models' stream writes and outputs are first
-aligned by their feeding structure (`_align`, never by place), and a path embeds only by inserting structure its write
-lacks in the other model (`_embedded`). A component with one candidate each matches; units
-identical in geometry and paths pair in graph order; the rest is ambiguous. Factorised maps (`roles.factor_chains`)
-then match a group of the other model the single matching left over (or gave to a chain member) through their
-composite (side `roles.chain_side`), under `FACTORISED_RATE_SPLIT`; its exponents are not compared. Chains share no
-factor (`roles.factor_chains`). A symmetric product cannot tell value from gate, so an embedded path through one can
-match a gate; the difference names the product.
+Role matching requires equal `MATCHED_FIELDS`, transform, manifold and forward exponents on common scaling axes.
+Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
+match; interchangeable units pair in graph order; ambiguity is reported. Factor chains match through their composite
+under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences. Axes match by name; a symmetric
+product cannot distinguish value from gate (reported). See `docs/research/cross_arch_conversion.md` for Theorem S.
 """
 from __future__ import annotations
 
@@ -23,12 +14,13 @@ from fractions import Fraction
 from itertools import count
 
 from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
+from .calculus import update_descriptor
+from .errors import FirstStepRefused
 from .exponents import Envelope, Mono, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
-from .errors import FirstStepRefused
 from .step_constants import step_constants
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
@@ -48,12 +40,13 @@ class SourceMatch:
 @dataclass(frozen=True)
 class GroupPart:
     """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`. To first order kappa c = ``share`` x the sum
-    of the matches' kappa_g c_g; ``factors``: the target chain it is a factor of; ``agreement``: `AGREEMENTS`."""
+    of the matches' kappa_g c_g; ``share`` is None without matches. ``factors``: the target chain it is a factor of;
+    ``agreement``: `AGREEMENTS`."""
     name: str
     kappa: float | Undetermined
     exposure: Exposure
     matches: tuple[SourceMatch, ...] = ()
-    share: Fraction = Fraction(1)
+    share: Fraction | None = None
     factors: tuple[str, ...] = ()
     agreement: str | None = None
     unmatched: str | None = None
@@ -121,8 +114,12 @@ class _Model:
         self.units = {}
         for name in self.stepped:
             param, role = graph.params[name], self.roles[name]
-            step = (repr(optimizer.transform_for(param, geometry[name])),
-                    repr(optimizer.manifold_for(param, geometry[name])))
+            if self.rules[name].update is None:
+                raise ValueError(f"{name}: rules have no recorded optimizer; render them with parameterize")
+            update = update_descriptor(optimizer, param, geometry[name])
+            if self.rules[name].update != update:
+                raise ValueError(f"{name}: optimizer does not match the one recorded by parameterize")
+            step = tuple(repr(x) for x in update[:2])
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
@@ -346,8 +343,13 @@ def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, fl
         return {name: refused for name in model.graph.params}, ()
     stepped = {name for name, _ in constants.params}
     absent = Undetermined("no first step at init (its gradient is zero there, or it is not stepped)")
-    return {name: constants.function_space({name})["aligned"] if name in stepped else absent
-            for name in model.graph.params}, constants.stated
+    kappas = {}
+    for name in model.graph.params:
+        try:
+            kappas[name] = constants.function_space({name})["aligned"] if name in stepped else absent
+        except FirstStepRefused as error:
+            kappas[name] = Undetermined(f"first-step constants refused: {error}")
+    return kappas, constants.stated
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -382,7 +384,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
     graph with its rules at a shape: what the step constants run on) rendered for ``optimizer``. ``betas``, ``batch``,
     ``seq_len``, ``data``: the first step's (`step_constants.step_constants`). A model whose first-step constants refuse
-    gets every kappa undetermined with the refusal; matching, exposures and shares are reported regardless."""
+    gets every kappa undetermined with the refusal; a function-space refusal affects only its group. Matching,
+    exposures and shares are reported regardless. An optimizer differing from the rules' recorded update is refused."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
     common = source_axes & target_axes
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
