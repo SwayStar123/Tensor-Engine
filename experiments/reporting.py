@@ -35,20 +35,6 @@ def quadratic_vertex(xs, losses, *, method="least_squares"):
     raise ValueError(f"unknown quadratic fit method: {method}")
 
 
-def fit_optimum(log2_lrs, losses):
-    """Fit log loss around the grid minimum, using up to two neighbours each side; None at an edge or nonconvex fit."""
-    x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
-    finite = np.isfinite(y)
-    if not finite.any():
-        return None
-    i = int(np.nanargmin(np.where(finite, y, np.inf)))
-    if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
-        return None
-    keep = [k for k in range(max(0, i - 2), min(len(x), i + 3)) if finite[k]]
-    vertex, a = quadratic_vertex(x[keep], y[keep])
-    return vertex if a > 0 else None
-
-
 @dataclass(frozen=True)
 class Optimum:
     grid: float

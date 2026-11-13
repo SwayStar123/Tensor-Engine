@@ -1300,7 +1300,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
         zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
         assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached, name
         assert all(m.model.rules[p].init_std is None for p in zero), name
-        scales, norms = G.weight_scales(m.certificate, d), L.weight_norms(m.certificate, m.model)
+        scales, norms = G.weight_scales(m.certificate, d).scales, L.weight_norms(m.certificate, m.model)
         for symbol, (_, op, _) in m.certificate.weights.items():
             if op.param.name not in d.params:
                 dropped = op.param.name in zero
@@ -1315,7 +1315,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     missing = dataclasses.replace(d, params={p: r for p, r in d.params.items() if p != "W_q0"})
     assert "W_q0" not in missing.dropped
     assert dataclasses.replace(d, unstepped={}).dropped == d.dropped
-    scales = G.weight_scales(m.certificate, missing)
+    scales = G.weight_scales(m.certificate, missing).scales
     assert [scales[s] for s, (_, op, _) in m.certificate.weights.items() if op.param.name == "W_q0"] == \
         ["W_q0: no derived rule"]
     # an unstepped parameter no loss reaches (no corpus model has one) is not dropped: it reads why
@@ -1324,7 +1324,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
     d = derive(graph)
     assert d.unreached == {"W_unused"} and not d.dropped
-    assert G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d)["W_unused__0|W_unused"] == \
+    assert G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d).scales["W_unused__0|W_unused"] == \
         "W_unused: no derived rule"
 
 
@@ -1333,18 +1333,41 @@ def test_growth_carries_the_assumptions_for_dropped_zero_weights():
 
     m = made("gpt")
     d = derive(m.model.graph)
-    assumed = G.exponents(m.certificate, G.weight_scales(m.certificate, d)).assumed
+    weights = G.weight_scales(m.certificate, d)
+    copied = G.WeightScales({s: scale for s, scale in weights.scales.items()}, weights.assumed)
+    assumed = G.exponents(m.certificate, copied).assumed
+    assert G.exponents(m.certificate, weights).assumed == assumed
     assert {"b_k0", "b_k1"} <= d.dropped
     for name in d.dropped:
         assert LOSS_INVARIANT_PARAMETER in d.unstepped[name]
         for statement in d.unstepped[name]:
             assert f"{name}: {statement.name}: {statement.statement}" in assumed
+    with pytest.raises(AssertionError, match="dropped parameters lack unstepped records.*b_k0"):
+        G.weight_scales(m.certificate, dataclasses.replace(d, unstepped={}))
+    with pytest.raises(AttributeError, match=".*scales"):
+        G.exponents(m.certificate, dict(weights.scales))
+    with pytest.raises(TypeError, match="assumed"):
+        G.WeightScales(dict(weights.scales))
     # No invariant pruning means no loss-invariance premise is introduced.
     m = made("mlp")
     d = derive(m.model.graph)
     assert not d.dropped
     assumed = G.exponents(m.certificate, G.weight_scales(m.certificate, d)).assumed
     assert not any(LOSS_INVARIANT_PARAMETER.statement in s for s in assumed)
+
+
+def test_structurally_dropped_weights_add_no_assumptions():
+    graph = Graph()
+    dim = graph.dim("d", width=1)
+    h = graph.bias(graph.input("x", dim, encoding="dense"), "b")
+    h.producer.attrs["parameter_detached"] = True
+    graph.loss(graph.linear(h, graph.dim("out"), "W"))
+    d = derive(graph)
+    assert d.dropped == {"b"} and d.unstepped["b"] == ()
+    certificate = L.certify(build(graph, derivation=d), SEQ)
+    weights = G.weight_scales(certificate, d)
+    assert weights.scales["b__0|b"] is None and weights.assumed == ()
+    assert G.exponents(certificate, weights).assumed == G.ASSUMED
 
 
 def test_growth_reads_the_claims(monkeypatch):
@@ -1541,7 +1564,7 @@ def _grown(graph, base, ray, ratios, typical: bool, exact: bool = False, seed: i
         certificate = L.certify(model, SEQ)
         ((_, out),) = certificate.outputs.items()
         norms = {s: float(ratio) ** float(scale.at(ray))
-                 for s, scale in G.weight_scales(certificate, d, steps=False).items()} if exact else \
+                 for s, scale in G.weight_scales(certificate, d, steps=False).scales.items()} if exact else \
             L.weight_norms(certificate, model)
         values = norms | {s: 1.0 for s in certificate.premises if typical or s.startswith(L.FLOOR)}
         values |= {s: 1.0 for b in (out.size, *out.sources.values()) for s in b.symbols() if s.startswith("|")}
@@ -1584,7 +1607,7 @@ def test_growth_along_a_joint_ray_sums_the_block_exponents():
         ray = {a: Fraction(r) for a, r in rays[name].items()}
         (stack,) = certificate.stacks.values()
         factor = stack.exit.sources[L.LAYER]
-        leaf = G._leaves(certificate, ray, scales, False, True)
+        leaf = G._leaves(certificate, ray, scales.scales, False, True)
         part, rest = G._part(factor, ray, leaf)
         assert part == 1 and rest == G.power(-r_d) and stack.depth.at(ray) == r_d
         assert G.blocks_product(factor, stack, ray, leaf) == G.power(0)
@@ -1826,7 +1849,7 @@ def _norm_rows(name, first, count):
     out = {}
     for part, scales in enumerate((G.weight_scales(certificate, d, steps=False),
                                    *[G.weight_scales(certificate, d, init=False)] * 2)):
-        for s, scale in scales.items():
+        for s, scale in scales.scales.items():
             assert not isinstance(scale, str), (s, scale)
             measured = [run[2][part] for run in runs]
             if s not in measured[0][-1]:
@@ -1951,7 +1974,7 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
             changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                             for s, (op, layer, w) in uses.items()})
         runs.append(changes)
-    for s, scale in G.weight_scales(certificate, d, init=False).items():
+    for s, scale in G.weight_scales(certificate, d, init=False).scales.items():
         slopes = [math.log(c[-1][s] / c[-2][s]) / math.log(ratios[-1] / ratios[-2]) for c in runs]
         mean = Mean.of(slopes)
         assert mean.conforms(float(scale.get("width"))), (s, scale, mean)

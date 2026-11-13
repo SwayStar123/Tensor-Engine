@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from experiments.frontend_probes import PROBES
-from experiments.reporting import fit_optimum
+from experiments.xarch_transfer import fit_optimum
 from experiments.tinystories import splits, windows
 
 

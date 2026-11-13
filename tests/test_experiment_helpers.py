@@ -38,7 +38,7 @@ def test_edge_vertex_is_excluded_from_drift_and_bootstrap():
 
 
 def test_optimum_fits_log_loss_and_refuses_edges_or_missing_neighbours():
-    from experiments.reporting import fit_optimum
+    from experiments.xarch_transfer import fit_optimum
 
     xs = np.arange(-2.0, 3.0)
     losses = np.exp((xs - 0.25) ** 2)

@@ -294,12 +294,12 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
 
 # ----- weight norms and the certificate's exponents ----------------------------------------------------------------
 
-class WeightScales(dict[str, Scale | str | None]):
+@dataclass(frozen=True)
+class WeightScales:
     """Weight growths with the statements needed to read dropped parameters as zero."""
 
-    def __init__(self, values, assumed: tuple[str, ...]):
-        super().__init__(values)
-        self.assumed = assumed
+    scales: Mapping[str, Scale | str | None]
+    assumed: tuple[str, ...]
 
 
 def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> WeightScales:
@@ -314,6 +314,8 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     from .rules import param_structure, update_gains, update_rank
 
     dropped = derivation.dropped
+    missing = dropped - derivation.unstepped.keys()
+    assert not missing, f"dropped parameters lack unstepped records: {sorted(missing)}"
 
     def scale(op):
         name = op.param.name
@@ -350,12 +352,12 @@ class Exponents:
     assumed: tuple[str, ...]
 
 
-def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bool = False,
+def exponents(certificate, weights: WeightScales, typical: bool = False,
               rays: Mapping[str, Mapping[str, Fraction | int]] | None = None) -> Exponents:
     """How each loss input's magnitude and its constant in each source (a block parameter's: its largest layer's) grow
     along each ray (default: each scaling axis alone, named by it, the others at the certified shape; ``rays``: name ->
-    {axis: rate >= 0}, not all 0, e.g. {"both": {"width": 1, "depth": 1}}). ``scales``: each weight symbol's
-    (`weight_scales`). A ray that moves a fixed axis (the positions) is open.
+    {axis: rate >= 0}, not all 0, e.g. {"both": {"width": 1, "depth": 1}}). ``weights``: each weight symbol's growth
+    and its assumptions (`weight_scales`). A ray that moves a fixed axis (the positions) is open.
     The floors are stated Theta(1), the head spreads too if ``typical`` (else unstated: the worst case). Along a ray
     that grows a stream's block count it reads the recurrence (`Stack`) instead of the unrolled outputs."""
     rays = rays if rays is not None else {axis: {axis: 1} for axis in certificate.axes}
@@ -379,14 +381,13 @@ def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bo
                 grown = {label: Growth("open", why=why) for label in bounds}
             else:
                 gs = _growths(Bound("sum", args=tuple(b for bs in bounds.values() for b in bs)), ray,
-                              _leaves(certificate, ray, scales, typical, depth))
+                              _leaves(certificate, ray, weights.scales, typical, depth))
                 grown = {label: _combine("max", [gs[id(b)] for b in bs]) for label, bs in bounds.items()}
             for label, g in grown.items():
                 out[name].setdefault(label, {})[ray_name] = g
     stated = [f"premise {s} is Theta(1): {text}" for s, text in certificate.premises.items()
               if s.startswith(FLOOR) or typical]
-    weight_assumed = scales.assumed if isinstance(scales, WeightScales) else ()
-    return Exponents(out, ASSUMED + weight_assumed + tuple(stated))
+    return Exponents(out, ASSUMED + weights.assumed + tuple(stated))
 
 
 def _leaves(certificate, ray: Mapping[str, Fraction], scales, typical: bool, depth: bool):
