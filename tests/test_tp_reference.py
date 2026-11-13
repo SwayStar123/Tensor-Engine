@@ -442,8 +442,11 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 1): engine - Fraction(1, 2)}).kind == \
         "nondegeneracy"
     assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 2): engine}).kind == "nondegeneracy"
+    part = next(p for p in common_parts(d) if p.stated == f"{COPY_COMMON_PREFIX}gate_d")
+    without = orders(d, SGD, True, reading=part.without)        # what the mean-zero reading adds, each cited
+    added = "".join(f"; {s.name}: {s.statement}" for s in without.stated[1:] if s.name != TRAINED_ALIGNMENT.name)
     assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
-                                                     "tell its mean from zero below 0.26 sd at this step")
+                                                     f"tell its mean from zero below 0.26 sd at this step{added}")
     assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note
     assert judged(Fraction(-1, 2), {}).kind == "real"
     assert judged(Fraction(-1, 2), {("tensor", "gate@0", 1): 0.26}).kind == "real"
