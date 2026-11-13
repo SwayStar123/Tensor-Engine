@@ -1225,3 +1225,33 @@ def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refu
         g.act(x, "leaky_relu", "bad", negative_slope=2.0)
     with pytest.raises(ValueError, match="not its parameter"):
         g.act(x, "relu", "bad2", negative_slope=0.3)
+
+
+def _normed_axes(over_of, dims_of):
+    """The axes an RMS norm over ``over_of(g, d)`` of a lookup shaped ``dims_of(d, h)`` declares it renormalises
+    (`Primitive.overlap_carry`), None where it declares no carry."""
+    from tensor_engine import Graph
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h", width=1)
+    out = g.norm(g.linear(g.input("tokens", g.dim("vocab")), dims_of(d, h), "embed"), "ln", over=over_of(g, d))
+    carry = primitives.of(out.producer).overlap_carry(out.producer, 0)
+    return None if carry is None else carry.axes
+
+
+def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat():
+    """A norm over one of two distinct dims names its axis; over one axis of (d, d) the Dim does not say which, so no
+    carry (the maps contracting the other axis would otherwise gain an overlap); groups name no one statistic."""
+    from tensor_engine.graph import Reduction
+    assert _normed_axes(lambda g, d: (d,), lambda d, h: (h, d)) == (1,)
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", ((1,), 2)), lambda d, h: (d, d)) is None
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
+
+
+def test_the_overlap_carry_is_declared_by_the_allow_list_only():
+    """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
+    included, expand, add, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools
+    and unfolds inherit a definition that refuses them: a group of matrices, entries not kept)."""
+    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
+    assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
+    res = _stream_graph(normalized=True).tensors["res"].producer
+    assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]

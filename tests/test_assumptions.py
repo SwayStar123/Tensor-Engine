@@ -9,7 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung, Stated
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION, DataLaw, Rung,
+                                        Stated)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -72,6 +73,12 @@ def test_duplicate_broadcast_means_raise():
     with pytest.raises(ValueError, match="duplicate broadcast_means outputs.*use"):
         Assumptions(broadcast_means=(("use", BroadcastMean(Mono())),
                                      ("use", BroadcastMean(Mono.of(width=-1)))))
+
+
+def test_duplicate_across_overlaps_raise():
+    """Two overlaps for one average would read differently in Python (the last) and Lean (`find?`: the first)."""
+    with pytest.raises(ValueError, match=r"duplicate across_overlaps outputs \['attn'\]"):
+        Assumptions(across_overlaps=(("attn", Mono.of(width="-1/2")), ("attn", Mono())))
 
 
 def test_helpers_accept_strings_and_members():
@@ -281,11 +288,11 @@ def test_negative_control_an_undeclared_target_law_is_stated():
 
 
 FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
-# P42 open §1 (pro_answers_open/P42.md): the hypotheses and quantifiers of the sharp first-step threshold
+# P42 open §1 (external derivation P42): the hypotheses and quantifiers of the sharp first-step threshold
 SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
                           "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
                           "beta <= 0 is not covered", "e_2 = 146")
-# P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
+# P49 (external derivation P49 (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
 SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
                       "equicorrelated tokens", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0", "rank <= width", "|l'(0)| <= 1 and a common Lipschitz constant L on l'",
@@ -301,7 +308,7 @@ SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded 
 # executes the counterexample)
 DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",
                       "p_1 = keys^-1/2, the rest uniform")
-# P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
+# P43 (external derivation P43, items 4, 8, 1, 4): the smallest weight's regimes and scope
 SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
                            "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
                            "frozen tokens", "canonical-rate SGD")
@@ -335,3 +342,18 @@ def test_spread_attention_states_its_operative_hypotheses():
     for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
         assert f'"{title}' in text
         _findings_entry(f"2026-11-10 — {title}")
+
+
+def test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibration_scope():
+    """Guard the corrected mathematical scope against reverting to the earlier unconditional prose."""
+    from tensor_engine.claims import ATTENTION_SCORE_SCALE_MOMENT
+    entry = _findings_entry("2026-11-12 — Gaussian attention moments need a head bound")
+    for text in (entry, GAUSSIAN_SCORE_MOMENT_REGIME.statement, ATTENTION_SCORE_SCALE_MOMENT.statement):
+        assert "lambda <= s_0" in text and "head_dim > 32 s_0 eventually" in text
+    assert "bounded-score Lean theorem does not prove the Gaussian case" in entry
+    assert "m ≍ π, P ≍ max(π, 1/d)" in entry
+    assert "q_v / T base-point bound remains an explicit assumption" in entry
+    assert "No coefficient agreement or separation is claimed" in entry
+    claim = ATTENTION_SCORE_SCALE_MOMENT.statement
+    assert "exactly E[o_j^2] = sigma_v^2 (m + lambda A)" in claim
+    assert "not m + lambda P" in claim and "for every draw" in claim

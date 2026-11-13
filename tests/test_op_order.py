@@ -229,17 +229,24 @@ def named(graph, optimizer, name):
     return [s.statement.split(":")[0] for s in derive_for(graph, optimizer).stated if s.name == name]
 
 
+def certified(graph, optimizer):
+    """The parameters of each exchange the derivation certifies (`exchange.certify`), its statement dropped."""
+    d = derive_for(graph, optimizer)
+    assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    return [c.params for c in d.exchange_certificates]
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("combine", ["contract", "mul", "add"])
 def test_swapped_operands_derive_the_same_rules(combine, optimizer):
     """A commutative op's operand order is a spelling: swapping it changes no rule, issue or statement. Through a
     contraction U and W trade exactly (U c, W / c), and only the walk would rank them: the derivation splits the
-    exchange equally (one rule for both, stated); a product or a sum bounds each alone."""
+    exchange equally (one rule for both), a gauge choice the exchange certificate shows trains as each order's point;
+    a product or a sum bounds each alone."""
     expected = rules(pair(combine), optimizer)
     assert rules(pair(combine, swap=True), optimizer) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    assert named(pair(combine), optimizer, EXCHANGE_MIDPOINT) == (["U, W"]
-                                                                   if combine == "contract" else [])
+    assert certified(pair(combine), optimizer) == ([("U", "W")] if combine == "contract" else [])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -249,7 +256,7 @@ def test_swapped_attention_scores_derive_the_same_rules(optimizer):
     expected = rules(scores(), optimizer)
     assert rules(scores(swap=True), optimizer) == expected
     assert expected[0]["q.weight"] == expected[0]["k.weight"]
-    assert named(scores(), optimizer, EXCHANGE_MIDPOINT) == ["k.weight, q.weight"]
+    assert certified(scores(), optimizer) == [("k.weight", "q.weight")]
     fused = parameterize(derive_for(fused_qkv(), optimizer), optimizer)["qkv.weight"]
     assert expected[0]["q.weight"][1] == fused.init_std
 

@@ -27,7 +27,7 @@ from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
@@ -186,12 +186,12 @@ MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, b
 
 
 def _lifts(graph, opt) -> bool:
-    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`), derived at
+    """Whether a trained parameter's rank-one gain differs from its resolved gain, derived at
     `MLP_KWARGS`' counts (`validate.at_measurement`)."""
     measured_graph = validate.at_measurement(graph, MLP_KWARGS["base"], {}, batch=MLP_KWARGS["batch"],
                                              seq=MLP_KWARGS["seq"])
     d = derive_for(measured_graph, opt, init_independent_of=("depth",))
-    return any(s.rank_one_lift for stated in d.param_stated.values() for s in stated)
+    return bool(rank_one_lifts(d, "width", opt))
 
 
 def _seen_above(checks, allowance) -> set[tuple[str, str]]:
@@ -1544,7 +1544,7 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d = derive_for(conformance_graph(), ADAM, init_independent_of=())
     for axis in ("width", "depth"):
-        found = bounds(d, d, axis, False)
+        found = bounds(d, d, axis, None)
         assert found[("grad", "B")].side == UPPER
         assert ("grad", "C") not in found and ("grad", "A") not in found
 

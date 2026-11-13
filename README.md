@@ -22,6 +22,14 @@ The engine is **theory-only**. A rule comes from the graph, the per-primitive ru
 transform and stated assumptions, never from a training run or a fitted constant. Anything the theory leaves
 open, such as the O(1) base lr, is reported as undetermined. Experiments only validate the rules.
 
+## Install
+
+```bash
+pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
+```
+
+Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
+
 ## Scaling rules in plain language
 
 What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
@@ -59,15 +67,18 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
 The primary path is **trace → inspect/export coefficients → apply them → validate → transfer**. The engine derives
 relative scaling laws; tune the remaining O(1) base constants on a small model, then reuse those constants at scale.
 
-Only names in `tensor_engine.__all__` are public API.
+Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
+repository's tests, tools and experiments, with no stability promise). Every python block of this section runs
+as a test (`tests/test_library_api.py`, fast tier).
 
-### 1. Trace a model and derive coefficients
+### Quickstart
+
+Trace a model at two widths, derive its coefficients and the assumptions they rest on, and train the target model:
 
 ```python
-import json
 import torch
 from torch import nn
-from tensor_engine import ADAM, derive_for, export_rules, format_table, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, derive_for, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -83,7 +94,31 @@ example = lambda model: (torch.randn(2, 8),)
 traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
-print(format_table(rules))
+print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
+for assumption in derivation.stated:            # what the coefficients rest on
+    print(f"{assumption.name}: {assumption.statement}")
+
+model, scale = MLP(64), {"width": 64}           # the target, built at its scale
+traced.init_(model, rules, scale)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
+                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+x, y = torch.randn(32, 8), torch.randn(32, 2)
+for _ in range(3):
+    optimizer.zero_grad()
+    (model(x) - y).square().mean().backward()
+    optimizer.step()
+```
+
+The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
+model and reuse them at scale (section 3).
+
+### 1. Export the coefficients
+
+```python
+import json
+from tensor_engine import export_rules
+
 rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases,
                              include_provenance=True)
 json.dumps(rule_document)  # versioned, JSON-safe coefficients for another trainer
@@ -297,12 +332,11 @@ Geometry is three independent choices (`geometry.py`):
 The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them:
 
 ```python
-from tensor_engine import EngineOptimizer, derive_for
-from tensor_engine.geometry import PRESETS
+from tensor_engine import PRESETS, EngineOptimizer, derive_for
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
+groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
                              optimizer=geometry.optimizer)
 opt = EngineOptimizer(groups)
 ```
@@ -354,6 +388,29 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | relu chain, layers 0 to 3 | 15, 52, 89, 127 |
 | tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
 | residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
+
+## Ablation-transfer demos (pending)
+
+Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
+changes:
+
+- **QK-norm on vs off:** the registered null control; the engine predicts no rule change along width.
+- **Gated DeltaNet vs Kimi Delta Attention:** the token mixer.
+- **MoE granularity g:** N = 8g experts, k = 2g active, expert width ∝ 1/g.
+
+Arms: Engine, SP and μP, with base constants tuned on a d = 256 proxy and reused at d up to 2048, plus a cross-variant
+arm (variant A's tuned constants used on variant B). The predictions come from the engine's rule diffs between paired
+variants, never hand-written. Planned interface: the models in `experiments/models/llama.py`, the protocol in
+`experiments/demos/PROTOCOL.md`, a CPU dry run in `tests/test_demos_dryrun.py` (every variant traces, derives, builds
+its groups and takes two steps) and the GPU bundle in `experiments/demos/vast/`. Not landed yet; no results.
+
+## Cross-architecture transfer: the architecture part (pending)
+
+`docs/research/cross_arch_conversion.md`'s Theorem S splits each role's optimal base constant into an architecture
+part (the output step per unit constant κ_h and the data exposure e_h) and a data part (α and ρ_h, tuned on the
+source model). A library function will export the architecture part for any pair of traced models (κ_h, e_h, the role
+match and the groups sharing each output mode) and report what it cannot match. It is theory only: the data part
+stays the user's. Not landed yet.
 
 ## What it covers
 
@@ -426,6 +483,10 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
+Status (`docs/formalization_map.md`): 218 of 1087 claims are read by the engine's rules (single source). Every claim's
+proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
+`python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
+
 Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
 which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
 reachable from single-source claim roots and from the sampled differential-test rule model; line volume is dominated
@@ -438,7 +499,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 | `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterization` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
-| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
+| `tensor_engine/` (optimizer execution) | `torch_optim` (`EngineOptimizer`, running each calculus transform's `execute`), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
@@ -453,11 +514,6 @@ pip install -e ".[experiments]"        # also matplotlib, for the experiments th
 ```
 
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
-
-Release checklist: update `tensor_engine/_version.py`, run the full tests and `python tools/package_check.py`
-(builds the sdist and wheel from HEAD twice, checks they reproduce, installs each into fresh venvs with and without
-`[torch]` and runs the library workflow there). The check uses the active pip configuration (for example,
-`PIP_EXTRA_INDEX_URL` for a CPU-only torch index) and never uploads.
 
 ```bash
 python -m experiments.coord_check --axis depth
@@ -502,23 +558,32 @@ The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
 private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
 builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
-wrong result:
+wrong result, as long as an artifact holds what its entry says (the upload checks that, below; the cached proofs
+themselves are not kernel-rechecked):
 
 ```bash
 python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
 python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
+python tools/lean_cache.py evict --input-hash H # drop entries (or `--module M`'s current object) and the artifacts no object names
 ```
 
-Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
-objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc
-(at most once a day) expires mappings after 30 days and artifacts once no mapping names them, and an upload re-puts the
-mappings it reuses once they are 7 days old. The gc may drop an entry whose artifact is restored concurrently: that
-costs a rebuild of the module, which re-uploads it, never a wrong result. Without the `R2_*` variables, or on a store failure, `build` warns, builds
-locally and repeats the warning as its last output. `enableArtifactCache` makes Lake store build outputs in
-`LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own cache, whose
-trust is Mathlib's CI.
+`lake build -o` records, under each module's input hash, the `.ltar` already lying in `formal/.lake/build`, or packs one
+from the files there, and a consumer unpacks it unchecked. Build directories shared between checkouts (a hardlinked copy
+from `cp -al`, or `formal/.lake/build` or `formal/.lake` a symlink or junction) share their traces, which Lake rewrites
+in place: one tree's rebuild gives the other's older olean the new input hash, and the archive made from it reaches every
+machine. So the tool unlinks a linked build directory (refusing a linked `formal/.lake`; `formal/.lake/packages` may be
+linked), clears one whose traces another path links to, shares nothing from one linked during the build, and checks each
+pair new to a module object before it is published: the archive must hash to its name, hold what its trace records and
+be the files of this build directory (a pair whose stored artifact has no regular local file to check is refused).
+
+`evict` drops entries and deletes artifacts; always pass `--ban` for hashes known to be bad. Without it only a pair that
+fails the check above gets a tombstone, so a self-consistent archive of an old olean, which passes it, can be published
+again by a machine whose Lake cache holds it. Tombstones never expire; the machine must also delete its `LAKE_CACHE_DIR`
+and `formal/.lake/build`. Not detected: one input hash with two different archives. Oleans embed the checkout's path, so
+the same source built in two checkouts gives two sound archives, and rejecting the pair would make every machine with
+another path evict the others' modules.
 
 Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
 verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
@@ -536,4 +601,22 @@ refuses loudly.
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
-Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
+## Release
+
+The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the files of HEAD on its
+allowlist, each reference to a paper source rewritten into the paper's citation. It refuses while a shipped file holds
+a secret-shaped string, a local path or a mention of a file the export drops; `tests/test_release_tree.py` keeps
+secrets and local paths out of the tree at every commit.
+
+1. Set the version in `tensor_engine/_version.py`.
+2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
+3. In the exported tree (`git init`, one commit), on Linux: the full suite
+   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
+   `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
+   venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
+   never uploads), and Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
+   `formal/`.
+4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
+5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
+
+Owner actions: the public push of that commit and the PyPI upload of the checked artifacts.

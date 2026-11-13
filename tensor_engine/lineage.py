@@ -5,7 +5,8 @@ The sources are `provenance`'s (graph inputs and random matrices, named by their
 by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
-piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a broadcast), or reads its
+piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation; the same
+entry along an axis it copies, `Piece.axes`: a broadcast, one weight applied along an axis of its input), or reads its
 whole image along a gathered axis (a table row at a fixed index); a spread piece lets every entry of its box read any
 entry of a box of the source (a contraction). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
@@ -35,16 +36,23 @@ class Piece:
     via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
     coupled: str | None = None  # its entries passed a statistic of a fixed-size group (a norm over a head, `normed`):
                                 # "scaled" by it, or "centred" (its mean subtracted: correlated at second order)
-    axes: tuple[int | None, ...] | None = None  # own: tensor axis per frame axis (None: gathered); None: identity
+    axes: tuple[int | None, ...] | None = None  # own: tensor axis per frame axis (None: gathered); the tensor axes it
+                                                # names none of are copies (one entry read at all their coordinates);
+                                                # None: frame axis k is tensor axis k
 
 
 def whole(dims) -> tuple:
     return (WHOLE,) * len(dims)
 
 
-def source(name: str, dims, via: frozenset | None = None) -> dict:
-    """The lineage of a source's output: each entry reads itself."""
-    return {name: frozenset({Piece(Frame(tuple(dims)), whole(dims), whole(dims), True, via)})}
+def source(name: str, dims, via: frozenset | None = None, along: tuple | None = None) -> dict:
+    """The lineage of a source's output: each entry reads itself. ``along``: the output axes the source's entries are
+    laid out on (None: all), the others copies of them."""
+    dims = tuple(dims)
+    along = tuple(range(len(dims))) if along is None else tuple(along)
+    frame = tuple(dims[k] for k in along)
+    axes = None if along == tuple(range(len(dims))) else along
+    return {name: frozenset({Piece(Frame(frame), whole(dims), whole(frame), True, via, axes=axes)})}
 
 
 def merged(lineages) -> dict:
@@ -127,7 +135,12 @@ def permuted(lineage: dict, order: tuple[int, ...]) -> dict:
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
-    entry at its own flat offset, so it is read alike in that block laid out as ``after``; any other piece is spread."""
+    entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with copy axes
+    keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
+    regrouped alike) unless it gathers a frame axis; any other piece is spread."""
+    kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    regrouping = tuple(range(kept, len(before)))
+
     def regroup(p):
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
         if (p.own and _axes(p) == tuple(range(len(before)))
@@ -135,6 +148,12 @@ def regrouped(lineage: dict, before, after) -> dict:
                 and p.frame.dims[1:] == tuple(before[1:])):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
             return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after), axes=None)
+        if (p.own and p.axes is not None and None not in p.axes and regrouping
+                and p.axes[-len(regrouping):] == regrouping
+                and p.region == whole(before) and p.image == whole(p.frame.dims)):
+            frame = p.frame.dims[:-len(regrouping)] + tuple(after[kept:])
+            return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
+                           axes=p.axes[:-len(regrouping)] + tuple(range(kept, len(after))))
         return replace(p, region=whole(after), own=False, axes=None)
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
@@ -194,8 +213,9 @@ def meet(p: Piece, q: Piece) -> bool:
 def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
     fixed entries; None: varying or unknown), correlating them: a spread piece (but one read through a norm,
-    `normed`) or a centred one spanning more than one of them, an own piece broadcast along it, or two pieces whose
-    regions meet off the axis reading overlapping entries."""
+    `normed`), a centred one or an own one copied along the axis spanning more than one of them, or two pieces whose
+    regions meet off the axis reading overlapping entries (an own piece alone reads distinct entries along an axis it
+    reads its frame along)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1

@@ -218,10 +218,10 @@ class Stated:
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
-    ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
-    step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity. ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a
-    flat update's operator reads, `solve._descriptor_operators`); not part of its identity.
+    ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a flat update's operator reads,
+    `solve._descriptor_operators`); not part of its identity. ``counted_rank``: it premises the gradient's counted
+    rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
+    part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -232,8 +232,8 @@ class Stated:
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
-    rank_one_lift: bool = field(default=False, compare=False, repr=False)
     gradient_rank: bool = field(default=False, compare=False, repr=False)
+    counted_rank: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
@@ -296,6 +296,14 @@ class Decided:
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
+EXCHANGE_EXECUTION_ARITHMETIC = Stated(
+    "exchange execution arithmetic",
+    "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "
+    "additionally assumes that both runs' intermediates and states remain representable without losing nonzero "
+    "contributions to underflow, and that rounding commutes with the rescaling. The derivation checks neither "
+    "premise; finite inputs and outputs alone do not establish them, nor does validation at another dtype or scale.")
+
+
 @dataclass(frozen=True)
 class Monotonicity:
     """Whether a direction map T is monotone, <T(A) - T(B), A - B> >= 0 for all A, B (its mean response under any
@@ -350,7 +358,7 @@ class BroadcastMean:
 
 
 def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve._build`)."""
+    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
     return Stated("attained divisors",
                   f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
@@ -379,13 +387,16 @@ def one_sided_gradient_coefficients(readers) -> Stated:
                   "and epsilon is larger than the gradient it tracks.")
 
 
-def previous_solve_fixed_point(saturations, trained) -> Stated:
-    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`); ``off``: the reads whose scale
+    at the returned point differs from the one held (`frozen_reads.mismatched`)."""
     reads = [f"{label} {', '.join(sorted(names))}" for label, names in
              (("saturation divisors", saturations), ("trained scales", trained)) if names]
     return Stated("previous-solve fixed point",
                   f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
-                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))"
+                  + "".join(f"; not exact for {name}: held at {read}, its scale at the returned point is {returned}"
+                            for name, (read, returned) in off.items()))
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
@@ -597,6 +608,16 @@ INIT_SIZED_STEP = Stated(
     "readings rest on a premise: `provenance.gradient_premises`), the same lr over-steps the derived update by their "
     "ratio once training grows the gradient: the rules hold only before then")
 
+EPS_DAMPED_ONSET = Stated(
+    "eps-damped onset",
+    "a damped step's eps is sized at its gradient at the derivation's gradient scale; where its gradient at the run's "
+    "other scale (a fused parameter's: any row slice's) is below that on some ray, exactly zero, or not read (that "
+    "evaluation refused or not settled), the step is eps-damped there by their ratio. Training-sized: the first steps "
+    "reach the derived update only once the gradient grows to the trained scale, which the engine does not derive (a "
+    "closed loop of damped steps stays damped at every fixed step in the Tensor Programs limit: KDA's fixed-rank decay "
+    "gate, tests/test_delta_mixers_gate.py). Init-sized (`GradientScale.INIT`): every step once training shrinks the "
+    "gradient")
+
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
@@ -791,11 +812,21 @@ PATH_CURVATURE = Stated(
     "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
     "most the cross block.")
 
+# What reads a parameter's declared gradient support (full, or a lookup's columns) rests on (`param_geometry`).
+DENSE_GRADIENT_SUPPORT = Stated(
+    "dense gradient support",
+    "Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) "
+    "receives signal: no coordinate of what its declared applications pair it with is structurally zero (the input a "
+    "weight or gain multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it "
+    "is added to), and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate "
+    "structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by "
+    "the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
+
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
     "Gaussian gradient entries",
-    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps (`ratchet_drift`, "
-    "`flushed_fraction`).")
+    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps and across the entries "
+    "one second-moment statistic adds (`ratchet_drift`, `flushed_fraction`).")
 
 MEAN_FIELD_RATCHET = Stated(
     "mean-field ratchet",
@@ -910,14 +941,17 @@ def bounded_data(name: str) -> Stated:
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
-    "differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under the separate "
-    "representable second moment premise), for the gradients training produces. Proved over every gradient "
-    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps "
-    "> 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); elsewhere the worst "
-    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
-    special_cases=("adam_clock_bound",),
+    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
+    "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
+    "the separate representable second moment premise), for the gradients training produces. Proved over every "
+    "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
+    "eps > 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
+    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
+    "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
+    "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
+    "declared steps`). Elsewhere the worst case can be "
+    "unbounded (b1^2 >= b2 past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
+    special_cases=("adam_clock_bound", "adam_horizon_bound"),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
@@ -925,6 +959,13 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
     "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
     "it after the clock transfer).",
+)
+
+RUN_WITHIN_STEPS = Stated(
+    "run within its declared steps",
+    "The run takes at most its declared D/B optimizer steps, at betas constant from its first step (no resumed or "
+    "longer run, no betas changed within it): `adam_horizon_bound` holds only through them, and its step is "
+    "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
 ATTAINED_STEP_MAGNITUDE = Stated(
@@ -1196,6 +1237,27 @@ ALIGNED_HEAD_CHANGE = Stated(
     "the leading trained attention-score change is shared across fixed heads, while their head-specific part remains "
     "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
     "horizon can depend on the O(1) step-size constant")
+
+# stated on every read of claims.ATTENTION_SCORE_SCALE_MOMENT (attend's score-value covariance, `Assumptions.across_overlaps`)
+SCORE_REMAINDER = Stated(
+    "score remainder",
+    "attention's exact output has mean square at most a constant times the bound sigma_v^2 (m + lambda P) on its "
+    "linearised moment (upper bound). Regime: scores within M <= M_0 on the attended keys for every draw, with "
+    "M^4 P^1/2 <= K (m + lambda P). Proved there: `AttentionScale.attention_exact_moment_dominated`, and for one fixed "
+    "input the rule model's forward overlap hypothesis (`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise "
+    "for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case",
+    consequence=("attention_score_scale_moment",))
+
+GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
+    "Gaussian score moment regime",
+    "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
+    "shared input, and score variance lambda <= s_0 with s_0 fixed along the ray. The cited Gaussian upper "
+    "comparison E[o_j^2] <= C sigma_v^2 (m + lambda P) additionally requires head_dim > 32 s_0 eventually "
+    "(p36 (50), results/pro_checks/p36_check.md section 3). This is a stated assumption, not checked from "
+    "exponents or base constants. Growing head_dim or vanishing lambda can satisfy it eventually; fixed small "
+    "head_dim at nonvanishing lambda need not. Without it the overlap read is conditional and can be false: "
+    "rare concentrated rows can dominate the mean square. The bounded-score Lean theorem supplies no Gaussian "
+    "tail bound. No exact-output Gaussian comparison outside this regime is claimed.")
 
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
@@ -1582,6 +1644,10 @@ class Assumptions:
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
         (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
+        P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
+        (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
+        Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -1604,6 +1670,7 @@ class Assumptions:
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -1635,13 +1702,14 @@ class Assumptions:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
+        for name in ("across_overlaps", "broadcast_means"):     # one entry per output (Python and Lean read alike)
+            names = [output for output, _ in getattr(self, name) or ()]
+            duplicates = sorted(output for output in set(names) if names.count(output) > 1)
+            if duplicates:
+                raise ValueError(f"duplicate {name} outputs {duplicates}")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
                 raise ValueError("broadcast_means values must be BroadcastMean instances")
-            names = [name for name, _ in self.broadcast_means]
-            duplicates = sorted(name for name in set(names) if names.count(name) > 1)
-            if duplicates:
-                raise ValueError(f"duplicate broadcast_means outputs {duplicates}")
             put("broadcast_means", tuple(sorted(dict(self.broadcast_means).items())))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:

@@ -18,7 +18,7 @@ from tests.cached import copied
 from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
-from tensor_engine.assumptions import Assumptions, NotDerived, NotMaximal
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -658,3 +658,14 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     mean = Mean.of(slope)
     assert mean.within(expected), (mean, expected)
     assert mean.rejects(other, at=expected), (mean, other)
+
+
+@pytest.mark.parametrize("slicing", ["chunk", "unbind"])
+def test_a_fused_projection_states_its_eps_damped_onset_as_its_slices_do(slicing):
+    """Adam's eps is per entry: a fused q / k / v step is eps-damped at onset where any slice's init-scale gradient is
+    below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not."""
+    separate = derived(lambda w: Attention(w, "separate"))[1]
+    fused = derived(lambda w: Attention(w, slicing))[1]
+    assert {name for name, items in separate.param_stated.items() if EPS_DAMPED_ONSET in items} == {"q.weight",
+                                                                                                   "k.weight"}
+    assert EPS_DAMPED_ONSET in fused.param_stated["qkv.weight"]

@@ -15,13 +15,14 @@ from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, memb
                               use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
+from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   Tail, bounded, derived_factor, gradient_formed, param_along, passes, rescaled, sign_symmetric_draw,
-                   stored_std, weight_gradient, weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along, passes,
+                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -166,6 +167,18 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def gradient_support(self, op):
+        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
+        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
+            return None
+        if is_lookup_input(op.inputs[0]):
+            return "columns" if not self.param_transposed(op) else None
+        return "full"
+
+    def gradient_outer_product(self, op):
+        return self.gradient_support(op) in ("full", "columns")
+
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)
         if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
@@ -295,6 +308,21 @@ class Linear(Primitive):
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
+    def overlap_carry(self, op, i):
+        # a fresh i.i.d. Gaussian matrix in its stored orientation, applied position-wise and whole (no conv, routing,
+        # group or embedding option): ids in, a lookup (of the whole ids: a slot axis repeats rows); else a map over its
+        # in_dims, the leading axes kept
+        x, p = op.inputs[0], op.param
+        options = {"kernel", "spatial", "support", "support_over", "batched", "embedding", "transpose",
+                    "execution_transpose"}
+        if (p is None or not p.is_matrix or p.zero_init or p.pretrained or p.tied or p.group_dims or op.value_mapped
+                or p.init_law not in (None, "normal") or any(op.attrs.get(key) for key in options)):
+            return None
+        if is_lookup_input(x):
+            return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
+        prefix = len(x.dims) - len(p.in_dims)
+        return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
+
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
@@ -314,12 +342,19 @@ class Linear(Primitive):
         # input's norm (E[(w.x)^2 (w'.x)^2] carries E|x|^4): over a fixed summed side all of it, unless one-hot; over a
         # growing one (a law-of-large-numbers mean square) only the norms the input reads (`lineage.normed`). After the
         # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
-        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side)
+        # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
+        # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
+        # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
+        # (`provenance.correlated_along`) and read as distinct ones (uncorrelated, though dependent) where they do not
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
+        carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
+                      or not provenance.correlated_along(op.inputs[0], carried[k], sweep.out))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
-        read = [lineage.source(p.name, op.output.dims, via)]
+        read = [lineage.source(p.name, op.output.dims, via, along)]
         if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:
