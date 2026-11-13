@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
+from .assumptions import NESTED_SHARE, BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
 from .exponents import ONE, Envelope, Mono, Scale, _groups, message, mono_max
@@ -1407,9 +1407,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
-# the premise of every share's certificate (a fixed point's too): the built sweep reads a built part's own built part
-# at the same share
-NESTED_SHARE = "a built part passing its use again has at most that use's share"
+# (`assumptions.NESTED_SHARE`: the premise of every share's certificate, a fixed point's too)
 PRE_FIXED_READ = f"read at shares at or above the ones they imply (an upper bound where {NESTED_SHARE})"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)

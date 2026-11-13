@@ -14,7 +14,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            rules, solve)
-from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict
+from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -523,6 +523,27 @@ def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and
         return d + rules.propagation_gain(ONE, W * -4, h - c)
     assert output(ONE, W * -1, W * -1) == ONE and output(W, W * -1, W * -1) == W * -1
     assert provenance.NESTED_SHARE in _bound_note(Propagation()).reason
+
+
+def test_a_share_below_one_states_the_nested_share_premise_with_its_owner():
+    """`assumptions.nested_share`: stated for the uses read at a share below 1, by parameter; not for a share of 1,
+    nor for a use with nothing built."""
+    owners = {"u": "W_u", "v": "W_v", "w": "W_w"}
+    shares = Propagation((("u", W * F(-1, 2)), ("v", None), ("w", ONE)))
+    (stated,) = nested_share(shares, owners.get)
+    assert stated.name == "nested built share" and provenance.NESTED_SHARE in stated.statement
+    assert "read by W_u are below 1" in stated.statement
+    assert nested_share(Propagation((("v", None),)), owners.get) == nested_share(Propagation(), owners.get) == ()
+
+
+@pytest.mark.parametrize("build", [M.two_heads, lambda: M.deep_transformer(kv_groups=True)],
+                         ids=["two_heads", "deep_transformer kv_groups"])
+def test_a_derivation_states_the_nested_share_premise_exactly_where_a_share_is_below_one(build):
+    """`derive_for` states it for the parameters of the uses its derived shares read below 1, and only then."""
+    g = build()
+    d = derive_for(g, ADAM)
+    expected = nested_share(d.assumptions.propagation or Propagation(), lambda use: solve._output_param(g, use))
+    assert [s for s in d.stated if s.name == "nested built share"] == list(expected)
 
 
 def test_implied_at_most_compares_use_by_use_on_every_ray():

@@ -445,6 +445,21 @@ def joint_rule(kind: Checked, reasons: str) -> Stated:
     return replace(caveat, statement=reasons + caveat.statement)
 
 
+NESTED_SHARE = "a built part passing its use again has at most that use's share"
+
+
+def nested_share(shares: Propagation, owner) -> tuple[Stated, ...]:
+    """The premise of every built share below 1 (`solve._derived_propagation`), naming each such use's parameter
+    (``owner(use)``): none where every share is 1 or nothing is built."""
+    below = sorted({owner(use) for use, share in shares.shares if share is not None and share != shares.default})
+    if not below:
+        return ()
+    return (Stated("nested built share",
+                   f"The built shares of the changes read by {', '.join(below)} are below 1: fixed points, or bounds, "
+                   f"of the shares they imply. Those bound the sizes reached from no change only where {NESTED_SHARE} "
+                   "(the built sweep reads it at that share, which is not monotone in the change: not derived)."),)
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 

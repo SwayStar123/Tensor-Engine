@@ -9,8 +9,8 @@ Task 132, gpt-6-pro P65 / P66 (refereed: `results/pro_answers/verify/`). The bui
 its own use again at the same share, h + d - c, which is not monotone in the change c
 (test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it). So T(s) <= s, a
 fixed point included, certifies the system with those nested parts held at s: an upper bound of the true sizes only
-where the true nested share is at most s (`provenance.NESTED_SHARE`, stated in the pre-fixed verdict; not yet on
-every derived share). Fixed points can fill an interval, and the descent from the whole change built returns its
+where the true nested share is at most s (stated `nested built share` on every derivation reading a share below 1,
+and in the pre-fixed verdict). Fixed points can fill an interval, and the descent from the whole change built returns its
 largest: where every contraction's input changes alike with nothing built and with the whole change built, the map
 is monotone between them at fixed scales and the ascent from nothing built reaches the least one, now taken first
 (`solve._derived_propagation`; with the parameterization re-derived per step the monotonicity is not proved). No

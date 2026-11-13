@@ -82,7 +82,7 @@ from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DEPTH_COHER
                           Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
                           Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors, entry_name, held,
                           joint_rule, name_fields, non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          nested_share, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         free_budget, freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
@@ -2898,7 +2898,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    nested = nested_share(d.assumptions.propagation or Propagation(), lambda use: _output_param(graph, use))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts + nested))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
