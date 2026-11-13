@@ -608,18 +608,24 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
             for name, g in counted.items()}
 
 
-def _distinct_inputs(x, xs, executions: int, reason: str) -> int:
-    """The distinct inputs a depth-tied use's ``executions`` read: counted on the inputs recorded per execution; a
-    stream's start (recorded once) holds each layer's stream, a tensor computed before the block one value."""
-    if len(xs) == executions:
-        distinct = []
-        for value in xs:
-            if not any(torch.equal(value, seen) for seen in distinct):
-                distinct.append(value)
-        return len(distinct)
-    if len(xs) != 1:
+def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
+    """The distinct inputs a depth-tied use's ``executions`` read, counted on the recorded values: one per execution,
+    or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
+    every layer)."""
+    xs = values(x)
+    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+        out = roles.blocks(graph)[x.name].output
+        try:
+            xs = [*xs[:1], *values(out)[:executions - 1]]
+        except (KeyError, ValueError, UnsupportedMeasurementError) as exc:
+            raise UnsupportedMeasurementError(reason + f"incomplete execution records for {out.name}") from exc
+    if len(xs) not in (1, executions):
         raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
-    return executions if x.producer is not None and of(x.producer).stream_role == "start" else 1
+    distinct = []
+    for value in xs:
+        if not any(torch.equal(value, seen) for seen in distinct):
+            distinct.append(value)
+    return len(distinct)
 
 
 def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None:
@@ -651,7 +657,8 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None
                 counts.append(value.numel() // features * copies)
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
-            total += counts[0] * (_distinct_inputs(x, xs, executions, reason) if name in graph.depth_tied else 1)
+            tied = name in graph.depth_tied
+            total += counts[0] * (_distinct_inputs(graph, x, values, executions, reason) if tied else 1)
         if total != declared:
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
                              f"declares {declared}")

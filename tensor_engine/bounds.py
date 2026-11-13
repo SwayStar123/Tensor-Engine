@@ -163,7 +163,7 @@ def _one_use_at(d, name: str, axis: str) -> tuple[bool | None, str]:
         if op.param is not None and op.param.name == name and not op.attrs.get("parameter_detached"):
             if len(streams := held.get(id(op), ())) > 1:
                 return None, (f"{name}: overlapping-stream-blocks: use {op.output.name!r} belongs to streams "
-                              f"{', '.join(s for s, _ in streams)}; its executed-use count is not derived")
+                              f"{', '.join(streams)}; its executed-use count is not derived")
     geometry = d.params[name].geometry
     return _one_use((geometry.uses, geometry.base_uses), axis), (
         f"{name}: its executed uses per step at the measured counts are unknown (`ParamGeometry.base_uses`, "

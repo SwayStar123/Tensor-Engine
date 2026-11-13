@@ -789,6 +789,69 @@ def test_a_tied_use_counts_layers_only_where_its_input_changes_between_them():
     assert "P" in rank_one_lifts(single, "width", LIFTED) and "W" not in rank_one_lifts(single, "width", LIFTED)
 
 
+def _fed(feed, zero_writes: bool = False, layers: int = 4, tokens: int = 8) -> Graph:
+    """A looped block (W tied, reading the stream) whose tied projection P reads ``feed(g, c)``: a block op on an
+    input c computed before the stream. ``zero_writes``: the block's write starts at zero (a zero-init readout)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=64)
+    x, c = g.input("x", n, encoding="dense"), g.input("c", n, encoding="dense")
+    h = g.stream(x, "stream", depth=Mono.of(depth=1))
+    mixed = g.add(g.linear(h, n, "W"), g.linear(feed(g, c), n, "P"), "mixed")
+    h = g.residual(h, g.linear(g.act(mixed, "tanh", "t"), n, "B", zero_init=zero_writes), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W", "P", *(name for name in g.params if name.startswith("tied_")))
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
+                          seq=tokens)
+
+
+def _buffered(g, c):
+    out = g.offset(c, "o", value=1.0)
+    out.producer.attrs["buffer"] = "o_buffer"       # a per-layer buffer (`GraphModel.fixed_buffer`)
+    return out
+
+
+FEEDS = {   # (P's input from c, whether it differs between layers at step one, executable here)
+    "tied norm": (lambda g, c: g.norm(c, "tied_norm"), False, True),
+    "untied ones gain": (lambda g, c: g.gain(c, "gain", dims=c.dims), False, True),
+    "tied shortconv": (lambda g, c: g.shortconv(c, g.dim("taps", base_size=3), "tied_conv"), False, True),
+    "untied random matrix": (lambda g, c: g.linear(c, c.dims[-1], "U"), True, True),
+    "dropout": (lambda g, c: g.dropout(c, 0.1, "drop"), True, True),
+    "per-layer buffer": (_buffered, True, False),
+}
+
+
+@pytest.mark.parametrize("feed", list(FEEDS))
+def test_a_tied_use_reads_what_differs_between_layers_at_step_one(feed):
+    """P meets a different input at each layer at step one exactly where what feeds it does (`roles.layer_varying`):
+    an untied parameter drawn per layer, a fresh dropout mask, a per-layer buffer; not a tied or ones-initialised map,
+    nor a cross-position one without per-layer state. `measure` counts the distinct inputs P's executions recorded and
+    agrees (a per-layer buffer's values come from a traced module: read structurally only)."""
+    from tensor_engine.validate import measure
+
+    build, varies, executable = FEEDS[feed]
+    layers, tokens = 4, 8
+    g = _fed(build, layers=layers, tokens=tokens)
+    assert param_geometry(g)["P"].base_uses == (layers * tokens if varies else tokens)
+    if executable:
+        d = derive_for(g, AUTO_MUON)
+        measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
+                {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d)
+
+
+def test_a_stream_with_zero_writes_is_the_same_in_every_layer_at_step_one():
+    """All of the block's writes start at zero, so at step one every layer reads the stream's start: the tied W's first
+    gradient has one layer's terms, as `measure` counts on the recorded stream (start, then each block output)."""
+    from tensor_engine.validate import measure
+
+    layers, tokens = 4, 8
+    g = _fed(lambda g, c: c, zero_writes=True, layers=layers, tokens=tokens)
+    assert param_geometry(g)["W"].base_uses == tokens
+    assert param_geometry(_fed(lambda g, c: c, layers=layers, tokens=tokens))["W"].base_uses == layers * tokens
+    d = derive_for(g, AUTO_MUON)
+    measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
+            {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d)
+
+
 def test_a_tied_use_reads_every_layers_distinct_inputs():
     """A looped position-wise block on one-hot ids (V = 64, width 256, 8 layers, 512 positions): each layer's stream
     takes at most V values, but the tied W meets L V = 512 > n distinct inputs over the layers, so its rank is the

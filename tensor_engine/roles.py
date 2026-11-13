@@ -39,8 +39,6 @@ class Block:
     stream: Tensor          # the stream-start tensor
     ops: list[Op]
     updates: list[Op]       # the block's residual ops that update this stream
-    # ids of its ops meeting a different input at each layer (`layer_varying`); the rest meet the same one every layer
-    varying: frozenset[int] = frozenset()
 
     @property
     def output(self) -> Tensor:
@@ -80,33 +78,35 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if id(op) in needed:
                 needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
         ops = [op for op in span if id(op) in needed]
-        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own], _layer_varying(graph, start.output, ops))
+        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own])
     return out
 
 
-def _layer_varying(graph: Graph, stream: Tensor, ops: list[Op]) -> frozenset[int]:
-    """The block ops whose input differs between layers: it depends on the stream, or on a block op with a per-layer
-    (untied, `Graph.tie_depth`) parameter or one that may draw fresh randomness (`PositionMap.rows` None, which also
-    takes a cross-position read: conservative). Every other block op reads the same input at every layer: one
-    computed before the block, or by tied, deterministic block ops from it."""
-    varies, out = {id(stream)}, set()
-    for op in ops:
-        if any(id(t) in varies for t in op.inputs):
-            out.add(id(op))
-            varies.add(id(op.output))
-        elif (op.param is not None and op.param.name not in graph.depth_tied) or of(op).position_map(op).rows is None:
-            varies.add(id(op.output))
-    return frozenset(out)
-
-
-def containing(graph: Graph) -> dict[int, list[tuple[str, bool]]]:
-    """Per op (by id) in some stream's repeated block: each such stream, and whether the op meets a different input at
-    each of its layers (`Block.varying`) or the same one at every layer."""
-    out: dict[int, list[tuple[str, bool]]] = {}
+def containing(graph: Graph) -> dict[int, list[str]]:
+    """Per op (by id) in some stream's repeated block: each such stream."""
+    out: dict[int, list[str]] = {}
     for name, block in blocks(graph).items():
         for op in block.ops:
-            out.setdefault(id(op), []).append((name, id(op) in block.varying))
+            out.setdefault(id(op), []).append(name)
     return out
+
+
+def layer_varying(graph: Graph, stream: str) -> frozenset[int]:
+    """Ids of the ops of ``stream``'s block meeting a different input at each layer at step one (where the rank of a
+    first gradient is read, `calculus.RANK_READING`): an input whose mean over the blocks is not the same in every
+    block (`_block_means` with per-layer buffers read as differing: it reads a per-block parameter differing at init,
+    a per-layer buffer or a fresh noise draw, `_per_block`, or the stream), the stream itself the same in every layer
+    while each update only sums writes that are zero at init. Once per graph within a `provenance.memoized` scope."""
+    from .provenance import cached      # cycle: provenance reads the roles
+    return cached(("layer varying", stream), graph, lambda: _layer_varying(graph, blocks(graph)[stream]))
+
+
+def _layer_varying(graph: Graph, block: Block) -> frozenset[int]:
+    from .onset import onset
+    at_init = onset(graph, strict=False).nonzero
+    constant = all(summed_writes(op) and all(at_init.get(t.name) != 0 for t in op.inputs[1:]) for op in block.updates)
+    means = _computed_block_means(graph, block, True, constant)
+    return frozenset(id(op) for op in block.ops if any(means.get(id(t), WHOLE).rest is not None for t in op.inputs))
 
 
 def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str | None:
@@ -276,15 +276,21 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
                   lambda: _computed_block_means(graph, block, buffers_differ))
 
 
-def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
+def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool,
+                          constant_stream: bool = False) -> dict[int, _Mean]:
+    """``constant_stream``: the stream is read as the same in every block (`layer_varying` at step one)."""
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
     found = init_provenance(graph)
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
     local = {op.param.name for op in block.ops if op.param is not None and _symmetric_draw(op)} & local_sources(
         graph, block)
     draws = {name for name in local if reads[name] == 1}
-    means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
+    means = {id(block.stream): WHOLE if constant_stream else _Mean(False, "the stream evolves with depth")}
+    updates = {id(op) for op in block.updates} if constant_stream else set()
     for op in block.ops:
+        if id(op) in updates:       # adding a zero write: the stream's same value
+            means[id(op.output)] = WHOLE
+            continue
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
         odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
         means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)

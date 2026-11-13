@@ -430,20 +430,19 @@ def _support(declared: list) -> str | None:
     return declared[0] if declared == ["columns"] else None
 
 
-def _tied_layers(graph: Graph, op, streams, terms: tuple[Mono, int | None], bound):
-    """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: its blocks,
-    and whether it meets a different input at each layer, `roles.containing`). With a different input at each of the
-    stream's L layers: L times one layer's terms and inputs. With the same input at every layer (one computed before
-    the block, or by tied deterministic block ops from it) its gradient is sum_l delta_l x^T: one layer's. In several
-    streams' blocks (nested or sibling) how often the executor's walk repeats it is not derived: its base count
-    unknown, its inputs unbounded."""
+def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mono, int | None], bound):
+    """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: the blocks
+    holding it, `roles.containing`). Meeting a different input at each of the stream's L layers at step one
+    (``varies``, `roles.layer_varying`): L times one layer's terms and inputs. With the same input at every layer its
+    first gradient is sum_l delta_l x^T: one layer's. In several streams' blocks (nested or sibling) how often the
+    executor's walk repeats it is not derived: its base count unknown, its inputs unbounded."""
     from .primitives import of
     count, base = terms
     if len(streams) > 1:
         return count, None, None
-    if not streams or not streams[0][1]:
+    if not varies:
         return count, base, bound
-    stream = streams[0][0]
+    stream = streams[0]
     start = graph.tensors[stream].producer
     depth, layers = of(start).stream_depth(start), graph.base_depths.get(stream)
     if bound is not None:
@@ -455,7 +454,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
-    from .roles import containing
+    from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
@@ -483,8 +482,9 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         base = graph.base_uses.get(op.output.name)
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         bound = use_bound(op, distinct) if matrix_use else None
-        if op.param.name in graph.depth_tied:
-            count, base, bound = _tied_layers(graph, op, held.get(id(op), ()), (count, base), bound)
+        if op.param.name in graph.depth_tied and (streams := held.get(id(op), ())):
+            varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
+            count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
         counts.setdefault(op.param.name, []).append((count, base))
         routed.setdefault(op.param.name, []).append(member_share(op))
         inputs.setdefault(op.param.name, []).append(bound)
