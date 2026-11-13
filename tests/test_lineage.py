@@ -1378,17 +1378,23 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     count = g.dims["c"].size.get("width")
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
     assert exponent == (count if coherent else count * Fraction(1, 2))
+    assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
+
+
+def _growth(g, derivation, out: str, ref: str, sizes: dict) -> float:
+    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over 4
+    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
     growth = []
     for ratio in (2, 16):
         squares = []
-        for seed in range(4):       # one draw of W: the sum's mean square over b = 64 entries is 18% off at C = 32
+        for seed in range(4):
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                               Shape({"vocab": 256, "d": 16, "a": 4, "b": 32, "c": 16}, {"width": ratio}, {})).double()
+                               Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
             measured = _measured_rms(model, batch=4)
-            squares.append((measured["summed"][0] / measured["W"][0]) ** 2)
+            squares.append((measured[out][0] / measured[ref][0]) ** 2)
         growth.append(math.sqrt(sum(squares) / len(squares)))
-    assert abs(growth[1] / growth[0] / 8 ** float(exponent) - 1) < 0.15
+    return growth[1] / growth[0]
 
 
 def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
@@ -1411,6 +1417,51 @@ def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
                     g.dims["vocab"], "split_head"))
     read = provenance.init_provenance(g).lineage["split"]
     assert [lineage.repeated_along(read, axis, None) for axis in range(3)] == [["W"], [], []]
+
+
+def _contracted_copies(g, x, c):
+    """S[a] = sum_c u[a] v[a] = C u[a] v[a]: u, v maps of x copied along c, contracted over c (coherent)."""
+    a = g.dim("a", width=1)
+    u, v = (g.expand(g.linear(x, a, f"W_{name}"), (a, c), name, new=(1,)) for name in "uv")
+    return g.contract(u, v, over=(c,), name="summed"), "u"
+
+
+def _normed_copies(g, x, c):
+    """Copies along c of a map to a fixed head h, rms-normed over h, then one W along c: summed over c, coherent."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    normed = g.norm(g.expand(g.linear(x, h, "W_u"), (c, h), "u", new=(0,)), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _broadcast_bias(g, x, c):
+    """sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c (coherent)."""
+    b = g.dim("b", width=1)
+    y = g.bias(g.linear(x, (c, b), "W_in"), "B", dims=(b,), zero_init=False)
+    return g.feature_reduce(y, (c,), (b,), "summed", "sum", (2,), False), y.name
+
+
+@pytest.mark.parametrize("build", [
+    pytest.param(_contracted_copies, marks=pytest.mark.xfail(strict=True, reason="Contract reads parity only: +0 "
+                                                                                 "against an executed +0.47")),
+    pytest.param(_normed_copies, marks=pytest.mark.xfail(strict=True, reason="a fixed-head norm's 'scaled' hides the "
+                                                                             "copies: +1/2 against an executed +1.0")),
+    pytest.param(_broadcast_bias, marks=pytest.mark.xfail(strict=True, reason="a bias has no copy piece: +1/2 "
+                                                                              "against an executed +1.01"))])
+def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
+    """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
+    a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the executed one, never
+    below it (an under-stated size)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
+    summed, ref = build(g, g.linear(g.input("tokens", vocab), d, "embed"), c)
+    g.loss(g.linear(summed, vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
+    assert abs(_growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4}) / 8 ** float(exponent) - 1) < 0.15
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent
 
 
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
