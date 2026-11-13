@@ -22,18 +22,27 @@ LAWS = ("cubic", "edge", "quartic", "mnar", "diverge")
 VARIANT = "qk"    # the width design's runs carry one variant's shape so `plan` reads them as one cell
 PAIR = plan.PAIRS["granularity"]    # the one pair with a predicted cross-variant optimum
 EXPECTED = {"engine": "fixed", "sp": "falls"}    # `coupled_optimum.gate_rates`' tests, by arm
-EXTENSION = 2    # `plan.extension`'s points past an edge
+EXTENSION = 2 * plan.EXTENSION_ROUNDS    # the most points `plan.extension` adds past an edge
 
 
-def decider(cells, tau):
+def decider(cells, tau, beyond_decides):
     """``decide`` of a `coupled_optimum.GateDesign` whose curve k is ``cells[k]`` = (variant, width), read along the
     law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts` / `pair_verdicts`) on `plan`'s
     runs, seed 1 on each cell's registered grid (in order: the wider grids centre on the proxy optimum) plus
-    `plan.extension`, compared seeds 2..n + 1 (standing in for `plan.COMPARED`) on `plan.block`, read by
-    `analyze.curve`."""
+    `plan.extension` until it adds none, compared seeds 2..n + 1 (standing in for `plan.COMPARED`) on `plan.block`,
+    read by `analyze.curve`. A `plan.BeyondGrid` passes where ``beyond_decides`` and its side is the expected drift's
+    (`analyze.CONSISTENT`, as `width_verdicts`), else fails (`pair_verdicts`: undetermined); its blocks are then the
+    law's whole offsets, so the truth is the law's own argmin."""
     def decide(law, n, arm, loss):
         if len(law.widths) != len(cells):
             raise ValueError(f"{len(law.widths)} curves for the design's {len(cells)} cells")
+        try:
+            return _decide(law, n, arm, loss)
+        except plan.BeyondGrid as beyond:
+            passed = beyond_decides and analyze.CONSISTENT.get(EXPECTED[arm]) == beyond.side
+            return passed, [list(centre(arm) + law.offsets)] * len(cells), None
+
+    def _decide(law, n, arm, loss):
         rows = []
 
         def run(k, lrs, seeds):
@@ -46,7 +55,8 @@ def decider(cells, tau):
 
         for k, (variant, width) in enumerate(cells):
             run(k, plan.registered(rows, variant, arm, width), [1])
-            run(k, plan.extension(rows, variant, arm, width), [1])
+            while beyond := plan.extension(rows, variant, arm, width):
+                run(k, beyond, [1])
         compared = tuple(range(2, n + 2))
         blocks = [plan.block(rows, variant, arm, width) for variant, width in cells]
         for k, block in enumerate(blocks):
@@ -63,20 +73,21 @@ def centre(arm):
     return float(np.mean(plan.registered([], VARIANT, arm, plan.PROXY)))
 
 
-def design(axis, cells, tau, reach):
-    """The `coupled_optimum.GateDesign` of ``cells`` at 2^``axis`` (the law's widths), offsets out to ``reach`` steps."""
+def design(axis, cells, tau, reach, beyond_decides):
+    """The `coupled_optimum.GateDesign` of ``cells`` (`decider`) at 2^``axis`` (the law's widths), offsets out to
+    ``reach`` steps."""
     grid = np.asarray(plan.registered([], VARIANT, "engine", plan.PROXY)) - centre("engine")
     return coupled_optimum.GateDesign(tau, tuple(axis), grid, verdicts.STEP * np.arange(-reach, reach + 1), centre,
-                                      decider(cells, tau))
+                                      decider(cells, tau, beyond_decides))
 
 
-PROXY_REACH = plan.POINTS["proxy"] // 2 + EXTENSION    # the proxy grid's half and its extension
+PROXY_REACH = plan.POINTS["proxy"] // 2 + EXTENSION    # the proxy grid's half and its extensions
 GRANULARITY = tuple(plan.VARIANTS[variant]["granularity"] for variant in PAIR)
 DESIGNS = {
     "width": design(plan.WIDTHS, [(VARIANT, width) for width in plan.WIDTHS], plan.TAU,
-                    PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION),    # then a width grid's half and extension
+                    PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION, True),    # then a width grid's and its
     "pair": design(GRANULARITY, [(variant, plan.PROXY) for variant in PAIR],
-                   verdicts.drift_tolerance(math.log2(GRANULARITY[1] / GRANULARITY[0])), PROXY_REACH),
+                   verdicts.drift_tolerance(math.log2(GRANULARITY[1] / GRANULARITY[0])), PROXY_REACH, False),
 }
 
 

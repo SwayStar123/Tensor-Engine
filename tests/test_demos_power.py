@@ -15,7 +15,8 @@ def test_design_is_the_demos_tau_widths_and_proxy_grid():
     for arm in ("engine", "sp"):
         assert design.centre(arm) == sweep.PROTOCOL["centres"]["llama"][arm]
     assert list(design.grid) == sweep.half_grid(0.0, plan.POINTS["proxy"])
-    reach = 0.5 * (plan.POINTS["proxy"] // 2 + 2 + plan.POINTS["width"] // 2 + 2)    # proxy edge's extension + width's
+    edge = 2 * plan.EXTENSION_ROUNDS    # every extension round's two points past an edge, at the proxy and at a width
+    reach = 0.5 * (plan.POINTS["proxy"] // 2 + edge + plan.POINTS["width"] // 2 + edge)
     assert design.offsets[0] == -reach and design.offsets[-1] == reach
 
 
@@ -77,3 +78,25 @@ def test_pair_design_is_the_granularity_pairs_two_proxy_curves():
         for seed in (2, 3, 4):
             assert sorted(lr for j, lr, s in asked if (j, s) == (k, seed)) == extended
     assert passed
+
+
+def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does():
+    """Loss monotone in lr: seed 1's best stays an edge through every extension round (`plan.BeyondGrid`). Below the
+    grid passes SP's falls test (`analyze.CONSISTENT`) on the width design and nowhere else; the Engine's fixed test
+    fails either way; the pair reads it undetermined. The truth is then read on the law's whole offsets."""
+    for name, arm, sign, expected in (("width", "sp", 1, True), ("width", "sp", -1, False),
+                                      ("width", "engine", 1, False), ("pair", "sp", 1, False)):
+        design = power.DESIGNS[name]
+        law = SimpleNamespace(widths=design.widths, offsets=design.offsets)
+        asked = []
+
+        def loss(k, lr, seed):
+            asked.append((k, lr, seed))
+            return 1 + sign * lr
+
+        passed, blocks, curves = design.decide(law, 2, arm, loss)
+        assert passed == expected and curves is None
+        assert blocks == [list(power.centre(arm) + design.offsets)] * len(design.widths)
+        proxy = sorted(lr for k, lr, seed in asked if (k, seed) == (0, 1))
+        grid = sweep.half_grid(power.centre(arm), plan.POINTS["proxy"])
+        assert len(proxy) == len(grid) + 2 * plan.EXTENSION_ROUNDS and set(grid) < set(proxy)
