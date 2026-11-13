@@ -106,13 +106,15 @@ class HeldSelection:
 
 
 class ModuleConformance(dict):
-    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed and the parameters it
-    checked unchanged (``unstepped``)."""
+    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the parameters it
+    checked unchanged (``unstepped``) and, per axis, those whose use count it compared from the second step only
+    (``uncounted_first``, `Executed`)."""
 
     def __init__(self):
         super().__init__()
         self.unobservable: list[Unobservable] = []
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
+        self.uncounted_first: dict[str, frozenset[str]] = {}
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -628,15 +630,19 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     return len(distinct)
 
 
-def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> None:
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
     """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
     included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
-    to one layer's outer products). The count holds at every step (`roles.layer_varying`); fewer terms at the ``first``
-    step are an init coincidence it does not read (zero writes, equal untied copies): refused, not compared."""
+    to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
+    compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
+    (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
+    reads one per execution; any other mismatch raises."""
     from .input_set import further_uses
 
+    held = roles.containing(graph)
+    uncounted = set()
     for name, declared in expected.items():
-        total = 0
+        total, explained = 0, 0         # explained: the coincident uses read at one input per execution
         for op in graph.ops:
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
@@ -659,14 +665,23 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
             tied = name in graph.depth_tied
-            total += counts[0] * (_distinct_inputs(graph, x, values, executions, reason) if tied else 1)
-        if first and total < declared:
-            raise UnsupportedMeasurementError(f"{name}: use-count: executed {total} outer-product terms at the first "
-                                              f"step, {declared} declared for every step: the layers' inputs coincide "
-                                              "at init; measure a later step")
-        if total != declared:
+            distinct = _distinct_inputs(graph, x, values, executions, reason) if tied else 1
+            streams = held.get(id(op), [])
+            coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
+            total += counts[0] * distinct
+            explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
+        if total != declared and explained == declared:
+            uncounted.add(name)
+        elif total != declared:
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
                              f"declares {declared}")
+    return frozenset(uncounted)
+
+
+def _first_step_refusal(uncounted: frozenset[str]) -> UnsupportedMeasurementError:
+    return UnsupportedMeasurementError(f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms "
+                                       "at the first step than declared for every step, the layers' inputs "
+                                       "coinciding at init (`roles.init_coincident`); measure a later step")
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -742,9 +757,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
-                _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
-                                   lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                   lambda dim: shape.size(graph, dim.name), first=step == 1)
+                if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
+                                                   lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                                   lambda dim: shape.size(graph, dim.name), first=step == 1):
+                    raise _first_step_refusal(uncounted)
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -779,9 +795,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
+    parameters whose use count is compared from the second step only (`_verify_use_counts`: inputs coinciding at
+    init)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
+    uncounted_first: frozenset[str] = frozenset()
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1167,7 +1186,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows = {}, set()
+    out, rows, uncounted = {}, set(), set()
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1216,9 +1235,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return _recorded_values(stepper, t.name, position, role)
 
                             ratios_now = traced.ratios(scale)
-                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
-                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
-                                               first=step == 0)
+                            skipped = _verify_use_counts(
+                                d.graph, _expected_uses(counted, ratios_now), input_values,
+                                lambda dim: round(dim.base_size * dim.size.value(ratios_now)), first=step == 0)
+                            if step == 0:
+                                uncounted |= skipped
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
@@ -1249,8 +1270,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
+    if uncounted and steps == 1:
+        raise _first_step_refusal(frozenset(uncounted))
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(uncounted))
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1317,6 +1340,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                          init_law=init_law)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
+        result.uncounted_first[axis] = executed.uncounted_first
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)

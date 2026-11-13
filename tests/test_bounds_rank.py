@@ -845,8 +845,8 @@ def test_a_tied_use_reads_what_may_differ_between_layers(feed):
     if not executable:
         return
     if varies and equal_at_init:
-        with pytest.raises(UnsupportedMeasurementError, match=f"P: use-count: executed {tokens} outer-product terms "
-                           f"at the first step, {layers * tokens} declared"):
+        with pytest.raises(UnsupportedMeasurementError, match="P: use-count: fewer executed outer-product terms at "
+                           "the first step"):
             _measured(g, layers, tokens)
         _measured(g, layers, tokens, step=2)
     else:
@@ -863,11 +863,43 @@ def test_a_stream_with_zero_writes_counts_every_layer_from_step_two():
     layers, tokens = 4, 8
     zero, twin = (_fed(lambda g, c: c, zero_writes=z, layers=layers, tokens=tokens) for z in (True, False))
     assert param_geometry(zero)["W"].base_uses == param_geometry(twin)["W"].base_uses == layers * tokens
-    with pytest.raises(UnsupportedMeasurementError, match=f"W: use-count: executed {tokens} outer-product terms at "
-                       f"the first step, {layers * tokens} declared"):
+    with pytest.raises(UnsupportedMeasurementError, match="W: use-count: fewer executed outer-product terms at the "
+                       "first step"):
         _measured(zero, layers, tokens)
     _measured(zero, layers, tokens, step=2)
     _measured(twin, layers, tokens)
+
+
+@pytest.mark.parametrize("feed, zero_writes, wrong", [("untied ones gain", False, "P"),
+                                                     ("untied random matrix", True, "W"),
+                                                     ("untied random matrix", False, "W")])
+def test_a_wrong_declared_count_fails_at_step_one(feed, zero_writes, wrong, monkeypatch):
+    """The first-step refusal covers only a shortfall the init coincidence explains exactly (`roles.init_coincident`):
+    a declared count one term too large still fails there, on a coincident use (the ones gain's P, W under zero
+    writes) or not."""
+    from tensor_engine import validate
+
+    layers, tokens = 4, 8
+    declared = validate._expected_uses
+    monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
+        name: count + (name == wrong) for name, count in declared(counted, ratios).items()})
+    message = f"{wrong}: use-count: executed .* the derivation declares {layers * tokens + 1}"
+    with pytest.raises(ValueError, match=message):
+        _measured(_fed(FEEDS[feed][0], zero_writes=zero_writes, layers=layers, tokens=tokens), layers, tokens)
+
+
+def test_the_init_coincidence_is_read_from_structure():
+    """Zero writes summed into the stream, a ones gain's untied copies: their uses' inputs coincide across layers at
+    init (`roles.init_coincident`); a random untied copy, dropout or a stream with a nonzero write do not."""
+    from tensor_engine.roles import init_coincident
+
+    for feed, (build, *_) in FEEDS.items():
+        for zero_writes in (True, False):
+            g = _fed(build, zero_writes=zero_writes)
+            ids = {op.param.name: id(op) for op in g.ops if op.param is not None}
+            coincident = init_coincident(g, "stream")
+            assert (ids["P"] in coincident) == (feed == "untied ones gain"), (feed, zero_writes)
+            assert (ids["W"] in coincident) == zero_writes, (feed, zero_writes)
 
 
 def test_a_tied_use_reads_every_layers_distinct_inputs():
