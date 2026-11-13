@@ -198,6 +198,20 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
 
 
+def slice_gradients(d, gradient_scale: GradientScale) -> dict[str, list[Mono | None]]:
+    """Each sliced parameter's slices' gradients at ``d``'s point on the split graph, at ``gradient_scale``."""
+    slices = slices_of(d.graph)
+    if slices.graph is None:
+        return {}
+    at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
+                              gradient_scale)
+    found: dict[str, list[Mono | None]] = {}
+    for name, part in slices.parts.items():
+        if part.param in d.params:
+            found.setdefault(part.param, []).append(at.params[name].grad if name in at.params else None)
+    return found
+
+
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
     split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
