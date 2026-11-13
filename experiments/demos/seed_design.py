@@ -290,7 +290,8 @@ def table(designs, reps, seed, workers, noises=TABLE_NOISE):
 
 def render_counts(data):
     """PROTOCOL "Seeds"' generated table of the frozen counts (``data``: seed_counts.json)."""
-    rows = [f"Frozen table (`seed_counts.json`, {data['reps']} draws, seed {data['seed']}): per law, r (the pilot's "
+    rows = [f"Blinded re-estimation's count table (evaluated, not registered; `seed_counts.json`, {data['reps']} draws, "
+            f"seed {data['seed']}): per law, r (the pilot's "
             f"reading, `law_ratio`) → compared seeds for {verdicts.POWER} power at drift 0 (— : more than {COUNT_CAP}).",
             "", "| law | " + " | ".join(f"f = {f}" for f in data["noise"]) + " |",
             "|---" * (len(data["noise"]) + 1) + "|"]

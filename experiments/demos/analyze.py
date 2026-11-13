@@ -113,7 +113,7 @@ def width_verdicts(rows, data):
 
 def margin(rows, variant):
     """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``: κ_lcb the one-sided 0.95 lower bound on the curvature from
-    its Engine cell's compared seeds at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None without a
+    its Engine cell's `plan.fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None without a
     positive bound, or where the compared seeds' block lacks a neighbour of the best (seed 1 diverged there)."""
     lrs, values = plan.curve(rows, variant, "engine", plan.PROXY)
     i = plan.best(values, f"{variant} engine proxy seed 1")
@@ -121,7 +121,7 @@ def margin(rows, variant):
     if not set(anchor) <= set(plan.block(rows, variant, "engine", plan.PROXY)):
         return None
     found = plan.losses(rows, variant, "engine", plan.PROXY)
-    seeds = plan.compared(rows, variant, "engine")
+    seeds = plan.fixed_seeds("engine")
     if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
         raise verdicts.Pending(f"{variant}: Δ lacks runs (lr, seed) {missing}", missing)
     table = [[found[lr, seed] for lr in anchor] for seed in seeds]
@@ -134,7 +134,7 @@ def margin(rows, variant):
 def headline(rows):
     """Per architecture, baseline arm and width: the Engine zero-shot from dense (its rules at dense's Engine proxy
     optimum; dense itself above the proxy) minus the baseline tuned on that architecture at that width (the best
-    seed-mean point of its compared block), paired over their common compared seeds (`verdicts.paired`): its interval
+    seed-mean point of its compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval
     (one-sided 0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
     "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
     baseline's best is chosen on the same seeds, which favours it."""
@@ -142,7 +142,7 @@ def headline(rows):
     for variant, arm in plan.cells():
         if arm == "engine":
             continue
-        seeds = sorted(set(plan.compared(rows, variant, "engine")) & set(plan.compared(rows, variant, arm)))
+        seeds = sorted(set(plan.fixed_seeds("engine")) & set(plan.fixed_seeds(arm)))
         for width in plan.WIDTHS[variant == plan.SOURCE:]:
             try:
                 lr = plan.proxy_optimum(rows, plan.SOURCE, "engine")
@@ -168,7 +168,7 @@ def headline(rows):
 
 def cross_costs(rows):
     """Per hybrid and width: the Engine at dense's proxy optimum minus the Engine at the hybrid's own (the price of
-    transferring dense's base lr in place of tuning it on the hybrid), paired over the hybrid's Engine compared seeds:
+    transferring dense's base lr in place of tuning it on the hybrid), paired over `plan.fixed_seeds`:
     (`verdicts.interval` of the finite differences, the non-finite count), and the octaves from dense's optimum to the
     hybrid's own. Reported, not a gate."""
     out = {}
@@ -178,7 +178,7 @@ def cross_costs(rows):
         except (plan.Diverged, plan.BeyondGrid) as undetermined:
             out[name] = {"why": str(undetermined)}
             continue
-        seeds = plan.compared(rows, b, "engine")
+        seeds = plan.fixed_seeds("engine")
         costs = {}
         for width in plan.WIDTHS:
             found = plan.losses(rows, b, "engine", width)

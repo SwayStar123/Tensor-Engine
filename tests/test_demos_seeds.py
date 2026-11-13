@@ -162,7 +162,7 @@ def test_render_counts_writes_the_frozen_table_between_its_markers():
             "counts": {"a": [[0.1234, 8], [0.5, None]], "b": [[0.2, 12], [1.0, 40]]}}
     found = seed_design.render_counts(data).split("\n")
     assert found[0] == seed_design.COUNTS_BLOCK[0] and found[-1] == seed_design.COUNTS_BLOCK[1]
-    assert found[2].startswith("Frozen table (`seed_counts.json`, 10 draws, seed 3)")
+    assert found[2].startswith("Blinded re-estimation's count table (evaluated, not registered; `seed_counts.json`, 10 draws, seed 3)")
     assert found[4:] == ["| law | f = 0.5 | f = 1.0 |", "|---|---|---|", "| a | 0.123 → 8 | 0.500 → — |",
                          "| b | 0.200 → 12 | 1.000 → 40 |", "", seed_design.COUNTS_BLOCK[1]]
 

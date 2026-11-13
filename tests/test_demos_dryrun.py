@@ -206,18 +206,17 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
-def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_its_own_compared_seeds():
-    """dense's optimum at -9, the hybrids' own at -8 on the first look's seeds: kda's fixed there stops at that look,
-    gdn's drifting 3τ per doubling continues to the second: X lists each hybrid's Engine at -9, every width, its own
-    compared seeds (8 and 16), and nothing else."""
+def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds():
+    """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
+    doubling continues to the second; X lists each hybrid's Engine at -9, every width, on the first look's 8 seeds
+    (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
     rows = (_curves(plan.SOURCE, "engine", _fixed(-9.0)) + _curves("kda", "engine", _fixed(-8.0))
             + _curves("gdn", "engine", _drifting(3 * plan.TAU, at=-8.0)))
+    assert len(plan.compared(rows, "gdn", "engine")) == plan.LOOKS[1] and len(plan.compared(rows, "kda", "engine")) == 8
     configs, notes = plan.phase_configs("X", rows)
-    seeds = {"gdn": plan.COMPARED[:plan.LOOKS[1]], "kda": FIRST}
-    assert notes == [] and len(configs) == sum(len(plan.WIDTHS) * len(found) for found in seeds.values())
-    assert {(plan.variant_of(c), c["arm"], c["width"], c["log2_lr"], c["seed"]) for c in configs} == {
-        (variant, "engine", width, -9.0, seed) for variant, found in seeds.items() for width in plan.WIDTHS
-        for seed in found}
+    assert notes == [] and plan.fixed_seeds("engine") == FIRST
+    assert sorted((plan.variant_of(c), c["arm"], c["width"], c["log2_lr"], c["seed"]) for c in configs) == sorted(
+        (variant, "engine", width, -9.0, seed) for variant in ("gdn", "kda") for width in plan.WIDTHS for seed in FIRST)
 
 
 @pytest.mark.parametrize("undetermined", ["beyond", "diverged"])

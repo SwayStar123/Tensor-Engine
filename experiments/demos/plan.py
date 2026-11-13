@@ -88,6 +88,12 @@ def look(rows, variant, arm):
     return LOOKS[-1]
 
 
+def fixed_seeds(arm):
+    """The compared seeds every comparison but the width gate reads (the headline, Δ, the cross-architecture cost): the
+    first look's, or μP's; fixed before any data, so no gate's stopping decision selects them."""
+    return COMPARED[:MUP_SEEDS if arm == "mup" else LOOKS[0]]
+
+
 def compared(rows, variant, arm):
     """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's up to its current `look`."""
     return COMPARED[:MUP_SEEDS if arm == "mup" else look(rows, variant, arm)]
@@ -150,7 +156,10 @@ def finished(root):
 
 
 def losses(rows, variant, arm, width):
-    """{(log2 lr, seed): its LOSS, inf where it diverged} of a curve's grid runs."""
+    """{(log2 lr, seed): its LOSS, inf where it diverged} of a curve's grid runs; ValueError for a finished run without
+    its LOSS (never read as a divergence)."""
+    if bad := [row["name"] for row in rows if row.get("finished") and row.get(LOSS) is None]:
+        raise ValueError(f"finished runs without their {LOSS}: {bad}")
     return {(row["log2_lr"], row["seed"]): analyze.measured_loss(row, LOSS) for row in rows
             if row["stage"] == "W" and (variant_of(row), row["arm"], row["width"]) == (variant, run_arm(arm, width), width)}
 
@@ -254,7 +263,7 @@ def _phase_runs(phase, rows, variant, arm):
     if phase == "X":    # a hybrid's Engine zero-shot from dense: at dense's proxy optimum, every width
         if arm != "engine" or variant == SOURCE:
             return []
-        lr, seeds = proxy_optimum(rows, SOURCE, arm), compared(rows, variant, arm)
+        lr, seeds = proxy_optimum(rows, SOURCE, arm), fixed_seeds(arm)
         return [config(variant, arm, width, lr, seed) for width in WIDTHS for seed in seeds]
     raise ValueError(f"unknown phase {phase!r}: one of {PHASES}")
 
@@ -433,7 +442,7 @@ def planned(seeds=COMPARED_SEEDS):
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
                     ("W2", wide, POINTS["width"] * count[arm])]
         if arm == "engine" and variant != SOURCE and SOURCE not in skipped:
-            out += [("X", config(variant, arm, width, lr, 1), count[arm]) for width in WIDTHS]
+            out += [("X", config(variant, arm, width, lr, 1), len(fixed_seeds(arm))) for width in WIDTHS]
     return out
 
 
