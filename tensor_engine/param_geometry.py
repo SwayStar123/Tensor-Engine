@@ -432,9 +432,9 @@ def _support(declared: list) -> str | None:
 
 def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mono, int | None], bound):
     """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: the blocks
-    holding it, `roles.containing`). Meeting a different input at each of the stream's L layers at step one
-    (``varies``, `roles.layer_varying`): L times one layer's terms and inputs. With the same input at every layer its
-    first gradient is sum_l delta_l x^T: one layer's. In several streams' blocks (nested or sibling) how often the
+    holding it, `roles.containing`). Possibly meeting a different input at each of the stream's L layers (``varies``,
+    `roles.layer_varying`, at any step): L times one layer's terms and inputs. With the same input at every layer at
+    every step its gradient is sum_l delta_l x^T: one layer's. In several streams' blocks (nested or sibling) how often the
     executor's walk repeats it is not derived: its base count unknown, its inputs unbounded."""
     from .primitives import of
     count, base = terms

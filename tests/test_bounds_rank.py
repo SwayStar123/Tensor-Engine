@@ -588,7 +588,7 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         assert lifted == rank_one_lifts(derive_for(single, ADAMUON), "width", ADAMUON)
         assert bounds(d, d, "width", ADAMUON)["delta", "h"].side == LOWER
         _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                           lambda dim: dim.base_size)
+                           lambda dim: dim.base_size, first=True)
         base = {name: dim.base_size for name, dim in g.dims.items()}
         _, _, _, executed = measure(g, ADAMUON, "width", (1, 2), base, {}, batch=1, seq=1,
                                      seeds=1, derivation=d)
@@ -598,7 +598,7 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         assert ("delta", "h") not in bounds(d, d, "width", ADAMUON)
         with pytest.raises(ValueError, match="use-count: executed 2 outer-product terms"):
             _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                               lambda dim: dim.base_size)
+                               lambda dim: dim.base_size, first=True)
 
 
 def test_an_unknown_use_count_refuses_a_lift():
@@ -810,46 +810,64 @@ def _buffered(g, c):
     return out
 
 
-FEEDS = {   # (P's input from c, whether it differs between layers at step one, executable here)
-    "tied norm": (lambda g, c: g.norm(c, "tied_norm"), False, True),
-    "untied ones gain": (lambda g, c: g.gain(c, "gain", dims=c.dims), False, True),
-    "tied shortconv": (lambda g, c: g.shortconv(c, g.dim("taps", base_size=3), "tied_conv"), False, True),
-    "untied random matrix": (lambda g, c: g.linear(c, c.dims[-1], "U"), True, True),
-    "dropout": (lambda g, c: g.dropout(c, 0.1, "drop"), True, True),
-    "per-layer buffer": (_buffered, True, False),
+FEEDS = {   # (P's input from c, whether it may differ between layers, executable here, equal at step one)
+    "tied norm": (lambda g, c: g.norm(c, "tied_norm"), False, True, True),
+    "untied ones gain": (lambda g, c: g.gain(c, "gain", dims=c.dims), True, True, True),
+    "tied shortconv": (lambda g, c: g.shortconv(c, g.dim("taps", base_size=3), "tied_conv"), False, True, True),
+    "untied random matrix": (lambda g, c: g.linear(c, c.dims[-1], "U"), True, True, False),
+    "dropout": (lambda g, c: g.dropout(c, 0.1, "drop"), True, True, False),
+    "per-layer buffer": (_buffered, True, False, False),
 }
 
 
-@pytest.mark.parametrize("feed", list(FEEDS))
-def test_a_tied_use_reads_what_differs_between_layers_at_step_one(feed):
-    """P meets a different input at each layer at step one exactly where what feeds it does (`roles.layer_varying`):
-    an untied parameter drawn per layer, a fresh dropout mask, a per-layer buffer; not a tied or ones-initialised map,
-    nor a cross-position one without per-layer state. `measure` counts the distinct inputs P's executions recorded and
-    agrees (a per-layer buffer's values come from a traced module: read structurally only)."""
+def _measured(g, layers: int, tokens: int, step: int = 1):
     from tensor_engine.validate import measure
 
-    build, varies, executable = FEEDS[feed]
+    d = derive_for(g, AUTO_MUON)
+    return measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
+                   {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d, step=step)
+
+
+@pytest.mark.parametrize("feed", list(FEEDS))
+def test_a_tied_use_reads_what_may_differ_between_layers(feed):
+    """P may meet a different input at each layer, at any step, exactly where what feeds it may (`roles.layer_varying`):
+    an untied parameter (even ones-initialised: its copies' updates differ), a fresh dropout mask, a per-layer buffer;
+    not a tied map, nor a cross-position one without per-layer state. `measure` counts the distinct inputs P's
+    executions recorded and agrees; the untied ones gain's copies coincide at step one, which the count does not read
+    (refused there), and differ from step two (L T executed). The per-layer buffer's values come from a traced module:
+    structural only."""
+    from tensor_engine.validate import UnsupportedMeasurementError
+
+    build, varies, executable, equal_at_init = FEEDS[feed]
     layers, tokens = 4, 8
     g = _fed(build, layers=layers, tokens=tokens)
     assert param_geometry(g)["P"].base_uses == (layers * tokens if varies else tokens)
-    if executable:
-        d = derive_for(g, AUTO_MUON)
-        measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
-                {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d)
+    if not executable:
+        return
+    if varies and equal_at_init:
+        with pytest.raises(UnsupportedMeasurementError, match=f"P: use-count: executed {tokens} outer-product terms "
+                           f"at the first step, {layers * tokens} declared"):
+            _measured(g, layers, tokens)
+        _measured(g, layers, tokens, step=2)
+    else:
+        _measured(g, layers, tokens)
 
 
-def test_a_stream_with_zero_writes_is_the_same_in_every_layer_at_step_one():
-    """All of the block's writes start at zero, so at step one every layer reads the stream's start: the tied W's first
-    gradient has one layer's terms, as `measure` counts on the recorded stream (start, then each block output)."""
-    from tensor_engine.validate import measure
+def test_a_stream_with_zero_writes_counts_every_layer_from_step_two():
+    """All of the block's writes start at zero, so at step one every layer reads the stream's start (T executed terms
+    for the tied W, refused: a coincidence of init the count does not read); from step two the writes are not zero and
+    W's gradient has L T terms, as `measure` counts on the recorded stream (start, then each block output). The
+    non-zero twin executes L T at step one."""
+    from tensor_engine.validate import UnsupportedMeasurementError
 
     layers, tokens = 4, 8
-    g = _fed(lambda g, c: c, zero_writes=True, layers=layers, tokens=tokens)
-    assert param_geometry(g)["W"].base_uses == tokens
-    assert param_geometry(_fed(lambda g, c: c, layers=layers, tokens=tokens))["W"].base_uses == layers * tokens
-    d = derive_for(g, AUTO_MUON)
-    measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
-            {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d)
+    zero, twin = (_fed(lambda g, c: c, zero_writes=z, layers=layers, tokens=tokens) for z in (True, False))
+    assert param_geometry(zero)["W"].base_uses == param_geometry(twin)["W"].base_uses == layers * tokens
+    with pytest.raises(UnsupportedMeasurementError, match=f"W: use-count: executed {tokens} outer-product terms at "
+                       f"the first step, {layers * tokens} declared"):
+        _measured(zero, layers, tokens)
+    _measured(zero, layers, tokens, step=2)
+    _measured(twin, layers, tokens)
 
 
 def test_a_tied_use_reads_every_layers_distinct_inputs():

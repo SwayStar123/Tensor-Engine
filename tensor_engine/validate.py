@@ -628,10 +628,11 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     return len(distinct)
 
 
-def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None:
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> None:
     """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
     included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
-    to one layer's outer products)."""
+    to one layer's outer products). The count holds at every step (`roles.layer_varying`); fewer terms at the ``first``
+    step are an init coincidence it does not read (zero writes, equal untied copies): refused, not compared."""
     from .input_set import further_uses
 
     for name, declared in expected.items():
@@ -659,6 +660,10 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size) -> None
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
             tied = name in graph.depth_tied
             total += counts[0] * (_distinct_inputs(graph, x, values, executions, reason) if tied else 1)
+        if first and total < declared:
+            raise UnsupportedMeasurementError(f"{name}: use-count: executed {total} outer-product terms at the first "
+                                              f"step, {declared} declared for every step: the layers' inputs coincide "
+                                              "at init; measure a later step")
         if total != declared:
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
                              f"declares {declared}")
@@ -739,7 +744,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 _mean_loss(graph, logits, targets, batch).backward()
                 _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                   lambda dim: shape.size(graph, dim.name))
+                                   lambda dim: shape.size(graph, dim.name), first=step == 1)
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -1212,7 +1217,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
                             ratios_now = traced.ratios(scale)
                             _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
-                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)))
+                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                               first=step == 0)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
