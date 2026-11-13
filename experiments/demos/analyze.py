@@ -7,7 +7,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.demos import plan, predictions
 

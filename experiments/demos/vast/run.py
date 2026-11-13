@@ -20,6 +20,7 @@ import sys
 
 import torch.distributed as dist
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # this checkout, not the editable install
 from experiments.demos import plan
 from tools.lean_cache import CacheError, Store
 

@@ -18,6 +18,7 @@ import math
 from pathlib import Path
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments.demos import plan
 from experiments.release import arms
 from experiments.release.config import RunConfig

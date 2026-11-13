@@ -14,7 +14,9 @@ from dataclasses import asdict
 import json
 import math
 from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.release import analyze, sweep
 from experiments.release.config import RunConfig
