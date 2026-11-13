@@ -574,7 +574,9 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
     from tensor_engine.model_zoo.models import dropout_attention
     d = derive_for(dropout_attention(), ADAM)
-    assert [issue.split(":")[0] for issue in d.issues] == ["attn"]       # q, k, v of one token input (findings)
+    # dropped weights are no softmax rows (`Primitive.overlap_carry`): no overlap derived, the coherent read reported
+    (issue,) = d.issues
+    assert issue.startswith("attn: attend reads probs_drop and W_v across its growing count through 'tokens' only")
     assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
     got = ratios(d, "seq")
     assert got["probs_drop"] == 0 and got["attn"] == got["res"] == -HALF

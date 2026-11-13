@@ -28,9 +28,11 @@ def ops : List GOp :=
    { op := { kind := "softmax", fn := "-", normKind := "-", keys := some (seq 1), inputSizes := [Exp.one],
              outputSize := Exp.one, outputName := "probs" },
      inputs := [6], p := none, ctx := { assumptions, exact := some (width (-1/2)) } },
+   -- attend: `inputSizes` are the op's inputs (weights, values); `inputs` adds the logits operand (`rules.operands`)
    { op := { kind := "attend", fn := "-", normKind := "-", keys := some (seq 1), queries := some (seq 1),
+             meanCollision := some Exp.one,
              inputSizes := [Exp.one, width 1], outputSize := width 1, outputName := "attn" },
-     inputs := [7, 5], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
+     inputs := [7, 5, 6], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
    { op := { kind := "reshape", fn := "-", normKind := "-", inputSizes := [width 1], outputSize := width 1,
              outputName := "merge" },
      inputs := [8], p := none, ctx := { assumptions, exact := some Exp.one } },

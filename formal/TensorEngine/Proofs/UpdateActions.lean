@@ -3,6 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.UpdateActions.AdamHorizon
 import TensorEngine.Proofs.UpdateActions.SignGaussian
 import TensorEngine.Proofs.UpdateActions.Witness
 
@@ -41,6 +42,15 @@ theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
       Rules.Actions.abs_adamDirS_box_le hm0 hmp hh1 hph hst hε ht hhi hκi g,
     fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
     Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample⟩
+
+theorem adam_horizon_bound_identity_holds : adam_horizon_bound_identity := by
+  refine ⟨fun x c hx0 hx1 t ht htx k => ⟨Rules.Actions.adamW_le_horizon hx0 hx1 ht htx k,
+    Rules.Actions.adamW_ge_horizon hx0 hx1 ht htx k⟩, fun c1 c2 h ε hc1 hc2 hh h1 h2 hε g t ht hth => ?_,
+    fun h ε M hh hh1 hε hM => ?_⟩
+  · rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - c1 * h) (1 - c2 * h) ε g t]
+    exact Rules.Actions.abs_adamDir_horizon_le hc1 hc2 hh h1 h2 hε g ht hth
+  · obtain ⟨t, g, hth, hgt⟩ := Rules.Actions.adamDir_past_horizon hh hh1 hε hM
+    exact ⟨t, g, hth, by rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - 1 * h) (1 - 2 * h) ε g t]; exact hgt⟩
 
 theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
   ⟨Rules.Actions.ademamixDir_eq,

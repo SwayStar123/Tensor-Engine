@@ -139,7 +139,8 @@ def ops : List GOp :=
    plain a "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (queries := some Exp.one)
      (factor := some Exp.one),
    plain a "softmax" "probs" [9] (keys := some Exp.one),
-   plain a "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one),
+   -- attend: `inputSizes` are the op's inputs (weights, values); `inputs` adds the logits operand (`rules.operands`)
+   { plain a "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one) with inputs := [10, 6, 9] },
    plain a "reshape" "merge" [11],
    linear a "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
    normNoGain a "res_attn_norm" 13 (width 1),

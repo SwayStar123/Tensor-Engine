@@ -157,13 +157,15 @@ def test_the_query_value_exchange_is_a_reported_exact_gauge(float64):
 
 def test_the_projection_order_does_not_pick_the_point_on_the_orbit():
     """Running v's projection first changes no rule, and neither does the scan's operand order: q and v tie, and the
-    derivation splits their exchange equally (one rule for both, the exchange stated)."""
+    derivation splits their exchange equally (one rule for both), a gauge choice its certificate shows trains as each
+    order's point (`exchange.certify`), so not stated."""
     _, _, d, query_first = derived()
     _, _, _, value_first = derived(order="vqk")
     for name, rule in query_first.items():
         assert [getattr(rule, f) for f in FIELDS] == [getattr(value_first[name], f) for f in FIELDS], name
     assert [getattr(query_first[VALUE], f) for f in FIELDS] == [getattr(query_first[Q], f) for f in FIELDS]
-    assert f"{Q}, {VALUE}" in {s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT}
+    assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    assert [c.params for c in d.exchange_certificates] == [(Q, VALUE)]
 
 
 @pytest.fixture(scope="module")

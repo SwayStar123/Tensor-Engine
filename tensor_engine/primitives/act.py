@@ -14,6 +14,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
+from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
                    bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian, same_axes)
@@ -265,6 +266,9 @@ class Act(Primitive):
 
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
+
+    def overlap_carry(self, op, i):
+        return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 
     def order_preserving(self, op, dim):
         return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
