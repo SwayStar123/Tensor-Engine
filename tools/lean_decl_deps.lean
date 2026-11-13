@@ -235,10 +235,23 @@ partial def occurrences (e : Expr) (acc : FVarIdSet × FVarIdSet) : FVarIdSet ×
     | .proj _ _ b => occurrences b acc
     | _ => acc
 
-/-- Whether a binder's type bundles a proof with its data: it mentions, through project definitions and structure
-    fields, `Subtype` or a project structure with a `Prop` field. A library type (`Fin n`, `NNReal`) is a domain, not a
-    hypothesis. -/
+def subtype (type : Expr) : MetaM Bool := return (← whnf type).isAppOf ``Subtype
+
+/-- Whether a function type has a domain that is a `Prop` or unfolds to a `Subtype` (`ℝ≥0`, `ℕ+`, `↥(Set.Ioi 0)`). -/
+def restrictedDomain (type : Expr) : MetaM Bool :=
+  forallTelescope type fun xs _ => xs.anyM fun x => do
+    let t ← inferType x
+    isProp t <||> subtype t
+
+/-- Whether a type, or a domain of it as a function type, is a `Prop` or unfolds to a `Subtype`. -/
+def restricted (type : Expr) : MetaM Bool :=
+  restrictedDomain type <||> forallTelescope type fun _ body => subtype body
+
+/-- Whether a binder's type bundles a proof with its data: it is `restricted`, or mentions, through project definitions
+    and structure fields, a restricted type or a project structure with a `Prop` field. Another library type (`Fin n`)
+    is a domain, not a hypothesis. -/
 def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
+  if ← restricted type then return true
   let mut seen : NameSet := {}
   let mut todo : Array Name := type.getUsedConstants
   while !todo.isEmpty do
@@ -254,18 +267,33 @@ def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM
       for ctor in v.ctors do
         let (proofField, used) ← forallTelescope (← getConstInfo ctor).type fun fields _ => do
           let types ← fields.mapM inferType
-          return (← types.anyM isProp, types.foldl (fun acc t => acc ++ t.getUsedConstants) #[])
+          return (← types.anyM fun t => isProp t <||> restricted t, types.foldl (fun acc t => acc ++ t.getUsedConstants) #[])
         if proofField then return true
         todo := todo ++ used
     | _ => pure ()
   return false
 
+/-- Whether an instance binder's class has a `Prop` field and constrains a term variable (`[Invertible x]`: x ≠ 0),
+    unlike a class on types (`[Fintype ι]`), a domain. -/
+def constrainsTerm (type : Expr) : MetaM Bool := do
+  let type ← whnf type
+  let some c := type.getAppFn.constName? | return false
+  let some (.inductInfo v) := (← getEnv).find? c | return false
+  let some ctor := v.ctors.head? | return false
+  let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
+    fields.anyM fun field => do isProp (← inferType field)
+  let term (a : Expr) : MetaM Bool := do
+    let t ← inferType a
+    return a.isFVar && !t.isSort && (← isClass? t).isNone && !(← isProp t)
+  return proofField && (← type.getAppArgs.anyM term)
+
 /-- A statement's hypotheses (printed, with the variable a closed lower bound bounds), proof-bundling binders
-    (printed) and conclusions. -/
+    (printed), the types of its other binders, and its conclusions with their heads. -/
 structure Statement where
   hypotheses : Array (String × Option FVarId) := #[]
   bundles : Array String := #[]
-  conclusions : Array Expr := #[]
+  domains : Array Expr := #[]
+  conclusions : Array (Expr × String) := #[]
 
 /-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
 def lowerBounded (type : Expr) : Option FVarId :=
@@ -278,6 +306,13 @@ def lowerBounded (type : Expr) : Option FVarId :=
 def oneLine (e : Expr) : MetaM String := do
   return ((← ppExpr e).pretty 1000000).replace "\n" " "
 
+/-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between propositions or between
+    functions on a restricted domain (`Set.restrict`), which holds only where that domain does. -/
+def conclusionHead (body : Expr) : MetaM String := do
+  if body.isAppOfArity ``Eq 3 && ((body.getArg! 0).isProp || (← restrictedDomain (body.getArg! 0))) then
+    return "Eq@restricted"
+  return (body.getAppFn.constName?.map toString).getD "-"
+
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
     the head (up to `fuel` times). An `∃` is a conclusion: it pins nothing by itself. -/
 partial def statement (env : Environment) (moduleOf : ModuleOf) (fuel : Nat) (e : Expr) (acc : Statement) :
@@ -288,20 +323,24 @@ partial def statement (env : Environment) (moduleOf : ModuleOf) (fuel : Nat) (e 
       let type ← inferType x
       if ← isProp type then
         acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
-      else if ← carriesProof env moduleOf type then
+      else if ← carriesProof env moduleOf type <||>
+          (pure (← x.fvarId!.getDecl).binderInfo.isInstImplicit <&&> constrainsTerm type) then
         acc := { acc with bundles := acc.bundles.push (← oneLine type) }
+      else
+        acc := { acc with domains := acc.domains.push type }
     if body.isAppOfArity ``And 2 then
       return ← statement env moduleOf fuel body.appArg! (← statement env moduleOf fuel body.appFn!.appArg! acc)
     if let some head := body.getAppFn.constName? then
       if fuel > 0 && (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
           return ← statement env moduleOf (fuel - 1) unfolded acc
-    return { acc with conclusions := acc.conclusions.push body }
+    return { acc with conclusions := acc.conclusions.push (body, ← conclusionHead body) }
 
 /-- The `hypothesis` and `conclusion` lines of a root. -/
 def statementLines (env : Environment) (moduleOf : ModuleOf) (root : Name) : MetaM (Array String) := do
   let found ← statement env moduleOf 8 (← getConstInfo root).type {}
-  let (bases, others) := found.conclusions.foldl (fun acc c => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
+  let (bases, others) := found.conclusions.foldl (fun acc (c, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
+  let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) others
   let mut out : Array String := #[]
   for (text, bounded) in found.hypotheses do
     let kind := match bounded with
@@ -310,8 +349,7 @@ def statementLines (env : Environment) (moduleOf : ModuleOf) (root : Name) : Met
     out := out.push s!"hypothesis {root} {kind} {text}"
   for text in found.bundles do
     out := out.push s!"hypothesis {root} bundle {text}"
-  for c in found.conclusions do
-    let head := (c.getAppFn.constName?.map toString).getD "-"
+  for (_, head) in found.conclusions do
     out := out.push s!"conclusion {root} {head}"
   return out
 

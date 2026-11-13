@@ -529,6 +529,13 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_nested": (["bundle"], ["Eq"]),                        # a structure holding one that has a proof field
     "shape_bundle_proved": ([], ["Eq"]),                         # the same structure, its field proved
     "shape_subtype": (["bundle"], ["Eq"]),
+    "shape_nnreal": (["bundle"], ["Eq"]),                        # ℝ≥0 unfolds to a Subtype: x ≥ 0
+    "shape_interval": (["bundle"], ["Eq"]),                      # ↥(Set.Ioi 0): N > 0
+    "shape_invertible": (["bundle"], ["Eq"]),                    # [Invertible x]: x ≠ 0
+    "shape_fintype": ([], ["Eq"]),                               # a class on a type is a domain
+    "shape_base_in_domain": (["input"], ["Eq", "Eq"]),           # N also sizes a binder's domain
+    "shape_restricted_equation": ([], ["Eq@restricted"]),        # equal only on x > 0
+    "shape_propositional_equation": ([], ["Eq@restricted"]),     # an equation of propositions hides 1 ≤ N
     "shape_inequality": ([], ["LE.le"]),
     "shape_equivalence": ([], ["Iff"]),
     "shape_existence": ([], ["Exists"]),                         # an existence pins nothing
@@ -603,7 +610,8 @@ def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_d
     assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
     total = {name for name in _SHAPES if fm.not_total(
         SimpleNamespace(theorems=lambda name=name: [f"Rules.{name}"]), statements) is None}
-    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_equivalence"}
+    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_fintype",
+                     "shape_equivalence"}
 
 
 @requires_lean

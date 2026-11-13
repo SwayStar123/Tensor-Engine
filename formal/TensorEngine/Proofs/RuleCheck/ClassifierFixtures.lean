@@ -94,6 +94,21 @@ theorem shape_bundle_proved : shapeWitness.size = shapeWitness.size := rfl
 
 theorem shape_subtype (x : { n : Nat // 0 < n }) : x.1 = x.1 := rfl
 
+theorem shape_nnreal (x : NNReal) : x = x := rfl
+
+theorem shape_interval (N : Set.Ioi (0 : ℝ)) : N = N := rfl
+
+theorem shape_invertible (x : ℝ) [Invertible x] : x * ⅟x = 1 := mul_invOf_self x
+
+theorem shape_fintype (ι : Type) [Fintype ι] (f : ι → ℝ) : ∑ i, f i = ∑ i, f i := rfl
+
+theorem shape_base_in_domain (N ξ : ℝ) (_ : 0 < N) (x : Fin (Nat.floor N) → ℝ) : N ^ ξ = N ^ ξ ∧ x = x :=
+  ⟨rfl, rfl⟩
+
+theorem shape_restricted_equation (f : ℝ → ℝ) : (Set.Ioi (0 : ℝ)).restrict f = (Set.Ioi 0).restrict f := rfl
+
+theorem shape_propositional_equation : (∀ N : ℝ, 1 ≤ N → N = N) = True := eq_true fun _ _ => rfl
+
 theorem shape_inequality (N ξ : ℝ) : N ^ ξ ≤ N ^ ξ := le_refl _
 
 theorem shape_equivalence (x y : ℝ) : x = y ↔ y = x := eq_comm
