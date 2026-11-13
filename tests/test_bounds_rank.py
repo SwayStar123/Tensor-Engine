@@ -902,6 +902,80 @@ def test_the_init_coincidence_is_read_from_structure():
             assert (ids["W"] in coincident) == zero_writes, (feed, zero_writes)
 
 
+def _zero_write_stream(kind: str) -> Graph:
+    """A tied W reading a looped stream whose only write (B) starts at zero: summed (``residual``), mixed with the
+    stream by learned weights (``hyper``) or interpolated toward it (``ngpt``)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=64)
+    x = g.input("x", n, encoding="dense")
+    if kind == "hyper":
+        copies = g.dim("copies", base_size=2)
+        h = g.stream(g.expand(x, (copies, n), "spread", new=(0,)), "stream", depth=Mono.of(depth=1))
+        mixing = g.sinkhorn(g.bias(g.linear(x, (copies, copies), "W_res"), "S_res", zero_init=True), copies, copies,
+                            "mixing")
+        write = g.act(g.linear(x, (copies,), "W_post"), "sigmoid", name="write")
+        h = g.hyper_residual(h, mixing, write, g.linear(g.act(g.linear(h, n, "W"), "tanh", "t"), n, "B",
+                                                         zero_init=True), "res")
+        h = g.mix(g.act(g.linear(x, (copies,), "W_pre"), "sigmoid", name="pre"), h, copies, "collapse")
+    else:
+        h = g.stream(x, "stream", depth=Mono.of(depth=1))
+        branch = g.linear(g.act(g.linear(h, n, "W"), "tanh", "t"), n, "B", zero_init=True)
+        h = g.residual(h, branch, "res", normalized="alpha" if kind == "ngpt" else None)
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": 4}, batch=1, seq=8)
+
+
+@pytest.mark.parametrize("kind", ["residual", "hyper", "ngpt"])
+def test_only_a_summed_zero_write_keeps_the_stream_coincident(kind):
+    """Zero writes leave the stream the same in every layer at init only where the update adds them to it; a
+    hyper-residual's learned mixing and nGPT's interpolation move the stream with zero writes too."""
+    from tensor_engine.roles import init_coincident, layer_varying
+
+    g = _zero_write_stream(kind)
+    w = next(op for op in g.ops if op.param is not None and op.param.name == "W")
+    assert id(w) in layer_varying(g, "stream")
+    assert (id(w) in init_coincident(g, "stream")) == (kind == "residual")
+
+
+def _mixed_uses(layers: int, tokens: int) -> Graph:
+    """One tied W read on the stream under zero writes (coincident at init) and, as a second use, on an untied random
+    projection of c (not coincident)."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=64)
+    x, c = g.input("x", n, encoding="dense"), g.input("c", n, encoding="dense")
+    h = g.stream(x, "stream", depth=Mono.of(depth=1))
+    mixed = g.add(g.linear(h, n, "W"), g.linear(g.linear(c, n, "U"), n, "W_c", shared="W"), "mixed")
+    h = g.residual(h, g.linear(g.act(mixed, "tanh", "t"), n, "B", zero_init=True), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.tie_depth("W")
+    return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
+                          seq=tokens)
+
+
+def test_a_parameters_coincident_and_varying_uses_explain_its_shortfall_together(monkeypatch):
+    """W's two uses declare 2 L T; at step one the stream use executes T (coincident) and the other L T, so
+    (L + 1) T: refused as explained; a declaration one too large raises; from step two 2 L T executes (2 L T = 48
+    below the width 64, so the rank reads it)."""
+    from tensor_engine import validate
+    from tensor_engine.roles import init_coincident
+    from tensor_engine.validate import UnsupportedMeasurementError
+
+    layers, tokens = 4, 6
+    g = _mixed_uses(layers, tokens)
+    coincident = init_coincident(g, "stream")
+    assert [id(op) in coincident for op in g.ops if op.param is not None and op.param.name == "W"] == [True, False]
+    assert param_geometry(g)["W"].base_uses == 2 * layers * tokens
+    with pytest.raises(UnsupportedMeasurementError, match="W: use-count: fewer executed outer-product terms"):
+        _measured(g, layers, tokens)
+    _measured(g, layers, tokens, step=2)
+    declared = validate._expected_uses
+    monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
+        name: count + (name == "W") for name, count in declared(counted, ratios).items()})
+    with pytest.raises(ValueError, match=f"W: use-count: executed {(layers + 1) * tokens} outer-product terms"):
+        _measured(g, layers, tokens)
+
+
 def test_a_tied_use_reads_every_layers_distinct_inputs():
     """A looped position-wise block on one-hot ids (V = 64, width 256, 8 layers, 512 positions): each layer's stream
     takes at most V values, but the tied W meets L V = 512 > n distinct inputs over the layers, so its rank is the

@@ -106,15 +106,13 @@ class HeldSelection:
 
 
 class ModuleConformance(dict):
-    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the parameters it
-    checked unchanged (``unstepped``) and, per axis, those whose use count it compared from the second step only
-    (``uncounted_first``, `Executed`)."""
+    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed and the parameters it
+    checked unchanged (``unstepped``)."""
 
     def __init__(self):
         super().__init__()
         self.unobservable: list[Unobservable] = []
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
-        self.uncounted_first: dict[str, frozenset[str]] = {}
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -678,12 +676,6 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
     return frozenset(uncounted)
 
 
-def _first_step_refusal(uncounted: frozenset[str]) -> UnsupportedMeasurementError:
-    return UnsupportedMeasurementError(f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms "
-                                       "at the first step than declared for every step, the layers' inputs "
-                                       "coinciding at init (`roles.init_coincident`); measure a later step")
-
-
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             seeds: int = 3, assumptions=None,
@@ -760,7 +752,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
                                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                                                    lambda dim: shape.size(graph, dim.name), first=step == 1):
-                    raise _first_step_refusal(uncounted)
+                    raise UnsupportedMeasurementError(
+                        f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the first "
+                        "step than declared for every step, the layers' inputs coinciding at init "
+                        "(`roles.init_coincident`); measure a later step")
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -795,12 +790,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 class Executed:
     """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
     executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
-    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`), and the
-    parameters whose use count is compared from the second step only (`_verify_use_counts`: inputs coinciding at
-    init)."""
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
-    uncounted_first: frozenset[str] = frozenset()
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1186,7 +1178,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, uncounted = {}, set(), set()
+    out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1235,11 +1227,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return _recorded_values(stepper, t.name, position, role)
 
                             ratios_now = traced.ratios(scale)
-                            skipped = _verify_use_counts(
-                                d.graph, _expected_uses(counted, ratios_now), input_values,
-                                lambda dim: round(dim.base_size * dim.size.value(ratios_now)), first=step == 0)
-                            if step == 0:
-                                uncounted |= skipped
+                            # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                               first=False)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
@@ -1270,10 +1261,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    if uncounted and steps == 1:
-        raise _first_step_refusal(frozenset(uncounted))
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, frozenset(uncounted))
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1340,7 +1329,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                          init_law=init_law)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
-        result.uncounted_first[axis] = executed.uncounted_first
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
