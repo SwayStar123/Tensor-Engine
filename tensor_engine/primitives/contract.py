@@ -173,17 +173,16 @@ class Contract(Primitive):
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
-        # source an operand reads only as copies along a growing contracted dim flips every term alike: no cancelling
+        # source the operands read only as copies along a growing contracted dim flips every term alike: no cancelling
         grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        copies = [provenance.copies_along(t, grown, sweep.out) for t in (a, b)]
-        pa, pb = (provenance.summed_parity(provenance.without_sources(p, names), sweep.out)
-                  for p, names in zip((xs[0], apart), copies))
+        copies = provenance.copies_along((a, b), grown, sweep.out)
+        pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
-            reason = f"odd only under sources an operand copies along {', '.join(d.name for d in grown)}"
+            reason = f"odd only under sources the operands copy along {', '.join(d.name for d in grown)}"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:

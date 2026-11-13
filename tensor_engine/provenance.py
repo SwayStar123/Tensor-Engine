@@ -190,10 +190,15 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
 
 
-def copies_along(t: Tensor, dims, out) -> frozenset:
-    """The sources ``t`` reads only as copies along one of feature ``dims`` (`lineage.copied_along`), with their names
-    as `apart` renames them."""
-    names = frozenset().union(*(lineage.copied_along(out.lineage[t.name], t.dims.index(d)) for d in dims))
+def copies_along(operands, dims, out) -> frozenset:
+    """The sources every operand that reads them reads only as copies along one of feature ``dims``
+    (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
+    renames them."""
+    reads = [out.lineage[t.name] for t in operands]
+    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
+              for t, read in zip(operands, reads)]
+    names = frozenset(name for name in frozenset().union(*copied)
+                      if all(name in c or name not in read for c, read in zip(copied, reads)))
     return names | {APART + name for name in names}
 
 

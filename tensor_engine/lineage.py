@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations
 
+from .exponents import ONE
+
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
 _COUPLINGS = (None, "scaled", "normed", "centred")      # `Piece.coupled`, weakest first
 
@@ -68,7 +70,7 @@ def merged(lineages) -> dict:
 
 def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
-    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, repeats=frozenset(),
+    return {name: frozenset(replace(p, region=whole(dims), own=False, axes=None, repeats=frozenset(), image=read(p),
                                     coupled=p.coupled if p.coupled == "centred" else None) for p in pieces)
             for name, pieces in lineage.items()}
 
@@ -128,7 +130,7 @@ def regrouped(lineage: dict, before, after) -> dict:
             frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
             return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
                            axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
-        return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset())
+        return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset(), image=read(p))
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
 
 
@@ -166,9 +168,6 @@ def _cut(p: Piece, kept: dict) -> Piece | None:
             i0, i1 = image[f]
             slope = (i1 - i0) / (r1 - r0)
             image[f] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
-            if axis in p.repeats:       # a repeat's entry spans several coordinates: whole entries (at the base size,
-                n = p.frame.dims[f].base_size       # which contains them at every multiple of it)
-                image[f] = (Fraction(math.floor(image[f][0] * n), n), Fraction(math.ceil(image[f][1] * n), n))
         region[axis] = ((lo - k0) / (k1 - k0), (hi - k0) / (k1 - k0))
     return replace(p, region=tuple(region), image=tuple(image))
 
@@ -188,10 +187,23 @@ def overlaps(a: tuple, b: tuple) -> bool:
     return max(a[0], b[0]) < min(a[1], b[1])
 
 
+def read(p: Piece) -> tuple:
+    """The frame entries a piece reads: its image, widened along a repeat to the whole entries it lies in (a repeat's
+    image is the tensor's coordinates mapped linearly into the frame, each entry's span read by all its copies;
+    whole at the base size, which contains them at every multiple of it; unknown: the whole axis)."""
+    def entries(f, interval):
+        n = p.frame.dims[f].base_size
+        if n is None:
+            return WHOLE
+        return Fraction(math.floor(interval[0] * n), n), Fraction(math.ceil(interval[1] * n), n)
+    repeated = {_frame_axis(p, axis) for axis in p.repeats}
+    return tuple(entries(f, i) if f in repeated else i for f, i in enumerate(p.image))
+
+
 def read_overlap(p: Piece, q: Piece) -> bool:
     """Whether two pieces may read a common source entry: overlapping blocks, read in different frames (not compared)
-    or at overlapping images of one frame."""
-    return overlaps(p.frame.block, q.frame.block) and (p.frame != q.frame or all(map(overlaps, p.image, q.image)))
+    or at overlapping entries of one frame (`read`)."""
+    return overlaps(p.frame.block, q.frame.block) and (p.frame != q.frame or all(map(overlaps, read(p), read(q))))
 
 
 def meet(p: Piece, q: Piece) -> bool:
@@ -230,9 +242,12 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
 
 def copied_along(lineage: dict, axis: int) -> frozenset:
     """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
-    coordinates along it."""
-    return frozenset(name for name, pieces in lineage.items()
-                     if all(p.own and _frame_axis(p, axis) is None for p in pieces))
+    coordinates along it, or a repeat of a fixed-size frame axis (a fixed number of entries each read at a growing
+    number of coordinates along a growing ``axis``)."""
+    def copies(p):
+        f = _frame_axis(p, axis)
+        return p.own and (f is None or axis in p.repeats and p.frame.dims[f].size == ONE)
+    return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:

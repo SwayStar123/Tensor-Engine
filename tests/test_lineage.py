@@ -3,6 +3,7 @@ operands as independent while they read one source entry at the same coordinates
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
 rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
 that read one source only at distinct coordinates is a CLT sum."""
+import itertools
 import math
 from fractions import Fraction
 
@@ -1465,6 +1466,29 @@ def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
     assert abs(math.log(ratio(512) / ratio(32), 16) - float(exponent)) < 0.1
 
 
+def test_slices_of_a_repeated_axis_read_exactly_their_groups():
+    """A source of g entries repeated r times along an axis, sliced once or twice (every slice), then spread: the frame
+    entries the pieces read (`lineage.read`) are exactly the groups of the heads kept (never fewer: an under-stated
+    sharing)."""
+    from tensor_engine.graph import Dim
+    for groups, factor in itertools.product(range(1, 4), range(2, 4)):
+        frame = lineage.copied(lineage.source("W", (Dim("g", Mono.from_dict({}), groups),)), (0,), frozenset({0}))
+
+        def check(read, heads):
+            ((piece,),) = read.values()
+            lo, hi = lineage.read(piece)[0]
+            assert {k for k in range(groups) if Fraction(k, groups) < hi and Fraction(k + 1, groups) > lo} \
+                == {h // factor for h in heads}, (groups, factor, heads)
+        heads = list(range(groups * factor))
+        for first in itertools.combinations(range(len(heads) + 1), 2):
+            once = lineage.sliced(frame, {0: tuple(Fraction(i, len(heads)) for i in first)})
+            kept = heads[slice(*first)]
+            check(once, kept)
+            check(lineage.spread(once, (None,)), kept)
+            for second in itertools.combinations(range(len(kept) + 1), 2):
+                check(lineage.sliced(once, {0: tuple(Fraction(i, len(kept)) for i in second)}), kept[slice(*second)])
+
+
 def _gqa_heads(i, j, op, broadcast=False):
     """Two groups of keys repeated to four heads (repeat_interleave, or group 0 broadcast by expand), heads i and j
     unbound and combined by ``op``."""
@@ -1547,13 +1571,31 @@ def _scaled_pair(g, x, c):
     return g.contract(g.mul(s, q, "sq"), g.mul(t, k, "tk"), over=(c,), name="summed"), q.name
 
 
+def _repeated_self(g, x, c):
+    """S[a] = sum_c s[a] k[a, c]^2 (s's size-1 axis repeated along c): odd in s alone, coherent."""
+    a, one = g.dim("a", width=1), g.dim("one", base_size=1)
+    s = g.expand(g.linear(x, (a, one), "W_s"), (a, c), "s", new=())
+    k = g.linear(x, (a, c), "W_k")
+    return g.contract(g.mul(s, k, "sk"), k, over=(c,), name="summed"), k.name
+
+
+def _copied_and_repeated(g, x, c):
+    """S[a] = sum_c s[a] s[a]: s copied along c in one operand, its size-1 axis repeated along c in the other."""
+    a, one = g.dim("a", width=1), g.dim("one", base_size=1)
+    s = g.linear(x, (a, one), "W_s")
+    copied = g.expand(g.reshape(s, (a,), "flat"), (a, c), "copied", new=(1,))
+    return g.contract(copied, g.expand(s, (a, c), "repeated", new=()), over=(c,), name="summed"), "W_s"
+
+
 @pytest.mark.parametrize("build, coherent", [
     (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
-    (_scaled_self, True), (_scaled_pair, False)])
+    (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
+    (_copied_and_repeated, True)])
 def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    rotated or not, a broadcast random bias, a copied scale of a self product) is coherent; copied scales of
-    independent operands leave a CLT sum: the derived growth of rms(summed) / rms(reference) is the executed one."""
+    rotated or not, a broadcast random bias, a copied or repeated scale of a self product, one copied and one
+    repeated) is coherent; copied scales of independent operands leave a CLT sum: the derived growth of rms(summed) /
+    rms(reference) is the executed one."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
@@ -1561,7 +1603,8 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     g.loss(g.linear(summed, vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
-    assert abs(_growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4}) / 8 ** float(exponent) - 1) < 0.15
+    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4, "one": 1})
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == coherent
 
