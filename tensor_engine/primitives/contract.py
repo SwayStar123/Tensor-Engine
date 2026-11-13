@@ -172,21 +172,20 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law. Both
-        # operands correlated along a growing contracted dim (copies of one entry, shared means): coherent along it
-        # (read coherent over all of ``over``, an upper bound where another dim of it is a CLT sum)
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
+        # source an operand reads only as copies along a growing contracted dim flips every term alike: no cancelling
+        grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
-        along = [d.name for d in op.attrs["over"] if provenance.grows((d,))
-                 and all(provenance.correlated_along(t, t.dims.index(d), sweep.out) for t in (a, b))]
-        even = not provenance.odd_product(pa, pb)
-        coherent = even or bool(along)
+        copies = [provenance.copies_along(t, grown, sweep.out) for t in (a, b)]
+        pa, pb = (provenance.summed_parity(provenance.without_sources(p, names), sweep.out)
+                  for p, names in zip((xs[0], apart), copies))
+        coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
-        elif even:
+        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+            reason = f"odd only under sources an operand copies along {', '.join(d.name for d in grown)}"
+        elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
-        elif along:
-            reason = f"both operands correlate along {', '.join(along)}"
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))

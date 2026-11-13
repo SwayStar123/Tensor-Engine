@@ -37,6 +37,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   graph input, averaged over c, derives −½ against an executed 0: `Bias.lineage` adds no source for a non-draw bias, so
   `mean_sources` sees only data (`INDEPENDENT_DATA`) and no shared mean. A deterministic shift needs its own mark (a
   nonzero mean, not a random source). Reproducer: findings 2026-11-13.
+- **A once-read random bias on an empty input is deterministic (soundness).** `init_provenance` marks an op
+  deterministic when its inputs are and its lineage on empty inputs is empty; a same-rank random bias read once
+  adds no lineage source (`Bias.lineage`: broadcast or reread only), so it is marked deterministic though random.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
     2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is

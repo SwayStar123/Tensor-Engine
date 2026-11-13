@@ -1423,24 +1423,26 @@ def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
 
 
 class _Unbound(nn.Module):
-    """A fused map's two halves unbound (one entry of a fixed axis selected and dropped), each summed over width."""
+    """A fused map's two halves unbound (one entry of a fixed axis selected and dropped), each summed over width (the
+    first half and its sum pass the taps ``part`` and ``summed``)."""
 
     def __init__(self, width):
         super().__init__()
-        self.embed = nn.Linear(8, width, bias=False)
+        self.width = width
         self.uv = nn.Linear(width, 2 * width, bias=False)
         self.head = nn.Linear(1, 2, bias=False)
+        self.part, self.summed = nn.Identity(), nn.Identity()
 
     def forward(self, x):
-        h = self.uv(self.embed(x))
+        h = self.uv(x)
         u, v = h.reshape(*h.shape[:-1], 2, -1).unbind(-2)
-        return self.head(u.sum(-1, keepdim=True) + v.sum(-1, keepdim=True))
+        return self.head(self.summed(self.part(u).sum(-1, keepdim=True)) + v.sum(-1, keepdim=True))
 
 
 def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
     """Each half of a fused map reads its own block of the map's rows (not spread): sum_d u_d is a CLT sum, derived
-    rms(sum) / rms(u) ~ n^1/2 as executed (from width 32 to 512)."""
-    traced = trace(_Unbound, lambda model: (torch.randn(4, 8),), (32, 64), {"x": "BF"})
+    rms(sum) / rms(u) ~ n^1/2 as executed by the module (width-n inputs, from width 32 to 512)."""
+    traced = trace(_Unbound, lambda model: (torch.randn(4, model.width),), (32, 64), {"x": "BF"})
     read = provenance.init_provenance(traced.graph).lineage
     (u,), (v,) = read["u"]["uv.weight"], read["v"]["uv.weight"]
     assert u.own and v.own and (u.frame.block, v.frame.block) == ((0, Fraction(1, 2)), (Fraction(1, 2), 1))
@@ -1448,17 +1450,53 @@ def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
 
     def ratio(width):
         squares = []
-        for seed in range(4):
+        for seed in range(8):
             torch.manual_seed(seed)
-            model = _Unbound(width).double()
-            half = model.uv(model.embed(torch.randn(64, 8, dtype=torch.float64))).reshape(64, 2, -1)[:, 0]
-            squares.append(half.sum(-1).square().mean() / half.square().mean())
+            model, seen = _Unbound(width).double(), {}
+            for name in ("part", "summed"):
+                getattr(model, name).register_forward_hook(lambda m, i, out, name=name: seen.update({name: out}))
+            model(torch.randn(256, width, dtype=torch.float64))
+            squares.append(seen["summed"].square().mean() / seen["part"].square().mean())
         return math.sqrt(sum(squares) / len(squares))
     for summed in ("sum_1", "sum_2"):
         (verdict,) = [c for c in provenance.init_coherence(traced.graph) if c.op == summed]
         assert not verdict.coherent, verdict
     exponent = (derived.forward["sum_1"] - derived.forward["u"]).get("width")
     assert abs(math.log(ratio(512) / ratio(32), 16) - float(exponent)) < 0.1
+
+
+def _gqa_heads(i, j, op, broadcast=False):
+    """Two groups of keys repeated to four heads (repeat_interleave, or group 0 broadcast by expand), heads i and j
+    unbound and combined by ``op``."""
+    def body(m, x):
+        k = m.packed(x).reshape(*x.shape[:-1], 2, -1)
+        k = k[..., :1, :].expand(*x.shape[:-1], 4, -1) if broadcast else k.repeat_interleave(2, dim=-2)
+        heads = k.unbind(-2)
+        return heads[i] * heads[j] if op == "mul" else heads[i] + heads[j]
+    return _trace(body)
+
+
+@pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+@pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+    """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+    not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+    whose moment is read independent."""
+    def measured(traced):
+        derivation = derive_for(traced.graph, ADAM)
+        squares = []
+        for seed in range(8):
+            torch.manual_seed(seed)
+            squares.append(_measured_rms(_model(traced, derivation).double())[op][0] ** 2)
+        return math.sqrt(sum(squares) / len(squares)), _model(traced, derivation)
+    same, apart = _gqa_heads(0, 1, op, broadcast), _gqa_heads(0, 2, op)
+    (found,) = correlated_operands(same.graph)[0]
+    assert "'packed.weight'" in str(found) and correlated_operands(apart.graph)[0] == []
+    (same_rms, model), (apart_rms, apart_model) = measured(same), measured(apart)
+    with pytest.raises(NotImplementedError):
+        model.predicted_rms(8)
+    apart_model.predicted_rms(8)
+    assert abs(same_rms / apart_rms / factor - 1) < 0.1
 
 
 def _contracted_copies(g, x, c):
@@ -1493,12 +1531,29 @@ def _broadcast_bias(g, x, c):
     return g.feature_reduce(y, (c,), (b,), "summed", "sum", (2,), False), y.name
 
 
-@pytest.mark.parametrize("build", [
-    _contracted_copies, _normed_copies, _rotated_normed_copies, _broadcast_bias])
-def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
+def _scaled_self(g, x, c):
+    """S[a] = sum_c s[a] k[a, c]^2 (s a map of x copied along c): odd in s alone, coherent."""
+    a = g.dim("a", width=1)
+    s = g.expand(g.linear(x, a, "W_s"), (a, c), "s", new=(1,))
+    k = g.linear(x, (a, c), "W_k")
+    return g.contract(g.mul(s, k, "sk"), k, over=(c,), name="summed"), k.name
+
+
+def _scaled_pair(g, x, c):
+    """S[a] = s[a] t[a] sum_c q[a, c] k[a, c] (s, t copied along c; q, k independent): a CLT sum."""
+    a = g.dim("a", width=1)
+    s, t = (g.expand(g.linear(x, a, f"W_{name}"), (a, c), name, new=(1,)) for name in "st")
+    q, k = (g.linear(x, (a, c), f"W_{name}") for name in "qk")
+    return g.contract(g.mul(s, q, "sq"), g.mul(t, k, "tk"), over=(c,), name="summed"), q.name
+
+
+@pytest.mark.parametrize("build, coherent", [
+    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
+    (_scaled_self, True), (_scaled_pair, False)])
+def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    rotated or not, a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the
-    executed one, never below it (an under-stated size)."""
+    rotated or not, a broadcast random bias, a copied scale of a self product) is coherent; copied scales of
+    independent operands leave a CLT sum: the derived growth of rms(summed) / rms(reference) is the executed one."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
@@ -1508,7 +1563,7 @@ def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
     assert abs(_growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4}) / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent
+    assert verdict.coherent == coherent
 
 
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():

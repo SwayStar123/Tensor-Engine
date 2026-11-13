@@ -18,7 +18,11 @@ them: expand copies along h1 no longer make W a copy along h2, and GQA's repeate
 stops hiding the spread. A selection of one entry of a fixed axis (an unbind: a fused qkv's thirds) keeps its own
 pieces (`Reshape.lineage`), so the contract's correlation test does not read spread rows as copies (a CLT sum,
 executed); `parts._disjoint` reads its thirds' disjoint frame blocks as disjoint rows, so the fused-slice split
-still applies. Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
+still applies. Review fixes: a slice along a repeat axis reads whole entries (`lineage._cut`), so two unbound
+heads of one GQA group meet (master spread them; executed rms ratio √3 for a product, √2 for a sum); `contract`
+drops from its odd test the sources an operand reads only as copies along a growing contracted dim, replacing
+the both-correlated heuristic: s k · k is coherent (was CLT, −½ under), s q · t k is CLT (was coherent).
+Derivation golden unchanged; the zoo's forward exponents and statements are unchanged.
 Break-it (34 executed cases): no under-state added. Open: a rope before a fixed-head norm now over-states a sum over
 heads (1 vs 0.5; master's ½ held only because the norm hid rope's spread); a const-init bias broadcast on a dense
 input, averaged over c, under-states on master and branch alike (−½ vs 0: a deterministic shift is no lineage source).

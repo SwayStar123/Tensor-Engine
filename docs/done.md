@@ -1,8 +1,8 @@
 # Done
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
-  size (`test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
-  keeps own pieces.
+  size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
+  keeps own pieces; a slice of a repeat axis reads whole entries; a contract drops sources an operand copies.
 - **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
   sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
   fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:

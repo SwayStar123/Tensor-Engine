@@ -12,6 +12,7 @@ tracked: entries of one source at different positions are never taken as indepen
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations
@@ -165,6 +166,9 @@ def _cut(p: Piece, kept: dict) -> Piece | None:
             i0, i1 = image[f]
             slope = (i1 - i0) / (r1 - r0)
             image[f] = (i0 + (lo - r0) * slope, i0 + (hi - r0) * slope)
+            if axis in p.repeats:       # a repeat's entry spans several coordinates: whole entries (at the base size,
+                n = p.frame.dims[f].base_size       # which contains them at every multiple of it)
+                image[f] = (Fraction(math.floor(image[f][0] * n), n), Fraction(math.ceil(image[f][1] * n), n))
         region[axis] = ((lo - k0) / (k1 - k0), (hi - k0) / (k1 - k0))
     return replace(p, region=tuple(region), image=tuple(image))
 
@@ -179,18 +183,24 @@ def placed(lineage: dict, axis: int, at: tuple) -> dict:
     return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
 
 
+def overlaps(a: tuple, b: tuple) -> bool:
+    """Whether intervals ``a`` and ``b`` share a point."""
+    return max(a[0], b[0]) < min(a[1], b[1])
+
+
+def read_overlap(p: Piece, q: Piece) -> bool:
+    """Whether two pieces may read a common source entry: overlapping blocks, read in different frames (not compared)
+    or at overlapping images of one frame."""
+    return overlaps(p.frame.block, q.frame.block) and (p.frame != q.frame or all(map(overlaps, p.image, q.image)))
+
+
 def meet(p: Piece, q: Piece) -> bool:
     """Whether some entry both pieces cover reads one source entry through both (pieces read in different frames of
     overlapping blocks are not compared: taken to meet)."""
     common = [(max(a0, b0), min(a1, b1)) for (a0, a1), (b0, b1) in zip(p.region, q.region)]
-    (a0, a1), (b0, b1) = p.frame.block, q.frame.block
-    if any(lo >= hi for lo, hi in common) or max(a0, b0) >= min(a1, b1):
+    if any(lo >= hi for lo, hi in common) or not read_overlap(p, q):
         return False
-    if p.frame != q.frame:
-        return True
-    if not all(max(a0, b0) < min(a1, b1) for (a0, a1), (b0, b1) in zip(p.image, q.image)):
-        return False
-    if not p.own and not q.own:
+    if p.frame != q.frame or not p.own and not q.own:
         return True
     if not p.own:
         p, q = q, p
@@ -208,17 +218,21 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         return extent is None or (r1 - r0) * extent > 1
 
     def overlap(p, q):
-        (a0, a1), (b0, b1) = p.frame.block, q.frame.block
-        off_axis = all(max(c0, d0) < min(c1, d1) for k, ((c0, c1), (d0, d1)) in enumerate(zip(p.region, q.region))
-                       if k != axis)
-        return off_axis and max(a0, b0) < min(a1, b1) and (
-            p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
+        off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region)) if k != axis)
+        return off_axis and read_overlap(p, q)
 
     def shared(p):
         copy = p.own and (_frame_axis(p, axis) is None or axis in p.repeats)
         return (not p.own and p.coupled != "normed" or p.coupled == "centred" or copy) and spans(p)
     return sorted(name for name, pieces in lineage.items()
                   if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
+
+
+def copied_along(lineage: dict, axis: int) -> frozenset:
+    """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
+    coordinates along it."""
+    return frozenset(name for name, pieces in lineage.items()
+                     if all(p.own and _frame_axis(p, axis) is None for p in pieces))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:

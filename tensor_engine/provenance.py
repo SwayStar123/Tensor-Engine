@@ -190,6 +190,13 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
 
 
+def copies_along(t: Tensor, dims, out) -> frozenset:
+    """The sources ``t`` reads only as copies along one of feature ``dims`` (`lineage.copied_along`), with their names
+    as `apart` renames them."""
+    names = frozenset().union(*(lineage.copied_along(out.lineage[t.name], t.dims.index(d)) for d in dims))
+    return names | {APART + name for name in names}
+
+
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
     """Sources both depend on (non-even in both): what can make E[a b] nonzero."""
     p, q = Parity.of(p), Parity.of(q)
