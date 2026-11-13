@@ -113,6 +113,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   floated init makes a backward stream loop expansive in a sub-cone no sample ray enters (g > 2L, n ~ 6-9 L: held,
   sound). The joint rule is neither a min nor a max of its pieces: exact reconstruction is
   `results/pro_prompts/P75_*`. The wall time is not addressed.
+- **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
+  map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
+  term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
+  built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
+  premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
+- **Pieces before caps.** Before raising `MAX_MONOMIALS`, count the linear pieces of the Llama-MoE's overflowing
+  `through - grad` exactly: P66's lower bounds on a budgeted ratio need many axes and say nothing at 2-4.
 - **Bounded built shares' owners.** A `Checked.BOUNDED` verdict names the use's own parameter
   (`solve._output_param`); the rules that rest on the bound are those of the trained parameters upstream of the use's
   input (their updates' changes take its coherent gain) and the use's init. Name those.

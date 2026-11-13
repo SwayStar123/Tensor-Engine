@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-13 — The share certificate rests on a nested-share premise; the descent can return the largest fixed point
+
+Task 132, gpt-6-pro P65 / P66 (refereed: `results/pro_answers/verify/`). The built sweep reads a built part passing
+its own use again at the same share, h + d - c, which is not monotone in the change c
+(test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it). So T(s) <= s, a
+fixed point included, certifies the system with those nested parts held at s: an upper bound of the true sizes only
+where the true nested share is at most s (`provenance.NESTED_SHARE`, stated in the pre-fixed verdict; not yet on
+every derived share). Fixed points can fill an interval, and the descent from the whole change built returns its
+largest: where every contraction's input changes alike with nothing built and with the whole change built, the map
+is monotone between them at fixed scales and the ascent from nothing built reaches the least one, now taken first
+(`solve._derived_propagation`; with the parameterization re-derived per step the monotonicity is not proved). No
+budgeted reading of a ratio is canonical or monotone, and exact comparison of a compact dual form is coNP-complete:
+the greedy fold stays, `_floor` is the optimal monomial below a group and equals it on every axis ray, so a
+truncated ratio is exact on the axis rays a kept group leads on (noted).
+
 ## 2026-11-12 — A built share is certified by T(s) <= s, not by the side the iteration starts from
 
 Task 132. c(s), b(s): the changes and built parts evaluated at shares s (both nondecreasing in s); T(s) = min(1,

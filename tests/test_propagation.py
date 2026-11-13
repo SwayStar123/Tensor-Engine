@@ -360,6 +360,7 @@ class _Solved:
     final: bool = False
     capped_shares: dict = field(default_factory=dict)
     joint_optimality_unchecked: list = field(default_factory=list)
+    built_changes: dict = field(default_factory=dict)
 
 
 def _step(maps):
@@ -478,6 +479,50 @@ def test_shares_that_rise_and_never_settle_are_read_as_the_whole_change_built(mo
     assert all(solve._implied_at_most(later, earlier) is False for earlier, later in zip(calls[1:], calls[2:]))
     assert result.assumptions.propagation == Propagation() and result.joint_optimality_unchecked == []
     assert any("did not settle" in i for i in result.issues)
+
+
+def _clipped(changes):
+    """A fake `derive_propagation`: u's implied share is its share clipped to [n^-1, n^-1/2] (n^-1 from nothing built),
+    a monotone map whose fixed points are that whole interval; ``changes(u)``: u's input's change at the share u."""
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        d.built_changes = {"u": changes(u)}
+        return Propagation((("u", W * (F(-1) if u is None else max(F(-1), min(u.get("width"), F(-1, 2))))),))
+    return implied
+
+
+def test_the_least_fixed_point_is_reached_from_nothing_built_where_the_changes_agree(monkeypatch):
+    """The share map's fixed points fill [n^-1, n^-1/2]: the descent from the whole change built stops at the largest,
+    n^-1/2. u's input changes alike with nothing built and with the whole change built, so the ascent from nothing
+    built is taken, and stops at the least, n^-1."""
+    monkeypatch.setattr(solve, "derive_propagation", _clipped(lambda u: W))
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * -1),))
+    assert result.issues == [] and result.joint_optimality_unchecked == []
+    assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * -1),))]
+    descent = solve._derived_propagation(Assumptions(), _step(None)[0], start=Propagation())
+    assert descent.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+
+
+def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeypatch):
+    """Negative control: u's input changes less with nothing built, so the shares' denominators move and the ascent
+    is not proved to reach the least fixed point: the descent's fixed point is returned."""
+    monkeypatch.setattr(solve, "derive_propagation", _clipped(lambda u: W * F(1, 2) if u is None else W))
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * F(-1, 2)),))]
+
+
+def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():
+    """The shipped rule (`rules.propagation_gain`) on a built input of size d, read at the share h - c: with CLT gain
+    0 and coherent gain n^2, raising the whole change c from 1 to n at fixed h = d = n^-1 lowers the output from 1 to
+    n^-1. So shares at or above the ones they imply bound the true sizes only on a premise, which the verdict names."""
+    def output(c, h, d):
+        return d + rules.propagation_gain(ONE, W * -4, h - c)
+    assert output(ONE, W * -1, W * -1) == ONE and output(W, W * -1, W * -1) == W * -1
+    assert provenance.NESTED_SHARE in _bound_note(Propagation()).reason
 
 
 def test_implied_at_most_compares_use_by_use_on_every_ray():
@@ -703,6 +748,8 @@ def test_relative_part_past_the_cap_is_an_upper_bound(cap, floors, monkeypatch):
     bound, notes = relative_under(cap, monkeypatch)
     assert exact.le(bound) and bound.le(ONE) and bound not in (exact, ONE)
     assert len(notes) == 1 and "lowered or dropped" in notes[0]
+    off = notes[0].rsplit("exact on every axis ray", 1)[1].removeprefix(" but ").split(", ")
+    assert all(bound.get(axis) == exact.get(axis) for axis in exact.axes if axis not in off)
     dropped, _ = relative_under(cap, monkeypatch, floor=lambda group: Mono.of(n=-100, depth=-100, g=-100))
     assert (bound != dropped) == floors
 

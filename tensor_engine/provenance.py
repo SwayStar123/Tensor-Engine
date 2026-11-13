@@ -1337,9 +1337,10 @@ def _coarsened(read, run, whole):
 def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | None = None) -> Scale:
     """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
     fits the scale cap (``budget`` monomials, if given). Past it each group that does not fit is read at a monomial
-    below it (`solve._floor`) or, where that does not fit either, dropped, the groups leading ``whole`` on an axis
-    first: lowering or dropping a group raises the min, so an upper bound (sound: every size is monotone in a share),
-    noted in ``truncated``."""
+    below it (`solve._floor`, the group itself on every axis ray) or, where that does not fit either, dropped, the
+    groups leading ``whole`` on an axis first: lowering or dropping a group raises the min, so an upper bound (sound:
+    every size is monotone in a share), exact on every axis ray a kept group leads ``whole`` on, noted in
+    ``truncated``. (No canonical choice exists: no budgeted rule is monotone in its operands.)"""
     from . import solve
     with exponents.budget(budget):
         try:
@@ -1349,19 +1350,22 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
         groups = [g[0] if len(g) == 1 else Envelope((g,)) for g in _groups(whole)]
         axes = sorted(part.axes | whole.axes)
         leading = [g for g in groups if any(g.get(a) == whole.get(a) for a in axes)]
-        bound, loosened = ONE, 0
+        bound, kept, loosened = ONE, [], 0
         for g in leading + [g for g in groups if g not in leading]:
             for below in (g, solve._floor(g)):
                 try:
                     bound = (part - below).min(bound)
-                    break
                 except ScaleTooComplex:
                     continue
+                kept.append(g)
+                break
             loosened += below is not g
     if loosened:
+        off = [a for a in axes if not any(g.get(a) == whole.get(a) for g in kept)]
         with message():
             truncated.append(f"a part relative to its whole {whole} ({why}) read at {bound}: {loosened} of the "
-                             f"whole's {len(groups)} parts lowered or dropped")
+                             f"whole's {len(groups)} parts lowered or dropped; exact on every axis ray"
+                             + (f" but {', '.join(off)}" if off else ""))
     return bound
 
 
@@ -1403,7 +1407,10 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
-PRE_FIXED_READ = "read at shares at or above the ones they imply (an upper bound)"
+# the premise of every share's certificate (a fixed point's too): the built sweep reads a built part's own built part
+# at the same share
+NESTED_SHARE = "a built part passing its use again has at most that use's share"
+PRE_FIXED_READ = f"read at shares at or above the ones they imply (an upper bound where {NESTED_SHARE})"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
 
@@ -1422,6 +1429,7 @@ def derive_propagation(d) -> Propagation:
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
+    d.built_changes = {p.use: p.change for p in parts}
     for p in parts:
         if p.change is None or p.capped is not None:
             continue
