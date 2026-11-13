@@ -31,7 +31,7 @@ from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import step_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
-COUNTS = {"cubic": [[0.01, 8], [0.1, 16]]}    # a synthetic frozen seed table: r̂ ≤ 0.01 gets 8, ≤ 0.1 16, else the cap
+FIRST = plan.COMPARED[:plan.LOOKS[0]]    # the first look's compared seeds
 
 
 @pytest.fixture(autouse=True)
@@ -39,14 +39,6 @@ def no_refusals(monkeypatch):
     """The plan's tests run with no variant refused, independent of the registered predictions.json (its own test reads
     it); a test refusing one sets `plan.refused` itself."""
     monkeypatch.setattr(plan, "refused", dict)
-
-
-@pytest.fixture(autouse=True)
-def frozen_counts(tmp_path, monkeypatch):
-    """`plan.seed_count` reads COUNTS in place of the frozen table (`seed_design counts`)."""
-    path = tmp_path / "seed_counts.json"
-    path.write_text(json.dumps({"counts": COUNTS}), encoding="utf-8")
-    monkeypatch.setattr(plan, "SEED_COUNTS", path)
 
 
 def tiny(variant, arm="engine", depth=None):
@@ -173,7 +165,7 @@ def test_chunked_delta_rule_matches_the_scan_across_tiles_and_bounded_decays(dec
 
 
 def _rows(optimum, loss=None):
-    """Finished-run records of every phase-P run (seeds 1-3: the pilot), LOSS (log2 lr - ``optimum``)² unless ``loss``
+    """Finished-run records of every phase-P run (seeds 1-3), LOSS (log2 lr - ``optimum``)² unless ``loss``
     (variant, arm, lr, seed) gives it."""
     rows = []
     for variant, arm in plan.cells():
@@ -201,7 +193,8 @@ def test_phases_centre_the_width_grids_on_the_proxy_optimum_and_extend_at_an_edg
 
 
 def test_compared_seeds_run_on_seed_ones_finite_block():
-    """W2 runs each cell's compared seeds (the quiet pilot's MIN_SEEDS; μP's 3) on seed 1's finite block."""
+    """W2 runs each cell's compared seeds (a gated arm's first look, its runs not in yet; μP's 3) on seed 1's finite
+    block."""
     rows = _rows(-9.0)
     widths = plan.WIDTHS[1:]
     rows += [{**c, plan.LOSS: math.inf if c["log2_lr"] == -7.5 else (c["log2_lr"] + 9) ** 2}
@@ -209,19 +202,18 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     configs, _ = plan.phase_configs("W2", rows)
     wide = {c["log2_lr"] for c in configs if c["width"] in widths}
     assert wide == {-10.5, -10.0, -9.5, -9.0, -8.5, -8.0}    # the diverged -7.5 ends the block
-    assert {c["seed"] for c in configs if c["arm"] in plan.GATED} == set(plan.COMPARED[:plan.MIN_SEEDS])
+    assert {c["seed"] for c in configs if c["arm"] in plan.GATED} == set(FIRST)
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
 def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_its_own_compared_seeds():
-    """dense's optimum at -9, the hybrids' own at -8; gdn's pilot noisy (sd 0.02: r̂ ≈ 0.04, 16 seeds), kda's quiet (8):
-    X lists each hybrid's Engine at -9, every width, its own compared seeds, and nothing else."""
-    def loss(variant, arm, lr, seed):
-        noise = random.Random(f"{variant} {arm} {lr} {seed}").gauss(0, 0.02) if variant == "gdn" else 0.0
-        return (lr - (-9.0 if variant == plan.SOURCE else -8.0)) ** 2 + noise
-
-    configs, notes = plan.phase_configs("X", _rows(None, loss))
-    seeds = {"gdn": plan.COMPARED[:16], "kda": plan.COMPARED[:plan.MIN_SEEDS]}
+    """dense's optimum at -9, the hybrids' own at -8 on the first look's seeds: kda's fixed there stops at that look,
+    gdn's drifting 3τ per doubling continues to the second: X lists each hybrid's Engine at -9, every width, its own
+    compared seeds (8 and 16), and nothing else."""
+    rows = (_curves(plan.SOURCE, "engine", _fixed(-9.0)) + _curves("kda", "engine", _fixed(-8.0))
+            + _curves("gdn", "engine", _drifting(3 * plan.TAU, at=-8.0)))
+    configs, notes = plan.phase_configs("X", rows)
+    seeds = {"gdn": plan.COMPARED[:plan.LOOKS[1]], "kda": FIRST}
     assert notes == [] and len(configs) == sum(len(plan.WIDTHS) * len(found) for found in seeds.values())
     assert {(plan.variant_of(c), c["arm"], c["width"], c["log2_lr"], c["seed"]) for c in configs} == {
         (variant, "engine", width, -9.0, seed) for variant, found in seeds.items() for width in plan.WIDTHS
@@ -230,7 +222,7 @@ def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_its_own_c
 
 @pytest.mark.parametrize("undetermined", ["beyond", "diverged"])
 def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_headline_reads_it(
-        one_variant, undetermined):
+        one_variant, predicting, undetermined):
     """dense's Engine at d2048 has no block (seed 1's optimum beyond its extended grid, or every seed-1 run diverged):
     W2 still runs the Engine at the proxy optimum there for the compared seeds (and no SP run at d2048 changes), so
     `analyze.headline` is Pending until they finish, then reads dense × SP × d2048 (Engine 0.01 better: "superior")."""
@@ -248,6 +240,7 @@ def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_
     with pytest.raises(error):
         plan.block(rows, "dense", "engine", width)
     seeds = plan.compared(rows, "dense", "engine")
+    assert seeds == FIRST    # a width without a block decides the cell without the test: it stops at the first look
     configs, _ = plan.phase_configs("W2", rows)
     found = {(c["arm"], c["width"]): set() for c in configs}
     for c in configs:
@@ -261,7 +254,7 @@ def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_
     found = analyze.headline(rows)
     assert found["dense", "sp", width]["verdict"] == "superior"
     assert found.keys() == {(plan.SOURCE, "sp", w) for w in plan.WIDTHS[1:]}
-    verdict = analyze.width_verdicts(rows, _predicting("falls"))["dense", "engine"][1]
+    verdict = analyze.width_verdicts(rows, predicting("none"))["dense", "engine"][1]
     assert verdict == ("FAIL" if undetermined == "beyond" else "undetermined")    # fixed optimum vs beyond; diverged
 
 
@@ -290,9 +283,9 @@ def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
     assert predictions.drift(engine, entries(a=-2, b=0, c=0), "width")["direction"] == "mixed"
 
 
-def _curves(variant, arm, optimum, noise=1e-4, shift=0.0, loss=None):
-    """Finished records of a cell's curve set: seeds 1-3 (the pilot) and the cell's compared seeds on the proxy's
-    registered grid, elsewhere seed 1 and the compared seeds on 7 points centred on the proxy optimum; LOSS (lr -
+def _curves(variant, arm, optimum, noise=1e-4, shift=0.0, loss=None, seeds=FIRST):
+    """Finished records of a cell's curve set: seed 1, P's seeds and the compared ``seeds`` (default the first look's)
+    on the proxy's registered grid, elsewhere seed 1 and ``seeds`` on 7 points centred on the proxy optimum; LOSS (lr -
     optimum(width))² / 4 + 3 + ``shift`` + noise unless ``loss`` (width, lr, seed) gives it."""
     def value(width, lr, seed):
         if loss is not None:
@@ -305,11 +298,9 @@ def _curves(variant, arm, optimum, noise=1e-4, shift=0.0, loss=None):
                 for lr in grid for seed in seeds]
 
     proxy = plan.registered([], variant, arm, plan.PROXY)
-    rows = runs(plan.PROXY, proxy, plan.PROXY_SEEDS)
-    compared = plan.compared(rows, variant, arm)
-    rows += runs(plan.PROXY, proxy, compared)
+    rows = runs(plan.PROXY, proxy, sorted({*plan.PROXY_SEEDS, *seeds}))
     for width in plan.WIDTHS[1:]:
-        rows += runs(width, sweep.half_grid(optimum(plan.PROXY), plan.POINTS["width"]), (1, *compared))
+        rows += runs(width, sweep.half_grid(optimum(plan.PROXY), plan.POINTS["width"]), (1, *seeds))
     return rows
 
 
@@ -317,9 +308,9 @@ def _fixed(lr):
     return lambda width: lr
 
 
-def _drifting(slope):
-    """An optimum at -9 on the proxy moving ``slope`` octaves per doubling of width."""
-    return lambda width: -9.0 + slope * math.log2(width / plan.PROXY)
+def _drifting(slope, at=-9.0):
+    """An optimum ``at`` on the proxy moving ``slope`` octaves per doubling of width."""
+    return lambda width: at + slope * math.log2(width / plan.PROXY)
 
 
 @pytest.fixture
@@ -328,31 +319,127 @@ def one_variant(monkeypatch):
     monkeypatch.setattr(plan, "ARMS", ("engine", "sp"))
 
 
-def _predicting(direction):
-    return {"variants": {plan.SOURCE: {"drift": {"sp": {"width": {"direction": direction}}}}}}
+@pytest.fixture
+def predicting(tmp_path, monkeypatch):
+    """Sets dense SP's predicted width drift to ``direction``: the data `analyze.width_verdicts` takes and the
+    predictions.json `analyze.stops` reads (so each look stops on the same prediction)."""
+    def write(direction):
+        data = {"variants": {plan.SOURCE: {"drift": {"sp": {"width": {"direction": direction}}}}}}
+        path = tmp_path / "predictions.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setattr(predictions, "JSON", path)
+        return data
+    return write
 
 
-def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined(one_variant):
+def _new(phase, rows, arm):
+    """The seeds of the phase's runs of dense's ``arm`` not among ``rows``."""
+    done = {row["name"] for row in rows}
+    return {c["seed"] for c in plan.phase_configs(phase, rows)[0] if c["arm"] == arm and c["name"] not in done}
+
+
+def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined(one_variant, predicting):
+    """Both cells stop at the first look: the Engine's gate passes there, SP's every seed-1 run diverged (no test)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
     rows += [{**row, plan.LOSS: math.inf} for row in _curves("dense", "sp", _fixed(-9.0))]
-    found = analyze.width_verdicts(rows, _predicting("falls"))
+    found = analyze.width_verdicts(rows, predicting("falls"))
     assert found["dense", "engine"][:2] == ("fixed", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
     assert found["dense", "sp"][:2] == ("falls", "undetermined")
+    assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 
 
-def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant):
-    """A drift of a quarter octave per doubling (3τ) fails the Engine's "fixed" and passes SP's predicted direction:
-    the "rises" path (the test on the negated lr axis) and "falls"."""
-    rows = _curves("dense", "engine", _drifting(0.25)) + _curves("dense", "sp", _drifting(0.25))
-    found = analyze.width_verdicts(rows, _predicting("rises"))
+def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant, predicting):
+    """A drift of a quarter octave per doubling (3τ) fails the Engine's "fixed" (on every look's seeds, so it runs to
+    the last) and passes SP's predicted direction at the first look: the "rises" path (the test on the negated lr axis)
+    and "falls"; SP's wrong direction also runs to the last look."""
+    curves = lambda slope: [row for arm in ("engine", "sp")
+                            for row in _curves("dense", arm, _drifting(slope), seeds=plan.COMPARED)]
+    rows = curves(0.25)
+    found = analyze.width_verdicts(rows, predicting("rises"))
     assert found["dense", "engine"][:2] == ("fixed", "FAIL")
     assert found["dense", "engine"][2] == pytest.approx(0.25, abs=0.01)
     assert found["dense", "sp"][:2] == ("rises", "PASS") and found["dense", "sp"][2] == pytest.approx(0.25, abs=0.01)
-    rows = _curves("dense", "engine", _drifting(-0.25)) + _curves("dense", "sp", _drifting(-0.25))
-    found = analyze.width_verdicts(rows, _predicting("falls"))
+    assert plan.look(rows, "dense", "engine") == plan.LOOKS[-1] and plan.look(rows, "dense", "sp") == plan.LOOKS[0]
+    rows = curves(-0.25)
+    found = analyze.width_verdicts(rows, predicting("falls"))
     assert found["dense", "engine"][1] == "FAIL" and found["dense", "sp"][:2] == ("falls", "PASS")
-    found = analyze.width_verdicts(rows, _predicting("rises"))
-    assert found["dense", "sp"][:2] == ("rises", "FAIL")
+    found = analyze.width_verdicts(rows, predicting("rises"))
+    assert found["dense", "sp"][:2] == ("rises", "FAIL") and plan.look(rows, "dense", "sp") == plan.LOOKS[-1]
+
+
+def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_look(one_variant, predicting):
+    """The Engine's fixed optimum at low noise passes at look 8: its compared seeds are the first 8 and W2 lists no
+    more runs. SP's optimum drifting τ per doubling (its prediction fixed) fails every look: W2 lists each next look's
+    new seeds (10..17 first) once the look before is in, until the last."""
+    predicting("none")
+    assert "W2" in plan.EXTENDING
+    rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _drifting(plan.TAU))
+    assert analyze.stops(rows, "dense", "engine", plan.LOOKS[0])
+    assert plan.compared(rows, "dense", "engine") == FIRST and _new("W2", rows, "engine") == set()
+    assert not analyze.stops(rows, "dense", "sp", plan.LOOKS[0])
+    for n, later in zip(plan.LOOKS, plan.LOOKS[1:]):
+        assert plan.look(rows, "dense", "sp") == later and _new("W2", rows, "sp") == set(plan.COMPARED[n:later])
+        rows = [row for row in rows if row["arm"] != "sp"]
+        rows += _curves("dense", "sp", _drifting(plan.TAU), seeds=plan.COMPARED[:later])
+    assert plan.compared(rows, "dense", "sp") == plan.COMPARED and _new("W2", rows, "sp") == set()
+    assert plan.compared(rows, "dense", "engine") == FIRST
+
+
+def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predicting):
+    """SP drifting τ per doubling on the first two looks' seeds: the third look is next; without one run of seed 12
+    the second look's gate is Pending, naming that run, and the cell stays at the second look."""
+    predicting("none")
+    rows = _curves("dense", "sp", _drifting(plan.TAU), seeds=plan.COMPARED[:plan.LOOKS[1]])
+    rows += _curves("dense", "engine", _fixed(-9.0))
+    assert plan.look(rows, "dense", "sp") == plan.LOOKS[2]
+    width = plan.WIDTHS[2]
+    rows = [row for row in rows if (row["arm"], row["width"], row["log2_lr"], row["seed"]) != ("sp", width, -9.0, 12)]
+    with pytest.raises(verdicts.Pending) as wait:
+        analyze.stops(rows, "dense", "sp", plan.LOOKS[1])
+    assert wait.value.missing == [(-9.0, 12)]
+    assert plan.look(rows, "dense", "sp") == plan.LOOKS[1]
+    assert _new("W2", rows, "sp") == {12}
+
+
+def test_a_width_beyond_its_extended_grid_stops_the_cell_at_the_first_look(one_variant, predicting):
+    """SP's fixed optimum fails its predicted fall at look 8, so the cell continues; with seed 1 falling below the
+    d2048 grid through every extension, the width decides without the test and the cell stops at look 8."""
+    data = predicting("falls")
+    rows = _curves("dense", "sp", _fixed(-9.0))
+    assert not analyze.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.look(rows, "dense", "sp") == plan.LOOKS[1]
+    width = plan.WIDTHS[-1]
+    grid = sweep.half_grid(-9.0, plan.POINTS["width"])
+    rows = [row for row in rows if row["width"] != width]
+    rows += [{**plan.config("dense", "sp", width, lr, 1), plan.LOSS: 3 + lr}
+             for lr in [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]]
+    rows += _curves("dense", "engine", _fixed(-9.0))
+    gate = analyze._width_gate(rows, "dense", "sp", "falls", FIRST, analyze.look_levels(plan.LOOKS[0]))
+    assert gate[0] == "beyond grid, consistent" and gate[3] is False
+    assert analyze.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.compared(rows, "dense", "sp") == FIRST
+    assert _new("W2", rows, "sp") == set()
+    assert analyze.width_verdicts(rows, data)["dense", "sp"][1] == "beyond grid, consistent"
+
+
+def test_width_verdicts_read_the_stopping_looks_share_of_the_level(one_variant, predicting):
+    """At noise 0.016 the Engine's fixed optimum passes on the first look's seeds at the whole level but not at that
+    look's 1/20 share: the cell continues (its verdict waits for the second look's seeds), passes at the second look's
+    share, and its verdict is that look's test, whose bounds are wider than the whole level's on the same seeds."""
+    data = predicting("none")
+    sp = _curves("dense", "sp", _fixed(-9.0))
+    rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016) + sp
+    gate = lambda seeds, levels: analyze._width_gate(rows, "dense", "engine", "fixed", seeds, levels)
+    assert gate(FIRST, verdicts.DRIFT_LEVELS)[0] == "PASS"
+    assert gate(FIRST, analyze.look_levels(plan.LOOKS[0]))[0] == "FAIL"
+    assert plan.look(rows, "dense", "engine") == plan.LOOKS[1]
+    with pytest.raises(verdicts.Pending):
+        analyze.width_verdicts(rows, data)
+    rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016, seeds=plan.COMPARED) + sp
+    second = plan.COMPARED[:plan.LOOKS[1]]
+    assert plan.compared(rows, "dense", "engine") == second
+    at_look = gate(second, analyze.look_levels(plan.LOOKS[1]))
+    whole = gate(second, verdicts.DRIFT_LEVELS)
+    assert analyze.width_verdicts(rows, data)["dense", "engine"] == ("fixed", "PASS", at_look[1], at_look[2])
+    assert at_look[2][0] < whole[2][0] and whole[2][1] < at_look[2][1]
 
 
 def _seed_one(rows, width, lrs, slope):
@@ -360,7 +447,7 @@ def _seed_one(rows, width, lrs, slope):
     return rows + [{**plan.config("dense", "sp", width, lr, 1), plan.LOSS: 3 + slope * lr} for lr in lrs]
 
 
-def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_variant):
+def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_variant, predicting):
     """Seed 1 falling below the d2048 grid is extended two lrs at a time, EXTENSION_ROUNDS times; then the optimum is
     beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise; a bracket stops it."""
     widths = {width: sweep.half_grid(-9.0, plan.POINTS["width"]) for width in plan.WIDTHS[1:]}
@@ -377,15 +464,15 @@ def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_v
     with pytest.raises(plan.BeyondGrid, match="below"):
         plan.extension(rows, "dense", "sp", plan.WIDTHS[-1])
     assert plan.phase_configs("Wx", rows) == ([], [])
-    assert analyze.width_verdicts(rows, _predicting("falls"))["dense", "sp"][1] == "beyond grid, consistent"
-    assert analyze.width_verdicts(rows, _predicting("rises"))["dense", "sp"][1] == "FAIL"
+    assert analyze.width_verdicts(rows, predicting("falls"))["dense", "sp"][1] == "beyond grid, consistent"
+    assert analyze.width_verdicts(rows, predicting("rises"))["dense", "sp"][1] == "FAIL"
     bracketed = _seed_one(base, plan.WIDTHS[-1], [*widths[plan.WIDTHS[-1]], low - 1], slope=1.0)
     bracketed += [{**plan.config("dense", "sp", plan.WIDTHS[-1], low - 0.5, 1), plan.LOSS: -100.0}]    # interior best
     assert plan.extension(bracketed, "dense", "sp", plan.WIDTHS[-1]) == []
     assert plan.curve(bracketed, "dense", "sp", plan.WIDTHS[-1])[0] == [low - 1, low - 0.5, *widths[plan.WIDTHS[-1]]]
 
 
-def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(one_variant):
+def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(one_variant, predicting):
     """Seed 1 falling below every extension of the proxy grid: no optimum to transfer, so no width verdict, for any
     prediction; no later phase runs the cell."""
     rows = [row for row in _curves("dense", "sp", _fixed(-9.0)) if row["width"] != plan.PROXY]
@@ -394,7 +481,7 @@ def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(o
     lrs = [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]
     rows += [{**plan.config("dense", "sp", plan.PROXY, lr, 1), plan.LOSS: 3 + lr} for lr in lrs]
     for direction in ("falls", "rises"):
-        assert analyze.width_verdicts(rows, _predicting(direction))["dense", "sp"][1] == "undetermined"
+        assert analyze.width_verdicts(rows, predicting(direction))["dense", "sp"][1] == "undetermined"
     configs, notes = plan.phase_configs("W1", rows)
     assert {c["arm"] for c in configs} == {"engine"} and any("dense sp" in note for note in notes)
 
@@ -439,15 +526,18 @@ def test_headline_without_a_margin_has_no_verdict(two_architectures, monkeypatch
 
 
 def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor():
-    """Δ from the compared seeds at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve down there."""
+    """Δ from the compared seeds (here the first look's) at seed 1's best ± 1 (-9.5, -9, -8.5); none where they curve
+    down there (they then fail every look's gate: all of them)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
+    assert plan.compared(rows, "dense", "engine") == FIRST
     found = plan.losses(rows, "dense", "engine", plan.PROXY)
-    table = [[found[lr, seed] for lr in (-9.5, -9.0, -8.5)] for seed in plan.COMPARED[:plan.MIN_SEEDS]]
+    table = [[found[lr, seed] for lr in (-9.5, -9.0, -8.5)] for seed in FIRST]
     delta = analyze.margin(rows, "dense")
     assert delta == verdicts.tolerance(verdicts.curvature_bound(table, verdicts.LEVEL)[1])
     assert delta == pytest.approx(0.5 * verdicts.STEP**2 / 8, rel=0.01)    # κ = 1/2
-    concave = _curves("dense", "engine", _fixed(-9.0),
-                      loss=lambda width, lr, seed: (lr + 9) ** 2 / 4 * (1 if seed in plan.PROXY_SEEDS else -1))
+    concave = _curves("dense", "engine", _fixed(-9.0), seeds=plan.COMPARED,
+                      loss=lambda width, lr, seed: (lr + 9) ** 2 / 4 * (1 if seed == 1 else -1))
+    assert plan.compared(concave, "dense", "engine") == plan.COMPARED
     assert analyze.margin(concave, "dense") is None
 
 

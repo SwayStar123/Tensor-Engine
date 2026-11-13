@@ -14,11 +14,10 @@ import argparse
 from dataclasses import asdict
 import hashlib
 import json
+from fractions import Fraction
 import math
 from pathlib import Path
 import sys
-
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
@@ -41,15 +40,13 @@ DEPTH = 4                              # fixed and untraced: its constants are i
 TOKENS = 2**27                         # every run's training tokens, at batch 256 x 1024 (512 steps)
 POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 EXTENSION_ROUNDS = 3                   # at most 3 two-point extensions beyond an edge optimum (Px, Wx), then BeyondGrid
-PROXY_SEEDS = (1, 2, 3)                # P's seeds: seed 1 sets the grids, all three are the pilot (`seed_count`)
-COMPARED_SEEDS = 40                    # the cap on gate 2.1's compared seeds (Engine, SP)
-MIN_SEEDS = 8                          # the floor of the re-estimated count
+PROXY_SEEDS = (1, 2, 3)                # P's seeds (seeds 2-3 are W2's, run early)
+LOOKS = (8, 16, 24, 40)                # gate 2.1's group-sequential looks, in compared seeds (Engine, SP)
+SPENDING = tuple(Fraction(k, 20) for k in (1, 3, 6, 10))    # each look's share of the gate's level (O'Brien-Fleming-like)
+COMPARED_SEEDS = LOOKS[-1]
 MUP_SEEDS = 3                          # μP's compared seeds: descriptive, not gated
 GATED = ("engine", "sp")
-COMPARED = tuple(range(4, COMPARED_SEEDS + 4))    # seeds 4..43 on seed 1's finite block: disjoint from the pilot
-PILOT_WINDOW = 2                       # the pilot's curvature: a parabola over the seed-mean's best ± 2 grid points
-SEED_COUNTS = Path(__file__).with_name("seed_counts.json")    # the frozen r -> seeds table (`seed_design counts`)
-SEED_LAWS = {False: ("cubic", "edge"), True: ("cubic", "edge", "mnar", "diverge")}    # by a divergence in the pilot
+COMPARED = tuple(range(2, COMPARED_SEEDS + 2))    # seeds 2..41 on seed 1's finite block
 EMA_HALFLIFE = 32                      # the evaluated weights' EMA half-life in steps (1/16 of every run's 512)
 LOSS = "ema_val_loss"                  # the loss every verdict reads: the EMA weights' on the fixed val windows
 ARM_D_SEEDS = (2, 3, 4)                # arm (d)'s repeats (PROTOCOL "Arm (d)")
@@ -59,7 +56,7 @@ ARM_D_GPUS = 8                         # the instance's GPUs, for arm (d)'s wall
 TAU = verdicts.drift_tolerance(math.log2(WIDTHS[-1] / PROXY))    # ±τ octaves per doubling over the 3 doublings
 SMOKE_STEPS = 40
 PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X", "D")
-EXTENDING = ("Px", "Wx", "D")          # phases relisted round by round until they list nothing new (`vast.run`)
+EXTENDING = ("Px", "Wx", "W2", "D")    # phases relisted round by round until they list nothing new (`vast.run`)
 CONTINGENCY = sweep.PROTOCOL["contingency"]
 USD_PER_GPU_HOUR = (2.0, 1.5)
 PREDICTIONS = Path(__file__).with_name("predictions.json")
@@ -78,59 +75,22 @@ class BeyondGrid(ValueError):
         self.side, self.width = side, width
 
 
-def pilot_ratio(lrs, table):
-    """r̂ = σ̂/(κ̂h²) of a pilot ``table`` (seeds × ``lrs``, a diverged run non-finite): σ̂ the shift-free run noise
-    (`verdicts.run_noise`) over the lrs every seed finished, κ̂ twice the leading coefficient of the parabola fitted to
-    their seed means over the best ± PILOT_WINDOW grid points; inf without 3 such points or a positive κ̂."""
-    table = np.asarray(table, dtype=float)
-    keep = np.isfinite(table).all(axis=0)
-    x, y = np.asarray(lrs, dtype=float)[keep], table[:, keep]
-    if keep.sum() < 3:
-        return math.inf
-    mean = y.mean(axis=0)
-    near = np.abs(x - x[np.argmin(mean)]) <= PILOT_WINDOW * verdicts.STEP
-    kappa = 2 * np.polyfit(x[near], mean[near], 2)[0] if near.sum() >= 3 else 0.0
-    return verdicts.run_noise(y.tolist()) / (kappa * verdicts.STEP**2) if kappa > 0 else math.inf
-
-
-def seed_count(ratio, counts=None, diverged=False):
-    """The compared seeds for gate 2.1's power at a pilot's r̂ ``ratio``: per law of the frozen table (``counts``,
-    default SEED_COUNTS' laws SEED_LAWS[``diverged``], the divergence laws only where a pilot run diverged: {law:
-    [[r, seeds or None], ...]}, r increasing) the largest seeds at any tabled r
-    up to its least r ≥ r̂ (a running maximum: the table's Monte Carlo noise never lowers the count as r̂ grows; None, or r̂
-    beyond the table: the cap), their largest over the laws, within [MIN_SEEDS, COMPARED_SEEDS]."""
-    if counts is None:
-        if not SEED_COUNTS.exists():
-            raise FileNotFoundError(f"{SEED_COUNTS} is missing: python -m experiments.demos.seed_design counts, commit")
-        counts = {law: rows for law, rows in json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"].items()
-                  if law in SEED_LAWS[diverged]}
-    if not counts:
-        raise ValueError("an empty seed table")
-    found = []
-    for rows in counts.values():
-        at = next((i for i, (r, _) in enumerate(rows) if r >= ratio), None)
-        seeds = [None] if at is None else [n for _, n in rows[:at + 1]]
-        found.append(COMPARED_SEEDS if None in seeds else max(seeds))
-    return min(COMPARED_SEEDS, max(MIN_SEEDS, *found))
-
-
-def pilot(rows, variant, arm):
-    """(`pilot_ratio`, whether any run diverged) of the cell's P runs (PROXY_SEEDS on the proxy's registered grid);
-    `verdicts.Pending` until they are in."""
-    lrs = registered(rows, variant, arm, PROXY)
-    found = losses(rows, variant, arm, PROXY)
-    if missing := [(lr, seed) for seed in PROXY_SEEDS for lr in lrs if (lr, seed) not in found]:
-        raise verdicts.Pending(f"{variant} {arm}: the pilot lacks (lr, seed) {missing}", missing)
-    table = [[found[lr, seed] for lr in lrs] for seed in PROXY_SEEDS]
-    return pilot_ratio(lrs, table), not all(math.isfinite(x) for row in table for x in row)
+def look(rows, variant, arm):
+    """The cell's look (LOOKS): the first whose runs are not all in or whose gate stops the cell
+    (`analyze.stops`), else the last."""
+    from experiments.demos import analyze    # analyze reads the plan
+    for n in LOOKS[:-1]:
+        try:
+            if analyze.stops(rows, variant, arm, n):
+                return n
+        except verdicts.Pending:
+            return n
+    return LOOKS[-1]
 
 
 def compared(rows, variant, arm):
-    """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's `seed_count` at its pilot's r̂ (`pilot`)."""
-    if arm == "mup":
-        return COMPARED[:MUP_SEEDS]
-    ratio, diverged = pilot(rows, variant, run_arm(arm, PROXY))
-    return COMPARED[:seed_count(ratio, diverged=diverged)]
+    """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's up to its current `look`."""
+    return COMPARED[:MUP_SEEDS if arm == "mup" else look(rows, variant, arm)]
 
 
 def refused():
@@ -467,7 +427,7 @@ def planned(seeds=COMPARED_SEEDS):
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
             out += [("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)), ("Px", proxy, 2 * EXTENSION_ROUNDS),
-                    ("W2", proxy, POINTS["proxy"] * count[arm])]
+                    ("W2", proxy, POINTS["proxy"] * len(set(COMPARED[:count[arm]]) - set(PROXY_SEEDS)))]
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),

@@ -10,7 +10,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
 - **R1 Cross-architecture transfer demos (tasks 131–133).** The base lr tuned once on dense Llama at the proxy,
   zero-shot across width and to 3:1 Gated DeltaNet / Kimi Delta Attention hybrids on their engine rules, Engine vs SP
-  and μP tuned per condition; predictions generated and frozen, seeds re-estimated from a blinded pilot. GPU runs on the
+  and μP tuned per condition; predictions generated and frozen, gate 2.1's seeds in group-sequential looks. GPU runs on the
   owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
   Task 133 opens:
   - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP

@@ -10,7 +10,7 @@ after any interruption and it skips finished runs and resumes started ones from 
    launch re-derives them at the training sequence (more than 16 GB of RAM; minutes per variant, once per commit) and
    refuses to start any training unless they are committed and identical.
 2. `python -m experiments.demos.plan cost --seeds 40 16` prints the planned GPU-hours and their cost at $2 and $1.5
-   per GPU-hour, at the seed cap and at a re-estimated count (each cell's count is set after P, `../PROTOCOL.md` "Seeds").
+   per GPU-hour, at the seed cap and at an earlier stop (each cell's seeds run in group-sequential looks, `../PROTOCOL.md` "Seeds").
 
 ## Image (once)
 
@@ -50,8 +50,8 @@ python -m experiments.demos.analyze --root $RELEASE_ROOT
 
 Every rank trains one run at a time on its own GPU. Px and Wx relist themselves until every edge optimum is bracketed
 (at most 3 extensions); D (arm (d), `../PROTOCOL.md`) until its sequential per-group scans and B's runs are in, on the
-pairs its frozen export lets fire (none today). W2 runs each cell's compared seeds, re-estimated from its P runs
-(`plan.compared`). A refused architecture (predictions.json) has no runs. A run whose trainer failed is
+pairs its frozen export lets fire (none today). W2 relists itself look by look (8 / 16 / 24 / 40 compared seeds) until every
+cell stops (`plan.look`). A refused architecture (predictions.json) has no runs. A run whose trainer failed is
 listed in `$RELEASE_ROOT/failed/` (its log: `$RELEASE_ROOT/runs/<name>/log.jsonl`); rerunning the phase retries it. If the smoke phase runs out of
 memory, lower `micro_seqs` for that architecture in `plan.config` and commit before continuing.
 

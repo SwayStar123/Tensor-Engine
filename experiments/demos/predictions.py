@@ -209,12 +209,12 @@ def stale(seq=TRACE_SEQ):
 
 
 def registered():
-    """The SHA-256 of the registered predictions.json; `Unregistered` unless it, PROTOCOL.md, arm (d)'s export and the
-    frozen seed table are committed, the checkout is clean (`clean`) and the predictions equal a regeneration at the
+    """The SHA-256 of the registered predictions.json; `Unregistered` unless it, PROTOCOL.md and arm (d)'s export are
+    committed, the checkout is clean (`clean`) and the predictions equal a regeneration at the
     training sequence."""
     if not JSON.exists():
         raise Unregistered(f"{JSON} is missing: python -m experiments.demos.predictions --write, then commit")
-    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL, ARM_D_INPUTS, plan.SEED_COUNTS)]
+    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL, ARM_D_INPUTS)]
     if subprocess.run([*GIT, "ls-files", "--error-unmatch", *files], capture_output=True).returncode:
         raise Unregistered(f"{', '.join(files)} not committed")
     clean()

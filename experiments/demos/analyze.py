@@ -56,29 +56,57 @@ def _gated(arm, verdict):
     return verdict if arm in plan.GATED or verdict == "undetermined" else f"descriptive ({verdict or 'no test'})"
 
 
+def expected_drift(data, variant, arm):
+    """The cell's predicted drift (``data``: predictions.json): the Engine's "fixed", a baseline's direction."""
+    return "fixed" if arm == "engine" else data["variants"][variant]["drift"][arm]["width"]["direction"]
+
+
+def share_levels(share):
+    """Gate 2.1's level split (verdicts.DRIFT_LEVELS) at ``share`` of it."""
+    return {key: value * share for key, value in verdicts.DRIFT_LEVELS.items()}
+
+
+def look_levels(n):
+    """`share_levels` at look ``n``'s share (`plan.SPENDING`)."""
+    return share_levels(plan.SPENDING[plan.LOOKS.index(n)])
+
+
+def _width_gate(rows, variant, arm, expected, seeds, levels):
+    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
+    whose optimum lies beyond its extended grid (`plan.BeyondGrid`) decides without the test, "beyond grid, consistent"
+    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
+    run of a grid diverged: undetermined. ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    try:
+        curves = [curve(rows, variant, arm, width, seeds) for width in plan.WIDTHS]
+    except plan.Diverged as undetermined:
+        return "undetermined", None, str(undetermined), False
+    except plan.BeyondGrid as beyond:
+        if beyond.width == plan.PROXY:
+            return "undetermined", None, str(beyond), False
+        return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
+    verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in plan.WIDTHS], plan.TAU, expected, levels)
+    return verdict, slope, bounds, verdict is not None
+
+
+def stops(rows, variant, arm, n):
+    """Whether a gated cell stops at look ``n``: its gate passes at the look's share (`look_levels`), or its verdict
+    is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the look is absent."""
+    data = json.loads(predictions.JSON.read_text(encoding="utf-8"))
+    verdict, _, _, tested = _width_gate(rows, variant, arm, expected_drift(data, variant, arm), plan.COMPARED[:n],
+                                        look_levels(n))
+    return verdict == "PASS" or not tested
+
+
 def width_verdicts(rows, data):
-    """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed). A width whose
-    optimum lies beyond its extended grid (`plan.BeyondGrid`) decides without the test: "beyond grid, consistent" where
-    the prediction drifts that way, else FAIL; at the proxy the cell is undetermined (it has no optimum to transfer).
-    μP's verdict is descriptive (`plan.GATED`)."""
-    axis = [math.log2(width) for width in plan.WIDTHS]
+    """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed), `_width_gate`
+    on the cell's compared seeds: a gated arm's at its look's level share (group-sequential, `plan.look`), μP's (3
+    seeds) at the whole level and descriptive (`plan.GATED`)."""
     out = {}
     for variant, arm in plan.cells():
-        dump = data["variants"][variant]
-        expected = "fixed" if arm == "engine" else dump["drift"][arm]["width"]["direction"]
-        try:
-            curves = [curve(rows, variant, arm, width) for width in plan.WIDTHS]
-        except plan.Diverged as undetermined:
-            out[variant, arm] = (expected, "undetermined", None, str(undetermined))
-            continue
-        except plan.BeyondGrid as beyond:
-            if beyond.width == plan.PROXY:
-                verdict = "undetermined"
-            else:
-                verdict = "beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"
-            out[variant, arm] = (expected, _gated(arm, verdict), None, str(beyond))
-            continue
-        verdict, slope, bounds = drift_test(curves, axis, plan.TAU, expected)
+        expected = expected_drift(data, variant, arm)
+        seeds = plan.compared(rows, variant, arm)
+        levels = look_levels(len(seeds)) if arm in plan.GATED else verdicts.DRIFT_LEVELS
+        verdict, slope, bounds, _ = _width_gate(rows, variant, arm, expected, seeds, levels)
         out[variant, arm] = (expected, _gated(arm, verdict), slope, bounds)
     return out
 
