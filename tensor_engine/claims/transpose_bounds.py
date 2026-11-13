@@ -18,7 +18,8 @@ LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
                                    "TransposeBounds.sandwich_limit_witness",
-                                   "TransposeBounds.sandwich_limit_reuse_witness", "TransposeBounds.event_witness",
+                                   "TransposeBounds.sandwich_limit_reuse_witness",
+                                   "TransposeBounds.sandwich_limit_ordered_witness", "TransposeBounds.event_witness",
                                    "TransposeBounds.program_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
@@ -68,9 +69,11 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
                "so r E X² ≤ E Z² ≤ r (1 + r) E X²; at finite width (n_c(m) / m → ρ_c) the executed output and input "
                "class averages converge in probability to E Z² and E X² and leave the band [r, r (1 + r)] times the "
                "input average, widened by any ε > 0, with probability → 0. Witnesses "
-               "(TransposeBounds.sandwich_limit_witness, sandwich_limit_reuse_witness): r E X² < E Z² at k = 1 (r = "
-               "1/√2) and at k = 2 after two forward uses of a square A, one on a non-constant input; ordering is "
-               "vacuous in both witnesses. Not covered: "
+               "(TransposeBounds.sandwich_limit_witness, sandwich_limit_reuse_witness, "
+               "sandwich_limit_ordered_witness): r E X² < E Z² at k = 1 (r = 1/√2), at k = 2 after two forward uses "
+               "of a square A, one on a non-constant input (ordering vacuous in both), and at k = 3 on a square A "
+               "used F, T, T, T with X_3 = tanh(1 + Z_0) + Z_2, where the ordering hypothesis's antecedent holds at "
+               "(i, j) = (1, 2). Not covered: "
                "moment feedback (RMSNorm, LayerNorm inside the program), a forward reuse after a transposed one "
                "(transpose_unordered), ratios growing with width, trained matrices."),
     terms=(),
