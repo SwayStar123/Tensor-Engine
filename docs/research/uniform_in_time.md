@@ -1,6 +1,6 @@
 # Uniform-in-time width limit: gpt-6-pro proof (2026-11-01, unverified)
 
-This is the external answer to `results/pro_prompts/P1_uniform_in_time.md` (task 57's question), kept as the
+This is an external answer to problem P1 (task 57's question), kept as the
 formalisation target. §3 and the order-one part of §8 are formalised (#80, claims area `UniformInTime`); the
 rest is unverified. Labels are the source's. The setting is the μP two-hidden-layer
 MLP of the prompt: tanh, a single input, squared loss, SGD at lr η. In the coordinates u = h¹, A = W², a = nW³, the
@@ -81,7 +81,7 @@ Heuristically, η/T is the natural scaling for a nondegenerate deterministic tra
   with probability → 1 is impossible already at init, because √n f₀ ⇒ N(0, q₂).
 
 ## 8. Follow-up P1b: order-one targets, rates, Adam (2026-11-01, unverified)
-The answer to `results/pro_prompts/P1b_followup.md` (full text `results/pro_answers/p1b.txt`; the first answer is
+The answer to follow-up problem P1b (the first answer is
 `p1.txt`). Labels are the source's.
 - **Order-one targets (proved).** For every |y| ≤ 1 and 0 < η ≤ 2⁻³⁶⁰, on the init event ‖A₀‖_op ≤ 5/2,
   ‖a₀‖ₙ ≤ 5/4, ‖z₀‖ₙ² ≥ 4/25, n⁻¹Σe^{a₀ᵢ²/8} ≤ 2, |f₀| ≤ 2⁻¹⁰, with P(E_nᶜ) ≤ e^{−n/8} + e^{−n/20} + e^{−n/15488}

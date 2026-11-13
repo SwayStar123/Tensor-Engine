@@ -94,6 +94,26 @@ class Expression:
             raise GradeError(f"damped {', '.join(map(str, missing))} not a node of the step {self}")
         return self._without(damped)
 
+    def powers_of(self, node: Expression) -> frozenset[Fraction]:
+        """Its powers of ``node`` (a node of it) with every other state held fixed, one per regime: 0 where the step
+        does not read the node's size (x / |x| of a damped x)."""
+        if not _among(node, tuple(self._nodes())):
+            raise GradeError(f"{node} not a node of {self}")
+        return frozenset(grade.first for grade in self._marked(node, {}).grades)
+
+    def _marked(self, node: Expression, memo: dict) -> Expression:
+        """This with ``node`` a unit first-grade state and every other state constant; a recurring node stays one
+        object (``memo``), so a polynomial's regime is picked once."""
+        if self is node:
+            return MARK
+        if id(self) not in memo:
+            memo[id(self)] = self._rebuilt(lambda child: child._marked(node, memo))
+        return memo[id(self)]
+
+    def _rebuilt(self, rebuild) -> Expression:
+        """This over its children mapped by ``rebuild`` (a state: a constant)."""
+        raise NotImplementedError
+
     @functools.cached_property
     def grades(self) -> frozenset[Grade]:
         polynomials = list({id(node): node for node in self._nodes() if isinstance(node, Polynomial)}.values())
@@ -129,6 +149,9 @@ class State(Expression):
     def _without(self, damped):
         return CONSTANT if _among(self, damped) else self
 
+    def _rebuilt(self, rebuild):
+        return CONSTANT
+
     def __str__(self):
         return self.name
 
@@ -151,6 +174,9 @@ class Norm(Expression):
             return CONSTANT
         inner = self.of._without(damped)
         return self if inner is self.of else Norm(inner, self.name)
+
+    def _rebuilt(self, rebuild):
+        return Norm(rebuild(self.of), self.name)
 
     def __str__(self):
         return self.name
@@ -177,6 +203,9 @@ class Product(Expression):
             return CONSTANT
         factors = tuple((factor._without(damped), power) for factor, power in self.factors)
         return self if all(new is old for (new, _), (old, _) in zip(factors, self.factors)) else Product(factors)
+
+    def _rebuilt(self, rebuild):
+        return Product(tuple((rebuild(factor), power) for factor, power in self.factors))
 
     def __str__(self):
         return " ".join(f"{factor}^{power}" for factor, power in self.factors) or "1"
@@ -215,6 +244,9 @@ class Polynomial(Expression):
         seed = self.seed._without(damped)
         return self if seed is self.seed else seed ** self.powers[0]
 
+    def _rebuilt(self, rebuild):
+        return Polynomial(rebuild(self.seed), self.degrees, self.steps)
+
     def __str__(self):
         return f"p^{self.steps}({self.seed})"
 
@@ -241,6 +273,7 @@ class Homogeneity:
 
 
 CONSTANT = Product(())    # grade 0: a constant
+MARK = State("marked", Grade(first=1))     # the node `Expression.powers_of` reads
 
 
 def _among(node: Expression, nodes) -> bool:

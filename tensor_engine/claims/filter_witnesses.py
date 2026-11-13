@@ -1,5 +1,5 @@
-"""Witnesses refuting universal readings of the engine's response assumptions (pro answer P47, reconciled in
-`pro_answers_compare/P47.md`). Lean: statements in `Generated/FilterWitnesses.lean`, proofs in
+"""Witnesses refuting universal readings of the engine's response assumptions (external derivation P47, reconciled
+with the engine). Lean: statements in `Generated/FilterWitnesses.lean`, proofs in
 `Proofs/FilterWitnesses.lean`."""
 from __future__ import annotations
 

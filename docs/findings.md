@@ -24,6 +24,9 @@ Over growing heads the exponents read head averages, which converge; maxima over
 
 The norm backward is conditional on its stated share at init everywhere (basis: `{kind}_norm_backward`, not the 1/n
 init constant): init parities are no exact flip symmetry through contractions, and three per-graph certificates built on them were broken ([log](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)).
+
+Optimizer state and step sizing are separate: normalising Q / RMS(Q) keeps v at the gradient-square scale (a statistic
+over a fan: its sum or mean, eps inside it where damped there; no event rates for a block or an eps floor, and a lookup's batch law open), and rank-one bounds compare total update gain over one executed use, refused across a damping-regime change ([log](findings_log.md#2026-11-09--executed-optimizer-state-survives-step-normalisation-rank-bounds-read-gain-rules)).
 A residual block's grown map near identity needs one K/L bound on the full Jacobian change (init factors, update
 operators, the sandwiched gate change) over all depths; a 1/L update-gain budget does not give it (tanh counterexample),
 a first-layer budget 1/(L√h) is sufficient, not necessary. A tested gain bounds the operator always for aligned and
@@ -327,6 +330,10 @@ before they are relied on.
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
+- Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
+  unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
+  add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
+  over-states them at k << D (conservative, not maximal) (2026-11-12).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
@@ -592,6 +599,7 @@ before they are relied on.
 - [Stored gradient sums keep RBI everywhere: Theorem 1A discharges nothing](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)
 - [One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases](findings_log.md#2026-11-12--one-weight-along-a-prefix-axis-is-a-copy-where-its-input-correlates-the-binary-coherence-verdict-leaves-open-cases)
 - [KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)](findings_log.md#2026-11-12--kdas-decay-bottleneck-takes-μps-rules-adams-ε-leaves-it-lazy-in-the-limit-open)
+- [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
 - [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
 - [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
@@ -603,6 +611,7 @@ before they are relied on.
 - [Five guard breaks: Theorem 1A controls per-vector norms, not sums](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)
 - [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph-the-loss-end-is-outside-the-moment-free-class)
+- [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
 - [Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy](findings_log.md#2026-11-10--two-unsound-discharges-a-fixed-member-count-under-a-biased-selection-and-slices-without-spread-energy)
 - [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)
 - [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
@@ -637,6 +646,7 @@ before they are relied on.
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
+- [Executed optimizer state survives step normalisation; rank bounds read gain rules](findings_log.md#2026-11-09--executed-optimizer-state-survives-step-normalisation-rank-bounds-read-gain-rules)
 - [Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds](findings_log.md#2026-11-09--exact-gate-nulls-the-two-cone-lack-of-fit-halves-deepseeks-gate-1a1-seeds-llamas-count-is-set-by-its-pilot-the-divergence-valid-drift-gate-is-valid-but-powerless-under-divergence-at-16-seeds)
 - [A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)

@@ -19,8 +19,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, summed_stated, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
+                   passes, refuse_unknown_gain, rescaled, summed_stated, unknown_value, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -216,6 +217,9 @@ class Norm(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
 
     def carried(self, op):
         return op.inputs

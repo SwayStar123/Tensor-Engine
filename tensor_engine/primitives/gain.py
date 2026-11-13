@@ -6,9 +6,10 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, summed_stated, weight_gradient)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
+                   per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
+                   summed_stated, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -97,6 +98,9 @@ class Gain(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
+
+    def gradient_support(self, op):
+        return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign
