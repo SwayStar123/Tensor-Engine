@@ -1781,6 +1781,7 @@ def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
 
 def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
     spec = sweep.PROTOCOL["requeue"]
+    assert spec["slices"] == 2    # PROTOCOL Stage 1b: two slices' work, so two or three 20-min slices
     config = sweep.generate("small", "requeue", "requeue", tmp_path)[0]
     assert (config["nodes"], config["batch_seqs"]) == (2, 256)
     assert config["batch_seqs"] % (4 * config["nodes"] * config["micro_seqs"]) == 0

@@ -4,7 +4,10 @@ the traced paths, and takes two AdamW steps; the plan's phases follow the finish
 from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
+import hashlib
+import json
 import math
+from pathlib import Path
 import random
 from types import SimpleNamespace
 
@@ -30,6 +33,13 @@ from tensor_engine.validate import _draw_inputs, _draw_targets, _mean_loss
 from tests.step_constants_cases import sampling_sds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
+
+
+@pytest.fixture(autouse=True)
+def no_refusals(monkeypatch):
+    """The plan's tests run with no variant refused, independent of the registered predictions.json (its own test reads
+    it); a test refusing one sets `plan.refused` itself."""
+    monkeypatch.setattr(plan, "refused", dict)
 
 def tiny(variant, arm="engine"):
     """The variant's run config at CPU sizes: width 32 (heads of 8), one block, 2 scan tiles of positions."""
@@ -224,7 +234,7 @@ def test_phases_centre_the_width_grids_on_the_proxy_optimum_and_extend_at_an_edg
     with pytest.raises(verdicts.Pending):
         plan.phase_configs("W2", rows)
     configs, _ = plan.phase_configs("Px", _rows(-20.0))    # below every arm's grid: each extends below its edge
-    for arm in plan.ARMS:
+    for arm in {plan.run_arm(arm, plan.PROXY) for arm in plan.ARMS}:
         edge = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"][arm], plan.POINTS["proxy"])[0]
         found = {(plan.variant_of(c), c["log2_lr"]) for c in configs if c["arm"] == arm}
         assert found == {(v, lr) for v in plan.VARIANTS for lr in (edge - 1, edge - 0.5)}, arm
@@ -253,26 +263,207 @@ def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
     assert predictions.drift(engine, entries(a=-2, b=0, c=0), "width")["direction"] == "mixed"
 
 
-def _curves(variant, arm, loss):
-    """Finished records of a full width curve set: P's grid and every width's 7 points, seeds 1 and COMPARED."""
-    rows = []
+def _curves(variant, arm, optimum, noise=1e-4, losses=None):
+    """Finished records of a variant's full curve set: P's grid at the proxy, elsewhere 7 points centred on the proxy
+    optimum, seeds 1 and the arm's compared seeds; val loss (lr - optimum(width))² / 4 + 3 + noise unless ``losses``
+    (width, lr) gives it."""
+    rows, centre = [], optimum(plan.PROXY)
     for width in plan.WIDTHS:
-        centre = sweep.PROTOCOL["centres"]["llama"][arm] if width == plan.PROXY else -9.0
-        grid = sweep.half_grid(centre, plan.POINTS["proxy" if width == plan.PROXY else "width"])
-        rows += [{**plan.config(variant, arm, width, lr, seed), "val_loss": loss(lr, seed)}
-                 for lr in grid for seed in (1, *plan.COMPARED)]
+        if width == plan.PROXY:
+            grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"][plan.run_arm(arm, width)], plan.POINTS["proxy"])
+        else:
+            grid = sweep.half_grid(centre, plan.POINTS["width"])
+        rows += [{**plan.config(variant, arm, width, lr, seed),
+                  "val_loss": (losses or {}).get((width, lr), (lr - optimum(width)) ** 2 / 4 + 3
+                                                 + random.Random(f"{variant} {arm} {width} {lr} {seed}").gauss(0, noise))}
+                 for lr in grid for seed in (1, *plan.compared(arm))]
     return rows
 
 
-def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined(monkeypatch):
+def _fixed(lr):
+    return lambda width: lr
+
+
+def _drifting(slope):
+    """An optimum at -9 on the proxy moving ``slope`` octaves per doubling of width."""
+    return lambda width: -9.0 + slope * math.log2(width / plan.PROXY)
+
+
+@pytest.fixture
+def one_variant(monkeypatch):
     monkeypatch.setattr(plan, "VARIANTS", {"qk": plan.VARIANTS["qk"]})
     monkeypatch.setattr(plan, "ARMS", ("engine", "sp"))
-    rows = _curves("qk", "engine", lambda lr, seed: (lr + 9) ** 2 / 4 + 3 + random.Random(f"{lr} {seed}").gauss(0, 1e-4))
-    rows += _curves("qk", "sp", lambda lr, seed: math.inf)
-    data = {"variants": {"qk": {"drift": {"sp": {"width": {"direction": "falls"}}}}}}
-    found = analyze.width_verdicts(rows, data)
+
+
+def _predicting(direction):
+    return {"variants": {"qk": {"drift": {"sp": {"width": {"direction": direction}}}}}}
+
+
+def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined(one_variant):
+    rows = _curves("qk", "engine", _fixed(-9.0))
+    rows += [{**row, "val_loss": math.inf} for row in _curves("qk", "sp", _fixed(-9.0))]
+    found = analyze.width_verdicts(rows, _predicting("falls"))
     assert found["qk", "engine"][:2] == ("fixed", "PASS") and abs(found["qk", "engine"][2]) < 1e-3
     assert found["qk", "sp"][:2] == ("falls", "undetermined")
+
+
+def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant):
+    """A drift of a quarter octave per doubling (3τ) fails the Engine's "fixed" and passes SP's predicted direction:
+    the "rises" path (the test on the negated lr axis) and "falls"."""
+    rows = _curves("qk", "engine", _drifting(0.25)) + _curves("qk", "sp", _drifting(0.25))
+    found = analyze.width_verdicts(rows, _predicting("rises"))
+    assert found["qk", "engine"][:2] == ("fixed", "FAIL") and found["qk", "engine"][2] == pytest.approx(0.25, abs=0.01)
+    assert found["qk", "sp"][:2] == ("rises", "PASS") and found["qk", "sp"][2] == pytest.approx(0.25, abs=0.01)
+    rows = _curves("qk", "engine", _drifting(-0.25)) + _curves("qk", "sp", _drifting(-0.25))
+    found = analyze.width_verdicts(rows, _predicting("falls"))
+    assert found["qk", "engine"][1] == "FAIL" and found["qk", "sp"][:2] == ("falls", "PASS")
+    found = analyze.width_verdicts(rows, _predicting("rises"))
+    assert found["qk", "sp"][:2] == ("rises", "FAIL")
+
+
+def _seed_one(rows, width, lrs, slope):
+    """``rows`` plus seed 1's runs of ``lrs`` at ``width`` on a loss falling ``slope`` per octave of lr."""
+    return rows + [{**plan.config("qk", "sp", width, lr, 1), "val_loss": 3 + slope * lr} for lr in lrs]
+
+
+def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_variant):
+    """Seed 1 falling below the d2048 grid is extended two lrs at a time, EXTENSION_ROUNDS times; then the optimum is
+    beyond the grid: "beyond grid, consistent" for a predicted fall, FAIL for a predicted rise; a bracket stops it."""
+    widths = {width: sweep.half_grid(-9.0, plan.POINTS["width"]) for width in plan.WIDTHS[1:]}
+    base = [row for row in _curves("qk", "sp", _fixed(-9.0)) + _curves("qk", "engine", _fixed(-9.0))
+            if not (row["width"] == plan.WIDTHS[-1] and row["arm"] == "sp")]
+    rows = _seed_one(base, plan.WIDTHS[-1], widths[plan.WIDTHS[-1]], slope=1.0)
+    low = widths[plan.WIDTHS[-1]][0]
+    for step in range(plan.EXTENSION_ROUNDS):
+        expected = [low - 1 - step, low - 0.5 - step]
+        assert plan.extension(rows, "qk", "sp", plan.WIDTHS[-1]) == expected
+        configs, _ = plan.phase_configs("Wx", rows)
+        assert {(c["width"], c["log2_lr"]) for c in configs} == {(plan.WIDTHS[-1], lr) for lr in expected}
+        rows = _seed_one(rows, plan.WIDTHS[-1], expected, slope=1.0)
+    with pytest.raises(plan.BeyondGrid, match="below"):
+        plan.extension(rows, "qk", "sp", plan.WIDTHS[-1])
+    assert plan.phase_configs("Wx", rows) == ([], [])
+    assert analyze.width_verdicts(rows, _predicting("falls"))["qk", "sp"][1] == "beyond grid, consistent"
+    assert analyze.width_verdicts(rows, _predicting("rises"))["qk", "sp"][1] == "FAIL"
+    bracketed = _seed_one(base, plan.WIDTHS[-1], [*widths[plan.WIDTHS[-1]], low - 1], slope=1.0)
+    bracketed += [{**plan.config("qk", "sp", plan.WIDTHS[-1], low - 0.5, 1), "val_loss": -100.0}]    # interior best
+    assert plan.extension(bracketed, "qk", "sp", plan.WIDTHS[-1]) == []
+    assert plan.curve(bracketed, "qk", "sp", plan.WIDTHS[-1])[0] == [low - 1, low - 0.5, *widths[plan.WIDTHS[-1]]]
+
+
+def test_pair_verdicts_test_bs_optimum_against_as_and_cost_as_constants_on_b(monkeypatch):
+    """A granularity pair over 2 octaves: the Engine's B optimum equal to A's passes "fixed"; SP's a whole octave lower
+    passes its predicted fall; the cost of A's constants on B is 0 for the Engine and positive for SP."""
+    monkeypatch.setattr(plan, "ARMS", ("engine", "sp"))
+    a, b = plan.PAIRS["granularity"]
+    rows = (_curves(a, "engine", _fixed(-9.0)) + _curves(b, "engine", _fixed(-9.0)) + _curves(a, "sp", _fixed(-9.0))
+            + _curves(b, "sp", _fixed(-10.0)))
+    data = {"pairs": {name: {"refused": [a]} for name in plan.PAIRS}}
+    data["pairs"]["granularity"] = {"shift": {"log2_ratio": "2"},
+                                    "cross": {"engine": "fixed", "sp": {"direction": "falls"}}}
+    found = analyze.pair_verdicts(rows, data)
+    assert set(found) == {("granularity", "engine"), ("granularity", "sp")}
+    expected, verdict, slope, bounds, costs = found["granularity", "engine"]
+    assert (expected, verdict) == ("fixed", "PASS") and abs(slope) < 1e-3
+    assert all(abs(interval[0]) < 1e-3 and diverged == 0 for interval, diverged in costs.values())
+    expected, verdict, slope, bounds, costs = found["granularity", "sp"]
+    assert (expected, verdict) == ("falls", "PASS") and slope == pytest.approx(-0.5, abs=0.01)
+    assert all(interval[0] > 0.2 for interval, _ in costs.values())    # (−9 − (−10))² / 4 = 0.25 at every width
+
+
+def test_headline_compares_the_engines_zero_shot_loss_with_the_baseline_tuned_at_the_width(one_variant):
+    """The Engine at its proxy optimum (-9, drifting) against SP tuned per width (fixed): the cost is the Engine's
+    distance from its own width optimum."""
+    rows = _curves("qk", "engine", _drifting(-0.5)) + _curves("qk", "sp", _fixed(-9.0))
+    found = analyze.headline(rows)
+    for width in plan.WIDTHS[1:]:
+        (estimate, *_), diverged = found["qk", "sp", width]
+        assert estimate == pytest.approx((0.5 * math.log2(width / plan.PROXY)) ** 2 / 4, abs=0.01) and diverged == 0
+
+
+def test_a_refused_variant_has_no_runs_and_is_noted(monkeypatch):
+    monkeypatch.setattr(plan, "refused", lambda: {"moe4": "engine derivation issues: [...]"})
+    configs, notes = plan.phase_configs("smoke", [])
+    assert "moe4" not in {plan.variant_of(c) for c in configs} and notes == [
+        "moe4: refused by the engine, no runs (engine derivation issues: [...])"]
+    assert all(variant != "moe4" for variant, _ in plan.cells())
+    rows = _rows(-9.0)
+    configs, notes = plan.phase_configs("W1", rows)
+    assert {plan.variant_of(c) for c in configs} == set(plan.VARIANTS) - {"moe4"} and notes[0].startswith("moe4")
+    assert all(plan.variant_of(c) != "moe4" for _, c, _ in plan.planned())
+
+
+def test_mup_is_sp_at_the_proxy():
+    """μP at its base width is SP (every init std and lr per unit base lr), so the plan runs it once."""
+    cfg = tiny("qk", "mup")
+    assert cfg.width == cfg.mup_base_width
+    assert arms._ordinary_coefficients(cfg) == arms._ordinary_coefficients(replace(cfg, arm="sp"))
+    assert plan.config("qk", "mup", plan.PROXY, -9.0, 2) == plan.config("qk", "sp", plan.PROXY, -9.0, 2)
+    assert plan.config("qk", "mup", plan.WIDTHS[1], -9.0, 2)["arm"] == "mup"
+
+
+@pytest.mark.parametrize("variant", ["gdn", "kda"])
+def test_the_decay_bias_is_its_constant_after_initialize_in_every_arm_and_width(variant):
+    for arm in plan.ARMS:
+        for width in (32, 64):
+            model, _, _ = arms.build(replace(tiny(variant, arm), width=width))
+            biases = [m.decay_bias for m in model.modules() if isinstance(m, llama.DeltaMixer)]
+            assert biases and all(torch.equal(b, torch.full_like(b, llama.DECAY_BIAS)) for b in biases), (arm, width)
+
+
+class _GradientScaled(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x):
+        return x.clone()
+
+    @staticmethod
+    def backward(ctx, grad):
+        return grad * (1 + 1e-8)
+
+
+def test_the_fast_executor_check_fires_on_a_gradient_only_perturbation(monkeypatch):
+    """Negative control: a fast path whose output is exact but whose backward is off by 1e-8 is refused."""
+    model = arms.construct(tiny("gdn"))
+    original = llama.chunked_delta_rule
+    monkeypatch.setattr(llama, "chunked_delta_rule", lambda *a: _GradientScaled.apply(original(*a)))
+    with pytest.raises(RuntimeError, match="fast executor's gradient"):
+        arms.assert_fast_matches_reference(model)
+
+
+def _delta_inputs(decay_shape, dtype, d, logit):
+    generator = torch.Generator().manual_seed(5)
+    B, T, H = 2, 4 * llama.SCAN_CHUNK, 3
+    q, k = (F.normalize(torch.randn(B, T, H, d, dtype=torch.float64, generator=generator), dim=-1) for _ in range(2))
+    v = torch.randn(B, T, H, d, dtype=torch.float64, generator=generator)
+    logits = logit(torch.randn(B, T, H, *((d,) if decay_shape == "channel" else ()), dtype=torch.float64,
+                               generator=generator))
+    beta = torch.sigmoid(torch.randn(B, T, H, dtype=torch.float64, generator=generator))
+    return [t.to(dtype).requires_grad_() for t in (q, k, v, llama.bounded_decay(logits), beta)]
+
+
+@pytest.mark.parametrize("decay_shape", ["head", "channel"])
+def test_chunked_delta_rule_backward_matches_the_scan_at_the_decay_floor(decay_shape):
+    """Every input's gradient of `chunked_delta_rule` equals the scan's in float64 with every decay at the bounded map's
+    floor (a tile's inverse cumulative decay at its largest), within 1e-10 of its largest entry."""
+    inputs = _delta_inputs(decay_shape, torch.float64, 5, lambda x: x.abs() + 40)
+    assert float(inputs[3].detach().max()) == pytest.approx(math.exp(llama.DECAY_LOG_FLOOR), rel=1e-12)
+    cotangent = torch.randn(2, 4 * llama.SCAN_CHUNK, 3, 5, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
+    grads = [torch.autograd.grad(rule(*inputs), inputs, cotangent) for rule in (llama.delta_rule, llama.chunked_delta_rule)]
+    for name, expected, found in zip("q k v decay beta".split(), *grads):
+        assert torch.allclose(found, expected, rtol=0, atol=1e-10 * float(expected.abs().max())), name
+
+
+@pytest.mark.parametrize("decay_shape", ["head", "channel"])
+def test_chunked_delta_rule_in_float32_matches_the_float64_scan(decay_shape):
+    """`chunked_delta_rule` as trained (float32 inputs) against the float64 scan at head dim 64: within the float32
+    rounding bound of its longest accumulations, (head dim + SCAN_CHUNK) ulps of the output's largest entry."""
+    d = 64
+    inputs = _delta_inputs(decay_shape, torch.float64, d, lambda x: 8 * x)
+    expected = llama.delta_rule(*inputs).detach()
+    found = llama.chunked_delta_rule(*(t.detach().float() for t in inputs))
+    assert found.dtype == torch.float32
+    bound = (d + llama.SCAN_CHUNK) * torch.finfo(torch.float32).eps * float(expected.abs().max())
+    assert float((found.double() - expected).abs().max()) <= bound
 
 
 class _Store:
@@ -311,12 +502,52 @@ def test_trainer_env_holds_one_gpu_and_neither_rendezvous_nor_credentials(monkey
     assert not {"RANK", "LOCAL_RANK", "MASTER_PORT", "TORCHELASTIC_RUN_ID", "R2_SECRET_ACCESS_KEY"} & env.keys()
 
 
+def test_registration_refuses_missing_predictions_and_logs_the_digest_once_per_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr(predictions, "JSON", tmp_path / "absent.json")
+    with pytest.raises(predictions.Unregistered, match="missing"):
+        predictions.registered()
+    monkeypatch.setattr(predictions, "JSON", tmp_path / "predictions.json")
+    predictions.JSON.write_text("{}")
+    digest = hashlib.sha256(b"{}").hexdigest()
+    checks = []
+    monkeypatch.setattr(predictions, "registered", lambda: checks.append(1) or digest)
+    for phase in ("P", "W1"):
+        run.register(tmp_path, phase)
+    log = [json.loads(line) for line in (tmp_path / "launches.jsonl").read_text().splitlines()]
+    assert [(r["phase"], r["predictions_sha256"]) for r in log] == [("P", digest), ("W1", digest)] and checks == [1]
+    predictions.JSON.write_text('{"changed": 1}')    # a changed file at the same commit is checked again
+    monkeypatch.setattr(predictions, "registered", lambda: (_ for _ in ()).throw(predictions.Unregistered("stale")))
+    with pytest.raises(predictions.Unregistered):
+        run.register(tmp_path, "W2")
+
+
+def test_a_failed_upload_of_any_kind_leaves_the_worker_running(tmp_path, monkeypatch):
+    configs = []
+    for name in ("a", "b"):
+        (tmp_path / "runs" / name).mkdir(parents=True)
+        configs.append(tmp_path / f"{name}.json")
+    jobs = tmp_path / "jobs.txt"
+    jobs.write_text("".join(f"{c}\n" for c in configs))
+
+    def train(command, env):
+        for record in run.RECORDS:
+            (tmp_path / "runs" / Path(command[-1]).stem / record).write_text("x")
+        return SimpleNamespace(returncode=0)
+
+    class Failing(_Store):
+        def put(self, key, data):
+            raise OSError("connection reset")
+    monkeypatch.setattr(run.subprocess, "run", train)
+    assert run.work(Failing({}), tmp_path, jobs, {}) == []
+    assert all((tmp_path / "runs" / name / "final.json").exists() for name in ("a", "b"))
+
+
 @pytest.mark.slow
 def test_registered_predictions_are_current_and_qk_norm_is_the_null_control():
-    """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations, and the engine
-    changes no QK-norm rule along width (the registered null control, PROTOCOL "Questions" 1)."""
+    """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations (at TRACE_SEQ), and
+    the engine changes no QK-norm rule along width (the registered null control, PROTOCOL "Questions" 1)."""
     data = predictions.generate()
     stale = [path.name for path, text in predictions.outputs(data).items()
              if not path.exists() or path.read_text(encoding="utf-8") != text]
     assert stale == [], f"stale {stale}: python -m experiments.demos.predictions --write"
-    assert data["pairs"]["qk_norm"]["same_along_width"]
+    assert data["pairs"]["qk_norm"]["same_along_width"] and data["pairs"]["qk_norm"]["rule_diff"] == {}

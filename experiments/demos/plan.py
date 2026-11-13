@@ -283,19 +283,21 @@ def write_jobs(root, phase):
 
 
 def planned():
-    """(phase, config, runs) of every phase before extensions and divergences (CONTINGENCY covers them), each run once
-    (μP at the proxy is SP's, `run_arm`), X as B at A's proxy optimum off B's grid (B at its own is on it): its lr only
-    labels the config."""
+    """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them), each run once (μP at the proxy
+    is SP's, `run_arm`), Px / Wx at their cap (every seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X as
+    B at A's proxy optimum off B's grid (B at its own is on it): its lr only labels the config."""
     lr = 0.0
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in refused()]
     for variant, arm in cells():
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
             out.append(("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)))
+            out.append(("Px", proxy, 2 * EXTENSION_ROUNDS))
             out.append(("W2", proxy, POINTS["proxy"] * len(set(compared(arm)) - set(PROXY_SEEDS))))
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
-            out += [("W1", wide, POINTS["width"]), ("W2", wide, POINTS["width"] * len(compared(arm)))]
+            out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
+                    ("W2", wide, POINTS["width"] * len(compared(arm)))]
     for a, b in PAIRS.values():
         out += [("X", config(b, arm, width, lr, 1), len(compared(arm))) for arm in ARMS if (a, arm) in cells()
                 and (b, arm) in cells() for width in WIDTHS]
@@ -305,7 +307,7 @@ def planned():
 def cost_table():
     """The planned GPU-hours per variant and phase at `sweep`'s assumed MFU (`sweep.config_gpu_hours`), and their
     total in $ at each of USD_PER_GPU_HOUR."""
-    phases = [phase for phase in PHASES if phase not in EXTENDING]
+    phases = list(PHASES)
     hours = {(variant, phase): 0.0 for variant in VARIANTS for phase in phases}
     for phase, c, runs in planned():
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs

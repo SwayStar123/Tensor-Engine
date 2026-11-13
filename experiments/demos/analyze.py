@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import statistics
 from pathlib import Path
 import sys
 
@@ -21,9 +22,10 @@ def curve(rows, variant, arm, width):
     seed-1 run diverged."""
     lrs = plan.block(rows, variant, arm, width)
     found = plan.losses(rows, variant, arm, width)
-    if missing := [(lr, seed) for seed in plan.COMPARED for lr in lrs if (lr, seed) not in found]:
+    seeds = plan.compared(arm)
+    if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
         raise verdicts.Pending(f"{variant} {arm} d{width} lacks runs (lr, seed) {missing}", missing)
-    return lrs, [[found[lr, seed] for lr in lrs] for seed in plan.COMPARED]
+    return lrs, [[found[lr, seed] for lr in lrs] for seed in seeds]
 
 
 def _mirrored(curves):
@@ -45,21 +47,58 @@ def drift_test(curves, axis, tolerance, expected):
     return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
 
 
+CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
+
+
 def width_verdicts(rows, data):
-    """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed)."""
+    """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed). A width whose
+    optimum lies beyond its extended grid (`plan.BeyondGrid`) decides without the test: "beyond grid, consistent" where
+    the prediction drifts that way, else FAIL. μP's verdict is descriptive (`plan.GATED`)."""
     axis = [math.log2(width) for width in plan.WIDTHS]
     out = {}
     for variant, arm in plan.cells():
         dump = data["variants"][variant]
-        if "refused" in dump:
-            continue
         expected = "fixed" if arm == "engine" else dump["drift"][arm]["width"]["direction"]
         try:
             curves = [curve(rows, variant, arm, width) for width in plan.WIDTHS]
         except plan.Diverged as undetermined:
             out[variant, arm] = (expected, "undetermined", None, str(undetermined))
             continue
-        out[variant, arm] = (expected, *drift_test(curves, axis, plan.TAU, expected))
+        except plan.BeyondGrid as beyond:
+            consistent = CONSISTENT.get(expected) == beyond.side
+            out[variant, arm] = (expected, "beyond grid, consistent" if consistent else "FAIL", None, str(beyond))
+            continue
+        verdict, slope, bounds = drift_test(curves, axis, plan.TAU, expected)
+        out[variant, arm] = (expected, verdict if arm in plan.GATED else "descriptive", slope, bounds)
+    return out
+
+
+def headline(rows):
+    """Per variant, baseline arm and width above the proxy: the Engine's zero-shot loss (at its proxy optimum) minus the
+    baseline's tuned at that width (the best seed-mean point of its compared block), paired over their common compared
+    seeds (`verdicts.interval`, one-sided 0.05 bounds). The baseline's best is chosen on the same seeds, which favours
+    it."""
+    out = {}
+    for variant, arm in plan.cells():
+        if arm == "engine":
+            continue
+        seeds = sorted(set(plan.compared("engine")) & set(plan.compared(arm)))
+        for width in plan.WIDTHS[1:]:
+            try:
+                lr = plan.proxy_optimum(rows, variant, "engine")
+                block = plan.block(rows, variant, arm, width)
+            except (plan.Diverged, plan.BeyondGrid) as undetermined:
+                out[variant, arm, width] = (str(undetermined), None)
+                continue
+            engine = plan.losses(rows, variant, "engine", width)
+            tuned = plan.losses(rows, variant, arm, width)
+            if missing := [(key, at, seed) for key, found, lrs in (("engine", engine, [lr]), (arm, tuned, block))
+                           for at in lrs for seed in seeds if (at, seed) not in found]:
+                raise verdicts.Pending(f"headline {variant} {arm} d{width} lacks runs {missing}", missing)
+            best = min(block, key=lambda x: statistics.fmean(tuned[x, seed] for seed in seeds))
+            d = verdicts.differences({s: engine[lr, s] for s in seeds}, {s: tuned[best, s] for s in seeds})
+            finite = [x for x in d if math.isfinite(x)]
+            out[variant, arm, width] = (verdicts.interval(finite) if len(finite) >= 2 else None, len(d) - len(finite))
     return out
 
 
@@ -67,7 +106,8 @@ def pair_verdicts(rows, data):
     """Per pair and arm: B's proxy optimum against A's, a two-point drift along the pair's axis (its log₂ ratio; a
     structural pair: one unit, reported without a prediction), and per width the loss cost of A's proxy constants on B
     (B at A's proxy optimum minus B at its own over the compared seeds, `verdicts.interval` of the finite differences,
-    and the count of those a divergence left non-finite)."""
+    and the count of those a divergence left non-finite). Only a scaling-axis pair (granularity) has a test; its power
+    at the registered seeds: PROTOCOL "Statistics" (`python -m experiments.demos.power`)."""
     out = {}
     for name, (a, b) in plan.PAIRS.items():
         pair = data["pairs"][name]
@@ -79,20 +119,20 @@ def pair_verdicts(rows, data):
             try:
                 curves = [curve(rows, variant, arm, plan.PROXY) for variant in (a, b)]
                 lrs = plan.proxy_optimum(rows, a, arm), plan.proxy_optimum(rows, b, arm)
-            except plan.Diverged as undetermined:
+            except (plan.Diverged, plan.BeyondGrid) as undetermined:
                 out[name, arm] = (expected, "undetermined", None, str(undetermined), {})
                 continue
-            test = drift_test(curves, [0.0, octaves], verdicts.drift_tolerance(octaves), expected)
+            verdict, *test = drift_test(curves, [0.0, octaves], verdicts.drift_tolerance(octaves), expected)
+            seeds = plan.compared(arm)
             costs = {}
             for width in plan.WIDTHS:
                 found = plan.losses(rows, b, arm, width)
-                if missing := [(lr, seed) for seed in plan.COMPARED for lr in lrs if (lr, seed) not in found]:
+                if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
                     raise verdicts.Pending(f"{name} {arm} d{width} lacks B's runs (lr, seed) {missing}", missing)
-                d = verdicts.differences({s: found[lrs[0], s] for s in plan.COMPARED},
-                                         {s: found[lrs[1], s] for s in plan.COMPARED})
+                d = verdicts.differences({s: found[lrs[0], s] for s in seeds}, {s: found[lrs[1], s] for s in seeds})
                 finite = [x for x in d if math.isfinite(x)]
                 costs[width] = (verdicts.interval(finite) if len(finite) >= 2 else None, len(d) - len(finite))
-            out[name, arm] = (expected, *test, costs)
+            out[name, arm] = (expected, verdict if arm in plan.GATED else "descriptive", *test, costs)
     return out
 
 
@@ -108,6 +148,10 @@ def report(root):
         lines.append(f"| {name} | {arm} | {expected or 'none'} | {verdict or 'no test'} | {slope} | {bounds} | "
                      + ", ".join(f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in costs.items())
                      + " |")
+    lines += ["", "| variant | baseline | width | Engine zero-shot − baseline tuned at the width | diverged pairs |",
+              "|---|---|---|---|---|"]
+    lines += [f"| {variant} | {arm} | d{width} | {found} | {diverged} |"
+              for (variant, arm, width), (found, diverged) in headline(rows).items()]
     return "\n".join(lines)
 
 
