@@ -1,0 +1,12 @@
+L_sigmoid_gelu_nodepth rc=0
+I_none_swiglu_nodepth rc=0
+G_sigmoid_swiglu_nodepth rc=0
+H_softmax_swiglu_nodepth rc=0
+K_none_swiglu_shared_nodepth rc=0
+J_sigmoid_swiglu_shared_nodepth rc=0
+A_sigmoid_swiglu_depth rc=0
+C_none_swiglu_depth rc=0
+D_sigmoid_swiglu_shared_depth rc=0
+B_softmax_swiglu_depth rc=0
+E_none_swiglu_shared_depth rc=0
+F_sigmoid_gelu_depth rc=0

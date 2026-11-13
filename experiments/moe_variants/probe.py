@@ -38,7 +38,7 @@ def build(name):
                (lambda width, granularity: MoE(width, 1, VOCAB, SEQ, HEAD, granularity, norm, expert, shared)))
     traced = trace(builder, lambda m: (torch.randint(0, VOCAB, (8, SEQ)),), None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": 4, "tokens": 256})
-    return traced.graph
+    return traced
 
 
 if __name__ == "__main__":
@@ -48,7 +48,7 @@ if __name__ == "__main__":
     out = {"variant": args.variant}
     start = time.time()
     try:
-        graph = build(args.variant)
+        graph = build(args.variant).graph
         out["trace_s"] = round(time.time() - start, 1)
         d = derive_for(graph, ADAM)
         out.update(derives=True, unresolved=[str(u)[:300] for u in d.unresolved],
