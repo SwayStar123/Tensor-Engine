@@ -790,24 +790,9 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
-    "Norm": "its read claims rest on the stated `norm eps dominance` (conditional)",
-    "Dropout": "its read claims rest on the stated `fresh masks` and `mask-independent gradient` (conditional)",
-    "MuonBatch": "its read claim, the Muon rank cap, rests on the flat spectrum and the saturated Newton-Schulz branch",
-    "RouteFlips": "its read claim, the route flip, rests on the stated route margin and crossing (conditional)",
-    "RuleCheck": "the rule model's soundness theorems conclude upper bounds (one-sided) or rest on gradient "
-                 "independence (conditional); the model itself is credited through `Rules.Protocol`'s differential test",
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
-    "Composition": "its read claim, the residual depth bound, is a lower bound (one-sided); the rest are cited",
-    "ActLower": "lower-bound attainment claims of the act rules: one-sided, read by no rule",
-    "TrainedStack": "the trained-stack theorems are upper bounds, mostly for draw-independent histories (conditional)",
-    "TrainedAttention": "the trained-attention theorems are upper bounds (one-sided), witnessed by draw-independent "
-                        "histories (conditional)",
-    "RuleBundles": "per-op bundles of upper bounds (one-sided), the real ones resting on gradient independence",
-    "UpdateActions": "the update actions are upper bounds (one-sided); nothing else reads the area",
-    "Limits": "its one read claim feeds only the TP calculator; the rest is research",
     "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",
-    "Rates": "`min_width` reads error bounds (one-sided) and only names the window claims (it writes them out)",
     "RatesGeneral": "`min_width` only names the window claim (it writes the formula out); the rest is research",
     "AdamSde": "the duration rule names the response claims (`response_claims`) but computes nothing from them",
     "AdamSdeLimit": "the duration rule names the limit claims but computes nothing from them",

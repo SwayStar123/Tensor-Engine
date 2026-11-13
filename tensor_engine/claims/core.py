@@ -465,9 +465,11 @@ class Claim:
         return _PLACEHOLDER.sub(sub, template)
 
     def lean(self) -> str:
-        from ..claim_readers import mentions, readers     # generated from the engine's source (imports the engine)
+        from ..claim_readers import mentions, readers, unresolved     # generated from the engine's source
         read = "".join(f"\n    {title} (generated): {', '.join(found[self.name])}."
-                       for title, found in (("Read by", readers()), ("Mentioned, not read, by", mentions()))
+                       for title, found in (("Read by", readers()), ("Read into a store the reader loses, by",
+                                                                     unresolved()),
+                                            ("Mentioned, not read, by", mentions()))
                        if self.name in found)
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
