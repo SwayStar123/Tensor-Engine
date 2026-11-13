@@ -318,6 +318,10 @@ before they are relied on.
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
+- Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
+  unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
+  add as sqrt(k) until k ~ 16 D (a fitted c ≈ 1/16, not derived) and coherently past it, so the aligned reading
+  over-states them at k << D (conservative, not maximal) (2026-11-12).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
@@ -582,6 +586,7 @@ before they are relied on.
 
 - [One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases](findings_log.md#2026-11-12--one-weight-along-a-prefix-axis-is-a-copy-where-its-input-correlates-the-binary-coherence-verdict-leaves-open-cases)
 - [KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)](findings_log.md#2026-11-12--kdas-decay-bottleneck-takes-μps-rules-adams-ε-leaves-it-lazy-in-the-limit-open)
+- [Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated](findings_log.md#2026-11-12--along-moe-granularity-the-routed-sums-coherence-moves-no-coefficient-dwdv-is-not-uncorrelated)
 - [Gaussian attention moments need a head bound; finite-window gates remain uncalibrated](findings_log.md#2026-11-12--gaussian-attention-moments-need-a-head-bound-finite-window-gates-remain-uncalibrated)
 - [Exact polar has a rank-independent operator bound](findings_log.md#2026-11-12--exact-polar-has-a-rank-independent-operator-bound)
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)

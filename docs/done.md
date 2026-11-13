@@ -7,6 +7,12 @@
   Not done: Adam's ε, sized at the trained gradient, leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed
   step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
   follow-up task.
+- **MoE granularity, route part (task 132, 2026-11-12).** The routed sum's coherence moves no coefficient along g
+  (test_routed_sum_coherence_moves_no_coefficient_along_granularity); a sqrt(k) reading of dw·dv was refuted (slope 0.15
+  against 0, null 0 on random signs; `route.PRODUCT`, mutation-checked) and reverted. `tools/axis_rule_diff.py` diffs
+  the engine's rules along an axis against SP and the release muP arm. Open: goal 1 (task 131's moe1 / moe4) stays
+  blocked (`docs/todo.md`); goal 3, module conformance along g, is not done; the routed-change row at the training
+  reading measures -0.32 against the engine's 0, unexplained.
 - **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
   -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
