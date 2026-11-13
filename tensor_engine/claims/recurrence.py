@@ -161,7 +161,8 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     statement=("A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` "
                "with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any "
                "weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained "
-               "when the terms align (training). (2) For random weights a_s in L^2 that are pairwise uncorrelated, "
+               "when the terms align (read so once trained, an upper bound: no universal trained alignment, P53). "
+               "(2) For random weights a_s in L^2 that are pairwise uncorrelated, "
                "E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of "
                "independent mean-zero products, and its correlation across s needs keys correlated across "
                "positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly "
@@ -205,8 +206,9 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
                "`_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
                "d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query "
                "E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any "
-               "weights (erasing or decayed scans not covered). Cited, not proved: i.i.d. inputs on the sphere give "
-               "E[w^T (C o C) w] = (1 - 1/d) H2 + H1^2 / d."),
+               "weights (erasing or decayed scans not covered). Refereed (P52), not proved here: i.i.d. unit inputs of "
+               "second moment M give E[w^T (C o C) w] = H2 + tr(M^2) (H1^2 - H2) (H1, H2 the weights' sum and sum of "
+               "squares), (1 - 1/d) H2 + H1^2 / d on the sphere."),
     terms=(),
     lean_identity="(" + PROBABILITY + """
   (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),

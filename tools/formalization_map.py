@@ -309,7 +309,7 @@ ASSUMPTION_DISPOSITIONS = {
                                                      "centring does not give it (P47 5(a))"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
                                    "jointly with the parameters to a diffusion with a corrector drift; proved on paper "
-                                   "in subclasses only (P47 4, (FV) for a < 1/4; pro_answers_open/P47 item 2 for every "
+                                   "in subclasses only (P47 4, (FV) for a < 1/4; external derivation P47 item 2 for every "
                                    "a < 1); refused where a run-clock tail carries the filter's DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
@@ -375,6 +375,9 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian weight entries at init scale": "conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py",
     "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
     "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
+    "aligned routed product": ("conditional modelling approximation — the weights' and values' changes' product over "
+                               "the members is summed aligned, an upper bound that measures above sqrt(k) below "
+                               "k ~ D / c, c not derived"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
@@ -459,6 +462,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
+    "per-channel decay energy": ("conditional modelling approximation — a per-channel decay's init energy is read "
+                                 "at the channels' pooled E[alpha^2], not computed for unequal or persistent channel "
+                                 "laws (P54)"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
@@ -586,6 +592,10 @@ ASSUMPTION_DISPOSITIONS = {
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue)",
+    "eps-damped onset": "conditional modelling assumption — stated where a damped step's gradient at the run's other "
+                        "gradient scale (any row slice's) is below the gradient its eps is sized at: the derived "
+                        "update is reached only where the gradient grows back, which is not derived (a closed loop of "
+                        "damped steps never reaches it at a fixed step)",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
@@ -606,6 +616,9 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
+                                 "memory sum always holds; its attainment (the sum read aligned) is certified only "
+                                 "under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "

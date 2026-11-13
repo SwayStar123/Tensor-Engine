@@ -42,7 +42,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``1 - beta``, by its rule.
     """
     if optimizer is not None and graph is None:
-        raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
+        raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)

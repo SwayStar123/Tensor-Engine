@@ -94,7 +94,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                    if not isinstance(g, dict) or "betas" not in g]
         if missing:
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
-                             "group's)")
+                             "group's); build groups with Traced.param_groups(..., base_betas=...)")
         self.score_clip = score_clip
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,

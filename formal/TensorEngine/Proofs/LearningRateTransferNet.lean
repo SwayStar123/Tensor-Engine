@@ -164,7 +164,7 @@ section OneStep
 
 open TrainBounds LearningRateTransferOneStep
 
-/-- The executed one-step output is the step map of the learning-rate-free Gaussian initialization. -/
+/-- The executed one-step output is the step map of the Gaussian initialization, which does not depend on the learning rate. -/
 lemma executedOutput_eq_stepOutput (act dact dl : ℝ → ℝ) {n : ℕ} (Ws : Programs.Idx (tK 1 + 1) n → ℝ) (η : ℝ) :
     executedOutput act dact dl 1 1 n Ws η = stepOutput act dact dl (Programs.blk Ws 0)
       (fun i => ![gaussianColumn Ws ⟨1, by decide⟩ i, 0]) (initialV Ws) η := by

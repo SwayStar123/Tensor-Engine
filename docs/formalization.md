@@ -1649,8 +1649,8 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   the blockwise comparator retains cross-block interactions, unlike the global Taylor expansion.
 - Open: broader α=1 base constants/losses and efficient finite-width bounds; the sharp α=½ learned-mean rate;
   T≥3, trained Θ stability, nonlinear activation remainders, and uniform loss-surface/optimum control for transfer.
-  Initialization energy stability remains an expectation statement. Attribution: `papers/completep.md` §§5–6;
-  `papers/tp6.md` §5.4 is an informal block-depth argument.
+  Initialization energy stability remains an expectation statement. Attribution: `docs/papers/completep.md` §§5–6;
+  `docs/papers/tp6.md` §5.4 is an informal block-depth argument.
 
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory

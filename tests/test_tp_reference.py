@@ -519,7 +519,7 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
     """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
     the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
     falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
-    those rows stayed real (results/tp_reference/REPORT.md, pass 2)."""
+    those rows stayed real (docs/research/tp_reference_report.md, pass 2)."""
     _, rows = _parallel_block_rows()
     downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
