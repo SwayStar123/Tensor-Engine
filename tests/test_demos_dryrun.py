@@ -26,6 +26,7 @@ from experiments.release.config import RunConfig
 from tensor_engine import ADAM
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
+from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import step_constants
 
@@ -225,6 +226,56 @@ def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_its_own_c
     assert {(plan.variant_of(c), c["arm"], c["width"], c["log2_lr"], c["seed"]) for c in configs} == {
         (variant, "engine", width, -9.0, seed) for variant, found in seeds.items() for width in plan.WIDTHS
         for seed in found}
+
+
+@pytest.mark.parametrize("undetermined", ["beyond", "diverged"])
+def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_headline_reads_it(
+        one_variant, undetermined):
+    """dense's Engine at d2048 has no block (seed 1's optimum beyond its extended grid, or every seed-1 run diverged):
+    W2 still runs the Engine at the proxy optimum there for the compared seeds (and no SP run at d2048 changes), so
+    `analyze.headline` is Pending until they finish, then reads dense × SP × d2048 (Engine 0.01 better: "superior")."""
+    width = plan.WIDTHS[-1]
+    rows = [row for row in _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0))
+            if not (row["arm"] == "engine" and row["width"] == width)]
+    grid = sweep.half_grid(-9.0, plan.POINTS["width"])
+    if undetermined == "beyond":
+        lrs = [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]
+        loss = lambda lr: 3 + lr
+        error = plan.BeyondGrid
+    else:
+        lrs, loss, error = grid, lambda lr: math.inf, plan.Diverged
+    rows += [{**plan.config("dense", "engine", width, lr, 1), plan.LOSS: loss(lr)} for lr in lrs]
+    with pytest.raises(error):
+        plan.block(rows, "dense", "engine", width)
+    seeds = plan.compared(rows, "dense", "engine")
+    configs, _ = plan.phase_configs("W2", rows)
+    found = {(c["arm"], c["width"]): set() for c in configs}
+    for c in configs:
+        found[c["arm"], c["width"]].add((c["log2_lr"], c["seed"]))
+    assert found["engine", width] == {(-9.0, seed) for seed in seeds}
+    assert all(("engine", w) in found for w in plan.WIDTHS) and ("sp", width) in found
+    assert min(lr for lr, _ in found["sp", width]) < -9.0    # SP's own block at d2048 is untouched
+    with pytest.raises(verdicts.Pending):
+        analyze.headline(rows)
+    rows += [{**c, plan.LOSS: 2.99} for c in configs if (c["arm"], c["width"]) == ("engine", width)]
+    found = analyze.headline(rows)
+    assert found["dense", "sp", width]["verdict"] == "superior"
+    assert found.keys() == {(plan.SOURCE, "sp", w) for w in plan.WIDTHS[1:]}
+    verdict = analyze.width_verdicts(rows, _predicting("falls"))["dense", "engine"][1]
+    assert verdict == ("FAIL" if undetermined == "beyond" else "undetermined")    # fixed optimum vs beyond; diverged
+
+
+def test_headline_wraps_mups_verdict_as_descriptive_and_leaves_sps(monkeypatch):
+    """Both baselines 0.01 worse than the Engine on dense: SP's verdict is bare, μP's "descriptive (<verdict>)"."""
+    monkeypatch.setattr(plan, "VARIANTS", {plan.SOURCE: plan.VARIANTS[plan.SOURCE]})
+    rows = []
+    for arm, shift in (("engine", 0.0), ("sp", 0.01), ("mup", 0.01)):
+        rows += _curves(plan.SOURCE, arm, _fixed(-9.0), shift=shift)
+    found = analyze.headline(rows)
+    assert found.keys() == {(plan.SOURCE, arm, w) for arm in ("sp", "mup") for w in plan.WIDTHS[1:]}
+    for width in plan.WIDTHS[1:]:
+        assert found[plan.SOURCE, "sp", width]["verdict"] == "superior"
+        assert found[plan.SOURCE, "mup", width]["verdict"] == "descriptive (superior)"
 
 
 def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
@@ -574,10 +625,34 @@ def test_a_failed_upload_of_any_kind_leaves_the_worker_running(tmp_path, monkeyp
     assert all((tmp_path / "runs" / name / "final.json").exists() for name in ("a", "b"))
 
 
+def _fake_rule(**changed):
+    return SimpleNamespace(**{c: "1" for c in COEFFICIENTS} | changed)
+
+
+def test_a_parameter_is_shared_only_within_one_mixer_kind_and_diffs_where_a_monomial_differs():
+    """dense's blocks 0-3 are attention; gdn's 0-2 delta mixers, its 3 attention: `blocks.0.mixer.wq.weight` is two
+    different modules (only_A and only_B), `blocks.3.mixer.wq.weight` one (its lr monomial differs: in the diff), the
+    embedding and an identical MLP weight are shared and equal (absent from the diff); a mixer-less name is its own."""
+    assert predictions._module("dense", "blocks.1.mixer.wq.weight") == ("blocks.1.mixer.wq.weight", "attention")
+    assert predictions._module("gdn", "blocks.1.mixer.wq.weight") == ("blocks.1.mixer.wq.weight", "gdn")
+    assert predictions._module("gdn", "blocks.3.mixer.wq.weight") == ("blocks.3.mixer.wq.weight", "attention")
+    assert predictions._module("gdn", "blocks.0.mlp.w1.weight") == ("blocks.0.mlp.w1.weight", None)
+    dense = {"tok.weight": _fake_rule(), "blocks.0.mlp.w1.weight": _fake_rule(),
+             "blocks.0.mixer.wq.weight": _fake_rule(), "blocks.3.mixer.wq.weight": _fake_rule(lr="d^-1")}
+    gdn = {"tok.weight": _fake_rule(), "blocks.0.mlp.w1.weight": _fake_rule(),
+           "blocks.0.mixer.wq.weight": _fake_rule(lr="d^-1"), "blocks.0.mixer.wdecay.weight": _fake_rule(),
+           "blocks.3.mixer.wq.weight": _fake_rule(lr="d^-2", eps="d^-1")}
+    found = predictions._pair("dense", "gdn", {"dense": dense, "gdn": gdn})
+    assert found == {"A": "dense", "B": "gdn", "shared": 3, "only_A": ["blocks.0.mixer.wq.weight"],
+                     "only_B": ["blocks.0.mixer.wdecay.weight", "blocks.0.mixer.wq.weight"],
+                     "rule_diff": {"blocks.3.mixer.wq.weight": {"lr": ["d^-1", "d^-2"], "eps": ["1", "d^-1"]}}}
+    assert predictions._pair("dense", "gdn", {"dense": dense, "gdn": None}) == {"refused": ["gdn"]}
+
+
 @pytest.mark.slow
-def test_registered_predictions_are_current_and_every_hybrid_keeps_denses_rules():
+def test_registered_predictions_are_current_and_no_variant_is_refused():
     """PROTOCOL.md's generated block and predictions.json equal the engine's current derivations (at TRACE_SEQ); every
-    variant derives, and each dense → hybrid pair changes no rule of a parameter both have, only adds its own."""
+    variant derives and every pair is a pair of `plan.PAIRS`."""
     data = predictions.generate()
     stale = [path.name for path, text in predictions.outputs(data).items()
              if not path.exists() or path.read_text(encoding="utf-8") != text]
@@ -586,7 +661,7 @@ def test_registered_predictions_are_current_and_every_hybrid_keeps_denses_rules(
     assert not [variant for variant, dump in data["variants"].items() if "refused" in dump]
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
-        assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["rule_diff"] == {} and pair["only_B"], name
+        assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():

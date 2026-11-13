@@ -26,6 +26,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments.demos import plan
+from experiments.models.llama import layer_mixers
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM
@@ -97,24 +98,29 @@ def _variant(cfg):
     return dump, rules
 
 
-def _rule_diff(a, b):
-    """{parameter: {coefficient: [A's, B's]}} where the shared parameters' rules differ (the whole monomial)."""
-    diff = {}
-    for name in sorted(a.keys() & b.keys()):
-        for c in COEFFICIENTS:
-            if (x := str(getattr(a[name], c))) != (y := str(getattr(b[name], c))):
-                diff.setdefault(name, {})[c] = [x, y]
-    return diff
+def _module(variant, name):
+    """(``name``, its block's mixer where it is a mixer parameter): a name is one module only within one mixer kind (a
+    hybrid's `blocks.0.mixer.wq` is a delta mixer's, dense's an attention's)."""
+    found = re.match(r"blocks\.(\d+)\.mixer\.", name)
+    return name, found and layer_mixers(plan.VARIANTS[variant]["mixers"], plan.DEPTH)[int(found[1])]
 
 
 def _pair(a, b, rules):
-    """A pair's engine rule diff A → B (shared names) and the parameters only one side has. The pair changes the
-    architecture, not a scaling axis: the engine leaves the O(1) base constants open, so it predicts no cross-variant
-    optimum."""
+    """A pair's engine rule diff A → B over the parameters both have (the same name in the same module, `_module`):
+    {parameter: {coefficient: [A's, B's]}} where the monomials differ, and the parameters only one side has. The pair
+    changes the architecture, not a scaling axis: the engine leaves the O(1) base constants open, so it predicts no
+    cross-architecture optimum."""
     if rules[a] is None or rules[b] is None:
         return {"refused": [v for v in (a, b) if rules[v] is None]}
-    return {"A": a, "B": b, "only_A": sorted(rules[a].keys() - rules[b].keys()),
-            "only_B": sorted(rules[b].keys() - rules[a].keys()), "rule_diff": _rule_diff(rules[a], rules[b])}
+    keys = {v: {_module(v, name) for name in rules[v]} for v in (a, b)}
+    shared = sorted(name for name, _ in keys[a] & keys[b])
+    diff = {}
+    for name in shared:
+        for c in COEFFICIENTS:
+            if (x := str(getattr(rules[a][name], c))) != (y := str(getattr(rules[b][name], c))):
+                diff.setdefault(name, {})[c] = [x, y]
+    return {"A": a, "B": b, "shared": len(shared), "only_A": sorted(name for name, _ in keys[a] - keys[b]),
+            "only_B": sorted(name for name, _ in keys[b] - keys[a]), "rule_diff": diff}
 
 
 def generate(seq=TRACE_SEQ):
@@ -158,9 +164,8 @@ def render(data):
             lines += [f"The engine refuses {', '.join(pair['refused'])}: no prediction (see the refusal below).", ""]
             continue
         diff = pair["rule_diff"]
-        lines.append(f"- Engine rule diff, shared parameter names: {len(diff)} of "
-                     f"{len(data['variants'][a]['rules']) - len(pair['only_A'])} differ; only in A: "
-                     f"{len(pair['only_A'])}, only in B: {len(pair['only_B'])}.")
+        lines.append(f"- Engine rule diff over the parameters both have (same name, same module): {len(diff)} of "
+                     f"{pair['shared']} differ; only in A: {len(pair['only_A'])}, only in B: {len(pair['only_B'])}.")
         lines += [f"  - `{parameter}` {c}: {x} → {y}" for parameter, coefficients in diff.items()
                   for c, (x, y) in coefficients.items()]
         lines += _own_rules("A", pair["only_A"], data["variants"][a]["rules"])
@@ -204,11 +209,12 @@ def stale(seq=TRACE_SEQ):
 
 
 def registered():
-    """The SHA-256 of the registered predictions.json; `Unregistered` unless it, PROTOCOL.md and arm (d)'s export are
-    committed, the checkout is clean (`clean`) and the predictions equal a regeneration at the training sequence."""
+    """The SHA-256 of the registered predictions.json; `Unregistered` unless it, PROTOCOL.md, arm (d)'s export and the
+    frozen seed table are committed, the checkout is clean (`clean`) and the predictions equal a regeneration at the
+    training sequence."""
     if not JSON.exists():
         raise Unregistered(f"{JSON} is missing: python -m experiments.demos.predictions --write, then commit")
-    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL, ARM_D_INPUTS)]
+    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL, ARM_D_INPUTS, plan.SEED_COUNTS)]
     if subprocess.run([*GIT, "ls-files", "--error-unmatch", *files], capture_output=True).returncode:
         raise Unregistered(f"{', '.join(files)} not committed")
     clean()

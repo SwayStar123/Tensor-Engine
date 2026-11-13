@@ -94,13 +94,20 @@ def pilot_ratio(lrs, table):
 
 def seed_count(ratio, counts=None):
     """The compared seeds for gate 2.1's power at a pilot's r̂ ``ratio``: per law of the frozen table (``counts``,
-    default SEED_COUNTS: {law: [[r, seeds or None], ...]}, r increasing) the seeds at its least r ≥ r̂ (None, or r̂
-    beyond the table: the cap), their largest, within [MIN_SEEDS, COMPARED_SEEDS]."""
-    counts = json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"] if counts is None else counts
+    default SEED_COUNTS: {law: [[r, seeds or None], ...]}, r increasing) the largest seeds at any tabled r up to its
+    least r ≥ r̂ (a running maximum: the table's Monte Carlo noise never lowers the count as r̂ grows; None, or r̂
+    beyond the table: the cap), their largest over the laws, within [MIN_SEEDS, COMPARED_SEEDS]."""
+    if counts is None:
+        if not SEED_COUNTS.exists():
+            raise FileNotFoundError(f"{SEED_COUNTS} is missing: python -m experiments.demos.seed_design counts, commit")
+        counts = json.loads(SEED_COUNTS.read_text(encoding="utf-8"))["counts"]
+    if not counts:
+        raise ValueError("an empty seed table")
     found = []
-    for law, rows in counts.items():
-        above = [seeds for r, seeds in rows if r >= ratio]
-        found.append(COMPARED_SEEDS if not above or above[0] is None else above[0])
+    for rows in counts.values():
+        at = next((i for i, (r, _) in enumerate(rows) if r >= ratio), None)
+        seeds = [None] if at is None else [n for _, n in rows[:at + 1]]
+        found.append(COMPARED_SEEDS if None in seeds else max(seeds))
     return min(COMPARED_SEEDS, max(MIN_SEEDS, *found))
 
 
@@ -248,13 +255,13 @@ def cells():
 
 
 def _per_width(lrs, rows, variant, arm, widths):
-    """{width: ``lrs``(rows, variant, arm, width)}, none at a width whose optimum lies beyond its extended grid (the
-    analysis reports it)."""
+    """{width: ``lrs``(rows, variant, arm, width)}, none at a width whose optimum lies beyond its extended grid or
+    whose seed-1 grid diverged everywhere (the analysis reports it)."""
     out = {}
     for width in widths:
         try:
             out[width] = lrs(rows, variant, arm, width)
-        except BeyondGrid:
+        except (BeyondGrid, Diverged):
             out[width] = []
     return out
 
@@ -271,16 +278,17 @@ def _phase_runs(phase, rows, variant, arm):
     if phase == "Wx":
         return [config(variant, arm, width, lr, 1)
                 for width, lrs in _per_width(extension, rows, variant, arm, WIDTHS[1:]).items() for lr in lrs]
-    if phase == "W2":    # the Engine also at its proxy optimum, its zero-shot point (`analyze.headline`)
+    if phase == "W2":    # the Engine also at its proxy optimum at every width, its zero-shot point (`analyze.headline`)
         zero_shot = [proxy_optimum(rows, variant, arm)] if arm == "engine" else []
+        seeds = compared(rows, variant, arm)
         return [config(variant, arm, width, lr, seed)
                 for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items()
-                for lr in sorted({*lrs, *(zero_shot if lrs else [])}) for seed in compared(rows, variant, arm)]
+                for lr in sorted({*lrs, *zero_shot}) for seed in seeds]
     if phase == "X":    # a hybrid's Engine zero-shot from dense: at dense's proxy optimum, every width
         if arm != "engine" or variant == SOURCE:
             return []
-        return [config(variant, arm, width, proxy_optimum(rows, SOURCE, arm), seed)
-                for width in WIDTHS for seed in compared(rows, variant, arm)]
+        lr, seeds = proxy_optimum(rows, SOURCE, arm), compared(rows, variant, arm)
+        return [config(variant, arm, width, lr, seed) for width in WIDTHS for seed in seeds]
     raise ValueError(f"unknown phase {phase!r}: one of {PHASES}")
 
 

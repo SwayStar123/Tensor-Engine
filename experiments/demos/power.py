@@ -1,7 +1,7 @@
 """Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Statistics"): the release's calibration laws
 through `plan`'s runs and `analyze.drift_test`, for the width drift (`plan.WIDTHS`, `plan.TAU`).
 
-    python -m experiments.demos.power [--designs width pair] [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
+    python -m experiments.demos.power [--designs width] [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
 """
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ def decider(cells, tau, beyond_decides, test=gate()):
     """``decide`` of a `coupled_optimum.GateDesign` whose curve k is ``cells[k]`` = (variant, width), read along the
     law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts`) on `plan`'s
     runs, seed 1 on each cell's registered grid (in order: the wider grids centre on the proxy optimum) plus
-    `plan.extension` until it adds none, compared seeds 2..n + 1 (for `plan.compared`) on `plan.block`, read by
+    `plan.extension` until it adds none, compared seeds 2..n + 1 (i.i.d. draws: the shipped 4..n + 3's law) on
+    `plan.block`, read by
     `analyze.curve`. A `plan.BeyondGrid` passes where ``beyond_decides`` and its side is the expected drift's
     (`analyze.CONSISTENT`, as `width_verdicts`), else fails; its blocks are then the
     law's whole offsets, so the truth is the law's own argmin."""

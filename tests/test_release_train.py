@@ -297,12 +297,28 @@ def test_ema_update_and_swap_match_hand_computation():
     _ema_update(ema, params, decay)
     torch.testing.assert_close(ema["w"], decay * torch.tensor([1.0, -2.0]) + (1 - decay) * torch.tensor([2.0, -1.0]), rtol=0, atol=1e-7)
     torch.testing.assert_close(ema["b"], decay * torch.tensor([0.5]) + (1 - decay) * torch.tensor([-0.5]), rtol=0, atol=1e-7)
-    assert 2 ** (-3 / 3) == 0.5    # half-life: the weight of a parameter value is halved after `halflife` steps
     trained, averaged = {k: v.clone() for k, v in params.items()}, {k: v.clone() for k, v in ema.items()}
     _swap(params, ema)
     assert all(torch.equal(params[k], averaged[k]) and torch.equal(ema[k], trained[k]) for k in params)
     _swap(params, ema)
     assert all(torch.equal(params[k], trained[k]) and torch.equal(ema[k], averaged[k]) for k in params)
+
+
+def test_ema_update_over_steps_weights_the_init_and_each_value_by_the_closed_form():
+    """After T updates the EMA is d^T x_0 + Σ_t (1 - d) d^(T-t) x_t (weights summing to 1), at the half-life decay
+    d = 2^(-1/h) the trainer uses: the init's weight after h steps is 1/2."""
+    halflife, steps = 3, 7
+    decay = 2 ** (-1 / halflife)
+    generator = torch.Generator().manual_seed(0)
+    values = [torch.randn(5, generator=generator, dtype=torch.float64) for _ in range(steps + 1)]    # x_0 .. x_T
+    ema = {"w": values[0].float()}
+    for x in values[1:]:
+        _ema_update(ema, {"w": x.float()}, decay)
+    weights = [decay**steps] + [(1 - decay) * decay ** (steps - t) for t in range(1, steps + 1)]
+    assert sum(weights) == pytest.approx(1.0, abs=1e-12)
+    expected = sum(w * x.float().double() for w, x in zip(weights, values))
+    torch.testing.assert_close(ema["w"].double(), expected, rtol=0, atol=steps * 2**-23 * float(max(abs(x).max() for x in values)))
+    assert decay**halflife == pytest.approx(0.5, abs=1e-15)
 
 
 def test_checkpoint_round_trips_the_ema(tmp_path):
@@ -337,6 +353,53 @@ def test_ema_evaluates_at_the_end_and_resumes_bit_exact(tmp_path, monkeypatch):
         assert final["ema-resumed"][key] == full[key]
     ema_rows = [row for row in _records(tmp_path, "ema-full", "eval") if row.get("weights") == "ema"]
     assert [(row["split"], row["loss"]) for row in ema_rows] == [("val", full["ema_val_loss"]), ("test", full["ema_test_loss"])]
+
+
+def test_the_trained_ema_is_the_recursion_over_the_parameters_after_every_optimizer_step(tmp_path, monkeypatch):
+    """Record the parameters before the first and after every `AdamW.step` and each `_ema_update` call: the updates
+    alternate with the steps (one after each), and the final EMA equals the half-life recursion
+    ema_t = d ema_(t-1) + (1 - d) x_t from the init, d = 2^(-1/ema_halflife) (an EMA updated before the step, or at another
+    decay, moves each tensor by ~lr per step, far above the fp32 rounding tolerance)."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    halflife = 2
+    cfg, path = _tiny_config(tmp_path, "ema-recursion", tokens=4 * 8 * 128, ema_halflife=halflife)
+    events, seen = [], {}
+    adam_step = torch.optim.AdamW.step
+    ema_update = train._ema_update
+
+    def step(self, *args, **kwargs):
+        tensors = [p for group in self.param_groups for p in group["params"]]
+        if not events:
+            events.append(("init", [p.detach().double().clone() for p in tensors]))
+        result = adam_step(self, *args, **kwargs)
+        events.append(("step", [p.detach().double().clone() for p in tensors]))
+        seen["tensors"] = tensors
+        return result
+
+    def update(ema, params, decay):
+        events.append(("ema", None))
+        seen["ema"], seen["params"] = ema, params
+        return ema_update(ema, params, decay)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", step)
+    monkeypatch.setattr(train, "_ema_update", update)
+    assert train_main(path) == 0
+    kinds = [kind for kind, _ in events]
+    steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
+    assert kinds == ["init"] + ["step", "ema"] * steps
+    decay = 2 ** (-1 / halflife)
+    index = {id(t): i for i, t in enumerate(seen["tensors"])}
+    snapshots = [value for kind, value in events if kind != "ema"]    # the init, then after each step
+    assert seen["ema"].keys() == seen["params"].keys() and seen["ema"]
+    for name, final in seen["ema"].items():
+        i = index[id(seen["params"][name])]
+        expected = snapshots[0][i]
+        for after in snapshots[1:]:
+            expected = decay * expected + (1 - decay) * after[i]
+        scale = float(max(abs(after[i]).max() for after in snapshots))
+        torch.testing.assert_close(final.double(), expected, rtol=0, atol=steps * 2**-23 * scale)
+        assert float((snapshots[-1][i] - expected).abs().max()) > 100 * steps * 2**-23 * scale, name    # not the last params
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")

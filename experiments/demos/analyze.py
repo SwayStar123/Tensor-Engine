@@ -108,8 +108,8 @@ def headline(rows):
     optimum; dense itself above the proxy) minus the baseline tuned on that architecture at that width (the best
     seed-mean point of its compared block), paired over their common compared seeds (`verdicts.paired`): its interval
     (one-sided 0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
-    "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ. The baseline's best is chosen on the
-    same seeds, which favours it."""
+    "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
+    baseline's best is chosen on the same seeds, which favours it."""
     out = {}
     for variant, arm in plan.cells():
         if arm == "engine":
@@ -134,7 +134,7 @@ def headline(rows):
             verdict = (None if delta is None else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")
             out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"], "margin": delta,
-                                        "verdict": verdict}
+                                        "verdict": verdict and _gated(arm, verdict)}
     return out
 
 

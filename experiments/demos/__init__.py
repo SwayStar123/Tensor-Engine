@@ -1,1 +1,1 @@
-"""The ablation-transfer demos (PROTOCOL.md): QK-norm, Gated DeltaNet vs Kimi Delta Attention, MoE granularity."""
+"""The cross-architecture transfer demos (PROTOCOL.md): dense Llama and 3:1 Gated DeltaNet / Kimi Delta Attention hybrids."""
