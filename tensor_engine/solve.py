@@ -461,7 +461,9 @@ class Derivation(DesiderataReport):
     def dropped(self) -> frozenset[str]:
         """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient (loss
         invariance or a cut path, e.g. a stop_gradient); a nonzero-init one is kept, frozen."""
-        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
+        if self.source is None:
+            return frozenset()
+        return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""

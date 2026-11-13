@@ -2217,6 +2217,16 @@ def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
         check.seeds_needed(1e-12, level)
 
 
+@pytest.mark.parametrize("factor", [0.9, 1.1])
+def test_seeds_needed_confirms_the_vector_scan_with_the_scalar_margin(monkeypatch, factor):
+    scalar = validate.t_ppf
+    monkeypatch.setattr(validate, "t_ppf", lambda q, df: factor * scalar(q, df))
+    check, allowance, level = _check(0.0, se=0.1), 0.02, 0.05
+    count = check.seeds_needed(allowance, level)
+    assert count is not None
+    assert check.margin(level, count) <= allowance < check.margin(level, count - 1)
+
+
 def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):

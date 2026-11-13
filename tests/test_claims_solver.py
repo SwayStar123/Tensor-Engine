@@ -50,6 +50,35 @@ def test_no_stale_certificate_files():
     assert {path.relative_to(sc.CERT_DIR).as_posix() for path in sc.CERT_DIR.rglob("*.lean")} == expected
 
 
+@pytest.mark.parametrize("write", [False, True])
+def test_certificate_cli_removes_only_stale_modules_under_write(tmp_path, monkeypatch, write):
+    from tools import solver_certificates as generator
+
+    protected = [tmp_path / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")]
+    stale = [tmp_path / "Old.lean", *(tmp_path / "Old" / p.name for p in protected)]
+    changed = tmp_path / "Current.lean"
+    unchanged = tmp_path / "Kept.lean"
+    other = tmp_path / "notes.txt"
+    for path in [*protected, *stale, changed, unchanged, other]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("old", encoding="utf-8")
+    timestamp = unchanged.stat().st_mtime_ns
+    new = tmp_path / "New" / "Solve.lean"
+    monkeypatch.setattr(generator, "CERT_DIR", tmp_path)
+    monkeypatch.setattr(generator, "files", lambda: {changed: "new", unchanged: "old", new: "generated"})
+    monkeypatch.setattr("sys.argv", ["solver_certificates", *(["--write"] if write else [])])
+
+    generator.main()
+
+    assert changed.read_text(encoding="utf-8") == ("new" if write else "old")
+    assert new.exists() == write
+    if write:
+        assert new.read_text(encoding="utf-8") == "generated"
+    assert all(path.exists() == (not write) for path in stale)
+    assert all(path.read_text(encoding="utf-8") == "old" for path in [*protected, unchanged, other])
+    assert unchanged.stat().st_mtime_ns == timestamp
+
+
 def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")

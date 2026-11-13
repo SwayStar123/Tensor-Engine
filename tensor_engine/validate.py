@@ -242,7 +242,12 @@ class Check:
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
                                   <= allowance)
             if hits.size:
-                return int(n[hits[0]])
+                count = int(n[hits[0]])
+                while self.margin(level, count) > allowance:
+                    count += 1
+                while count > self.seeds + 1 and self.margin(level, count - 1) <= allowance:
+                    count -= 1
+                return count
             start = int(n[-1]) + 1
 
     def failure(self, allowance: float, level: float) -> str | None:

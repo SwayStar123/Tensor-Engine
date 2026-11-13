@@ -294,7 +294,15 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
 
 # ----- weight norms and the certificate's exponents ----------------------------------------------------------------
 
-def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> dict[str, Scale | str | None]:
+class WeightScales(dict[str, Scale | str | None]):
+    """Weight growths with the statements needed to read dropped parameters as zero."""
+
+    def __init__(self, values, assumed: tuple[str, ...]):
+        super().__init__(values)
+        self.assumed = assumed
+
+
+def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> WeightScales:
     """Each weight symbol's growth under the derived rules (a `solve.Derivation`; a str: why none is derived; None:
     zero, also for a parameter the derivation drops, `Derivation.dropped`): the larger
     of its ``init`` part, the effective init entry scale times a random block's gain in the use's norm
@@ -305,11 +313,13 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     from .param_geometry import use_norm
     from .rules import param_structure, update_gains, update_rank
 
+    dropped = derivation.dropped
+
     def scale(op):
         name = op.param.name
         result = derivation.params.get(name)
         if result is None:
-            return None if name in derivation.dropped else f"{name}: no derived rule"
+            return None if name in dropped else f"{name}: no derived rule"
         if "parameter_map" in op.attrs:
             return f"{name}: used through a parameter map, whose norm's growth is not derived"
         norm = use_norm(op)
@@ -325,7 +335,11 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
         parts = [s + gain for s, gain in ((result.sigma if init else None, random),
                                           (result.mu if steps else None, step)) if s is not None]
         return mono_max(parts) if parts else None
-    return {name: scale(op) for name, (_, op, _) in certificate.weights.items()}
+    assumed = tuple(dict.fromkeys(
+        f"{op.param.name}: {s.name}: {s.statement}"
+        for _, op, _ in certificate.weights.values() if op.param.name in dropped
+        for s in derivation.unstepped[op.param.name]))
+    return WeightScales({name: scale(op) for name, (_, op, _) in certificate.weights.items()}, assumed)
 
 
 @dataclass(frozen=True)
@@ -371,7 +385,8 @@ def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bo
                 out[name].setdefault(label, {})[ray_name] = g
     stated = [f"premise {s} is Theta(1): {text}" for s, text in certificate.premises.items()
               if s.startswith(FLOOR) or typical]
-    return Exponents(out, ASSUMED + tuple(stated))
+    weight_assumed = scales.assumed if isinstance(scales, WeightScales) else ()
+    return Exponents(out, ASSUMED + weight_assumed + tuple(stated))
 
 
 def _leaves(certificate, ray: Mapping[str, Fraction], scales, typical: bool, depth: bool):
