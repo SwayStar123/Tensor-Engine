@@ -51,10 +51,16 @@ def drift_test(curves, axis, tolerance, expected):
 CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
 
 
+def _gated(arm, verdict):
+    """``verdict`` on a gated arm; μP's (3 seeds) descriptive."""
+    return verdict if arm in plan.GATED or verdict == "undetermined" else f"descriptive ({verdict or 'no test'})"
+
+
 def width_verdicts(rows, data):
     """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed). A width whose
     optimum lies beyond its extended grid (`plan.BeyondGrid`) decides without the test: "beyond grid, consistent" where
-    the prediction drifts that way, else FAIL. μP's verdict is descriptive (`plan.GATED`)."""
+    the prediction drifts that way, else FAIL; at the proxy the cell is undetermined (it has no optimum to transfer).
+    μP's verdict is descriptive (`plan.GATED`)."""
     axis = [math.log2(width) for width in plan.WIDTHS]
     out = {}
     for variant, arm in plan.cells():
@@ -66,11 +72,14 @@ def width_verdicts(rows, data):
             out[variant, arm] = (expected, "undetermined", None, str(undetermined))
             continue
         except plan.BeyondGrid as beyond:
-            consistent = CONSISTENT.get(expected) == beyond.side
-            out[variant, arm] = (expected, "beyond grid, consistent" if consistent else "FAIL", None, str(beyond))
+            if beyond.width == plan.PROXY:
+                verdict = "undetermined"
+            else:
+                verdict = "beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"
+            out[variant, arm] = (expected, _gated(arm, verdict), None, str(beyond))
             continue
         verdict, slope, bounds = drift_test(curves, axis, plan.TAU, expected)
-        out[variant, arm] = (expected, verdict if arm in plan.GATED else "descriptive", slope, bounds)
+        out[variant, arm] = (expected, _gated(arm, verdict), slope, bounds)
     return out
 
 

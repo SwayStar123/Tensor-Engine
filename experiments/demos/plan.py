@@ -65,11 +65,11 @@ class Diverged(ValueError):
 
 class BeyondGrid(ValueError):
     """Seed 1's best is still an edge of its curve after EXTENSION_ROUNDS extensions: the optimum lies beyond it, on
-    ``side`` ("below" or "above"; a result, not an error)."""
+    ``side`` ("below" or "above") at ``width`` (a result, not an error)."""
 
-    def __init__(self, what, side):
+    def __init__(self, what, side, width=None):
         super().__init__(f"{what}: the optimum lies {side} the extended grid")
-        self.side = side
+        self.side, self.width = side, width
 
 
 def compared(arm):
@@ -169,7 +169,7 @@ def _extended(rows, variant, arm, width):
         if not beyond:
             return lrs, values, []
         if len(lrs) == len(grid) + 2 * EXTENSION_ROUNDS:
-            raise BeyondGrid(what, "below" if lowest == lrs[0] else "above")
+            raise BeyondGrid(what, "below" if lowest == lrs[0] else "above", width)
         if missing := [lr for lr in beyond if lr not in found]:
             return lrs, values, missing
         lrs = sorted([*lrs, *beyond])
@@ -229,10 +229,11 @@ def _phase_runs(phase, rows, variant, arm):
     if phase == "Wx":
         return [config(variant, arm, width, lr, 1)
                 for width, lrs in _per_width(extension, rows, variant, arm, WIDTHS[1:]).items() for lr in lrs]
-    if phase == "W2":
+    if phase == "W2":    # the Engine also at its proxy optimum, its zero-shot point (`analyze.headline`)
+        zero_shot = [proxy_optimum(rows, variant, arm)] if arm == "engine" else []
         return [config(variant, arm, width, lr, seed)
-                for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items() for lr in lrs
-                for seed in compared(arm)]
+                for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items()
+                for lr in sorted({*lrs, *(zero_shot if lrs else [])}) for seed in compared(arm)]
     if phase == "X":    # B at A's proxy optimum and at its own, zero-shot at every width (most are on B's grid)
         return [config(variant, arm, width, proxy_optimum(rows, source, arm), seed)
                 for a, b in PAIRS.values() if b == variant and (a, arm) in cells() for source in (a, b)
@@ -246,9 +247,10 @@ def phase_configs(phase, rows):
     diverged, or the proxy optimum beyond its extended grid), get a note and no runs."""
     if phase == "D":
         return arm_d_phase(rows)
-    notes = [f"{variant}: refused by the engine, no runs ({why})" for variant, why in refused().items()]
+    skipped = refused()
+    notes = [f"{variant}: refused by the engine, no runs ({why})" for variant, why in skipped.items()]
     if phase == "smoke":
-        return [smoke(variant) for variant in VARIANTS if variant not in refused()], notes
+        return [smoke(variant) for variant in VARIANTS if variant not in skipped], notes
     configs, pending = {}, []
     for variant, arm in cells():
         try:
@@ -397,9 +399,11 @@ def write_jobs(root, phase):
 def planned():
     """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them), each run once (μP at the proxy
     is SP's, `run_arm`), Px / Wx at their cap (every seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X as
-    B at A's proxy optimum off B's grid (B at its own is on it): its lr only labels the config."""
+    B at A's and at its own proxy optimum, both off B's compared block (an upper bound): its lr only labels the config.
+    The Engine's zero-shot point is its width grid's centre, so W2 counts it."""
     lr = 0.0
-    out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in refused()]
+    skipped = refused()
+    out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in skipped]
     for variant, arm in cells():
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
@@ -411,8 +415,8 @@ def planned():
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
                     ("W2", wide, POINTS["width"] * len(compared(arm)))]
     for a, b in PAIRS.values():
-        out += [("X", config(b, arm, width, lr, 1), len(compared(arm))) for arm in ARMS if (a, arm) in cells()
-                and (b, arm) in cells() for width in WIDTHS]
+        out += [("X", config(b, arm, width, lr, 1), 2 * len(compared(arm))) for arm in ARMS
+                if not {a, b} & skipped.keys() for width in WIDTHS if run_arm(arm, width) == arm]
     return out
 
 

@@ -26,6 +26,7 @@ import sys
 import torch.distributed as dist
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # this checkout, not the editable install
+from experiments import verdicts
 from experiments.demos import plan, predictions
 from tools.lean_cache import Store
 
@@ -106,6 +107,7 @@ def register(root, phase):
     commit = subprocess.run(["git", "-C", str(predictions.HERE), "rev-parse", "HEAD"], capture_output=True, text=True,
                             check=True).stdout.strip()
     marker = root / "registered" / commit
+    predictions.clean()    # the marker stands for this commit's code only
     digest = hashlib.sha256(predictions.JSON.read_bytes()).hexdigest() if predictions.JSON.exists() else None
     if not marker.exists() or marker.read_text() != digest:
         digest = predictions.registered()
@@ -148,8 +150,17 @@ def main(phase):
         return 1
     tried, failed = set(), []
     while True:
-        listed = [setup(store, root, phase, tried) if rank == 0 else None]
+        listed = [None]
+        if rank == 0:
+            try:
+                listed = [setup(store, root, phase, tried)]
+            except verdicts.Pending as wait:
+                listed = [f"the phase waits for runs: {wait}"]
         dist.broadcast_object_list(listed)
+        if isinstance(listed[0], str):
+            print(f"rank {rank}: {listed[0]}", flush=True)
+            dist.destroy_process_group()
+            return 1
         if not listed[0]:
             break
         tried.update(listed[0])

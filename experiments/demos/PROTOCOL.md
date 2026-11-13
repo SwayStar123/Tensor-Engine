@@ -19,7 +19,9 @@ Each pair changes one thing in one Llama skeleton. Per pair:
    baseline drift where its exponents differ from the engine's?
 3. **MoE granularity g = 1 (A) vs g = 4 (B)** (`moe1` / `moe4`): N = 8g experts, k = 2g active, expert width
    11d/(8g), so active parameters are fixed. The engine traces g as a scaling axis and its coefficients carry it; SP
-   and width-only μP do not. Does A's proxy base lr transfer zero-shot to B?
+   and width-only μP do not. Does A's proxy base lr transfer zero-shot to B? Registered conditionally: at depth 4
+   the engine refuses both variants today (task 132's monomial cap, "Predictions"), so the pair has no runs until it
+   derives.
 
 For every variant and arm: does the base-lr optimum stay fixed as width grows 256 → 2048 (Engine), or drift in the
 direction the engine's exponents predict (SP, μP)?
@@ -95,7 +97,8 @@ a phase's runs from the finished ones. Compared seeds (`plan.compared`): 2–41 
 - **Headline** (per variant, baseline and width above the proxy): the Engine's zero-shot loss (at its proxy optimum)
   minus the baseline's tuned at that width (the best seed-mean point of its compared block), paired over the common
   compared seeds, `verdicts.interval`. The baseline's best is chosen on the same seeds, which favours it. Reported.
-- **Cross-variant optimum** (per pair and arm): the same test on two points, A's and B's proxy curves, against the
+- **Cross-variant optimum** (per pair and arm; today none runs: the granularity pair, the only one with a
+  prediction, is refused at depth 4, "Predictions"): the same test on two points, A's and B's proxy curves, against the
   pair's log₂ ratio along its axis (granularity: 2; τ = h/4). A structural pair (QK-norm, GDN / KDA) is reported
   without a prediction.
 - **Cross-variant cost** (per pair, arm and width): B at A's proxy optimum minus B at its own, paired over the arm's

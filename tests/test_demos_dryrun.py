@@ -42,6 +42,7 @@ def no_refusals(monkeypatch):
     it); a test refusing one sets `plan.refused` itself."""
     monkeypatch.setattr(plan, "refused", dict)
 
+
 def tiny(variant, arm="engine"):
     """The variant's run config at CPU sizes: width 32 (heads of 8), one block, 2 scan tiles of positions."""
     c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
@@ -378,6 +379,20 @@ def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_v
     assert plan.curve(bracketed, "qk", "sp", plan.WIDTHS[-1])[0] == [low - 1, low - 0.5, *widths[plan.WIDTHS[-1]]]
 
 
+def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(one_variant):
+    """Seed 1 falling below every extension of the proxy grid: no optimum to transfer, so no width verdict, for any
+    prediction; no later phase runs the cell."""
+    rows = [row for row in _curves("qk", "sp", _fixed(-9.0)) if row["width"] != plan.PROXY]
+    rows += _curves("qk", "engine", _fixed(-9.0))
+    grid = plan.registered([], "qk", "sp", plan.PROXY)
+    lrs = [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]
+    rows += [{**plan.config("qk", "sp", plan.PROXY, lr, 1), "val_loss": 3 + lr} for lr in lrs]
+    for direction in ("falls", "rises"):
+        assert analyze.width_verdicts(rows, _predicting(direction))["qk", "sp"][1] == "undetermined"
+    configs, notes = plan.phase_configs("W1", rows)
+    assert {c["arm"] for c in configs} == {"engine"} and any("qk sp" in note for note in notes)
+
+
 def test_pair_verdicts_test_bs_optimum_against_as_and_cost_as_constants_on_b(monkeypatch):
     """A granularity pair over 2 octaves: the Engine's B optimum equal to A's passes "fixed"; SP's a whole octave lower
     passes its predicted fall; the cost of A's constants on B is 0 for the Engine and positive for SP."""
@@ -537,6 +552,7 @@ def test_registration_refuses_missing_predictions_and_logs_the_digest_once_per_c
     predictions.JSON.write_text("{}")
     digest = hashlib.sha256(b"{}").hexdigest()
     checks = []
+    monkeypatch.setattr(predictions, "clean", lambda: None)
     monkeypatch.setattr(predictions, "registered", lambda: checks.append(1) or digest)
     for phase in ("P", "W1"):
         run.register(tmp_path, phase)
