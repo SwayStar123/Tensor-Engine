@@ -2784,13 +2784,14 @@ def test_coord_refuses_to_resume_a_gate_under_another_schedule(tmp_path, capsys)
 
 
 def test_coord_never_looks_again_at_an_existing_output(tmp_path):
-    """A published output is final: rerunning the gate, under any schedule, measures nothing and keeps it."""
-    _, out = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
+    """A published output is final: rerunning the gate, under any schedule, measures nothing, keeps it and returns its
+    exit code (1: a check without module_conformance, `coord._exit_code`)."""
+    first, out = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
                            **_ALL_PASS)
     published = out.read_text()
     code, _ = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 3)},
                             measure=_unreachable, predicted=_unreachable)
-    assert code == 0 and out.read_text() == published
+    assert code == first == 1 and out.read_text() == published
 
 
 DOUBLINGS = [1, 2, 4, 8, 16, 32]    # the review's ratios: its float annihilator misses the constant by 2⁻⁵⁶..2⁻⁵⁴
