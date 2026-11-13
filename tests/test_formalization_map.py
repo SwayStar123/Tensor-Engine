@@ -101,6 +101,10 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
     assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
                              "Linear", read) == "one-sided"
+    # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
+    from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
+    assert (floor.terms_kind, floor.bounds) == ("lower", Bounds.LOWER)
+    assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",)) == "rule"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
     exact = replace(claim, bounds=Bounds.EXACT, conditional_on=(), witness=None)
     assert fm.claim_bridge(claim, "RuleCheck", (), about_model) == ("conditional", False)

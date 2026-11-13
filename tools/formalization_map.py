@@ -26,7 +26,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
    the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
-   Lean's verdict on a root's statement).
+   Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
+   ("bound", "lower": the rules read it as that bound) keeps its bridge.
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
@@ -34,11 +35,13 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 10. ``serves demoted``: a claim whose proof, via use, serves only demoted (one-sided, conditional, undeclared) roots.
-11. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
-12. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
-13. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
-14. ``research``: a claim nothing reads or cites.
-15. ``unreached``: declarations no root uses.
+11. ``unresolved``: a claim engine code reads into a store the static reader loses (`claim_readers.unresolved`):
+    neither credited nor a mention.
+12. ``named``: a claim engine code names (lists, prints, or guards with a raise) but computes nothing from.
+13. ``cited``: a claim no code names, but whose ``used_by`` names live engine code (prose, at best a numeric test).
+14. ``extra``: an area's extra theorems that no claim uses and whose statements are not about the rule model.
+15. ``research``: a claim nothing reads or cites.
+16. ``unreached``: declarations no root uses.
 
 Claims without declared ``bounds`` are ``undeclared``, outside the engine bridges. An exact declaration qualifies
 only when every attainment premise linked through ``consequence``, ``regime`` or ``identity_under`` is discharged.
@@ -78,7 +81,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
-from tensor_engine.claims.core import Bounds, History
+from tensor_engine.claims.core import TERMS_BOUNDS, History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -86,7 +89,7 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "conditional", "undeclared", "TP",
-         "serves demoted", "named", "cited", "extra", "research", "unreached")
+         "serves demoted", "unresolved", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
@@ -99,6 +102,7 @@ MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")   
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 CONDITIONAL, ONE_SIDED, UNDECLARED, SERVES_DEMOTED = "conditional", "one-sided", "undeclared", "serves demoted"
+UNRESOLVED = "unresolved"
 UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "TensorEngine.Rules.UpperSum",
                     "TensorEngine.Rules.Actions.OpBound", "TensorEngine.Rules.Trained.OpBound",
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
@@ -127,6 +131,7 @@ BRIDGE_TEXT = {
     "undeclared": "would verify the engine, but has no declared bounds",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "serves demoted": "its proof serves only demoted engine roots (one-sided, conditional or undeclared)",
+    "unresolved": "engine code reads it into a store the static reader loses: no credit, not a mention",
     "named": "engine code names it, computes nothing from it",
     "cited": "cited in `used_by` only (at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
@@ -630,7 +635,8 @@ ASSUMPTION_DISPOSITIONS = {
                                  "squared multipliers at their declared scale, uniform over entries and sizes; "
                                  "a multiplier's RMS alone gives no attained product scale"),
     "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
-                                        "sources given their common input; noncoherent parity does not prove it"),
+                                        "sources given their common input; derived where the operands' own weights "
+                                        "are distinct and independent of their inputs"),
     "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
                                     "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
@@ -891,6 +897,8 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
         return _demoted(claim, "executor")
     if validation:
         return "TP"
+    if claim_readers.unresolved().get(claim.name):
+        return UNRESOLVED
     if mentions:
         return "named"
     if _cites_live_code(claim.used_by):
@@ -905,9 +913,9 @@ def _demoted(claim, bridge: str) -> str:
         return UNDECLARED
     if conditions(claim):
         return CONDITIONAL
-    if claim.one_sided:
-        return ONE_SIDED
-    return bridge if claim.bounds is Bounds.EXACT else UNDECLARED
+    if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
+        return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
+    return bridge
 
 
 def claim_bridge(claim, area: str, readers: tuple[str, ...], model_roots: set[str], uses: Uses | None = None,
@@ -1497,7 +1505,9 @@ def _sites(calls) -> dict[str, dict]:
 def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
     """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
     ``identity_under``. None is discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
-    whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact."""
+    whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact.
+    Per claim, not per read: a premise some use states makes the claim conditional, even where other uses decide it
+    (`Decided` DERIVED, recorded on the derivation, e.g. vanishing Z-dot on a weight independent of its input)."""
     out: dict[str, list[str]] = {claim.name: [] for claim in claims}
     for name, info in sites.items():
         for claim in info["consequence"]:
@@ -1624,7 +1634,7 @@ def uncredited_area_reason(area: str, categories: list[str]) -> str:
     """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
     if area in RESEARCH_AREA_REASONS:
         return RESEARCH_AREA_REASONS[area]
-    demoted = [c for c in (*DEMOTED, SERVES_DEMOTED) if c in categories]
+    demoted = [c for c in (*DEMOTED, SERVES_DEMOTED, UNRESOLVED) if c in categories]
     if not demoted:
         raise ValueError(f"{area}: no audited reason for an area with no engine bridge")
     return "engine bridges demoted: " + "; ".join(f"{c}: {BRIDGE_TEXT[c]}" for c in demoted) + \

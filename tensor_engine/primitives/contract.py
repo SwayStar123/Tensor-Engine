@@ -8,7 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence, Stated)
+                           TRAINED_GAIN_READING, Coherence, Decided, Decision, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -17,9 +17,38 @@ from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes)
+                   derived_factor, first_step_keys, passes, rescaled, same_axes, unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
+
+
+def _coherent(op, assumptions) -> bool:
+    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions))
+
+
+def _shared_sources(op) -> bool:
+    """Whether the operands' rows may share a random source beyond their common upstream (`CONTRACT_FORWARD_PRODUCT_LAW`
+    then stays stated): an op reached from one operand only, whose weight is unknown at init (`unknown_value`: drawn,
+    traced or pretrained), uses a weight the other side's own ops use too, or one its input may depend on
+    (`linear.input_may_depend_on_weight`; unmarked: may)."""
+    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
+    common = sides[0].keys() & sides[1].keys()
+    own = [[u for key, u in side.items() if key not in common and u.param is not None and unknown_value(u) is not None]
+           for side in sides]
+    names = [{u.param.name for u in ops} for ops in own]
+    return bool(names[0] & names[1]) or any(u.attrs.get("input_reads_weight", True) for ops in own for u in ops)
+
+
+def _producers(tensor: Tensor):
+    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
+    pending, seen = [tensor], set()
+    while pending:
+        t = pending.pop()
+        if id(t) in seen or t.producer is None:
+            continue
+        seen.add(id(t))
+        yield t.producer
+        pending.extend(t.producer.inputs)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -110,10 +139,16 @@ class Contract(Primitive):
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
     def stated(self, op, assumptions=None):
-        coherent = op.inputs[0] is op.inputs[1] or (
-            assumptions is not None and rules.init_coherent(op, assumptions))
-        forward = () if coherent else (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
-        return super().stated(op, assumptions) + forward
+        if _coherent(op, assumptions):
+            return super().stated(op, assumptions)
+        law = (CONTRACT_FORWARD_PRODUCT_LAW,) if _shared_sources(op) else ()
+        return super().stated(op, assumptions) + law + (CONTRACT_FORWARD_MOMENTS,)
+
+    def decided(self, op, assumptions=None):
+        if _coherent(op, assumptions) or _shared_sources(op):
+            return ()
+        return (Decided(CONTRACT_FORWARD_PRODUCT_LAW.name, Decision.DERIVED,
+                        f"{op.output.name}: its operands' own weights are distinct and independent of their inputs"),)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

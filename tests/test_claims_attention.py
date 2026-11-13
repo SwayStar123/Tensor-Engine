@@ -151,10 +151,15 @@ def test_shared_weight_contract_keeps_its_unproved_product_law_stated(n):
         output_ms += probability * F(values[score.name].item()) ** 2
     assert input_ms == n + 2
     assert output_ms == n * (n + 2) * (n + 4)
-    assert output_ms == (n + 4) * (n * input_ms)   # the product-law prediction misses a growing factor
-    premises = {CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS}
-    assert premises <= set(of(score.producer).stated(score.producer, rules.Assumptions(init_coherent=())))
-    assert {s.name for s in premises} <= set(fm.conditions(CONTRACT_INIT_FORWARD))
+    assert output_ms == (n + 4) * (n * input_ms)   # the prediction misses a growing factor
+    # no weight is the operands' own (both read z), so the product law holds and is derived; the conditional moments
+    # fail (given z both rows are fixed) and stay stated
+    op = score.producer
+    assert CONTRACT_FORWARD_MOMENTS in of(op).stated(op, rules.Assumptions(init_coherent=()))
+    assert CONTRACT_FORWARD_PRODUCT_LAW not in of(op).stated(op, rules.Assumptions(init_coherent=()))
+    assert [d.name for d in of(op).decided(op)] == [CONTRACT_FORWARD_PRODUCT_LAW.name]
+    assert {s.name for s in (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)} <= set(
+        fm.conditions(CONTRACT_INIT_FORWARD))
     assert fm.claim_category(CONTRACT_INIT_FORWARD, "Attention",
                              claim_readers.readers()[CONTRACT_INIT_FORWARD.name]) == fm.CONDITIONAL
 
@@ -164,9 +169,13 @@ def test_contraction_forward_premises_reach_only_the_reading_that_uses_them():
     from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
     from tensor_engine.primitives import of
 
+    from tensor_engine.model_zoo.models import deep_transformer
     premises = {CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS}
-    ordinary = derive_for(_block(), ADAM)
-    assert premises <= set(ordinary.stated)
+    ordinary = derive_for(_block(), ADAM)       # q and k from distinct, independent weights: the law is derived
+    assert CONTRACT_FORWARD_MOMENTS in ordinary.stated and CONTRACT_FORWARD_PRODUCT_LAW not in ordinary.stated
+    assert {(d.name, d.outcome) for d in ordinary.decided} >= {(CONTRACT_FORWARD_PRODUCT_LAW.name, "derived")}
+    tied = derive_for(deep_transformer(tied_depth=True), ADAM)    # each layer's q reads the stream W_q wrote
+    assert premises <= set(tied.stated)
     for graph in (_block(self_contract=True), _shared_block()):
         derived = derive_for(graph, ADAM)
         op = _op(graph, "contract")

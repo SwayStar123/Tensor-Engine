@@ -23,6 +23,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+_COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_regimes`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
@@ -83,6 +84,23 @@ def claims_used():
 
 
 @contextmanager
+def claims_computed():
+    """The claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside the block,
+    nested `unlogged` analyses included: the runtime record `claim_readers` must cover (`tests/test_claims.py`)."""
+    log: set = set()
+    token = _COMPUTED.set(log)
+    try:
+        yield log
+    finally:
+        _COMPUTED.reset(token)
+
+
+def _computed(claim) -> None:
+    if (log := _COMPUTED.get()) is not None:
+        log.add(claim.name)
+
+
+@contextmanager
 def claim_reads():
     """Record the exponent readings evaluated inside the block with their inputs: (claim, ((input, exponent), ...))."""
     log: list = []
@@ -120,6 +138,8 @@ def log_claim_reads(used, inputs) -> None:
     for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
+    for claim in used:
+        _computed(claim)
 
 
 @contextmanager
@@ -300,8 +320,8 @@ class Claim:
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
-    bound, eligible only with every attainment premise discharged; a "bound" ``terms_kind`` is UPPER, a "lower" one
-    LOWER); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
+    read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -378,6 +398,7 @@ class Claim:
         log = _USED.get()
         if log is not None:
             log.append(self)
+        _computed(self)
         self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
@@ -398,6 +419,7 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
+        _computed(self)
         self._read_regime(None)
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
@@ -413,6 +435,7 @@ class Claim:
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
+        _computed(self)
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.value(self, name)
         return dict(self.constants)[name]
@@ -420,6 +443,7 @@ class Claim:
     def evaluate(self, **inputs: Any) -> Any:
         if self.evaluator is None:
             raise ValueError(f"claim {self.name} has no executable reading")
+        _computed(self)
         return self.evaluator(dict(self.constants), **inputs)
 
     def theorems(self) -> list[str]:

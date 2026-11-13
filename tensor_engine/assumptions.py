@@ -589,8 +589,9 @@ CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "contraction forward product law",
     "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "
     "where the common input x and the two sources p and w are mutually independent. All dependence between the "
-    "rows runs through x. Noncoherent sign parity does not establish this product law, including when an even "
-    "operand reuses the other operand's weights. The engine leaves this premise stated.",
+    "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
+    "(off their common upstream, unknown at init) are distinct from the other's and independent of their inputs "
+    "(`contract._shared_sources`); stated elsewhere.",
     consequence=("contract_init_forward",),
 )
 

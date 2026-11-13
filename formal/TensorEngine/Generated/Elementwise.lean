@@ -65,15 +65,17 @@ def act_bounded_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. The output's scale is therefore O(1) (exponent 0) whatever the input's scale: sigmoid(0) = 1/2, it does NOT shrink with a small input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
+/-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. From the mean square alone (what the rule reads: an input of exponent <= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so ms(sigmoid x) >= (1 / (1 + exp sqrt(2M + 1)))^2 / 2. The output's scale is therefore Theta(1) (exponent 0) for every O(1) input: sigmoid(0) = 1/2, it does NOT shrink with a small input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
     Used by: primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
-    ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
       1 / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ∧
-      Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ≤ 1
+      Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ≤ 1) ∧
+    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → Ops.meanSquare n x ≤ M →
+      (1 / (1 + Real.exp (Real.sqrt (2 * M + 1)))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i))
 
 /-- Exponent reading of `act_sigmoid_forward_identity` (coefficients generated from the engine). -/
 def act_sigmoid_forward_scaling : Prop :=

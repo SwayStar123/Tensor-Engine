@@ -41,6 +41,40 @@ lemma le_meanSquare {n : ℕ} (f : Fin n → ℝ) (c : ℝ) (hn : 0 < n) (h : �
   calc c * n = ∑ _i : Fin n, c := by simp [mul_comm]
     _ ≤ ∑ i, f i ^ 2 := Finset.sum_le_sum fun i _ => h i
 
+/-- Markov on the mean square: with ms x ≤ M, fewer than half of the entries have x_i^2 > 2M + 1, so a lower bound
+    b ≥ 0 on f(z)^2 wherever z^2 ≤ 2M + 1 gives ms (f ∘ x) ≥ b / 2, from the mean square alone. -/
+lemma half_le_meanSquare_of_meanSquare_le {n : ℕ} (x : Fin n → ℝ) (f : ℝ → ℝ) (M b : ℝ) (hn : 0 < n)
+    (hb : 0 ≤ b) (hM : meanSquare n x ≤ M) (hf : ∀ z, z ^ 2 ≤ 2 * M + 1 → b ≤ f z ^ 2) :
+    b / 2 ≤ meanSquare n (fun i => f (x i)) := by
+  classical
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hM0 : 0 ≤ M := (meanSquare_nonneg n x).trans hM
+  rw [meanSquare_eq, div_le_iff₀ hn'] at hM
+  rw [meanSquare_eq, le_div_iff₀ hn']
+  set S := Finset.univ.filter (fun i : Fin n => 2 * M + 1 < x i ^ 2)
+  set T := Finset.univ.filter (fun i : Fin n => ¬ (2 * M + 1 < x i ^ 2))
+  have hcard : (S.card : ℝ) + T.card = n := by
+    have := Finset.card_filter_add_card_filter_not (s := Finset.univ)
+      (fun i : Fin n => 2 * M + 1 < x i ^ 2)
+    simp only [Finset.card_univ, Fintype.card_fin] at this
+    exact_mod_cast this
+  have hS : (S.card : ℝ) * (2 * M + 1) ≤ M * n :=
+    calc (S.card : ℝ) * (2 * M + 1) = ∑ _i ∈ S, (2 * M + 1) := by rw [Finset.sum_const, nsmul_eq_mul]
+      _ ≤ ∑ i ∈ S, x i ^ 2 := Finset.sum_le_sum fun i hi => (Finset.mem_filter.mp hi).2.le
+      _ ≤ ∑ i, x i ^ 2 :=
+        Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun i _ _ => sq_nonneg _
+      _ ≤ M * n := hM
+  have hT : (n : ℝ) ≤ 2 * T.card := by
+    by_contra h
+    push_neg at h
+    nlinarith [Nat.cast_nonneg (α := ℝ) S.card]
+  calc b / 2 * n ≤ b * T.card := by nlinarith
+    _ = ∑ _i ∈ T, b := by rw [Finset.sum_const, nsmul_eq_mul, mul_comm]
+    _ ≤ ∑ i ∈ T, f (x i) ^ 2 :=
+      Finset.sum_le_sum fun i hi => hf _ (not_lt.mp (Finset.mem_filter.mp hi).2)
+    _ ≤ ∑ i, f (x i) ^ 2 :=
+      Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun i _ _ => sq_nonneg _
+
 /-! ### tanh, sigmoid, SiLU: derivatives and pointwise bounds -/
 
 lemma hasDerivAt_tanh' (x : ℝ) : HasDerivAt Real.tanh (1 - Real.tanh x ^ 2) x := by

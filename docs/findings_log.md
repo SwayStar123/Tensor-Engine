@@ -3,17 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-12 — Engine credit drops to 5 of 172 claims: undeclared bounds no longer count
+## 2026-11-12 — Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count
 
-The formalisation map now credits a claim the engine computes from only when its `bounds` are declared exact and no
-undischarged `Stated` or degenerate witness conditions it (PR #210, 2ff3168). 903 of 1059 claims declare no bounds, so
-credit fell from 78 of 174 read claims to 5 of 172 (`act_sigmoid_forward`, `act_leaky_relu_forward`,
-`sde_filter_partial_sum`, `act_softplus_forward`, `round_nearest_stall`); the engine bridges' share of hand-written Lean
-fell 11% -> 7% (8% with TP). Why: an undeclared claim was read as exact, but nothing showed its Lean conclusion covers
-the inputs the engine reads it at; a one-sided or domain-restricted statement was credited as if total. Kept: never
-credit what is not shown to cover the engine's reads. Follow-up (filed separately): derive from each claim's Lean
-statement whether it is total (no domain hypotheses on its inputs), and credit claims that are total or declare bounds
-covering the engine's reads. No coefficient changes.
+The formalisation map credits a claim (`rule` / `executor`: engine code computes from it and its Lean conclusion covers
+that reading) only when its `bounds` are declared and no `Stated`, `conditional_on` or degenerate witness conditions it
+(PR #210); current counts are in [the generated map](formalization_map.md). Most claims declare no bounds, so most
+read claims earn no credit. Why: an undeclared claim was read as exact although nothing showed its conclusion covers
+the inputs the engine reads it at. Two credited claims did not: `act_sigmoid_forward` and `act_softplus_forward`
+proved their lower bounds for entrywise-bounded inputs only, while the rule reads exponent 0 for any input of RMS
+exponent <= 0 (an RMS-1 input with a growing max entry). Both now also prove an RMS-only bound (Markov on the mean
+square: fewer than half the entries exceed 2M + 1). A one-sided claim whose `terms_kind` declares its side is read as
+that bound and keeps its credit. Follow-up (filed separately): derive from each claim's Lean statement whether it is
+total (no domain hypotheses on its inputs). No coefficient changes.
 
 ## 2026-11-12 — One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases
 

@@ -203,34 +203,37 @@ _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:der
 _STATED_ASSUMED = re.compile(r"\bassumed\b|is an assumption|not derived|\bapproximat", re.I)
 _GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated (`init_law.stated` / "
                   "`init_law.plan_stated`)")
-_ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's uses meet, or outside its scope
-    **dict.fromkeys(("mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
-                     "netsor_resample_law", "netsor_reuse_master_theorem", "netsor_general_resample_law",
-                     "trained_gaussian_event", "trained_attention_gaussian_event"), _GAUSSIAN_INIT),
-    "norm_mlp_init_eps0": "'not derived' is about steps t >= 1, which the claim does not cover",
-    "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, outside this alpha = 1 claim",
-    "rank_window": "'not derived' names its scope: a sequence, not a matrix",
-    "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
-    "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
-    **dict.fromkeys(("residual_init_limit", "prenorm_init_limit"), _GAUSSIAN_INIT),
-    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound"),
-                    "the cross moment is not derived; the engine refuses the constants "
-                    "that would read it (`provenance.COHERENT_AVERAGE`)"),
-    **dict.fromkeys(("program_stability", "program_stability_quantitative"),
-                    "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"),
-    "attention_value_backward_energy": "negated: 'has no independence approximation'",
-    "homogeneous_energy_clt": "negated: 'not an iid-row approximation'",
-    "block_ray_transfer": "a rational approximation of the ratios, not a hypothesis",
-    "mlp_readout_test_bound": "its used_by names the approximation it validates",
-    "adam_net_small_lr_positivity": "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
-    "absint_reduce_witness": "a witness: its iid Gaussian positions meet the stated assumption",
-    "balanced_diagonal": "the engine reads only its rank-cap fact; the flat spectrum is the rule's own Stated",
-    "spectral_entry_scale": "the approximation is of the singular values passed in (the saturated Newton-Schulz "
-                            "branch's Stated), not of this identity",
-    "transformer_adam_limit_program": "eps > 0 is a hypothesis: the claim holds for every eps > 0 a config sets; "
-                                      "eps = 0 is outside it",
-    "projected_form": "a deterministic identity for the statistic `Gaussian gate seeds` names; the Gaussian law is a "
-                      "hypothesis of that Stated's consequences (two_cone_level, ...), not of this identity",
+_ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_by or a Stated's name): its uses meet
+    # the hypothesis, or it is outside the claim's scope
+    **{(name, "statement"): _GAUSSIAN_INIT for name in (
+        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration", "netsor_resample_law",
+        "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
+        "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
+    ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
+    ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
+                                                          "claim",
+    ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
+    **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "
+                                     "it (`provenance.COHERENT_AVERAGE`)"
+       for name in ("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound")},
+    **{(name, "statement"): "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"
+       for name in ("program_stability", "program_stability_quantitative")},
+    ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",
+    ("homogeneous_energy_clt", "statement"): "negated: 'not an iid-row approximation'",
+    ("block_ray_transfer", "statement"): "a rational approximation of the ratios, not a hypothesis",
+    ("mlp_readout_test_bound", "used_by"): "its used_by names the approximation it validates",
+    ("adam_net_small_lr_positivity", "statement"): "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
+    ("absint_reduce_witness", "statement"): "a witness: its iid Gaussian positions meet the stated assumption",
+    ("balanced_diagonal", "statement"): "the engine reads only its rank-cap fact; the flat spectrum is the rule's own "
+                                        "Stated",
+    ("spectral_entry_scale", "statement"): "the approximation is of the singular values passed in (the saturated "
+                                           "Newton-Schulz branch's Stated), not of this identity",
+    ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "
+                                                   "config sets; eps = 0 is outside it",
+    ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
+                                               "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
 
 
@@ -253,25 +256,25 @@ def _stated_objects() -> list:
 def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
     """A TEXTUAL net beside the structural rule: a claim whose statement or ``used_by`` says a hypothesis is assumed,
     not derived, stated or an approximation (unless a negation is the clause's subject: "no ... is assumed"), or that a
-    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless
-    reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads (netsor_master_rate,
-    positions_stein) matter only for this net."""
+    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless that
+    (claim, source) is reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads
+    (netsor_master_rate, positions_stein) matter only for this net."""
     python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
     flagged = set()
     for c in CLAIMS.values():
-        text = c.statement + " " + c.used_by
-        for match in _ASSUMED.finditer(text):
-            clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
-            if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
-                flagged.add(c.name)
+        for source, text in (("statement", c.statement), ("used_by", c.used_by)):
+            for match in _ASSUMED.finditer(text):
+                clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
+                if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
+                    flagged.add((c.name, source))
     for stated in _stated_objects():
         if _STATED_ASSUMED.search(stated.statement):
-            flagged |= {name for name in CLAIMS
+            flagged |= {(name, stated.name) for name in CLAIMS
                         if re.search(rf"\b(?:{'|'.join(filter(None, (name, python.get(name))))})\b", stated.statement)}
-    assert "weight_decay_equilibrium" in flagged
+    assert ("weight_decay_equilibrium", "statement") in flagged
     assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
     conditions = fm.claim_conditions()
-    assert sorted(n for n in flagged - set(_ASSUMED_EXEMPT) if not conditions[n]) == []
+    assert sorted(f for f in flagged - set(_ASSUMED_EXEMPT) if not conditions[f[0]]) == []
 
 
 def _engine_object(ref: str) -> bool:
@@ -506,6 +509,45 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
         if regime in derivation.param_stated[param] and regime not in forward:
             return True
     return False
+
+
+_EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
+    "sde_filter_partial_sum": "min(a, c) min(k, 1/(1 - r)) / 2 <= partial sum <= max(a, c) min(k, 1/(1 - r))",
+    "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
+    "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
+    "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
+}
+
+
+def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
+    """`Bounds.EXACT` is an identity or a two-sided bound: a claim whose Lean conclusion holds no equality must be a
+    reviewed sandwich (both sides, one order), not a one-sided bound declared exact."""
+    found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
+             and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
+    assert found == set(_EXACT_BY_SANDWICH)
+
+
+_COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text
+    "capture_descent": "`capture` formats its lower constant into a conditional obligation's text",
+}
+
+
+def test_every_claim_a_derivation_computes_from_is_read_statically():
+    """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
+    `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
+    every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
+    message-only readings."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS, RULE_SETTINGS
+    with claims_computed() as computed:
+        for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep"):
+            for optimizer in OPTIMIZERS.values():
+                d = derive_for(GRAPHS[graph](), optimizer)
+                for gauge, training in RULE_SETTINGS:
+                    parameterize(d, optimizer, gauge, training)
+    assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
