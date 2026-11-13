@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1403,7 +1404,7 @@ def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_clear
     store.puts.clear()
     capsys.readouterr()
     if not guarded:
-        monkeypatch.setattr(lean_cache, "shared_files", lambda: [])
+        monkeypatch.setattr(lean_cache, "shared_paths", lambda: [])
     assert lean_cache.build([], False) == 0
     err = capsys.readouterr().err
     prefix, ltars = lean_cache.scope(), []
@@ -1416,10 +1417,11 @@ def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_clear
         assert lean_artifact.defect(name, store.read(lean_cache.artifact_key(prefix, name)), tool) is None
     if guarded:
         assert "linked from another path" in err and value_of_a(tmp_path) == "2"
-        assert len(ltars) == 2
+        assert [module for _, module in ltars] == ["Toy.A", "Toy.B"]
     else:
         assert value_of_a(tmp_path) == "1"                  # the old olean sits behind the new trace
-        assert "fail the content check and are not uploaded" in err and len(ltars) < 2
+        assert "fail the content check and are not uploaded" in err and "records other outputs than the trace" in err
+        assert [module for _, module in ltars] == ["Toy.B"]         # Toy.A's archive is the one refused
 
 
 def plant(store, project, tmp_path, listed: bool):
@@ -1960,7 +1962,8 @@ def test_a_restored_artifact_is_checked_before_it_is_put_back(project, store, tm
     notes = uploaded(store, tmp_path)
     assert len(lists) == 2 and store.read(art) is None
     assert h("a1") not in entries_of(store, "Fake.A")
-    assert [n for n in notes if "dropped its entry" in n and "vanished" in n]
+    assert [n for n in notes if "dropped its entry" in n and "the local copy fails the content check" in n
+            and "does not hash to its name" in n]
 
 
 def evict_all(store, hashes=(), modules=(), check=None, ban=False):
@@ -2097,7 +2100,7 @@ def link(path: Path, elsewhere: Path) -> None:
 def test_a_build_directory_with_a_trace_linked_from_another_path_is_cleared_before_the_build(project, store, tmp_path,
                                                                                             capsys):
     link(lean_cache.BUILD / "lib" / "lean" / "Fake" / "A.trace", tmp_path / "other" / "A.trace")
-    assert lean_cache.shared_files() == ["lib/lean/Fake/A.trace"]
+    assert lean_cache.shared_paths() == ["lib/lean/Fake/A.trace"]
     seen = []
     project.on_build = lambda: seen.append(lean_cache.BUILD.exists())
     assert lean_cache.build([], False) == 0
@@ -2111,9 +2114,9 @@ def test_a_hash_sidecar_linked_from_another_path_counts_and_an_artifact_link_doe
     side.write_text("0123456789abcdef")
     olean = lean_cache.BUILD / "lib" / "lean" / "Fake" / "A.olean"
     link(olean, tmp_path / "cache" / "artifact.olean")            # Lake's own hardlink into its artifact cache
-    assert lean_cache.shared_files() == []
+    assert lean_cache.shared_paths() == []
     link(side, tmp_path / "other" / "A.olean.hash")
-    assert lean_cache.shared_files() == ["lib/lean/Fake/A.olean.hash"]
+    assert lean_cache.shared_paths() == ["lib/lean/Fake/A.olean.hash"]
 
 
 def test_a_trace_linked_during_the_build_shares_nothing_from_it(project, store, tmp_path, capsys):
@@ -2142,6 +2145,100 @@ def test_a_pair_the_stored_object_already_has_is_not_checked_again(project, stor
     uploaded(store, tmp_path)
     monkeypatch.setattr(lean_artifact, "defect", lambda *args: pytest.fail("a stored pair was checked again"))
     uploaded(store, tmp_path)
+
+
+def relocate(path: Path, elsewhere: Path) -> Path:
+    """Move the directory ``path`` to ``elsewhere`` and leave a symlink to it at ``path``."""
+    shutil.move(path, elsewhere)
+    path.symlink_to(elsewhere, target_is_directory=True)
+    return elsewhere
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
+def test_a_symlinked_build_directory_is_unlinked_not_followed_and_the_build_runs_on_a_fresh_one(project, store, tmp_path,
+                                                                                               capsys):
+    target = relocate(lean_cache.BUILD, tmp_path / "another-tree-build")
+    before = sorted(p.name for p in target.rglob("*"))
+    assert lean_cache.shared_paths() == [".lake/build (a link)"]
+    seen = []
+    project.on_build = lambda: seen.append(lean_cache.BUILD.exists() and not lean_cache.BUILD.is_symlink())
+    assert lean_cache.build([], False) == 0
+    assert seen == [False] and not lean_cache.BUILD.is_symlink()
+    assert sorted(p.name for p in target.rglob("*")) == before            # the other tree's files are untouched
+    assert ".lake/build is a link to another tree's build" in capsys.readouterr().err.replace(str(lean_cache.FORMAL) + "/", "")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
+def test_a_symlinked_build_directory_is_unlinked_by_a_no_cache_build_too(project, tmp_path):
+    target = relocate(lean_cache.BUILD, tmp_path / "another-tree-build")
+    before = sorted(p.name for p in target.rglob("*"))
+    assert lean_cache.build([], True) == 0
+    assert not lean_cache.BUILD.exists() and sorted(p.name for p in target.rglob("*")) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
+def test_a_symlinked_lake_directory_is_refused_before_anything_is_written(project, tmp_path):
+    lake_dir = lean_cache.BUILD.parent
+    relocate(lake_dir, tmp_path / "another-tree-lake")
+    before = sorted(p.name for p in (tmp_path / "another-tree-lake").rglob("*"))
+    with pytest.raises(SystemExit, match="is a link"):
+        lean_cache.build([], False)
+    assert not project.calls and sorted(p.name for p in (tmp_path / "another-tree-lake").rglob("*")) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
+def test_a_build_directory_linked_during_the_build_shares_nothing_from_it(project, store, tmp_path, capsys):
+    project.on_build = lambda: relocate(lean_cache.BUILD, tmp_path / "another-tree-build")
+    assert lean_cache.build([], False) == 0
+    assert not [key for key in store.puts if "/modules/" in key]
+    assert "nothing from this build is shared" in capsys.readouterr().err
+
+
+def test_a_reparse_point_counts_as_a_link(tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert not lean_cache.linked(plain) and not lean_cache.linked(tmp_path / "absent")
+    reparse = types.SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    monkeypatch.setattr(os, "lstat", lambda path: reparse)
+    assert lean_cache.linked(plain)
+
+
+def test_remove_tree_unlinks_a_junction_with_rmdir_and_never_recurses(tmp_path, monkeypatch):
+    junction = tmp_path / "junction"
+    junction.mkdir()
+    (junction / "keep").write_text("the other tree's file")
+    monkeypatch.setattr(lean_cache, "linked", lambda path: path == junction)
+    monkeypatch.setattr(shutil, "rmtree", lambda path: pytest.fail("a link was followed"))
+    removed = []
+    monkeypatch.setattr(os, "rmdir", removed.append)
+    lean_cache.remove_tree(junction)
+    assert removed == [junction]
+
+
+def test_gc_keeps_a_tombstone_however_old(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    tomb = lean_cache.tombstone(lean_cache.scope(), h("a1"), A1)
+    store.put(tomb, b"1")
+    store.age_all(400)
+    lean_cache.gc(store)
+    assert store.read(tomb) == b"1" and store.read(module_key("Fake.A")) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need a privilege on Windows")
+def test_a_new_pair_whose_artifact_is_stored_but_has_no_regular_local_file_is_refused_not_published_unvetted(
+        project, store, tmp_path):
+    uploaded(store, tmp_path)
+    stored = project.cache / "artifacts" / A1
+    outside = tmp_path / "outside"
+    outside.write_bytes(BODIES[A1])
+    stored.unlink()
+    stored.symlink_to(outside)
+    project.mappings = f'"2026-03-17"\n{json.dumps([h("a3"), A1])}\n'
+    trace = lean_cache.BUILD / "lib" / "lean" / "Fake" / "A.trace"
+    trace.write_text(json.dumps({**json.loads(trace.read_text()), "depHash": h("a3")}))
+    notes = uploaded(store, tmp_path)
+    assert entries_of(store, "Fake.A") == {h("a1"): A1, h("a2"): A2}
+    assert [n for n in notes if "is stored but has no regular local file to check it against" in n]
 
 
 def test_an_archive_that_is_not_the_files_of_this_build_directory_is_not_uploaded(project, store, tmp_path):

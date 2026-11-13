@@ -18,7 +18,7 @@ so two sound archives for one input hash may differ.
 Module objects expire by age (live ones are re-put weekly); an artifact is deleted once no module object names it and it
 is older than the in-flight grace. `evict` removes entries by input hash, or a module's current object, from the current
 scope, deletes the artifacts no module object names afterwards, and bans pairs that fail the content check (`--ban`:
-all) from upload for as long as the gc keeps the ban. A machine that fetched a dropped entry keeps it in its Lake cache
+all) from upload for good (the gc keeps tombstones). A machine that fetched a dropped entry keeps it in its Lake cache
 and records it again: it must delete its `LAKE_CACHE_DIR` and `formal/.lake/build`.
 
 Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
@@ -86,7 +86,7 @@ TRIES = 8                           # conditional puts of one module object befo
 GC_EVERY = timedelta(days=1)
 COMPILER_CHANGED = 4                # exit status of a build whose compiler was replaced during it
 STAMP = "lake/gc-stamp"
-EVICTED = "evicted"                 # `<scope>/evicted/<input hash>.<artifact hash>`: a pair `evict` banned from upload
+EVICTED = "evicted"                 # `<scope>/evicted/<input hash>.<artifact hash>`: a pair `evict` banned from upload for good
 CREDENTIALS = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 SERVICE = ('[[cache.service]]\nname = "r2"\nkind = "s3"\n'
            'artifactEndpoint = "{url}"\nrevisionEndpoint = "{url}"\n')
@@ -340,10 +340,29 @@ def record_path() -> Path:
     return BUILD.parent / "compiler.json"
 
 
+def linked(path: Path) -> bool:
+    """Whether ``path`` is a symlink or (Windows) a junction or other reparse point: it names another tree."""
+    try:
+        seen = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(seen.st_mode) or bool(getattr(seen, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def remove_tree(path: Path) -> None:
+    """Delete ``path``; a link is removed itself and never followed (`shutil.rmtree` follows a junction before 3.12)."""
+    if not linked(path):
+        shutil.rmtree(path)
+    elif stat.S_ISLNK(os.lstat(path).st_mode):
+        os.unlink(path)
+    else:
+        os.rmdir(path)
+
+
 def clear_build(why: str) -> None:
     print(f"lean cache: {why}: deleting {BUILD}", file=sys.stderr, flush=True)
     try:
-        shutil.rmtree(BUILD)
+        remove_tree(BUILD)
     except FileNotFoundError:
         pass
     except OSError as error:
@@ -400,10 +419,14 @@ def guard_toolchain() -> tuple[str, str, str]:
     return known
 
 
-def shared_files() -> list[str]:
-    """The traces and hash sidecars of the build directory that another path links to. Lake writes them in place, so
-    another checkout's build changes them here: a trace then carries that checkout's input hash over this one's older
-    olean, and Lake reuses the olean as up to date."""
+def shared_paths() -> list[str]:
+    """What makes the build directory another checkout's too: `formal/.lake/build` or `formal/.lake` being a link, and
+    the traces and hash sidecars that another path links to (a hardlinked copy). Lake writes those in place, so another
+    checkout's build changes them here: a trace then carries that checkout's input hash over this one's older olean, and
+    Lake reuses the olean as up to date. (Lake itself links only artifact files into its cache, never these.)"""
+    folders = [f"{path.relative_to(FORMAL)} (a link)" for path in (BUILD.parent, BUILD) if linked(path)]
+    if folders:
+        return folders      # the files behind a link are the other tree's
     return sorted(path.relative_to(BUILD).as_posix() for pattern in ("*.trace", "*.hash")
                   for path in BUILD.rglob(pattern) if path.stat().st_nlink > 1)
 
@@ -640,9 +663,13 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
             art_key = artifact_key(prefix, json.loads(line)[1])
             # a pair new to the object is vetted from the local file, also when the artifact is stored already: Lake
             # records the `.ltar` lying in the build directory under the current input hash, old or not
-            data = (local_artifact(artifacts, own[art_key])
-                    if art_key in own and (old.get(input_hash) != line or art_key not in listing) else None)
-            if data is not None and (defect := check(own[art_key], data)):
+            vet = art_key in own and (old.get(input_hash) != line or art_key not in listing)
+            data = local_artifact(artifacts, own[art_key]) if vet else None
+            if vet and data is None and (art_key in listing or store.head(art_key) is not None):
+                defect = f"{own[art_key]} is stored but has no regular local file to check it against"
+            else:
+                defect = check(own[art_key], data) if data is not None else None
+            if defect:
                 refused[own[art_key]] = defect
                 continue
             if art_key in listing:
@@ -715,12 +742,15 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path, chec
     """
     if not published:
         return [], []
-    present, sizes, lost = {key for key, *_ in store.list(f"{prefix}/")}, [], []
+    present, sizes, lost, unfit = {key for key, *_ in store.list(f"{prefix}/")}, [], [], {}
     for module in published:
         for art_key, name in module.refs.items():
             if art_key in present:
                 continue
-            if name is not None and (data := local_artifact(artifacts, name)) is not None and not check(name, data):
+            data = None if name is None else local_artifact(artifacts, name)
+            if data is not None and (defect := check(name, data)):
+                unfit[art_key] = defect
+            if data is not None and art_key not in unfit:
                 store.put(art_key, data)
                 present.add(art_key)
                 sizes.append(len(data))
@@ -730,8 +760,9 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path, chec
     dropped = []
     for key in {key for key, _ in lost}:
         dropped += [(key, art_key) for art_key in drop_missing(store, key, {a for k, a in lost if k == key})[1]]
-    return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and is not in the local "
-                   "cache." for key, art_key in dropped]
+    return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and "
+                   + (f"the local copy fails the content check ({unfit[art_key]})." if art_key in unfit
+                      else "is not in the local cache.") for key, art_key in dropped]
 
 
 def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: dict | None = None,
@@ -835,7 +866,8 @@ def gc(store) -> None:
         return "/modules/" in key and key.endswith(".jsonl")
 
     gone = delete_older([key for key, (modified, *_) in listing.items()
-                         if not key.endswith(".art") and modified < started - EXPIRY], started - EXPIRY)
+                         if not key.endswith(".art") and f"/{EVICTED}/" not in key and modified < started - EXPIRY],
+                        started - EXPIRY)
     named = references(store, [key for key in listing if key not in gone and module_object(key)])
     referenced = set().union(*named.values())
     lost = delete_older([key for key, (modified, *_) in listing.items() if key.endswith(".art")
@@ -932,17 +964,22 @@ def build(targets: list[str], no_cache: bool) -> int:
     The toolchain is guarded first (SystemExit), also without the cache. The cache's warnings are repeated after
     Lake's output, so the last lines never read as a cached build.
     """
+    if linked(BUILD.parent):
+        raise SystemExit(f"refusing to build: {BUILD.parent} is a link, so its build is another tree's: replace it with a "
+                         "directory (formal/.lake/packages may be linked)")
+    if linked(BUILD):
+        clear_build(f"{BUILD} is a link to another tree's build")
     known = guard_toolchain()
     if no_cache:
         with contextlib.suppress(FileNotFoundError):
-            shutil.rmtree(BUILD)
+            remove_tree(BUILD)
         with tempfile.TemporaryDirectory() as cache:
             status = lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
         if fault := compiler_fault(known):
             print(untrusted(fault), file=sys.stderr, flush=True)
             return COMPILER_CHANGED
         return status
-    if shared := shared_files():
+    if shared := shared_paths():
         clear_build(f"{len(shared)} trace or hash files are linked from another path ({shared[0]}, ...)")
     seen, since, banners, notes, uploaded, digests = {}, datetime.now(timezone.utc), [], [], 0, {}
     prefix = scope_of(known[0], known[2])
@@ -960,7 +997,7 @@ def build(targets: list[str], no_cache: bool) -> int:
         if fault:
             digests = {}
             notes.append(untrusted(fault))
-        if digests and (shared := shared_files()):
+        if digests and (shared := shared_paths()):
             digests = {}
             notes.append(aggregate("build files are linked from another path and nothing from this build is shared: "
                                    "never link formal/.lake/build between checkouts", shared))
