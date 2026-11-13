@@ -1325,12 +1325,12 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here three) say their bound is not attained, and the solver reads that off
-    the claims a rule evaluates."""
+    """Claims mark potentially unattained readings; primitive structural guards refine their application."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
     unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
-    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE"}
+    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE",
+                          "LAYER_NORM_BACKWARD", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD"}
     assert not hasattr(base.Primitive, "bounds_attained")
 
 
