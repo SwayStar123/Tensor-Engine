@@ -137,7 +137,7 @@ class Block(nn.Module):
         super().__init__()
         self.slicing, self.norm = slicing, nn.LayerNorm(width)
         if slicing == "separate":
-            self.q, self.k, self.v = (nn.Linear(width, width, bias=separate_bias) for _ in range(3))
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
         else:
             self.qkv = nn.Linear(width, 3 * width, bias=False)
         self.o = nn.Linear(width, width, bias=False) if out_proj else None
