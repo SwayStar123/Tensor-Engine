@@ -335,10 +335,10 @@ class FixedSpatialGroupNorm(torch.nn.Module):
         self.embed = torch.nn.Conv2d(3, width, 1, bias=False)
         self.project = torch.nn.Conv2d(width, 2, 1, bias=False)
         self.norm = torch.nn.GroupNorm(2, 2, affine=False)
-        self.head = torch.nn.Linear(2 * height * spatial_width, 3, bias=False)
+        self.head = torch.nn.Linear(2, 3, bias=False)
 
     def forward(self, image):
-        return self.head(self.norm(self.project(self.embed(image))).flatten(1))
+        return self.head(torch.relu(self.norm(self.project(self.embed(image)))).mean((2, 3)))
 
 
 @pytest.mark.parametrize("spatial, enough", [((4, 4), True), ((2, 1), False)])

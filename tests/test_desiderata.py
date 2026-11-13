@@ -317,13 +317,14 @@ def _shift_into_feature_softmax() -> Graph:
     return g
 
 
-def _one_entry(normalise) -> Graph:
+def _one_entry(normalise, frozen=()) -> Graph:
     """A trained one-entry tensor "a" normalised over its one entry (a softmax: always 1; a LayerNorm: always 0), and
-    also fed to the logits, so it trains."""
+    also fed to the logits, so it trains. ``frozen``: parameters held fixed (W_out after a constant 0 gets no gradient)."""
     g = Graph()
     d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
     a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
     g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    g.freeze(*frozen)
     return g
 
 
@@ -356,7 +357,8 @@ def _bias_into_group_softmax() -> Graph:
 ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
             "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
             "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
-            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer")),
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer"),
+                                                       ("W_out",)),
             "head_gain": _head_gain_into_head_norm, "group_bias": _bias_into_group_softmax}
 
 
@@ -1033,13 +1035,23 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
+def _relisted(statement, names, pattern):
+    """``statement`` with the sorted ``"; "``-separated list ``pattern`` matches renamed and sorted again."""
+    return re.sub(pattern, lambda m: "; ".join(sorted(_renamed(item, names) for item in m.group().split("; "))),
+                  statement, count=1)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
-    (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
+    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
-        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
+        else _held_renamed(s, params) if s.name == "inits held on joint rays"
+        else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
+        if s.name == "one-sided gradient coefficients"
+        else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
+        if s.name == "attained change not cancelled" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
