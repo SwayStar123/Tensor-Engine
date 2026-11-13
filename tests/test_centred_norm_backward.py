@@ -12,13 +12,15 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, NORM_EPS_DOMINANCE,
+                                      NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 from tensor_engine.bounds import UPPER, _gradients
 from tensor_engine.claims import LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
 from tensor_engine.claims.attainment import InitStructure, Key, Reading, Symbolic, attains_table, gated, sym
 from tensor_engine.claims.core import claims_used
 from tensor_engine.claims.positivity import LAYER_NORM_BACKWARD_LOWER_INIT, RMS_NORM_BACKWARD_LOWER_INIT
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
+from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.nondegeneracy import RowInfo, row_status
 from tensor_engine.onset import zero_at_init
@@ -104,8 +106,13 @@ def test_rms_norm_keeps_a_constant_cotangent(width):
     assert passes_through("rms", "mean", width).min() > 1 / 2
 
 
-def test_rms_norm_states_the_radial_share_only():
-    stated = derivation_of(graph_of("rms", "mean"))[0].stated
+@pytest.mark.parametrize("kind", ["rms", "l2"])
+def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
+    graph = graph_of(kind, "mean")
+    op = next(op for op in graph.ops if op.kind == "norm")
+    assert Norm.assumes == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
+    assert Norm().stated(op) == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+    stated = derivation_of(graph)[0].stated
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_CENTRED_SHARE not in stated
 
 
@@ -308,3 +315,44 @@ def test_the_count_includes_fixed_positions_inside_each_group(kind, positions, e
     g.loss(g.norm(x, "norm", gain=False, kind=kind, over=over))
     assert classification(g)[0] == ("conditional" if enough else "upper_only")
     assert (x in unattained_gradients(g, rules.Assumptions(), set())[1]) == (not enough)
+
+
+@pytest.mark.parametrize("scale", [None, Mono.of(width=1), Mono.of(width=-1)])
+def test_a_count_expression_with_unfixed_leaves_is_upper_only(scale):
+    g = Graph()
+    d = g.dim("channels", base_size=2)
+    x = g.input("x", d)
+    g.position_extents[("x", 1)] = (4, scale)
+    over = Reduction.of(g, (d, Count(ONE, ("input", "x", 1))), "norm", executed=((2, 1), 3), groups=2)
+    g.loss(g.norm(x, "norm", gain=False, kind="layer", over=over))
+    assert classification(g)[0] == "upper_only"
+    assert x in unattained_gradients(g, rules.Assumptions(), set())[1]
+
+
+class FixedSpatialGroupNorm(torch.nn.Module):
+    def __init__(self, width, height, spatial_width):
+        super().__init__()
+        self.embed = torch.nn.Conv2d(3, width, 1, bias=False)
+        self.project = torch.nn.Conv2d(width, 2, 1, bias=False)
+        self.norm = torch.nn.GroupNorm(2, 2, affine=False)
+        self.head = torch.nn.Linear(2 * height * spatial_width, 3, bias=False)
+
+    def forward(self, image):
+        return self.head(self.norm(self.project(self.embed(image))).flatten(1))
+
+
+@pytest.mark.parametrize("spatial, enough", [((4, 4), True), ((2, 1), False)])
+def test_traced_fixed_spatial_group_norm_gates_both_attainment_readers(spatial, enough):
+    """One fixed channel per group: traced position expressions alone decide whether a tangent remains."""
+    traced = trace(lambda width: FixedSpatialGroupNorm(width, *spatial),
+                   lambda model: (torch.randn(2, 3, *spatial),), (8, 16), {"image": "BCHW"})
+    graph = traced.graph
+    op = next(op for op in graph.ops if op.kind == "norm")
+    over = op.attrs["over"]
+    counts = [e for e in over.extents if isinstance(e, Count)]
+    assert over.size == ONE and over.groups == 2
+    assert len(counts) == 2 and all(e.scale == ONE and isinstance(e.expr, tuple) for e in counts)
+    assumptions = rules.Assumptions()
+    assert classification(graph)[0] == ("conditional" if enough else "upper_only")
+    assert norm_backward_status(graph, assumptions) == ("conditional" if enough else "upper_only")
+    assert (op.inputs[0] in unattained_gradients(graph, assumptions, set())[1]) == (not enough)

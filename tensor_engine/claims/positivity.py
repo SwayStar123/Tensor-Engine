@@ -629,8 +629,8 @@ def _renormalised_inputs(op, init) -> bool:
 # op of its kind (and activation) meets its structural conditions.
 def _backward_entries(op, init) -> bool:
     """The norm backward's init lower constant is positive: 1 - 2/n (centred) or 1 - 1/n."""
-    from ..primitives.norm import backward_entries
-    return backward_entries(op)
+    from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
+    return backward_entries(op, init.graph)
 
 
 STRUCTURAL = {

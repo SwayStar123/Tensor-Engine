@@ -12,7 +12,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NO
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
@@ -37,12 +37,28 @@ def couples_slots(op) -> bool:
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
-def _fixed_entries(op) -> int | None:
+def _fixed_entries(op, graph=None) -> int | None:
     """Entries per statistic when every reduced extent is structurally fixed and known."""
     over = op.attrs["over"]
-    sizes = [e.extent if isinstance(e, Dim) else e.expr if e.scale == ONE and isinstance(e.expr, int) else None
-             for e in over.extents]
-    return None if None in sizes else math.prod(sizes) // over.groups
+    if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
+        return None
+
+    def fixed(expr):
+        if isinstance(expr, Dim):
+            size = expr.extent
+        elif isinstance(expr, tuple) and graph is not None:
+            base, scale = graph.position_extents.get(expr[1:], (None, None))
+            size = base if scale == ONE else None
+        else:
+            size = None
+        if size is None:
+            raise LookupError
+        return size
+
+    try:
+        return math.prod(count_value(e if isinstance(e, Dim) else e.expr, fixed) for e in over.extents) // over.groups
+    except LookupError:
+        return None
 
 
 def _centred_single(op, shape=None) -> bool:
@@ -82,7 +98,7 @@ class Norm(Primitive):
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (NORM_EPS_DOMINANCE,)
+    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -142,13 +158,13 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return (super().stated(op, assumptions) + (() if centred else (BOUNDED_RADIAL_SHARE,))
+        return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":
-            return frozenset() if backward_entries(op) else frozenset({0})
+            return frozenset() if backward_entries(op, graph) else frozenset({0})
         return super().unattained_inputs(op, claim, graph)
 
     @staticmethod
@@ -552,12 +568,13 @@ def reduction_count(op, ctx) -> int:
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
 
 
-def backward_entries(op) -> bool:
+def backward_entries(op, graph) -> bool:
     """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic)."""
     over = op.attrs["over"]
     if over.size.powers:
+        # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
-    entries = _fixed_entries(op)
+    entries = _fixed_entries(op, graph)
     return entries is not None and entries >= (3 if op.attrs.get("norm_kind", "rms") == "layer" else 2)
 
 
