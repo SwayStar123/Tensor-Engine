@@ -67,8 +67,8 @@ def config(variant, arm, width, log2_lr, seed):
     c = sweep.base_config("small", "W", "llama", arm, width, DEPTH, log2_lr, seed, nodes=1, tokens=TOKENS)
     shape = VARIANTS[variant]
     c.update(shape, mup_base_width=PROXY, name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
-    if shape["granularity"]:
-        c["trace_axes"] = {**c["trace_axes"], "granularity": GRANULARITY_TRACE}
+    c["trace_axes"] = {"width": c["trace_axes"]["width"],    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
+                       **({"granularity": GRANULARITY_TRACE} if shape["granularity"] else {})}
     if (shape["mixer"], shape["granularity"]) != ("attention", 0):
         c["micro_seqs"] = max(1, c["micro_seqs"] // 2)
     return c

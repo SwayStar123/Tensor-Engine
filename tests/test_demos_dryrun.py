@@ -31,19 +31,6 @@ from tests.step_constants_cases import sampling_sds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-# the engine work each variant's derivation belongs to (docs/cloud_leads/132.md, 133.md, 134.md)
-OWNER = {"moe1": "task 132", "moe4": "task 132", "gdn": "task 133", "kda": "task 133"}
-# the engine's refusals each owner's task removes, verbatim: their variants fail strictly on any other outcome
-_GAIN = ("its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so "
-         "`grown-map near identity` at that gain is false and the stream's grown-map response is not certified")
-_SHARES = ("are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the "
-           "operator-norm bound)")
-_ROUTED_EXPERT_ISSUES = [f"blocks.0.mlp.w3: {_GAIN}", f"blocks.0.mlp.w1: {_GAIN}",
-                         f"the built shares of the changes read by blocks.0.mlp.w1 {_SHARES}",
-                         f"the built shares of the changes read by blocks.0.mlp.w3 {_SHARES}"]
-BLOCKERS = {variant: f"engine derivation issues: {_ROUTED_EXPERT_ISSUES}" for variant in ("moe1", "moe4")}
-
-
 def tiny(variant, arm="engine"):
     """The variant's run config at CPU sizes: width 32 (heads of 8), one block, 2 scan tiles of positions."""
     c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
@@ -54,20 +41,10 @@ def tiny(variant, arm="engine"):
     return RunConfig(**c)
 
 
-@pytest.mark.parametrize("variant", [
-    pytest.param(v, marks=pytest.mark.xfail(strict=True, raises=arms.EngineRefusal,
-                                            reason=f"blocker for {OWNER.get(v, 'task 134')}: {BLOCKERS[v]}"))
-    if v in BLOCKERS else v
-    for v in plan.VARIANTS
-])
+@pytest.mark.parametrize("variant", list(plan.VARIANTS))
 def test_variant_derives_builds_and_steps(variant):
     cfg = tiny(variant)
-    try:
-        _, derivation, _ = arms.engine(cfg)
-    except arms.EngineRefusal as refusal:    # names the unresolved issues or the undetermined rule
-        if str(refusal) != BLOCKERS.get(variant):
-            pytest.fail(f"{variant}: blocker for {OWNER.get(variant, 'task 134')}: {refusal}")
-        raise
+    _, derivation, _ = arms.engine(cfg)    # an EngineRefusal names the unresolved issues or the undetermined rule
     assert derivation.unresolved == []
     for arm in plan.ARMS:
         model, groups, _ = arms.build(replace(cfg, arm=arm))
@@ -111,8 +88,8 @@ def _routed_fractions(variant):
 @pytest.mark.parametrize("name", list(plan.PAIRS))
 def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exact_exposures(name):
     """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why; every A
-    group matched or listed unmatched; κ undetermined with the engine arm's refusal (pinned in BLOCKERS), else with the
-    first-step constants' (pinned in KAPPA_REFUSALS), else a positive number (its value: the measured-step test below);
+    group matched or listed unmatched; every engine arm runs; κ undetermined with the first-step constants' refusal
+    (pinned in KAPPA_REFUSALS), else a positive number (its value: the measured-step test below);
     exposure ratios the rules' at the targets, k / N of each routed variant's construction."""
     part = _pair_part(name)
     cfgs = {variant: tiny(variant) for variant in plan.PAIRS[name]}
@@ -131,11 +108,7 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_exa
     kappas = {a: {m.name: m.kappa for group in part.groups.values() for m in group.matches},
               b: {group.name: group.kappa for group in part.groups.values()}}
     for variant, cfg in cfgs.items():
-        refused = architecture_part.refusal(cfg)
-        assert refused == BLOCKERS.get(variant), variant
-        if refused is not None:
-            assert set(kappas[variant].values()) == {Undetermined(f"engine arm refuses: {refused}")}
-            continue
+        assert architecture_part.refusal(cfg) is None, variant
         try:
             step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq)
         except FirstStepRefused as step_refused:

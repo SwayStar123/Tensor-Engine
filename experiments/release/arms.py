@@ -221,13 +221,14 @@ def _replace_width(cfg, width):
 
 SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts",
                 "granularity": "granularity"}
-TRACED_ONLY = ("experts", "granularity")    # scaling axes only where the config traces them
+REFERENCE_AXES = ("batch", "tokens")    # axes whose bases the config's reference records; the others only where traced
 
 
 def target_scale(cfg):
-    """Absolute target values of every traced scaling axis; batch / tokens bases are the config's reference."""
+    """Absolute target values of every scaling axis the engine arm carries: the traced ones and batch / tokens (their
+    bases the config's reference). An untraced axis is held at the config's value (`_builders`)."""
     return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
-            if axis not in TRACED_ONLY or axis in cfg.trace_axes}
+            if axis in REFERENCE_AXES or axis in cfg.trace_axes}
 
 
 def _engine_key(cfg):
@@ -243,6 +244,7 @@ def _engine_key(cfg):
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixer,
         cfg.granularity,
+        None if "depth" in cfg.trace_axes else cfg.depth,
     )
 
 
@@ -267,24 +269,18 @@ TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' 
 
 
 def _builders(key):
-    """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _, mixer, granularity = key
-    axes = dict(axes_items)
+    """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
+    builder takes the traced axes as keywords; an untraced depth is the config's."""
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixer, granularity, depth = key
+    held = {} if depth is None else {"depth": depth}
     example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
     if arch == "llama":    # a traced granularity axis passes its own values
-        builder = lambda width, depth, granularity=granularity: Llama(
-            width, depth, vocab, seq, head_dim, qk_norm, mixer, granularity
-        )
+        builder = lambda **sizes: Llama(**{"granularity": granularity, **held, **sizes}, vocab=vocab, seq=seq,
+                                        head_dim=head_dim, qk_norm=qk_norm, mixer=mixer)
     else:
         dims = Dims(**dict(dims_items))
-        if "experts" in axes:
-            builder = lambda width, depth, experts: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
-            )
-        else:
-            builder = lambda width, depth: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
-            )
+        builder = lambda **sizes: DeepSeekV41(**{"experts": experts, **held, **sizes}, vocab=vocab, dims=dims,
+                                              sparse_moe=False)
     return builder, example
 
 
