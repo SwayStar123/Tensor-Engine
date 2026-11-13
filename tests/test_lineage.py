@@ -4,6 +4,7 @@ found on any graph; its exponents derive under a stated non-cancellation and eve
 rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
 that read one source only at distinct coordinates is a CLT sum."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -1421,6 +1422,45 @@ def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
     assert not verdict.coherent
 
 
+class _Unbound(nn.Module):
+    """A fused map's two halves unbound (one entry of a fixed axis selected and dropped), each summed over width."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Linear(8, width, bias=False)
+        self.uv = nn.Linear(width, 2 * width, bias=False)
+        self.head = nn.Linear(1, 2, bias=False)
+
+    def forward(self, x):
+        h = self.uv(self.embed(x))
+        u, v = h.reshape(*h.shape[:-1], 2, -1).unbind(-2)
+        return self.head(u.sum(-1, keepdim=True) + v.sum(-1, keepdim=True))
+
+
+def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
+    """Each half of a fused map reads its own block of the map's rows (not spread): sum_d u_d is a CLT sum, derived
+    rms(sum) / rms(u) ~ n^1/2 as executed (from width 32 to 512)."""
+    traced = trace(_Unbound, lambda model: (torch.randn(4, 8),), (32, 64), {"x": "BF"})
+    read = provenance.init_provenance(traced.graph).lineage
+    (u,), (v,) = read["u"]["uv.weight"], read["v"]["uv.weight"]
+    assert u.own and v.own and (u.frame.block, v.frame.block) == ((0, Fraction(1, 2)), (Fraction(1, 2), 1))
+    derived = derive_for(traced.graph, ADAM)
+
+    def ratio(width):
+        squares = []
+        for seed in range(4):
+            torch.manual_seed(seed)
+            model = _Unbound(width).double()
+            half = model.uv(model.embed(torch.randn(64, 8, dtype=torch.float64))).reshape(64, 2, -1)[:, 0]
+            squares.append(half.sum(-1).square().mean() / half.square().mean())
+        return math.sqrt(sum(squares) / len(squares))
+    for summed in ("sum_1", "sum_2"):
+        (verdict,) = [c for c in provenance.init_coherence(traced.graph) if c.op == summed]
+        assert not verdict.coherent, verdict
+    exponent = (derived.forward["sum_1"] - derived.forward["u"]).get("width")
+    assert abs(math.log(ratio(512) / ratio(32), 16) - float(exponent)) < 0.1
+
+
 def _contracted_copies(g, x, c):
     """S[a] = sum_c u[a] v[a] = C u[a] v[a]: u, v maps of x copied along c, contracted over c (coherent)."""
     a = g.dim("a", width=1)
@@ -1457,8 +1497,8 @@ def _broadcast_bias(g, x, c):
     _contracted_copies, _normed_copies, _rotated_normed_copies, _broadcast_bias])
 def test_a_sum_over_a_copy_axis_is_coherent_at_its_executed_size(build):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    rotated or not, a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the executed one, never
-    below it (an under-stated size)."""
+    rotated or not, a broadcast random bias) is coherent: the derived growth of rms(summed) / rms(reference) is the
+    executed one, never below it (an under-stated size)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
