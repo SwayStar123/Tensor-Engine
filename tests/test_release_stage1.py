@@ -21,7 +21,7 @@ from scipy import optimize, stats
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
-from experiments.release import arms, check_env, collect, coord, seeds, sweep, train
+from experiments.release import arms, check_env, collect, coord, design, seeds, sweep, train
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
@@ -401,15 +401,14 @@ def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, ski
     return code, json.loads(out.read_text())
 
 
-# at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 seeds bring
-# their margins to about a third of SLOPE_TOLERANCE
+# at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
 COORD_RUN_SEEDS = 5
+COORD_RUN_WIDTHS = (128, 256, 512, 1024)    # a tied row's path mix to second order (`coord.law_drops`)
 
 
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
-    # four widths: a tied row's path mix to second order (`coord.law_drops`)
-    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512,1024", 2, COORD_RUN_SEEDS,
+    return _run_coord(tmp_path_factory.mktemp("coord"), ",".join(map(str, COORD_RUN_WIDTHS)), 2, COORD_RUN_SEEDS,
                       engine_conformance=lambda cfg, **options: _CHECKS)
 
 
@@ -441,8 +440,16 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             f"{r.crossover} ({r.direction})" for r in found] + below
         assert len(row["low_side"]) == bool(found)
         fitted += bool(found)
-        if row["arm"] != "sp":      # the engine and μP arms pass, powered, the low side included
-            assert row["slope_seeds_needed"] is None and row["passed"] is True, row
+        if row["arm"] != "sp":      # the engine and μP arms hold every check, powered, the low side included
+            assert row["slope_seeds_needed"] is None and row["slope_failure"] is None, row
+            assert all(fit["passed"] and fit["decay"]["D2_rejects"] for fit in row["low_side"]), row
+            _, power, _, _, mix = coord.law_terms(found, len(COORD_RUN_WIDTHS)) if found else (None, 1, (), 0, None)
+            ratios = tuple(width / COORD_RUN_WIDTHS[0] for width in COORD_RUN_WIDTHS)
+            exponent = (d.forward if key[0] == "forward" else d.delta)[key[1]].at({"width": Fraction(1)})
+            # they pass where both decay bounds have power on K at these widths (the stream's change: no, m κ < 1)
+            if all(design._bounded(row["direction"], power, exponent, found, mix, ratios, side) is None
+                   for side in coord.SIDES):
+                assert row["passed"] is True, row
     assert fitted
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
