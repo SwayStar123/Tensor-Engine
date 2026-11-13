@@ -53,7 +53,7 @@ ARM_D_GPUS = 8                         # the instance's GPUs, for arm (d)'s wall
 TAU = verdicts.drift_tolerance(math.log2(WIDTHS[-1] / PROXY))    # ±τ octaves per doubling over the 3 doublings
 SMOKE_STEPS = 40
 PHASES = ("smoke", "P", "Px", "W1", "Wx", "W2", "X", "D")
-EXTENDING = ("Px", "Wx")               # phases relisted until their extensions are bracketed (`vast.run`)
+EXTENDING = ("Px", "Wx", "D")          # phases relisted round by round until they list nothing new (`vast.run`)
 CONTINGENCY = sweep.PROTOCOL["contingency"]
 USD_PER_GPU_HOUR = (2.0, 1.5)
 PREDICTIONS = Path(__file__).with_name("predictions.json")
@@ -395,19 +395,21 @@ def write_jobs(root, phase):
 
 
 def planned():
-    """(phase, config, runs) of every phase before extensions and divergences (CONTINGENCY covers them), each run once
-    (μP at the proxy is SP's, `run_arm`), X as B at A's proxy optimum off B's grid (B at its own is on it): its lr only
-    labels the config."""
+    """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them), each run once (μP at the proxy
+    is SP's, `run_arm`), Px / Wx at their cap (every seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X as
+    B at A's proxy optimum off B's grid (B at its own is on it): its lr only labels the config."""
     lr = 0.0
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in refused()]
     for variant, arm in cells():
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
             out.append(("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)))
+            out.append(("Px", proxy, 2 * EXTENSION_ROUNDS))
             out.append(("W2", proxy, POINTS["proxy"] * len(set(compared(arm)) - set(PROXY_SEEDS))))
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
-            out += [("W1", wide, POINTS["width"]), ("W2", wide, POINTS["width"] * len(compared(arm)))]
+            out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
+                    ("W2", wide, POINTS["width"] * len(compared(arm)))]
     for a, b in PAIRS.values():
         out += [("X", config(b, arm, width, lr, 1), len(compared(arm))) for arm in ARMS if (a, arm) in cells()
                 and (b, arm) in cells() for width in WIDTHS]
@@ -417,10 +419,14 @@ def planned():
 def cost_table():
     """The planned GPU-hours per variant and phase at `sweep`'s assumed MFU (`sweep.config_gpu_hours`), and their
     total in $ at each of USD_PER_GPU_HOUR."""
-    phases = [phase for phase in PHASES if phase not in EXTENDING]
+    phases = list(PHASES)
     hours = {(variant, phase): 0.0 for variant in VARIANTS for phase in phases}
     for phase, c, runs in planned():
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs
+    arm_d_costs = arm_d_cost()
+    for cost in arm_d_costs.values():
+        for variant, runs in cost["runs"].items() if cost["fires"] else ():
+            hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
     lines = ["| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
     for variant in VARIANTS:
         row = [hours[variant, phase] for phase in phases]
@@ -432,6 +438,9 @@ def cost_table():
                  + f" per GPU-hour. TOKENS 2^{math.log2(TOKENS):g}, {COMPARED_SEEDS} compared seeds (Engine, SP), "
                  f"{MUP_SEEDS} (μP). MFU assumed (`sweep._assumed_mfu`, H100 peak {sweep.PROTOCOL['peak_flops']:.3g} "
                  "FLOP/s) until the smoke phase measures it.")
+    lines.append("\nArm (d), phase D (`arm_d_cost`; counted only where the pair can fire): " + "; ".join(
+        f"{name} {cost['gpu_hours']:.1f} GPU-h, {cost['wall_hours']:.1f} h wall-clock on {ARM_D_GPUS} GPUs "
+        f"({'fires' if cost['fires'] else 'cannot fire'})" for name, cost in arm_d_costs.items()) + ".")
     return "\n".join(lines)
 
 

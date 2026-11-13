@@ -155,6 +155,7 @@ def generate(seq=TRACE_SEQ):
     dumps, rules = {}, {}
     for variant in plan.VARIANTS:
         dumps[variant], rules[variant] = _variant(proxy_config(variant, seq=seq))
+        arms._cached_engine.cache_clear()    # a proxy trace holds gigabytes: one at a time
     pairs = {name: _pair(a, b, dumps, rules, seq) for name, (a, b) in plan.PAIRS.items()}
     return {"tau": plan.TAU, "variants": dumps, "pairs": pairs}
 
@@ -236,9 +237,9 @@ def stale(seq=TRACE_SEQ):
 def registered():
     """The SHA-256 of the registered predictions.json; `Unregistered` unless it and PROTOCOL.md exist, are committed
     unmodified and equal a regeneration at the training sequence."""
-    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL)]
     if not JSON.exists():
         raise Unregistered(f"{JSON} is missing: python -m experiments.demos.predictions --write, then commit")
+    files = [str(path.relative_to(HERE.parents[1])) for path in (JSON, PROTOCOL)]
     git = ["git", "-C", str(HERE.parents[1])]
     if subprocess.run([*git, "ls-files", "--error-unmatch", *files], capture_output=True).returncode:
         raise Unregistered(f"{', '.join(files)} not committed")

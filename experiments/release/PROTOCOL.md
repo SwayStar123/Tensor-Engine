@@ -708,7 +708,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
    CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
-   requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
+   requeue job (sized to two slices' work at the assumed MFU, `requeue.slices`, so it runs in two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
    bash experiments/release/slurm/stage1b.sh

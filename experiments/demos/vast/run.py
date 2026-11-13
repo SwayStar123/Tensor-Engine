@@ -2,17 +2,22 @@
 
     torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run PHASE
 
-Rank 0 first restores from R2 the finished runs ROOT ($RELEASE_ROOT) lacks, uploads those R2 lacks, and writes the
-phase's job list (`plan.write_jobs`). Then every rank repeatedly takes a listed job that has no final record and that no
+Rank 0 first refuses every run unless the registered predictions are committed and equal the engine's derivation at the
+training sequence (`predictions.registered`, once per commit; their SHA-256 goes to ROOT/launches.jsonl and stdout),
+then restores from R2 the finished runs ROOT ($RELEASE_ROOT) lacks, uploads those R2 lacks, and writes the phase's job
+list (`plan.write_jobs`). An extending phase (`plan.EXTENDING`) is relisted after each round until it lists no run this
+launch has not tried. Then every rank repeatedly takes a listed job that has no final record and that no
 live worker holds (an flock, released when its holder dies), trains it on its own GPU (`experiments.release.train`,
 which resumes from the run's checkpoint), and uploads its config, log and final record to R2 under demos/runs/NAME/.
-A job whose trainer fails is marked in ROOT/failed/ (every rank still exits 0); an upload error is printed and left to the
-next launch's synchronisation. R2 is reached through R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and
+A job whose trainer fails is marked in ROOT/failed/ (every rank still exits 0); an upload error of any kind is printed and
+left to the next launch's synchronisation. R2 is reached through R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and
 R2_SECRET_ACCESS_KEY (`tools.lean_cache.Store`), set on the instance; the trainer's environment never holds them.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -21,13 +26,13 @@ import sys
 import torch.distributed as dist
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # this checkout, not the editable install
-from experiments.demos import plan
-from tools.lean_cache import CacheError, Store
+from experiments.demos import plan, predictions
+from tools.lean_cache import Store
 
 PREFIX = "demos/runs/"
 RECORDS = ("config.json", "log.jsonl", "final.json")    # final.json last: a run counts as finished once it is in
 REQUEUED = 3    # the trainer's exit when it stopped early and resumes from its checkpoint
-SETUP_TIMEOUT = timedelta(hours=4)    # rank 0's restore from R2 and job list, which the other ranks wait for
+TIMEOUT = timedelta(days=7)    # a barrier waits for rank 0's setup (registration, restore) and for a round's last job
 TORCHRUN = ("RANK", "WORLD_SIZE", "LOCAL_RANK", "LOCAL_WORLD_SIZE", "GROUP_RANK", "GROUP_WORLD_SIZE", "ROLE_RANK",
             "ROLE_WORLD_SIZE", "ROLE_NAME", "MASTER_ADDR", "MASTER_PORT")
 
@@ -85,8 +90,9 @@ def work(store, root, jobs, env):
                 (root / "failed" / name).unlink(missing_ok=True)
                 try:
                     upload(store, root, name)
-                except CacheError as error:    # names the object and the status only, never a credential
-                    print(f"{name}: upload failed ({error}); the next launch uploads it", flush=True)
+                except Exception as error:    # the store's errors name the object and status, never a credential
+                    print(f"{name}: upload failed ({type(error).__name__}: {error}); the next launch uploads it",
+                          flush=True)
             else:
                 (root / "failed").mkdir(exist_ok=True)
                 (root / "failed" / name).write_text(f"trainer exit code {code}\n")
@@ -94,19 +100,64 @@ def work(store, root, jobs, env):
     return failed
 
 
+def register(root, phase):
+    """`predictions.registered` at this commit (checked once per commit: ROOT/registered/COMMIT holds its SHA-256), the
+    launch logged to ROOT/launches.jsonl; `predictions.Unregistered` refuses the launch."""
+    commit = subprocess.run(["git", "-C", str(predictions.HERE), "rev-parse", "HEAD"], capture_output=True, text=True,
+                            check=True).stdout.strip()
+    marker = root / "registered" / commit
+    digest = hashlib.sha256(predictions.JSON.read_bytes()).hexdigest() if predictions.JSON.exists() else None
+    if not marker.exists() or marker.read_text() != digest:
+        digest = predictions.registered()
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(digest)
+    record = {"time": datetime.now(timezone.utc).isoformat(), "phase": phase, "commit": commit,
+              "predictions_sha256": digest}
+    with (root / "launches.jsonl").open("a") as log:
+        log.write(json.dumps(record) + "\n")
+    print(f"registered predictions sha256 {digest} at {commit}", flush=True)
+
+
+def setup(store, root, phase, tried):
+    """Rank 0's round: the phase's job list (ROOT/jobs/PHASE.txt) less the jobs this launch already tried."""
+    jobs, count, notes = plan.write_jobs(root, phase)
+    listed = [line for line in jobs.read_text().splitlines() if line not in tried]
+    jobs.write_text("".join(f"{line}\n" for line in listed))
+    print("\n".join([*notes, f"{jobs}: {len(listed)} runs"]), flush=True)
+    return listed
+
+
 def main(phase):
     root = Path(os.environ["RELEASE_ROOT"])
     store = Store()
     rank, local_rank = int(os.environ["RANK"]), int(os.environ["LOCAL_RANK"])
-    dist.init_process_group("gloo", timeout=SETUP_TIMEOUT)
+    dist.init_process_group("gloo", timeout=TIMEOUT)
+    status = [None]
     if rank == 0:
         (root / "runs").mkdir(parents=True, exist_ok=True)
-        synchronise(store, root)
-        jobs, count, notes = plan.write_jobs(root, phase)
-        print("\n".join([*notes, f"{jobs}: {count} runs"]), flush=True)
-    dist.barrier()
+        try:
+            register(root, phase)
+        except predictions.Unregistered as refused:
+            status = [f"no run starts: {refused}"]
+        else:
+            synchronise(store, root)
+    dist.broadcast_object_list(status)
+    if status[0] is not None:
+        print(f"rank {rank}: {status[0]}", flush=True)
+        dist.destroy_process_group()
+        return 1
+    tried, failed = set(), []
+    while True:
+        listed = [setup(store, root, phase, tried) if rank == 0 else None]
+        dist.broadcast_object_list(listed)
+        if not listed[0]:
+            break
+        tried.update(listed[0])
+        failed += work(store, root, root / "jobs" / f"{phase}.txt", trainer_env(local_rank))
+        if phase not in plan.EXTENDING:
+            break
+        dist.barrier()    # every rank's round is in before rank 0 lists the next
     dist.destroy_process_group()
-    failed = work(store, root, root / "jobs" / f"{phase}.txt", trainer_env(local_rank))
     if failed:
         print(f"rank {rank}: trainer failed on {', '.join(failed)} (ROOT/failed, the run's log.jsonl)", flush=True)
     return 0    # a nonzero exit would make torchrun stop the other ranks' trainings: ROOT/failed decides
