@@ -18,6 +18,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
+  gradient-support eligibility for range and batch laws (`gradient_support`, refused unless declared);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
   its operands (`rescaling`; `rescaling.gauges`);
@@ -69,6 +70,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..overlap import Carry
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
@@ -373,6 +375,15 @@ class _DepthReading:
         self.required.append(expr)
 
 
+def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
+    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
+    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
+    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
+    member's, a silent op's, an attribute not yet read)."""
+    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -478,6 +489,11 @@ class Primitive:
         `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
         `norm eps dominance`."""
         return False
+
+    def overlap_carry(self, op: Op, i: int) -> Carry | None:
+        """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
+        None (the default): undeclared, so no overlap is read through the op."""
+        return None
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
         """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
@@ -641,6 +657,15 @@ class Primitive:
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
         return False
 
+    def gradient_support(self, op: Op) -> str | None:
+        """Structural support of this parameter-gradient application: full, columns, or undeclared.
+        Full permits the stated dense entry law; it does not prove that probability law."""
+        return None
+
+    def gradient_outer_product(self, op: Op) -> bool:
+        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
+        return False
+
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
@@ -692,7 +717,7 @@ class Primitive:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
-        xs = [derivation.forward[t.name] for t in op.inputs]
+        xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
         return reading.required, self.delta(op, xs, dxs, p, reading)
 

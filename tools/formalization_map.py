@@ -84,7 +84,7 @@ MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")   
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
-EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge",
+EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
@@ -169,10 +169,13 @@ ASSUMPTION_DISPOSITIONS = {
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
-    "moving-beta step bound": "conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 "
+    "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
-                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), unbounded in the "
-                              "worst case at b1^2 >= b2",
+                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
+                              "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
+                              "them unbounded in the worst case at b1^2 >= b2",
+    "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
+                                     "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
                                     "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
                                     "not underflow)",
@@ -276,7 +279,7 @@ ASSUMPTION_DISPOSITIONS = {
                                                      "centring does not give it (P47 5(a))"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
                                    "jointly with the parameters to a diffusion with a corrector drift; proved on paper "
-                                   "in subclasses only (P47 4, (FV) for a < 1/4; pro_answers_open/P47 item 2 for every "
+                                   "in subclasses only (P47 4, (FV) for a < 1/4; external derivation P47 item 2 for every "
                                    "a < 1); refused where a run-clock tail carries the filter's DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
@@ -342,6 +345,9 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian weight entries at init scale": "conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py",
     "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
     "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
+    "aligned routed product": ("conditional modelling approximation — the weights' and values' changes' product over "
+                               "the members is summed aligned, an upper bound that measures above sqrt(k) below "
+                               "k ~ D / c, c not derived"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
@@ -426,6 +432,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
+    "per-channel decay energy": ("conditional modelling approximation — a per-channel decay's init energy is read "
+                                 "at the channels' pooled E[alpha^2], not computed for unequal or persistent channel "
+                                 "laws (P54)"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
@@ -553,9 +562,19 @@ ASSUMPTION_DISPOSITIONS = {
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue)",
+    "eps-damped onset": "conditional modelling assumption — stated where a damped step's gradient at the run's other "
+                        "gradient scale (any row slice's) is below the gradient its eps is sized at: the derived "
+                        "update is reached only where the gradient grows back, which is not derived (a closed loop of "
+                        "damped steps never reaches it at a fixed step)",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
+    "score remainder": "conditional regime — the exact attention output within a constant of its linearised bound, "
+                       "proved under bounded scores and remainder domination; the Gaussian case is cited only "
+                       "under its stated head bound",
+    "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
+                                    "not checked from exponents or base constants, and not proved by the "
+                                    "bounded-score Lean theorem",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
@@ -567,6 +586,9 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
+                                 "memory sum always holds; its attainment (the sum read aligned) is certified only "
+                                 "under P53's memory-sum classification hypotheses"),
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
@@ -587,11 +609,16 @@ ASSUMPTION_DISPOSITIONS = {
                                         "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
-                                   "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+                                   "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "
+                                   "certifies the returned point the greatest fixed point (todo P0.10 (b))"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "exchange execution arithmetic": ("conditional numerical assumption — `exchange.certify` proves real update "
+                                      "identities; finite-precision trajectory equality additionally requires "
+                                      "representable intermediates and states without lost underflow contributions, "
+                                      "and rounding that commutes with the rescaling; neither is checked"),
     "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
                         "picks between points no rescaling of the loss relates and no automorphism of the graph "
                         "exchanges (`solve._order_choices`); stated on each rule it decides"),
@@ -684,6 +711,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
+    "dense gradient support": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
     "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
@@ -1343,7 +1371,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
-DECIDERS = ("Decided", "_decide")     # the calls that record a decided obligation
+DECIDERS = ("Decided", "decide")     # the calls that record a decided obligation
 
 
 def _calls_decider(node) -> bool:
@@ -1352,7 +1380,7 @@ def _calls_decider(node) -> bool:
 
 
 def _references(tree, idents: set[str]) -> tuple[set[str], set[str]]:
-    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `_decide` call (or a
+    """The identifiers of ``idents`` this module (stated, decided): uses inside a `Decided` / `decide` call (or a
     comprehension building them from it) name a decided obligation; any other use, such as placing one in a stated
     list, states it."""
     stated: set[str] = set()

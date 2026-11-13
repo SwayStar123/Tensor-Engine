@@ -194,7 +194,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   between steps, non-Gaussian inputs, or trained networks beyond the TP step (engine finding 6 narrows to this).
 - [x] flat / orthogonal (Muon): ‖Qx‖² = ‖x‖² − ‖x − QᵀQx‖² (rows orthonormal), the maximum gain on the row space (`flat_update_action`)
 - [x] calculus entries (`tensor_engine/calculus.py` computes them from `claims/calculus.py`; statements are about
-  the mathematical transforms, with numeric checks against the executed `torch_optim` / `torch_precond` code in
+  the mathematical transforms, with numeric checks against the executed `torch_optim` code in
   `tests/test_claims_calculus.py`):
   - [x] Identity: SGD momentum buffer is the exact geometric sum, degree 1 in the gradient (`sgd_momentum`)
   - [x] Elementwise: executed Adam step |m̂|/(√v̂+ε) ≤ a gradient-independent constant, degree 0 (`adam_step_bound`;
@@ -218,7 +218,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   - [x] Grafted: ‖(‖A‖/‖B‖) B‖_F = ‖A‖_F (`graft_norm`; spectral = Frobenius needs low stable rank, assumed)
 - [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2, + executed `Ops.adamUpdate` scaling), Muon
   (`orthogonal_damping`), Shampoo (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and
-  one-sided on a rank-one G, step 1; matches the executed `torch_precond` SOAP; routes `calculus.Rotated.eps`; the
+  one-sided on a rank-one G, step 1; matches the executed `torch_optim` SOAP; routes `calculus.Rotated.eps`; the
   spread reduction is an assumption)
 - [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 1/500, below the linear crossover 3.4445^-5 ≈ 0.00206 (`newton_schulz_band`, with growth ≥ (321/100)^k t below the band) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
@@ -538,6 +538,9 @@ Since done (`docs/done.md`):
   backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
+- [x] Previous-solve fixed point (task 117, 2026-11-10; statement and gaps: claim `fixed_point_certificate`):
+  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); per certified derivation
+  `Solver.<Name>.fixed_point_greatest` and `fixed_point_rejects_flipped`.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -676,12 +679,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 4, the bundles (`claims/rule_bundles.py`): `AttendClaims` and `ResidualClaims` derived for a real attention
   row / residual stack (`attend_claims_real`, `residual_claims_real`, worst-case `attend_coherent_bound`, value
   independence as a token-Gram condition `attend_linear_values`, depth sums coherent L² / orthogonal L
-  `residual_depth_sums`), restated concrete theorems `attn_plain_adam_bounds_derived`, `deep_adam_bounds_derived(_orth)`.
+  `residual_depth_sums`), restated concrete theorem `deep_adam_bounds_derived(_orth)` (`attn_plain_adam_bounds` keeps
+  `AttendOverlapClaims` as a hypothesis: its q, k, v share one input, so P is not independent of V).
   Still assumed: probabilities independent of values (init), product bounds of GIA type, branch and propagated-change
   orthogonality (engine finding 8), a representative query row. Sizes are `SizeTheta` counts (T keys, L blocks; the
   ratio L/N^d absorbed into the multiplier). Witnesses on growing rays (Rademacher coins, zero history, so the
   independence / orthogonality hypotheses of trained networks are not shown): `atWitness_claims` (T = ⌈N⌉+1 keys),
-  `rsWitness_claims` (L = ⌈N⌉+1 blocks), `attn_witness_bounds` (every hypothesis of `attn_plain_adam_bounds_derived` on
+  `rsWitness_claims` (L = ⌈N⌉+1 blocks), `attn_witness_bounds` (every hypothesis of `attn_plain_adam_bounds` on
   {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
@@ -766,8 +770,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     gradients, Gaussian init sd·Z, P(op-norm event^c) ≤ Σ over the six matrices of (9e^−8)^(m+n),
     `trained_attention_gaussian_event`): the engine's exponents bound every tensor and change; hypotheses: Θ sizes and the
     engine's scales, the norms' inputs bounded below on the event (`LowEv`: its probability is a hypothesis), the query row
-    attends all keys, three base-point (init) forward claims (scores CLT `fS`, value independence `fZ`, logits CLT `fU`),
-    integrability, H ≤ β;
+    attends all keys, three base-point (init) forward claims (scores CLT `fS`, common part plus score-value covariance
+    `fZ`, logits CLT `fU`), integrability, H ≤ β;
   - `rule_model_attn_plain_adam_trained` (+ natural): the same with heads growing, where the per-head share condition
     `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
     (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
@@ -777,7 +781,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     logarithmically and no exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule
     survives an adversarial one-head concentration is open;
   - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
-  - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
+  - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ`'s common part (q_v / T) needs distinct tokens:
     with Θ(1) vocabulary and T → ∞, ms(Z) is Θ(ms v), not ms v / T (`test_repeated_tokens_break_value_independence`),
     so no seq-growing witness;
   - witness (`trained_attention_nonvacuous`): width ray, V = 1, H = 1, D = ⌈N⌉, T = 2, a one-point space, nonzero Adam
@@ -1646,8 +1650,8 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   the blockwise comparator retains cross-block interactions, unlike the global Taylor expansion.
 - Open: broader α=1 base constants/losses and efficient finite-width bounds; the sharp α=½ learned-mean rate;
   T≥3, trained Θ stability, nonlinear activation remainders, and uniform loss-surface/optimum control for transfer.
-  Initialization energy stability remains an expectation statement. Attribution: `papers/completep.md` §§5–6;
-  `papers/tp6.md` §5.4 is an informal block-depth argument.
+  Initialization energy stability remains an expectation statement. Attribution: `docs/papers/completep.md` §§5–6;
+  `docs/papers/tp6.md` §5.4 is an informal block-depth argument.
 
 ## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
 End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step trajectory
@@ -1987,7 +1991,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
    sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
-   (`adam_clock_bound`).
+   (`adam_clock_bound`), and (1 + c₁) e^(c₂) through the run's own steps on the step clock, any β1, β2 ≥ ½
+   (`adam_horizon_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
    a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
@@ -2071,7 +2076,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0);
+    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
+    step clock from betas in [½, 1));
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).

@@ -719,6 +719,11 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
+# the score-value covariance sd(logits) P^1/2 (claims.ATTENTION_SCORE_SCALE_MOMENT)
+_SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded "
+               "scores; the linearised output's moment is proved (attention_score_scale_moment), the exact output's "
+               "comparison is its regime (SCORE_REMAINDER)")
+
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
@@ -796,6 +801,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
+    # the mean term read through attention_score_scale_moment (`Assumptions.across_overlaps`)
+    ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1+x2'): 'upper_only: its mean is ' + _SCORE_MEAN,
+    ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'):
+        'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
+    ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): 'upper_only: ' + _SCORE_MEAN,
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):

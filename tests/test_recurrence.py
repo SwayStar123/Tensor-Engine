@@ -30,7 +30,9 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
+from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
+                                                  effective_memory)
+from tensor_engine.rules import aligned_gain
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1028,6 +1030,65 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
     assert d.assumptions.coherent_averages == ("o",) and d.issues == []
     assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
+
+
+def _ids_graph(own_values: bool) -> Graph:
+    """Linear attention (memory = seq) over embedded one-hot ids of a fixed vocabulary; values of the same ids or of
+    ids of their own."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d, heads, dk, dv = (g.dim(s) for s in ("vocab", "d", "heads", "dk", "dv"))
+
+    def embedded(name):
+        return g.norm(g.linear(g.input(name, vocab, encoding="one_hot"), d, f"E_{name}"), f"h_{name}")
+    h = embedded("x")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
+                     erase=False)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
+    """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
+    grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
+    scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
+    graph = _ids_graph(own_values)
+    d = derive_for(graph, ADAM)
+    memory = effective_memory(graph.seq, Mono.of(), False, False)
+    assert d.assumptions.coherent_averages == (() if own_values else ("o",))
+    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
+    """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
+    where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
+    gains the memory's whole derived count over the value's (the aligned reading), also for values of their own ids,
+    whose init read is the CLT one."""
+    growing = _ids_graph(own_values)
+    derived = derive_for(growing, ADAM)
+    memory = effective_memory(growing.seq, Mono.of(), False, False)
+    assert TRAINED_MEMORY in derived.stated
+    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(
+        memory, "independent" if own_values else "aligned")
+    assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
+    assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
+
+
+@pytest.mark.parametrize("grows", [("heads",), ("dk",), ("heads", "dk"), ()], ids=["heads", "dk", "both", "fixed"])
+@pytest.mark.parametrize("per_channel", [True, False])
+def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel, grows):
+    """`DeltaRule.predict` reads one E[alpha^2] for every channel: a per-channel decay states that its energy is not
+    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing. Read from the decay's
+    axes, whichever of heads and dk grow."""
+    g = Graph()
+    heads, dk = (g.dim(name, **({"width": 1} if name in grows else {})) for name in ("heads", "dk"))
+    dv = g.dim("dv")
+    q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
+    gate = g.input("decay", (heads, dk) if per_channel else (heads,), encoding="dense")
+    op = g.delta_rule(q, q, v, gate, None, "o").producer
+    assert (CHANNEL_DECAY_ENERGY in of(op).stated(op)) == per_channel
 
 
 # ===== the short convolution ========================================================================================

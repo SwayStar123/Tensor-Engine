@@ -256,7 +256,7 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     mean_response = (h - delta) * Fraction(1, 2)
     covariance = -delta
     base = Identity()
-    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, True, False, MemoryClocks(delta, delta))
+    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, False, True, False, MemoryClocks(delta, delta))
     result = schedule(data, ranged(stationary_mean_response=mean_response,
                                    integrated_covariance=covariance))
     assert result.lr == (h + delta) * Fraction(1, 2)
@@ -314,7 +314,8 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
     base = Elementwise()
-    data = TransformRuleData(base, memory, base.output, base.damping, True, base.centred_response, True, clocks(h))
+    data = TransformRuleData(base, memory, base.output, base.damping, True, True, base.centred_response, True,
+                           clocks(h))
     with pytest.raises(ValueError, match="contradicts"):
         schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
@@ -410,6 +411,31 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
     for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
+
+
+def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
+    """A rule carrying `sde.horizon_bound_record` certifies its base betas and eps, both clocks on B/D, and only the
+    sizes whose rendered betas stay in [1/2, 1) (`adam_horizon_bound`: c_i h <= 1/2): `param_groups` refuses the rest."""
+    from tensor_engine.sde import horizon_bound_record
+    optimizer = Chain(Elementwise())
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
+    assert rule.one_minus_beta1 == rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
+    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),))
+
+    def groups(betas, eps, batch):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                            {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas)
+    assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
+    with pytest.raises(ValueError, match="needs rendered betas >= 1/2"):
+        groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
+    for betas, eps in (((0.9, 0.8), 1e-8), ((0.9, 0.85), 1e-6)):
+        with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
+            groups(betas, eps, 2)
+    rule = replace(rule, one_minus_beta1=Mono())        # a fixed b1: c1 grows with the run
+    with pytest.raises(ValueError, match="needs both beta clocks on the run's step clock"):
+        groups((0.9, 0.85), 1e-8, 2)
 
 
 def test_declared_clocks_reach_the_rendered_betas():
@@ -1679,7 +1705,7 @@ def test_hybrid_memory_refuses_a_first_moment_tail_on_the_moving_beta2_clock():
     """Lion's sign argument decays at beta2, so on hybrid memory (first clock fixed, second moving) its first moment
     moves; the declaration is refused, the slow class (both clocks move) derives."""
     transform = Elementwise(damped=False)
-    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", second_moment_normalised=True), WEAK)
+    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", keeps_second_moment=True), WEAK)
     assert isinstance(hybrid.lr, Undetermined) and "first-moment clock" in hybrid.lr.reason
     slow = schedule(transform_rule_data(transform, memory_class="slow"), WEAK)
     assert not isinstance(slow.lr, Undetermined)

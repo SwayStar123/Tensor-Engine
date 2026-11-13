@@ -1256,7 +1256,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   the first gate of 2026-11-09. Interpolation error under the toy's sub-grid shifts: 0.076 / 0.059 / 0.028 octave at
   widths 32 / 64 / 128 (not-a-knot 0.074 / 0.040 / 0.015). Not adopted: bounded completions (no protocol-certified
   bound on a diverged run's latent loss exists: P38 §3); a C¹ Hermite interpolant (not-a-knot's accuracy but its slopes
-  read the top point from the middle piece: diverge 0.17 at 64). Open (P50, `results/pro_prompts/`): an interpolant
+  read the top point from the middle piece: diverge 0.17 at 64). Open (P50): an interpolant
   with both, the best exact cut at a masked end, a test within 1 + o(1) of the delta-method oracle. The 16 compared
   seeds, τ and the arms unchanged.
 - 2026-11-10, before any release stage ran (exact count bound; task 104, an independent review): the count's 95 %

@@ -19,7 +19,7 @@ from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_TANH_NETWORK_LAW)
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.torch_precond import orthogonalise
+from tensor_engine.newton_schulz import orthogonalise
 
 D = torch.float64
 X0 = torch.tensor([1.0, 0.0], dtype=D)
