@@ -128,8 +128,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
             "parameter's rule, which holds when their gradients have one scale.")
         _state(steps, statement, [s.param for s in unchecked])
-    if free := [name for name, grads in slice_gradients(d, slices=slices).items()
-                if name in steps_of and None in grads]:
+    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
+    if free := [name for name in free if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
