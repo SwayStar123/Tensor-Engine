@@ -861,7 +861,7 @@ def test_env_stages_the_p06_inputs_where_prefetch_fills_them(cluster, tmp_path, 
     report = 'echo "$HF_HOME|$TE_DATA|$TE_BASES"'
     expected = "|".join(str(path) for path in staged_inputs(tmp_path / "root").values())
     inside = _source_env(cluster, tmp_path, module_stub, "set -eu", report, SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT),
-                         HF_HOME="/home/me/.cache/huggingface", TE_DATA="/home/me/data")
+                         HF_HOME="/opt/cache/huggingface", TE_DATA="/opt/data")
     outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
     assert inside.stdout.strip() == outside.stdout.strip() == expected, inside.stderr + outside.stderr
     assert str(tmp_path / "root" / "data") not in expected    # the release token directory is never the P0.6 one

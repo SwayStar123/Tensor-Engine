@@ -1,6 +1,6 @@
 # Muon susceptibility: gpt-6-pro proofs (2026-11-01, unverified)
 
-This is the external answer to `results/pro_prompts/P2_muon_susceptibility.md`. Labels are the source's (all
+This is an external answer to problem P2. Labels are the source's (all
 "proved"). Notation: P is the polar factor, J(M) = d/dr|₀ E P(rM + Ξ) is the susceptibility, and χ(M) = ⟨J(M), M⟩ is
 the alignment.
 

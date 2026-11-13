@@ -1,6 +1,6 @@
 # Theory fuzzer (task 69): open follow-ups
 
-IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REPORT.md` (the "Follow-up PRs
+IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `docs/research/fuzz_report.md` (the "Follow-up PRs
 (not here)" list there maps the engine items to PRs); each line below is one follow-up PR's scope.
 
 ## Open after task 77

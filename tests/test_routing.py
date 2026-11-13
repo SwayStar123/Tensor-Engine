@@ -546,8 +546,8 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
     "fixed": (False, True, False, 3, 2),
     "growing": (True, True, False, 3, 2),
-    "biased": (False, True, True, 3, 2),      # Codex #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
-    "signed": (False, False, False, 2, 2),    # Codex #168: scores (1, -1 + 1/n)
+    "biased": (False, True, True, 3, 2),      # review #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # review #168: scores (1, -1 + 1/n)
 }
 
 
@@ -1421,7 +1421,7 @@ def _route_case_derivation(optimizer):
 
 
 def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
-    """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
+    """A7 (docs/research/fuzz_report.md): along the experts at a fixed number of tokens per step each member is selected by
     P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
     (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
     leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
