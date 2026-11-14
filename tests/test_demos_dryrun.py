@@ -502,7 +502,7 @@ def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, p
 
 
 @pytest.mark.parametrize("block", [[-9.0], [-9.0, -8.5]])
-def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_looks_proceed(one_variant, predicting, block):
+def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_cell_stops(one_variant, predicting, block):
     """Seed 1 at d512 finite only on ``block`` (diverged around its best) and compared seed 2 diverged at -9 there: no
     interpolant at that width. `drift_test` reads `verdicts.NoOptimum` as FAIL; `width_gate` decides FAIL before the
     test (more seeds cannot add points to seed 1's block), so the cell stops at look 8. With seed 1's whole grid finite
@@ -542,7 +542,7 @@ def test_the_curve_index_sees_a_replaced_record():
 
 def test_the_curve_index_reads_a_new_list_after_the_old_one_is_freed():
     """Three W records read, the list deleted, a new same-length list of new records: their losses are read (freed
-    records' identities can be reused, so the index holds the records it read)."""
+    records' identities can be reused; guards against an index keyed on bare ids)."""
     def fresh(value):
         return [{**plan.config("dense", "engine", plan.WIDTHS[1], lr, 1), plan.LOSS: value} for lr in (-9.5, -9.0, -8.5)]
 

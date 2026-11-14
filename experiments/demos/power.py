@@ -61,12 +61,12 @@ def fixed(law, n, arm, loss):
 
 def decide(law, n, arm, loss):
     """`coupled_optimum.GateDesign.decide` of `fixed`: (passed, blocks, the curves `verdicts.optimum_drift` reads where
-    passed by test). A width without a block (decided without the test) gets the law's whole offsets, so
+    passed by test). A width without a block of 3 points (decided without the test) gets the law's whole offsets, so
     `coupled_optimum.gate_rates` can read a truth; `seed_design` leaves such draws out of the size."""
     passed, blocks, rows, tested = fixed(law, n, arm, loss)
     curves = ([plan.gate_curve(rows, VARIANT, arm, width, plan.COMPARED[:n]) for width in plan.WIDTHS]
               if passed and tested else None)
-    return passed, [list(centre(arm) + law.offsets) if b is None else b for b in blocks], curves
+    return passed, [list(centre(arm) + law.offsets) if b is None or len(b) < 3 else b for b in blocks], curves
 
 
 def sequential(law, arm, loss):

@@ -298,7 +298,8 @@ def width_gate(rows, variant, arm, seeds, levels):
             return "undetermined", None, str(beyond), False
         return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
     if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
-        return "FAIL", None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
+        verdict = "FAIL" if expected in ("none", "falls", "rises") else None
+        return verdict, None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
     verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
     return verdict, slope, bounds, verdict is not None
 
