@@ -134,16 +134,23 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   inputs as draws at their stated laws, independent of the factors around them ($\mathbb E[1/m]$ read apart from its
   factors was off by up to $\sim10^4$, findings 2026-11-12). Neither carries the GN / $\ddot f$ cancellation above.
   The tangent program's limit is exact at fixed $B,P$, depth, up to the MC errors; closures stay right for exponents.
-- *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`): one run
-  stepped at $c=1$, forwards at $0,\pm h,\pm h/2$ on one conditioned sample path, $h$ moving the logits by $10^{-2}$
-  RMS, Richardson in $h$; replicas at $V$ and $2V$. Reported: $\kappa$ at $2V$ with the bound
-  $3\,\mathrm{SE}+|\kappa_V-\kappa_{2V}|+|\text{step error}|$, refused when the bound reaches $\kappa$ (R3/R4 in one
-  rule) or $\bar a,\bar b\le0$; R1/R2 where the step moves a normaliser input exactly zero at init (the
-  transverse-support case with a nonzero input is not detected); R5 as stated. The limit's approximations (fixed-axis
-  normaliser tails over $d>4$ entries, clamp laws, independent summed coordinates) are carried as stated, not refused.
-  Ratios carry the two bounds to first order. The probe batch both steps and is evaluated (in-sample), as the
-  executed first step is; both sides of a pair share the protocol. `tp.kappa.executed` runs the same estimator on the
-  executed model at finite width (`experiments/demos/kappa_check.py`).
+- *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`). $L_h$ is the
+  held-out loss: the step comes from one probe batch and the loss from an independent one, run as one joint forward
+  (the step weighs the held-out rows 0; a held-out forward after the step draws its new directions' fresh parts with
+  a kink in $c$). In-sample, $a$ is dominated by the batch fitting its own labels. Held-out, under random targets at
+  a μP init ($p$ uniform) $\mathbb Ea\approx0$: κ needs a data law with signal, a declared `DataLaw` (stated).
+  One run stepped at $c=1$, forwards at $0,\pm h,\pm h/2$ on one conditioned path, $h$ moving the logits by $10^{-2}$
+  RMS, Richardson in $h$; replicas at $V$ and $2V$. Bound: Student-$t$ ($R-1$ df, $3\sigma$ tail) standard errors,
+  plus $|\kappa_V-\kappa_{2V}|$ and its own $t$ SE (a bias read as $O(1/V)$, stated), plus the step error
+  (conservative); refused when the bound reaches κ (R3/R4) or $\bar a,\bar b\le0$. R1/R2 where a step moves a
+  normaliser input exactly zero at init (the transverse-support case with a nonzero input is not detected). A
+  fixed-axis normaliser whose input's producer pins a vanishing order $k\le4$ (`Primitive.vanishing_order`; the delta
+  rule: $k=1$ at position 0) refuses every group whose gradient crosses it, conservatively (the mixer's own projections
+  read the tail per particle only); groups downstream keep their κ. This is the mechanism of the delta rule's
+  under-predicted first step (near-zero rows of the scan output): $\mathbb E\|o\|^{-2}$ is $\epsilon$-dominated and
+  the particles do not sample it. Undeclared producers rest on `NORMALISER_TAIL` (stated). Ratios carry the exact
+  interval of the two bounds. `tp.kappa.executed` runs the estimator on the executed model at finite width
+  (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
