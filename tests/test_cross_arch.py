@@ -1,9 +1,7 @@
 """`roles.shares`, `roles.factor_chains` and `cross_arch.architecture_part`: shares and chains on graphs whose answer is
-known by construction, role matching between small models, and the exported kappa / exposure against the engine's own
-first-step constants and rules."""
+known by construction, role matching between small models, and the exported kappas' refusals and exposures (kappa's own
+checks: `tests/test_tp_kappa.py`)."""
 from fractions import Fraction
-
-import math
 
 import pytest
 
@@ -11,18 +9,18 @@ from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for,
 from tensor_engine.calculus import Chain, Sphere
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Status
-from tensor_engine.model_zoo.models import (gated_residual, gpt, lookup_mlp, multi_stream, prenorm_attention_block,
+from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.step_constants import FirstStepRefused, StepConstants, step_constants
+from tensor_engine.tp.kappa import FirstStep, first_steps
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 
+KAPPA = {"replicas": 2, "virtual": 8}     # matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`)
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
 
 
@@ -34,7 +32,7 @@ def _model(graph, base, depth=None):
 
 def _part(source, target, base, batch=2, seq_len=8, depth=None):
     return architecture_part(_model(source, base, depth), _model(target, base, depth), ADAM, betas=DEFAULT_BETAS,
-                             batch=batch, seq_len=seq_len)
+                             batch=batch, seq_len=seq_len, **KAPPA)
 
 
 def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:
@@ -177,7 +175,7 @@ def test_factor_chains_are_maps_composed_through_transparent_ops():
 
 def test_identical_models_match_name_blind():
     """Rename every target parameter and tensor (ops are named by their outputs); every group still finds its own (one
-    layer: two differ in their first steps, `test_layers_with_different_first_steps_do_not_pair_in_graph_order`)."""
+    layer: two differ in their first steps, `test_layers_alike_by_structure_do_not_pair_in_graph_order`)."""
     source, target = _gpt(1), _gpt(1)
     renaming = {name: f"p{index}" for index, name in enumerate(target.params)}
     target.params = {renaming[name]: param for name, param in target.params.items()}
@@ -238,7 +236,7 @@ def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
     source, target = _model(_dense_twin(stream=False), base), _model(routed_graph, base)
     experts, top = routed_graph.dims["experts"], routed_graph.dims["topk"]
     routing = Exposure(top.size - experts.size, Fraction(top.base_size, experts.base_size))
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, **KAPPA)
     for routed, dense in (("expert_up", "W_up"), ("expert_down", "W_down")):
         group, (match,) = part.groups[routed], part.groups[routed].matches
         assert match.name == dense and match.exposure == group.exposure == routing != Exposure()
@@ -383,7 +381,7 @@ def test_writes_align_by_structure_not_by_place(target_order, layers):
     """A write added in front, or the blocks reordered: each mixer and SwiGLU group's candidates are its own role's
     groups (by place, the mixer took the preceding SwiGLU's groups at exact key); the added MLP has no counterpart and
     is reported. One layer: matched; two: its candidates are its own role in both layers (the pairing,
-    `test_layers_with_different_first_steps_do_not_pair_in_graph_order`)."""
+    `test_layers_alike_by_structure_do_not_pair_in_graph_order`)."""
     part = _part(_gated_blocks(["mixer", "glu"], layers), _gated_blocks(target_order, layers),
                  {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
     for layer in range(layers):
@@ -401,15 +399,14 @@ def test_writes_align_by_structure_not_by_place(target_order, layers):
 
 
 @pytest.mark.parametrize("target_order", [["mixer", "glu"], ["extra", "mixer", "glu"]], ids=["identical", "extra"])
-def test_layers_with_different_first_steps_do_not_pair_in_graph_order(target_order):
-    """Two layers interchangeable by structure differ in their first steps (depth moves them), so a graph-order
-    pairing would be a choice: ambiguous with the reason, even between identical models. Deep models with
-    non-identical layers lose per-layer matching."""
+def test_layers_alike_by_structure_do_not_pair_in_graph_order(target_order):
+    """Two layers interchangeable by structure differ in their first steps (depth moves them), which a Monte Carlo
+    kappa can neither show equal nor rule out, so a graph-order pairing would be a choice: ambiguous with the reason,
+    even between identical models. Deep models lose per-layer matching."""
     source = _gated_blocks(["mixer", "glu"], 2)
     part = _part(source, _gated_blocks(target_order, 2), {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
     for stem in ("mx_a", "mx_g", "mx_o", "w1_", "w3_", "w2_"):
         pair = [f"{stem}0", f"{stem}1"]
-        assert part.groups[pair[0]].kappa != part.groups[pair[1]].kappa
         assert part.groups[pair[0]].unmatched == (
             "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not "
             "shown equivalent in first_step): "
@@ -511,7 +508,7 @@ def test_an_optimizer_mismatch_is_refused_on_either_model(side):
     adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
 
 
 @pytest.mark.parametrize("optimizer, equivalent", [(ADAM, Chain(ADAM.transform)),
@@ -522,7 +519,7 @@ def test_an_equivalent_optimizer_descriptor_is_accepted(optimizer, equivalent):
     derivation = derive_for(graph, optimizer)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
     model = GraphModel(graph, derivation, parameterize(derivation, optimizer), shape)
-    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
     assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
 
 
@@ -539,30 +536,31 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
     restored = GraphModel(graph, derivation, loaded, shape)
     source, target = (restored, rendered) if side == "source" else (rendered, restored)
     with pytest.raises(ValueError, match="no recorded optimizer.*loaded rules"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
 
 
-def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch):
-    """The refused group's kappa, cosine and ratio are undetermined with the refusal; its neighbour's are not."""
+def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
+    """The refused group's first step and ratio are undetermined with the refusal; its neighbour's ratio is determined,
+    with its standard error."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
-    original = StepConstants.function_space
-    reason = "templates need the loss's positions"
+    refused = Undetermined("refused for the test")
 
-    def refusing(self, names=None):
-        if names == {"W_in"}:
-            raise FirstStepRefused(reason)
-        return original(self, names)
-
-    monkeypatch.setattr(StepConstants, "function_space", refusing)
-    part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    refused = Undetermined(f"first-step constants refused: {reason}")
-    assert (part.groups["W_in"].kappa, part.groups["W_in"].cosine) == (refused, refused)
-    assert part.groups["W_in"].matches[0].ratio == Undetermined(f"source kappa: {refused.reason}")
-    assert isinstance(part.groups["W"].kappa, float)
-    assert part.groups["W"].matches[0].kappa == part.groups["W"].kappa and part.groups["W"].matches[0].ratio == 1
+    def refusing(*args, **kwargs):
+        return {**first_steps(*args, **kwargs), "W_in": refused}
+    monkeypatch.setattr("tensor_engine.cross_arch.first_steps", refusing)
+    part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
+    assert part.groups["W_in"].first_step == refused
+    (match,) = part.groups["W_in"].matches
+    assert (match.ratio, match.ratio_se) == (Undetermined(f"source kappa: {refused.reason}"), None)
+    (match,) = part.groups["W"].matches
+    assert isinstance(match.first_step, FirstStep) and match.ratio_se > 0
+    assert match.ratio == match.first_step.kappa / part.groups["W"].first_step.kappa
+    assert KAPPA_AT_INIT in part.stated
 
 
 def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
+    """The limit refuses the model (a dense input of a growing dim): every kappa is the refusal, matching and exposures
+    stand."""
     def graph():
         g = Graph()
         features, width = g.dim("features", width=1), g.dim("width", width=1)
@@ -579,156 +577,35 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
 
     base = {"features": 8, "width": 8, "head": 4, "classes": 3}
     source, target = _model(graph(), base), _model(graph(), base)
-    reason = "top-k needs the selector-covariance law"
-    with pytest.raises(FirstStepRefused, match="top-k needs the selector-covariance law") as refused:
-        step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
-    assert reason in str(refused.value)
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **KAPPA)
+    refused = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **KAPPA)
     for name, rule in target.rules.items():
         group = part.groups[name]
-        assert isinstance(group.kappa, Undetermined) and reason in group.kappa.reason
         assert group.exposure == rule.exposure
         if rule.status is Status.STEPPED:
             assert [match.name for match in group.matches] == [name]
             assert group.agreement == "exact key" and group.share == 1
             assert group.matches[0].exposure == Exposure()
-            assert isinstance(group.matches[0].kappa, Undetermined) and reason in group.matches[0].kappa.reason
-            assert group.matches[0].ratio == Undetermined(f"source kappa: {group.matches[0].kappa.reason}")
+            assert group.first_step == refused[name] and isinstance(refused[name], Undetermined)
+            assert group.matches[0].ratio == Undetermined(f"source kappa: {group.matches[0].first_step.reason}")
         else:
             assert group.matches == () and group.share is None and group.unmatched
 
 
-def test_kappa_is_curvature_over_gain_the_aligned_step_over_its_cosine_squared():
-    """kappa = b / a of the first step's quadratic model (`function_space` curvature / gain) = (1 - E|p|^2) aligned /
-    (K V ||dL/df|| cosine^2), one loss factor for every group (conversion doc section 2); the same model on both
-    sides: a certified rescale by 1, ratio 1."""
-    base = {key: GPT_BASE[key] for key in ("vocab", "ctx", "d_model", "heads", "head_dim", "d_ff")}
-    source, target = _model(gpt(1), base), _model(gpt(1), base)
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
-    constants = step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
-    stepped = sorted({name for name, _ in constants.params})
-    k, v = constants.uses, constants.classes
-    p_sq = v * constants.loss_gradient_ms * k ** 2 - 1 + 2 / v         # E|p|^2, `cross_entropy_gradient_ms`
-    loss_factor = (1 - p_sq) / (k * v * math.sqrt(k * v * constants.loss_gradient_ms))
-    # the norm's bias and the up-projection's read alike by structure but differ in their first steps
-    assert {name for name in stepped if part.groups[name].unmatched} == {"ln2_b0", "b_up0"}
-    for name in stepped:
-        group, step = part.groups[name], constants.function_space({name})
-        assert group.kappa == step["curvature"] / step["gain"]
-        assert group.cosine == step["aligned"] / (step["rms"] * math.sqrt(k * v))
-        assert group.kappa == pytest.approx(loss_factor * step["aligned"] / group.cosine ** 2, rel=1e-12)
-        if not group.unmatched:
-            (match,) = group.matches
-            assert (match.kappa, match.cosine, match.ratio) == (group.kappa, group.cosine, 1.0)
-    unstepped = set(target.graph.params) - set(stepped)
-    assert unstepped == {"b_k0"}
-    assert KAPPA_AT_INIT in part.stated
-    assert part.groups["b_k0"].unmatched == "not stepped (unstepped)"
-    assert isinstance(part.groups["b_k0"].kappa, Undetermined)
-
-
-def _zero_branch(factor: float | None) -> Graph:
-    """`_readout` with a zero-initialised readout Z beside W, its output times a fixed ``factor``."""
-    g = Graph()
-    x, out = g.input("x", g.dim("in")), g.dim("out")
-    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu")
-    z = g.linear(h, out, "Z", zero_init=True)
-    g.loss(g.add(g.linear(h, out, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum"))
-    return g
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_kappa_ratio_is_given_under_a_jacobian_only_rescale_and_refused_elsewhere(optimizer):
-    """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Theorem S's
-    premise, so kappa_Z scales by s^(1+d) (d the update's gradient degree, `noise_powers`) and the other groups by 1.
-    The same factor on W's input moves the logits: no certificate, every ratio refused, whatever the cosines."""
-    base, s = {"in": 8, "hidden": 32, "out": 8}, 2.0
-    target = _zero_branch(s)
-
-    def model(graph):
-        derivation = derive_for(graph, optimizer)
-        return GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                          Shape(base, _ratios_of({"width": 1.0}), {}))
-    part = architecture_part(model(_zero_branch(None)), model(target), optimizer, betas=DEFAULT_BETAS, batch=2,
-                             seq_len=1)
-    d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
-    for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0)):
-        (match,) = part.groups[name].matches
-        assert match.ratio == pytest.approx(scale ** -(1 + d), rel=1e-12)
-    part = architecture_part(model(_readout()), model(_readout(factor=s)), optimizer, betas=DEFAULT_BETAS, batch=2,
-                             seq_len=1)
-    for name in ("W_in", "W"):
-        (match,) = part.groups[name].matches
-        assert match.ratio.reason.startswith(
-            "alignment not derived equal (3 source ops, 4 target ops beside inert multipliers): kappa = aligned")
-
-
-@pytest.mark.parametrize("change", [{"base_std": {"W_in": 3.0}}, {"init_law": "orthogonal"}, {"unit": True}],
-                         ids=["base_std", "init_law", "unit"])
-def test_a_different_init_certifies_no_rescale(change):
-    """Same graph and rules but another init function or init values is not a Jacobian-only rescale: refused."""
-    base = {"in": 8, "hidden": 32, "out": 8}
+def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_everything_else():
+    """Unit scaling is not what the limit runs: every target kappa and ratio is undetermined with why; the matches and
+    the source's kappas stand."""
     graph = _readout()
-    derivation = derive_for(graph, SGD)
-    rules = parameterize(derivation, SGD)
-
-    def model(**extra):
-        return GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": 1.0}), {}), **extra)
-    certified = architecture_part(model(), model(), SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    refused = architecture_part(model(), model(**change), SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    field = next(iter(change))
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
+    part = architecture_part(GraphModel(graph, derivation, rules, shape),
+                             GraphModel(graph, derivation, rules, shape, unit=True), ADAM, betas=DEFAULT_BETAS,
+                             batch=2, seq_len=1, **KAPPA)
+    expected = Undetermined("the limit does not run this model: the model's unit scaling is not what the limit runs")
     for name in ("W_in", "W"):
-        assert certified.groups[name].matches[0].ratio == 1.0
-        assert refused.groups[name].matches[0].ratio.reason.startswith(
-            f"alignment not derived equal (the models' init differs: {field})")
-
-
-def _two_inputs(order: str) -> Graph:
-    """Dense inputs a and b of one type, declared in ``order``, each read by its own map into one sum."""
-    g = Graph()
-    d, out = g.dim("d"), g.dim("out")
-    xs = {name: g.input(name, d, encoding="dense") for name in order}
-    g.loss(g.add(g.linear(xs["a"], out, "W_a"), g.linear(xs["b"], out, "W_b"), "sum"))
-    return g
-
-
-def test_inputs_declared_in_swapped_order_certify_no_rescale():
-    """Inputs pair by name, not position: a and b swapped in declaration order is another function of the data."""
-    base = {"d": 8, "out": 8}
-    same = architecture_part(_model(_two_inputs("ab"), base), _model(_two_inputs("ab"), base), ADAM,
-                             betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    swapped = architecture_part(_model(_two_inputs("ab"), base), _model(_two_inputs("ba"), base), ADAM,
-                                betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    for name in ("W_a", "W_b"):
-        assert [m.ratio for m in same.groups[name].matches] == [1.0]
-        for match in swapped.groups[name].matches:
-            assert match.ratio.reason.startswith("alignment not derived equal (the inputs differ)")
-
-
-def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everything_else():
-    base = {"vocab": 32, "hidden": 32, "out": 8}
-    source, target = _model(lookup_mlp(), base), _model(lookup_mlp(tied=True), base)
-    with pytest.raises(FirstStepRefused) as refused:
-        step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=4)
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1)
-    expected = Undetermined(f"first-step constants refused: {refused.value}")
-    assert all(group.kappa == expected for group in part.groups.values())
-    assert part.groups["W_h"].matches[0].name == "W_h" and isinstance(part.groups["W_h"].matches[0].kappa, float)
-    assert part.groups["W_h"].matches[0].ratio.reason.startswith("alignment not derived equal (")
-    assert part.groups["embed"].unmatched == "no candidate"     # tied to the readout: another role
-
-
-def test_units_without_determined_first_steps_do_not_pair_in_graph_order(monkeypatch):
-    """A refusing model's layers are alike by structure, but undetermined first steps show no equivalence: ambiguous."""
-    def refusing(*args, **kwargs):
-        raise FirstStepRefused("refused for the test")
-    monkeypatch.setattr("tensor_engine.cross_arch.step_constants", refusing)
-    source = _model(_gated_blocks(["mixer", "glu"], 2), {"vocab": 64, "d": 32, "ff": 32})
-    part = architecture_part(source, source, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
-    for stem in ("mx_a", "mx_g", "mx_o", "w1_", "w3_", "w2_"):
-        pair = [f"{stem}0", f"{stem}1"]
-        assert isinstance(part.groups[pair[0]].kappa, Undetermined)
-        assert part.groups[pair[0]].unmatched == (
-            "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not "
-            "shown equivalent in first_step): "
-            f"sources {pair} <-> targets {pair}")
+        group = part.groups[name]
+        (match,) = group.matches
+        assert (group.first_step, match.name) == (expected, name)
+        assert isinstance(match.first_step, FirstStep)
+        assert (match.ratio, match.ratio_se) == (Undetermined(f"target kappa: {expected.reason}"), None)
