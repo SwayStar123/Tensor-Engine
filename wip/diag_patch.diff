@@ -1,0 +1,172 @@
+diff --git a/tensor_engine/primitives/base.py b/tensor_engine/primitives/base.py
+index d032639ac..79a31fb5b 100644
+--- a/tensor_engine/primitives/base.py
++++ b/tensor_engine/primitives/base.py
+@@ -33,6 +33,7 @@ read claims and the shared helpers through module globals (``from ..claims impor
+ sets name claims and read them from the claims package at call time, so tests can patch them in every module.
+ """
+ from __future__ import annotations
++import os as _os
+ 
+ import contextvars
+ 
+@@ -1384,7 +1385,11 @@ def unknown_value(op: Op) -> str | None:
+     p = op.param
+     if p.pretrained is not None:
+         return "pretrained value"
+-    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
++    if p.zero_init:
++        return None
++    if _os.environ.get('DR_BIAS') == '1' and op.kind == "bias":
++        return "random draw (Bias.init draws whatever the traced law)"
++    if p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+         return None
+     return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+ 
+diff --git a/tensor_engine/primitives/delta_rule.py b/tensor_engine/primitives/delta_rule.py
+index 302cc4cca..997904814 100644
+--- a/tensor_engine/primitives/delta_rule.py
++++ b/tensor_engine/primitives/delta_rule.py
+@@ -765,6 +765,9 @@ def conformance_graph() -> Graph:
+     return g
+ 
+ 
++import os as _os
++_DR_CHAIN = _os.environ.get('DR_CHAIN') == '1'
++ABSORBED = set()
+ DRAW_SEED = 0
+ DRAW_POSITIONS = 1 << 16        # lanes x positions a draw reads at least
+ DRAW_LANES = 32                 # and at least this many lanes (one head of one sequence)
+@@ -846,12 +849,14 @@ class ScanLaw:
+             if maps and ctx.unit:
+                 raise FirstStepRefused(f"first-step coefficients of {op.output.name}: unit scaling's output scales of "
+                                        f"the maps between {source.name} and {tensor.name} are not applied to the draw")
+-            gaussian = stat.kurt == 3.0 and stat.abs_mean is None and stat.along is not None and stat.along.mean == 0.0
++            gaussian = abs(stat.kurt - 3.0) < 1e-9 and stat.abs_mean is None and stat.along is not None and stat.along.mean == 0.0
+             if op.attrs["slots"][i] in ("beta", "decay") and not gaussian:
+                 raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its {op.attrs['slots'][i]} "
+                                        f"gate's source {source.name} is not stated Gaussian (kurtosis {stat.kurt:g}, "
+                                        "a mean or a mean absolute value of its own): the gate's law is not derived")
+             self.chains[tensor] = (source, maps)
++            if _DR_CHAIN:
++                ABSORBED.update(id(m) for m in maps)
+         self.units = np.array([(n // DRAW_SEQUENCES) * self.heads + h
+                                for n in range(self.groups * DRAW_SEQUENCES) for h in range(self.heads)])
+         values = self._inputs(sc)
+@@ -904,6 +909,27 @@ class ScanLaw:
+             torch.manual_seed(self.seed)            # a map that draws (dropout) draws reproducibly
+             return {x: self._lanes(value(x), x).float() for x in self.distinct}
+ 
++    def _sources(self, sc) -> dict:
++        import torch
++        from ..drawn_inputs import gaussian_source
++        rng = np.random.default_rng([self.seed, 0])
++        drawn: dict = {}
++        out = {}
++        def value(tensor):
++            if tensor not in drawn:
++                source, maps = self.chains.get(tensor) or (tensor, ())
++                if maps:
++                    value(source)
++                    drawn[tensor] = None
++                else:
++                    drawn[tensor] = gaussian_source(sc.forward[tensor.name], tensor, sc, self.groups, DRAW_SEQUENCES, rng)
++            return drawn[tensor]
++        for x in self.distinct:
++            value(x)
++            source, maps = self.chains.get(x) or (x, ())
++            out[x] = drawn[source]
++        return out
++
+     def _lanes(self, x, tensor):
+         """(sequences, positions, *lead[, features]) -> (sequences x heads, positions, 1[, features])."""
+         n, t = x.shape[:2]
+@@ -956,7 +982,7 @@ class ScanLaw:
+         gradient (`DELTA_RULE_DRAW`), and E[(dx . x)^2] / E|x|^2 for the signals."""
+         import torch
+ 
+-        from ..drawn_inputs import PositionMoments, colour
++        from ..drawn_inputs import PositionMoments, colour, chain_image
+         t, rows = self.positions, self.heads * self.dv
+         rng = np.random.default_rng([self.seed, 1])
+         signals = sc.uses_of(g)
+@@ -974,12 +1000,32 @@ class ScanLaw:
+         radial = dict.fromkeys(self.distinct, 0.0)
+         energy = dict.fromkeys(self.distinct, 0.0)
+         values = self._inputs(sc)
++        chained = _DR_CHAIN
++        if chained:
++            assert len(self._chunks()) == 1
++            srcs = self._sources(sc)
+         for a, b in self._chunks():
+-            leaves = {x: values[x][a:b].clone().requires_grad_() for x in self.distinct}
++            if chained:
++                with torch.enable_grad():
++                    src_leaves = {x: srcs[x].clone().requires_grad_() for x in self.distinct}
++                    imgs = {}
++                    for x in self.distinct:
++                        source, maps = self.chains.get(x) or (x, ())
++                        imgs[x] = self._lanes(chain_image(src_leaves[x], maps, self.ctx) if maps else src_leaves[x], x).float()
++                leaves_in = imgs
++                leaves = {x: self._lanes(src_leaves[x], x) for x in self.distinct}
++            else:
++                leaves = {x: values[x][a:b].clone().requires_grad_() for x in self.distinct}
++                leaves_in = leaves
+             with torch.enable_grad():
+-                out = self._run(leaves)
++                out = self._run(leaves_in)
++                from .norm import _DR_FOLLOW
++                if id(self.op) in _DR_FOLLOW:
++                    out = torch.nn.functional.rms_norm(out, (out.shape[-1],), eps=_DR_FOLLOW[id(self.op)])
+                 for kind, gk in drawn.items():
+-                    grads = torch.autograd.grad(out, list(leaves.values()), gk[a:b], retain_graph=True)
++                    grads = torch.autograd.grad(out, list(src_leaves.values()) if chained else list(leaves.values()), gk[a:b], retain_graph=True)
++                    if chained:
++                        grads = [self._lanes(d, x) for x, d in zip(self.distinct, grads)]
+                     for x, dx in zip(self.distinct, grads):
+                         flat = dx.detach().reshape(b - a, t, -1)
+                         moments[(x, kind)].add(flat.numpy(), self.units[a:b])
+diff --git a/tensor_engine/primitives/norm.py b/tensor_engine/primitives/norm.py
+index 4a4a69ef0..b7850ef4f 100644
+--- a/tensor_engine/primitives/norm.py
++++ b/tensor_engine/primitives/norm.py
+@@ -30,6 +30,10 @@ NORM_PROFILE_FLOOR = Stated(
+     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
+     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
+     "product of Gaussians at one use) are read with the gradient's own shape law")
++import os as _os
++_DRNORM = _os.environ.get('DR_NORM') == '1'
++_DR_FOLLOW = {}
++
+ NORM_STATISTIC_AT_MEAN = Stated(
+     "normalisation statistic at its mean",
+     "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. "
+@@ -517,6 +521,12 @@ class Norm(Primitive):
+                 return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
+             return f(r) / (ms + eps)
+ 
++        _src = op.inputs[0].producer
++        if _DRNORM and _src is not None and _src.kind == "delta_rule" and kind == "rms" and op.param is None:
++            _DR_FOLLOW[id(_src)] = eps
++            return StepRule(lambda g: (g,), kurt=3 * dof / (dof + 2) if gaussian else x.kurt, inherit=True, row=dims if settled else None, structured=True,
++                            along=along)
++
+         def backward(g):
+             if not (gaussian or fixed):
+                 sc.state(NORM_STATISTIC_AT_MEAN)
+diff --git a/tensor_engine/step_constants.py b/tensor_engine/step_constants.py
+index 430d03ce8..f52d8ba4a 100644
+--- a/tensor_engine/step_constants.py
++++ b/tensor_engine/step_constants.py
+@@ -1403,7 +1403,10 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
+             totals.append(g)
+             if g.rms == 0.0:
+                 continue
+-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
++            from .primitives.delta_rule import ABSORBED
++            back = ((g,) if id(op) in ABSORBED else
++                    rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc))
++            for i, gi in zip(ins, back):
+                 if i is not None:
+                     grads[i].append(gi if rules_[iid].structured else
+                                     replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))

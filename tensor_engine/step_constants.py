@@ -656,6 +656,20 @@ class StepRule:
     along: Along | None = None
     vanishing: int = 0                  # its output's (`Stat.vanishing`)
     row: object = None                  # its output's row law (`Stat.row`)
+    region: Region | None = None        # the ops it reads jointly with its own (`Region`)
+
+
+@dataclass(frozen=True)
+class Region:
+    """The ops a drawn rule reads jointly with its own (`StepRule.region`), whose own rules' backward it replaces:
+    ``after``, the maps that follow it (each the only consumer of the last), whose rules' forward fields it sets
+    (``forward(k, rule)``: the k-th map's rule with its own); ``backward``: from the gradient at the last map's output
+    (its own, without maps) to the sources it drew, (producer instance, Stat) pairs, a graph input's instance None. The
+    ops between the sources and it, and the maps, get no gradient of their own (gradient independence holds at the
+    region's boundary, not inside it)."""
+    after: tuple
+    forward: Callable
+    backward: Callable
 
 
 @dataclass
@@ -672,6 +686,7 @@ class StepContext:
     # per op instance in sweep order: (op, its inputs' Stats, their producers' instances, None for a graph input)
     upstream: list = field(default_factory=list)
     instance: int | None = None                         # the instance whose rule is being built
+    graph: object = None                                # the graph swept (a region's consumers, `drawn_inputs`)
     draws: dict = field(default_factory=dict)           # rules' draws (`drawn_inputs.Draw`) by op and input laws
 
     def state(self, assumption: Stated) -> None:
@@ -1321,7 +1336,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    sc = StepContext(ctx, batch, seq_len, data.tokens)
+    sc = StepContext(ctx, batch, seq_len, data.tokens, graph=graph)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():
@@ -1344,6 +1359,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
+    pending: dict[int, tuple[int, Region]] = {}       # a region map's producer instance -> (its place, the region)
+    regions: dict[int, Region] = {}                   # a region's last instance -> the region
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         row = model.own_rows.get(op.output.name)
@@ -1362,6 +1379,17 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         sc.instance = len(sc.upstream)
         sc.upstream.append((op, xs, ins))
         rule = of(op).first_step(op, xs, y, sc)
+        place, region = pending.get(ins[0], (None, None)) if ins else (None, None)
+        if region is not None and region.after[place] is op:
+            del pending[ins[0]]
+            rule = region.forward(place, rule)
+        else:
+            place, region = -1, rule.region
+        if region is not None:
+            if place + 1 < len(region.after):
+                pending[sc.instance] = (place + 1, region)
+            else:
+                regions[sc.instance] = region
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
             if op.output in ctx.notes:
@@ -1410,9 +1438,14 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             totals.append(g)
             if g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
+            if iid in regions:
+                back, kept = regions[iid].backward(g), True
+            else:
+                back = zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc))
+                kept = rules_[iid].structured
+            for i, gi in back:
                 if i is not None:
-                    grads[i].append(gi if rules_[iid].structured else
+                    grads[i].append(gi if kept else
                                     replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
         return totals[::-1]
     totals = sweep(seed)

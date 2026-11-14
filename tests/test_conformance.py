@@ -2316,14 +2316,20 @@ DELTA_CONFIGS = {"gated delta": ({}, False), "channel delta": ({"decay": "channe
                  "delta": ({"decay": None}, False),
                  "gated linear": ({"erase": False, "decay": "channel", "beta": False}, False),
                  "linear": ({"erase": False, "decay": None, "beta": False}, False), "self": ({"same": True}, False),
-                 "profiled gradient": ({}, True)}
+                 "profiled gradient": ({}, True), "normed output": ({"decay": None, "normed": True}, False)}
+# the output norm's eps (a region map's, read jointly): a share of the output's mean square that keeps 1 / (m + eps)
+# within the draw's certified error; at a negligible eps, m's few effective squares put the gradient in rare rows
+DELTA_EPS = 0.3
+# a structurally zero ratio (an L2-normalised source's radial gradient share) read to the float32 scan's rounding
+DELTA_ROUNDING = 1e-12
 DELTA_SHIFT = -2.0                      # the decay gate's input offset: a gate mean the chain carries
 DELTA_VALUE_MEAN = 0.3                  # the values' mean along their features (`Stat.along`)
 
 
-def _delta_graph(erase=True, decay="head", beta=True, same=False, shift=DELTA_SHIFT):
+def _delta_graph(erase=True, decay="head", beta=True, same=False, shift=DELTA_SHIFT, normed=False, eps=DELTA_EPS):
     """The delta rule on graph inputs: q, k L2-normalised over dk, v, a sigmoid write strength and a bounded decay gate
-    of a shifted input, read out by a linear map."""
+    of a shifted input (each map from a source read in the rule's region), read out by a linear map; with ``normed``
+    its output RMS-normalised over dv first (a map after it, in its region)."""
     from tensor_engine.graph import DENSE
     g = Graph()
     heads, dk, dv = g.dim("heads"), g.dim("dk"), g.dim("dv")
@@ -2339,6 +2345,8 @@ def _delta_graph(erase=True, decay="head", beta=True, same=False, shift=DELTA_SH
         a = g.input("decay_source", (heads,) if decay == "head" else (heads, dk), encoding=DENSE)
         a = g.act(a if shift is None else g.offset(a, "shift", value=shift), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, a, b, "o", erase=erase)
+    if normed:
+        o = g.norm(o, "o_norm", gain=False, over=(dv,), eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("classes"), "W_out"))
     return g
 
@@ -2411,48 +2419,49 @@ def _pair_moments(x):
 
 
 def _delta_statistics(sc, out, grads):
-    """The rule's quantities from drawn arrays (groups, group sequences, positions, heads, features): the output and,
-    per slot, its forward value and its gradients for the signals, the loss kernel and a shared gradient."""
+    """The rule's quantities from drawn arrays (groups, group sequences, positions, heads, features): the region's output
+    and, per source, its value and its gradients for the signals, the loss kernel and a shared gradient."""
     def grouped(x):
         return x.reshape(*x.shape[:3], -1)
     ms = float(np.mean(out ** 2))
     within, across = _pair_moments(grouped(out))
     root = np.sqrt(np.outer(np.diag(within), np.diag(within)))
-    found = {"o rms": math.sqrt(ms), "o abs": float(np.mean(np.abs(out))), "o kurt": float(np.mean(out ** 4)) / ms ** 2,
-             "o within": within / root, "o across": across / root}
-    for slot, (value, signal, kernel, shared) in grads.items():
+    found = {"out rms": math.sqrt(ms), "out abs": float(np.mean(np.abs(out))),
+             "out kurt": float(np.mean(out ** 4)) / ms ** 2, "out within": within / root, "out across": across / root}
+    for name, (value, signal, kernel, shared) in grads.items():
         scale = float(np.mean(signal ** 2))
-        found[f"{slot} ms"] = scale
-        found[f"{slot} abs"] = float(np.mean(np.abs(signal)))
-        found[f"{slot} radial"] = float(np.mean(np.sum(signal * value, -1) ** 2) / np.mean(np.sum(value ** 2, -1))
+        found[f"{name} ms"] = scale
+        found[f"{name} abs"] = float(np.mean(np.abs(signal)))
+        found[f"{name} radial"] = float(np.mean(np.sum(signal * value, -1) ** 2) / np.mean(np.sum(value ** 2, -1))
                                         / scale)
-        for name, x in (("", signal), ("kernel ", kernel)):
+        for kind, x in (("", signal), ("kernel ", kernel)):
             w, a = _pair_moments(grouped(x))
-            found[f"{slot} {name}within"], found[f"{slot} {name}across"] = w / scale, a / scale
+            found[f"{name} {kind}within"], found[f"{name} {kind}across"] = w / scale, a / scale
         w, a = _pair_moments(grouped(shared))
         unit = float(np.mean(shared ** 2))
         rho = (w.sum() - np.trace(w)) / (DELTA_SEQ * (DELTA_SEQ - 1)) / unit
-        found[f"{slot} share"] = sc.pair_correlation(Stat(1.0, rho, rho_across=float(a.mean()) / unit,
+        found[f"{name} share"] = sc.pair_correlation(Stat(1.0, rho, rho_across=float(a.mean()) / unit,
                                                           positions=DELTA_SEQ))
     return found
 
 
 def _delta_rule_statistics(op, rule, sc, g):
-    """``rule``'s quantities (`_delta_statistics`' keys) for the output gradient ``g``, and its draw's lanes."""
-    found = {"o rms": rule.rms, "o abs": rule.abs_mean, "o kurt": rule.kurt, "o within": rule.uses.within,
-             "o across": rule.uses.across_matrix}
-    seen = set()
-    for slot, tensor, x in zip(op.attrs["slots"], op.inputs, rule.backward(g)):
-        if tensor in seen:
-            continue
-        seen.add(tensor)
-        found[f"{slot} ms"], found[f"{slot} abs"], found[f"{slot} share"] = x.rms ** 2, x.abs, x.share
-        found[f"{slot} radial"] = x.radial
-        found[f"{slot} within"], found[f"{slot} across"] = x.uses.within, x.uses.across_matrix
-        found[f"{slot} kernel within"] = x.loss_kernel.within
-        found[f"{slot} kernel across"] = x.loss_kernel.across_matrix
+    """``rule``'s quantities (`_delta_statistics`' keys) for the gradient ``g`` at its region's output, and its draw's
+    lanes."""
+    from tensor_engine.step_constants import StepRule
     (draw,) = sc.draws.values()
-    return found, len(draw.blocks)
+    region = rule.region
+    out = region.forward(len(region.after) - 1, StepRule(None)) if region.after else rule
+    found = {"out rms": out.rms, "out abs": out.abs_mean, "out kurt": out.kurt, "out within": out.uses.within,
+             "out across": out.uses.across_matrix}
+    for (_, source), (_, x) in zip(draw.sources, region.backward(g)):
+        name = source.name
+        found[f"{name} ms"], found[f"{name} abs"], found[f"{name} share"] = x.rms ** 2, x.abs, x.share
+        found[f"{name} radial"] = x.radial
+        found[f"{name} within"], found[f"{name} across"] = x.uses.within, x.uses.across_matrix
+        found[f"{name} kernel within"] = x.loss_kernel.within
+        found[f"{name} kernel across"] = x.loss_kernel.across_matrix
+    return found, len(draw.lane_blocks)
 
 
 def _coloured(u, groups, columns, generator):
@@ -2465,10 +2474,10 @@ def _coloured(u, groups, columns, generator):
     return z.reshape(DELTA_GROUP, DELTA_SEQ, groups, columns).permute(2, 0, 1, 3)
 
 
-def _delta_reference(op, g, groups, seed, sc):
-    """`_delta_statistics` of the executed scan on independently drawn inputs of the stated laws (`_coloured`
-    sources, q and k normalised, the gates through their executed activations) and gradients by autograd; the values'
-    gradient read over the root of g's profile, the variable `Stat.profile` scales."""
+def _delta_reference(op, g, groups, seed, sc, normed=False):
+    """`_delta_statistics` of the executed region on independently drawn sources of the stated laws (`_coloured`), q
+    and k L2-normalised, the gates through their executed activations, the output RMS-normalised with ``normed``, and
+    gradients at the sources by autograd; v's read over the root of g's profile where it reaches v unmixed."""
     import torch.nn.functional as F
     from tensor_engine.activations import bounded_decay
     from tensor_engine.torch_ops import delta_rule
@@ -2477,57 +2486,62 @@ def _delta_reference(op, g, groups, seed, sc):
     heads, dk, dv = DELTA_SIZES["heads"], DELTA_SIZES["dk"], DELTA_SIZES["dv"]
     n = groups * DELTA_GROUP
 
-    def source(width, m=0.0):
+    def draw(width, m=0.0):
         z = _coloured(fluctuation, groups, heads * width, generator).reshape(n, DELTA_SEQ, heads, width)
-        return m + math.sqrt(1 - m * m) * z
+        return (m + math.sqrt(1 - m * m) * z).requires_grad_()
     slots = dict(zip(op.attrs["slots"], op.inputs))
-    values = {slots["q"]: F.normalize(source(dk), dim=-1)}
-    values.setdefault(slots["k"], F.normalize(source(dk), dim=-1))
-    values[slots["v"]] = source(dv, mean)
+    sources = {"q_source": draw(dk)}
+    if slots["k"] is not slots["q"]:
+        sources["k_source"] = draw(dk)
+    sources["v"] = draw(dv, mean)
     if "beta" in slots:
-        values[slots["beta"]] = torch.sigmoid(source(1)[..., 0])
+        sources["beta_source"] = draw(1)
     if "decay" in slots:
-        per_head = slots["decay"].dims == op.inputs[0].dims[:-1]
-        shifted = source(1 if per_head else dk) + DELTA_SHIFT
-        values[slots["decay"]] = bounded_decay(shifted[..., 0] if per_head else shifted)
-    leaves = {t: x.detach().requires_grad_() for t, x in values.items()}
-    s = {slot: leaves[t] for slot, t in slots.items()}
+        sources["decay_source"] = draw(1 if slots["decay"].dims == op.inputs[0].dims[:-1] else dk)
+    s = {"q": F.normalize(sources["q_source"], dim=-1), "v": sources["v"]}
+    s["k"] = F.normalize(sources["k_source"], dim=-1) if "k_source" in sources else s["q"]
+    if "beta" in slots:
+        s["beta"] = torch.sigmoid(sources["beta_source"][..., 0])
+    if "decay" in slots:
+        shifted = sources["decay_source"] + DELTA_SHIFT
+        s["decay"] = bounded_decay(shifted[..., 0] if shifted.shape[-1] == 1 else shifted)
     out = delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
+    if normed:
+        out = F.rms_norm(out, (dv,), eps=DELTA_EPS)
     root = torch.ones(heads * dv, dtype=torch.float64) if g.profile is None else torch.from_numpy(np.sqrt(g.profile))
     drawn = [_coloured(u, groups, heads * dv, generator).reshape(n, DELTA_SEQ, -1) * root
              for u in (g.uses, g.loss_kernel)]
     drawn.append(torch.randn(groups, 1, 1, heads * dv, generator=generator, dtype=torch.float64)
                  .expand(groups, DELTA_GROUP, DELTA_SEQ, heads * dv).reshape(n, DELTA_SEQ, -1) * root)
-    grads = [torch.autograd.grad(out, list(leaves.values()), gk.reshape(out.shape), retain_graph=True) for gk in drawn]
+    grads = [torch.autograd.grad(out, list(sources.values()), gk.reshape(out.shape), retain_graph=True)
+             for gk in drawn]
 
-    def grouped(x, tensor):
+    def grouped(x, name=None):
         x = x.detach()
-        if tensor is slots["v"]:
+        if name == "v" and not normed:
             x = x / root.reshape(heads, dv)
         return x.reshape(groups, DELTA_GROUP, DELTA_SEQ, heads, -1).numpy()
-    by_tensor = {t: [grouped(values[t], None)] + [grouped(kind[i], t) for kind in grads]
-                 for i, t in enumerate(leaves)}
-    # q read as k: its slot holds the whole gradient, as the rule's
-    return _delta_statistics(sc, grouped(out, None), {slot: by_tensor[t] for slot, t in slots.items()
-                                                      if slot != "k" or t is not slots["q"]})
+    return _delta_statistics(sc, grouped(out), {name: [grouped(x)] + [grouped(kind[i], name) for kind in grads]
+                                                for i, (name, x) in enumerate(sources.items())})
 
 
-def _delta_mismatches(rule, rule_lanes, op, g, sc, batches=20, groups=256):
+def _delta_mismatches(rule, rule_lanes, op, g, sc, normed=False, batches=20):
     """The quantities of ``rule`` beyond their sampling margin from the reference's mean over ``batches`` independent
-    batches (`_delta_reference`): a scalar by the t quantile, a matrix's Frobenius distance by `norm_sds`, at the
-    standard errors of the reference's mean and of the rule's draw (the batches' spread scaled to the rule's lanes)."""
+    batches (`_delta_reference`) of the rule's own draw size (so the batches' spread is the rule's standard error,
+    whatever the estimator; the scaled spread was measured to under-read a share's): a scalar by the t quantile, a
+    matrix's Frobenius distance by `norm_sds`."""
     from tests.step_constants_cases import norm_sds
-    reference = [_delta_reference(op, g, groups, seed, sc) for seed in range(1, batches + 1)]
-    lanes = groups * DELTA_GROUP * DELTA_SIZES["heads"]
+    groups = rule_lanes // (DELTA_GROUP * DELTA_SIZES["heads"])
+    reference = [_delta_reference(op, g, groups, seed, sc, normed) for seed in range(1, batches + 1)]
     names = [name for name in reference[0] if name in rule]
     failures = []
     for name in names:
         values = np.array([r[name] for r in reference])
         spread = values.std(axis=0, ddof=1)
-        se = np.sqrt(spread ** 2 / batches + spread ** 2 * lanes / rule_lanes)
+        se = spread * np.sqrt(1 + 1 / batches)
         error = np.asarray(rule[name]) - values.mean(axis=0)
         if np.ndim(error) == 0:
-            beyond = abs(error) > sampling_sds(batches, len(names)) * se
+            beyond = abs(error) > sampling_sds(batches, len(names)) * se + DELTA_ROUNDING
         else:
             beyond = np.linalg.norm(error) > norm_sds(len(names)) * np.linalg.norm(se)
         if beyond:
@@ -2537,16 +2551,17 @@ def _delta_mismatches(rule, rule_lanes, op, g, sc, batches=20, groups=256):
 
 @pytest.mark.parametrize("config", DELTA_CONFIGS)
 def test_delta_rule_first_step_conformance(config, monkeypatch):
-    """The rule's output statistics (RMS, mean absolute value, kurtosis, position correlation within and across
-    sequences) and, per input, its gradient's mean square, mean absolute value, radial share, position covariance,
-    loss-kernel transport and shared response, against the executed scan on independent draws of the stated laws:
+    """The region's output statistics (RMS, mean absolute value, kurtosis, position correlation within and across
+    sequences) and, per source, its gradient's mean square, mean absolute value, radial share, position covariance,
+    loss-kernel transport and shared response, against the executed region on independent draws of the stated laws:
     position-correlated sources with a between-sequence part, values with a mean, a shifted decay gate, a gradient with
-    a variance profile over the positions (and over its features). With q read as k the radial share is large: the gap
-    `test_first_step_delta_rule` pins on W_q is the norm's backward ignoring it, not this rule's."""
+    a variance profile over the positions (and over its features), an output norm with its eps."""
     keywords, profiled = DELTA_CONFIGS[config]
     op, rule, sc = _first_step_of(_delta_graph(**keywords), "delta_rule", monkeypatch)
     g = _delta_gradient(profiled)
-    assert _delta_mismatches(*_delta_rule_statistics(op, rule, sc, g), op, g, sc) == []
+    normed = keywords.get("normed", False)
+    assert _delta_mismatches(*_delta_rule_statistics(op, rule, sc, g), op, g, sc, normed) == []
+    assert len(rule.region.after) == normed
     (draw,) = sc.draws.values()
     assert draw.chains[0].maps[-1][1].attrs["norm_kind"] == "l2"       # q is the executed L2 norm of its source
 
@@ -2567,6 +2582,14 @@ def test_delta_rule_first_step_conformance_fails_on_a_wrong_rule(mutant, monkeyp
     assert _delta_mismatches(*_delta_rule_statistics(wrong, rule, wrong_sc, g), op, g, sc) != []
 
 
+def test_a_draw_refuses_a_tail_it_cannot_certify(monkeypatch):
+    """The output RMS-normalised over its 8 value channels at a negligible eps: m has few effective squares, so its rare
+    small rows carry the keys' gradient and the draw's relative standard error exceeds `DRAW_CERTIFIED_SE`: refused."""
+    from tensor_engine.errors import FirstStepRefused
+    with pytest.raises(FirstStepRefused, match="cannot certify"):
+        _first_step_of(_delta_graph(decay=None, normed=True, eps=1e-12), "delta_rule", monkeypatch)
+
+
 def test_a_draw_reads_its_sources_position_law(monkeypatch):
     """Two source laws differing only in their uses' correlation (rho, rho_across) give two draws, not one cached."""
     from tensor_engine.drawn_inputs import law_key
@@ -2575,7 +2598,7 @@ def test_a_draw_reads_its_sources_position_law(monkeypatch):
                                                                                     positions=DELTA_SEQ))
 
 
-@pytest.mark.parametrize("config", [c for c in DELTA_CONFIGS if c not in ("self", "profiled gradient")])
+@pytest.mark.parametrize("config", [c for c in DELTA_CONFIGS if c not in ("self", "profiled gradient", "normed output")])
 def test_delta_rule_first_step_rms_is_the_closed_form_on_independent_positions(config, monkeypatch):
     """Inputs independent across positions, unit keys, gates of a zero-mean Gaussian source: `DeltaRule.predict`'s
     init RMS is exact there (its sigma recursion, `DeltaMemory.erasure_predict_sigma`), and the drawn rule's output RMS

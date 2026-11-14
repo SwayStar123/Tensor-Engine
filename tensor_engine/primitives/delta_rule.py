@@ -692,11 +692,8 @@ class DeltaRule(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        law = scan_law(op, sc)
         sc.state(DELTA_RULE_DRAW)
-        return StepRule(lambda g: law.backward(g, sc), abs_mean=law.abs_mean, kurt=law.kurt, uses=law.uses,
-                        positions=law.positions, rms=law.rms, structured=True, along=law.along)
+        return scan_law(op, sc).rule(sc)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
@@ -776,8 +773,8 @@ def _run(op, xs):
 
 
 class ScanLaw:
-    """The scan's slot semantics on its `drawn_inputs.Draw` (a lane is one head of one sequence): the output's Stat
-    fields, and each input gradient's Stat (`backward`)."""
+    """The scan's slot semantics on its region's `drawn_inputs.Draw` (a lane is one head of one sequence): the Stat
+    fields of its output and of the maps after it, and each source's gradient Stat (`backward`)."""
 
     def __init__(self, op, sc, seed: int):
         from . import of
@@ -786,11 +783,27 @@ class ScanLaw:
         q, v = op.inputs[0], op.inputs[2]
         dk, self.dv = sc.ctx.size(q.dims[-1]), sc.ctx.size(v.dims[-1])
         self.op = op
-        gates = [i for i, slot in enumerate(op.attrs["slots"]) if slot in ("beta", "decay")]
+        slots = op.attrs["slots"]
+        gates = [i for i, slot in enumerate(slots) if slot in ("beta", "decay")]
         self.draw = Draw.of(op, sc, seed, lambda xs: _run(op, xs), q.dims[:-1], STATE_COPIES * dk * self.dv * 4,
                             gates)
-        out, self.positions = self.draw.out, self.draw.positions
-        power = np.diag(out.within_cov())
+        self.positions = self.draw.positions
+        self.fields = [self._fields(m, o, sc) for m, o in zip(self.draw.outs, (op, *self.draw.after))]
+        xs = sc.upstream[sc.instance][1]
+        # o = sum_s c_ts v_s: independent along the features where v is zero-mean; the heads are independent
+        self.along = INDEPENDENT if zero_mean(xs[2].along) else None
+        self.zero_mean_keys = zero_mean(xs[0].along) and zero_mean(xs[1].along)
+        # a unit key read as its own query with no write strength: o_t = v_t, the keys' gradient exactly zero
+        # (claims.DELTA_RULE_SELF_READ), which the float32 draw would leave at its rounding
+        self.self_read = bool(of(op)._self_read_issues(op))
+        # each source's first slot, and whether it is the slot's tensor itself (no map between: the slot's laws apply)
+        self.slot_of = {}
+        for slot, c in zip(slots, self.draw.chains):
+            self.slot_of.setdefault((c.producer, c.source), (slot, not c.maps and not self.draw.after))
+
+    def _fields(self, moments, op, sc) -> dict:
+        """A drawn output's StepRule fields: RMS, mean absolute value, kurtosis and correlation within and across."""
+        power = np.diag(moments.within_cov())
         if not np.all(power > 0):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its output at position "
                                    f"{int(np.argmin(power))} is exactly zero, so its correlations are undefined")
@@ -799,24 +812,27 @@ class ScanLaw:
         if np.std(power) / np.mean(power) > 3 * self.draw.se[op.output.name] * math.sqrt(self.positions):
             sc.state(DRAWN_POWER_PROFILE)
         root = np.sqrt(np.outer(power, power))
-        self.uses = Uses(np.clip(out.within_cov() / root, -1.0, 1.0), out.across_cov() / root)
-        self.rms, self.abs_mean = math.sqrt(out.ms), out.abs / out.count
-        self.kurt = out.fourth / out.count / out.ms ** 2
-        xs = sc.upstream[sc.instance][1]
-        # o = sum_s c_ts v_s: independent along the features where v is zero-mean; the heads are independent
-        self.along = INDEPENDENT if zero_mean(xs[2].along) else None
-        self.zero_mean_keys = zero_mean(xs[0].along) and zero_mean(xs[1].along)
-        # a unit key read as its own query with no write strength: o_t = v_t, the keys' gradient exactly zero
-        # (claims.DELTA_RULE_SELF_READ), which the float32 draw would leave at its rounding
-        self.self_read = bool(of(op)._self_read_issues(op))
+        return dict(uses=Uses(np.clip(moments.within_cov() / root, -1.0, 1.0), moments.across_cov() / root),
+                    rms=math.sqrt(moments.ms), abs_mean=moments.abs / moments.count,
+                    kurt=moments.fourth / moments.count / moments.ms ** 2, positions=self.positions)
 
     @property
     def se(self) -> dict:
         return self.draw.se
 
+    def rule(self, sc):
+        """The scan's `StepRule`, its `step_constants.Region` over the maps after it."""
+        from ..step_constants import Region, StepRule
+
+        def absorbed(g):
+            raise ValueError(f"{self.op.output.name}: a region's inner output takes no gradient of its own")
+        region = Region(self.draw.after, lambda k, rule: replace(rule, **self.fields[k + 1]),
+                        lambda g: self.backward(g, sc))
+        backward = absorbed if self.draw.after else (lambda g: [gi for _, gi in self.backward(g, sc)])
+        return StepRule(backward, structured=True, along=self.along, region=region, **self.fields[0])
+
     def backward(self, g, sc) -> list:
-        """The input gradients' Stats for the output gradient ``g``, slot by slot; a tensor in two slots gets its whole
-        gradient on the first, none on the second."""
+        """(producer instance, gradient Stat) per source, for the gradient ``g`` at the region's output."""
         from ..along import INDEPENDENT, structured
         from .base import UnsupportedFirstStepError
         from ..step_constants import mixed_gaussian, wishart_inv_width
@@ -824,33 +840,32 @@ class ScanLaw:
             raise UnsupportedFirstStepError(self.op.kind, self.op, "its gradient carries no loss kernel to transport")
         values = self.op.attrs["slots"].index("v")
         drawn = self.draw.gradients(g, sc, profiled=(values,))
+        carried = self.draw.carried((values,))
         base = None if structured(g.along) else INDEPENDENT
-        out, seen = [], set()
-        for slot, tensor in zip(self.op.attrs["slots"], self.op.inputs):
-            moments = drawn[tensor]
+        out = []
+        for key, moments in drawn.items():
+            slot, direct = self.slot_of[key]
             signal, kernel = moments.signal, moments.kernel
             scale = signal.ms
-            if tensor in seen or scale <= 0 or (self.self_read and slot in ("q", "k")):
-                out.append(replace(g, rms=0.0, abs_mean=0.0, uses=None, loss_kernel=None, positions=self.positions,
-                                   score_rows=None, key_uses=None, profile=None))
+            if scale <= 0 or (self.self_read and slot in ("q", "k")):
+                out.append((key[0], replace(g, rms=0.0, abs_mean=0.0, uses=None, loss_kernel=None,
+                                            positions=self.positions, score_rows=None, key_uses=None, profile=None)))
                 continue
-            seen.add(tensor)
             uses = Uses(signal.within_cov() / scale, signal.across_cov() / scale)
             within, across = moments.shared.pair_means()
             share = sc.pair_correlation(replace(g, rho=within, rho_across=across, uses=None, positions=self.positions))
-            # entries independent along the key channels by their sign flip (q and k zero-mean), not a per-channel
-            # decay's (each sums one state row's products)
-            channel = slot == "decay" and tensor.dims == self.op.inputs[0].dims
-            along = None if channel or (slot in ("q", "k") and not self.zero_mean_keys) else base
-            # v's gradient mixes g over positions (and keeps its profile); the others read its dv coordinates through
-            # a random map
+            # the scan's own slot laws: entries independent along the key channels by their sign flip (q and k
+            # zero-mean), not a per-channel decay's (each sums one state row's products); through maps, not derived
+            channel = slot == "decay" and key[1].dims == self.op.inputs[0].dims
+            along = base if direct and not (channel or (slot in ("q", "k") and not self.zero_mean_keys)) else None
+            # v's gradient mixes g over positions; the others read its dv coordinates through a random map
             width = g.inv_width if slot == "v" else wishart_inv_width(g.inv_width, self.dv)
-            out.append(replace(
+            out.append((key[0], replace(
                 mixed_gaussian(g, g.rms ** 2 * scale), abs_mean=g.rms * signal.abs / signal.count,
                 kurt=signal.fourth / signal.count / scale ** 2, rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                 positions=self.positions, loss_kernel=Uses(kernel.within_cov() / scale, kernel.across_cov() / scale),
-                share=g.share * share, inv_width=width, profile=g.profile if slot == "v" else None,
-                radial=moments.radial, along=along))
+                share=g.share * share, inv_width=width, profile=g.profile if key in carried else None,
+                radial=moments.radial, along=along)))
         return out
 
 

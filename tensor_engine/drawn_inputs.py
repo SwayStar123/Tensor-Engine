@@ -21,6 +21,9 @@ DRAW_POSITIONS = 1 << 16        # lanes x positions a draw reads at least
 DRAW_LANES = 32                 # and at least this many lanes
 DRAW_SEQUENCES = 4              # sequences per group, which share a between-sequence draw
 DRAW_BYTES = 1 << 31            # the cap on what a draw holds: its arrays, matrices and one chunk's autograd graph
+# the largest relative standard error a drawn mean square is reported at: a gain reads at most its square root
+# (Adam), so it stands within 5%, the order of the budgets the drawn rules are validated at
+DRAW_CERTIFIED_SE = 0.1
 
 
 @dataclass(frozen=True)
@@ -33,25 +36,48 @@ class Chain:
     maps: tuple
 
 
-def known_chain(sc, instance: int, index: int) -> Chain:
-    """Input ``index`` of op ``instance`` followed upstream (`StepContext.producer`) through ops computing their output
-    from one input by a position-wise map whose parameter is absent or of a known init value
-    (`primitives.base.unknown_value`): an activation, an offset, a constant bias or gain, a parameter-free norm, a
-    reshape."""
+def consumers(graph, tensor) -> list:
+    return [op for op in graph.ops if tensor in op.inputs]
+
+
+def absorbable(op, lead=()) -> bool:
+    """A map a region reads jointly (`step_constants.Region`): one input, position-wise, no parameter (whose gradient
+    would be needed) or added table, local along the lanes' ``lead`` dims."""
     from .primitives import of
-    from .primitives.base import POSITION_WISE, unknown_value
+    from .primitives.base import POSITION_WISE
+    return (len(op.inputs) == 1 and op.param is None and of(op).position_map(op) == POSITION_WISE
+            and of(op).added_table(op) is None and all(of(op).local_along(op, d, 0) is True for d in lead))
+
+
+def known_chain(sc, instance: int, index: int) -> Chain:
+    """Input ``index`` of op ``instance`` followed upstream (`StepContext.producer`) through `absorbable` maps whose
+    output only the next op reads (an activation, an offset, a parameter-free norm, a reshape): the region's input
+    side, whose source has its gradient from the region."""
     maps = []
-    tensor = sc.upstream[instance][0].inputs[index]
+    reader = sc.upstream[instance][0]
+    tensor = reader.inputs[index]
     producer, stat = sc.producer(instance, index)
     while producer is not None:
         op = sc.upstream[producer][0]
-        if not (len(op.inputs) == 1 and of(op).position_map(op) == POSITION_WISE and of(op).added_table(op) is None
-                and (op.param is None or unknown_value(op) is None)):
+        if not absorbable(op) or any(c is not reader for c in consumers(sc.graph, tensor)):
             break
         maps.append((producer, op))
-        tensor = op.inputs[0]
+        reader, tensor = op, op.inputs[0]
         producer, stat = sc.producer(producer, 0)
     return Chain(tensor, producer, stat, tuple(reversed(maps)))
+
+
+def maps_after(sc, op, lead) -> tuple:
+    """The `absorbable` maps local along ``lead`` after ``op``, each its input's only reader: the region's output
+    side."""
+    maps, out = [], op.output
+    while out not in sc.graph.loss_inputs:
+        users = consumers(sc.graph, out)
+        if len(users) != 1 or not absorbable(users[0], lead):
+            break
+        maps.append(users[0])
+        out = users[0].output
+    return tuple(maps)
 
 
 def shared_fixed_input(sc, sources) -> tuple[float, str] | None:
@@ -131,18 +157,10 @@ def gaussian_source(stat, tensor, sc, groups: int, rng: np.random.Generator):
 
 
 def chain_image(x, maps, ctx):
-    """``x`` through ``maps`` ((instance, op) pairs), each run by its executor with its parameter at its init value."""
-    import torch
-
+    """``x`` through ``maps`` (ops), each run by its executor."""
     from .primitives import of
-    from .primitives.base import init_value
-    for _, op in maps:
-        w = None
-        if op.param is not None:
-            shape = op.attrs.get("parameter_shape", op.param.shape)
-            w = torch.full([ctx.size(e) if hasattr(e, "name") else e for e in shape], init_value(op, ctx),
-                           dtype=x.dtype)
-        x = of(op).run(op, [x], w, ctx)
+    for op in maps:
+        x = of(op).run(op, [x], None, ctx)
     return x
 
 
@@ -212,8 +230,8 @@ class PositionMoments:
 
 @dataclass(frozen=True)
 class Gradient:
-    """A drawn input gradient's moments for the signals, the loss kernel and a use-shared gradient, and its radial share
-    E[(dx . x)^2] / (E|x|^2 E dx_i^2) over one lane's features."""
+    """A drawn source gradient's moments for the signals, the loss kernel and a use-shared gradient, and its radial share
+    E[(dx . x)^2] / (E|x|^2 E dx_i^2) over a row (a lane's features where the source has the lanes' dims)."""
     signal: PositionMoments
     kernel: PositionMoments
     shared: PositionMoments
@@ -221,11 +239,13 @@ class Gradient:
 
 
 class Draw:
-    """One op instance's draw (`assumptions.DELTA_RULE_DRAW`): its inputs drawn as lanes, the output's moments ``out``
-    and, per output gradient law, each distinct input's (`gradients`), with relative standard errors ``se``.
-    ``run``: the op on lanes (one tensor per input); ``lead``: the dims a lane slices (every input's leading dims);
-    ``lane_bytes``: what one lane-position of a chunk's forward and backward holds; ``gates``: the input indices whose
-    source must be stated Gaussian (their law is the image of that source's)."""
+    """One op instance's draw (`assumptions.DELTA_RULE_DRAW`) over its region (`step_constants.Region`): its inputs'
+    sources drawn (`known_chain`), mapped to its inputs and laid out as lanes, the op run, then the maps after it
+    (`maps_after`); the moments ``outs`` of its output and each map's, and per output gradient law each source's
+    gradient moments, by the region's joint vector-Jacobian product (`gradients`), with relative standard errors ``se``.
+    ``run``: the op on lanes (one tensor per input); ``lead``: the dims a lane slices (every input's and the output's
+    leading dims); ``lane_bytes``: what one lane-position of a chunk's forward and backward holds; ``gates``: input
+    indices whose source must be stated Gaussian (their law is the image of that source's)."""
 
     @classmethod
     def of(cls, op, sc, seed: int, run, lead: tuple, lane_bytes: int, gates=()) -> Draw:
@@ -239,6 +259,7 @@ class Draw:
     def __init__(self, op, sc, seed, run, lead, lane_bytes, gates, chains):
         import torch
         self.op, self.seed, self.run, self.ctx, self.chains = op, seed, run, sc.ctx, chains
+        self.after = maps_after(sc, op, lead)
         xs = sc.upstream[sc.instance][1]
         extents = {sc.extent(x) for x in xs}
         if len(extents) != 1:
@@ -247,13 +268,14 @@ class Draw:
         if any(t.dims[:len(lead)] != lead or len(t.dims) > len(lead) + 1 for t in (*op.inputs, op.output)):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a draw's lanes slice the lead dims "
                                    "every input and the output start with")
+        if self.ctx.unit and (self.after or any(c.maps for c in chains)):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: unit scaling's output scales of the "
+                                   "maps its draw runs are not applied to it")
         (t,) = extents
         self.positions, self.lead, self.heads = t, lead, self.ctx.numel(lead)
-        self.distinct = tuple(dict.fromkeys(op.inputs))
+        self.out_shape = tuple(self.ctx.size(d) for d in op.output.dims)
+        self.sources = tuple(dict.fromkeys((c.producer, c.source) for c in chains))
         for i, c in enumerate(chains):
-            if c.maps and self.ctx.unit:
-                raise FirstStepRefused(f"first-step coefficients of {op.output.name}: unit scaling's output scales of "
-                                       f"the maps from {c.source.name} are not applied to the draw")
             if not stated_gaussian(c.stat):
                 if i in gates:
                     raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its gate {op.inputs[i].name}'s "
@@ -263,85 +285,119 @@ class Draw:
         lanes = max(DRAW_LANES, math.ceil(DRAW_POSITIONS / t))
         self.groups = math.ceil(lanes / (DRAW_SEQUENCES * self.heads))
         free = DRAW_BYTES - self._held_bytes()
-        self.chunk = max(free, 0) // (lane_bytes * t)
+        self.chunk = max(free, 0) // (lane_bytes * t * self.heads)
         if self.chunk == 0:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a draw at {t} positions holds "
-                                   f"{self._held_bytes()} bytes and one lane's scan {lane_bytes * t}, over the cap of "
-                                   f"{DRAW_BYTES}")
-        sequences = self.groups * DRAW_SEQUENCES
-        self.blocks = np.array([(n // DRAW_SEQUENCES) * self.heads + h for n in range(sequences)
-                                for h in range(self.heads)])
-        values = self._inputs(sc)
-        self.out = PositionMoments(t, self.groups * self.heads)
+                                   f"{self._held_bytes()} bytes and one sequence's scan {lane_bytes * t * self.heads}, "
+                                   f"over the cap of {DRAW_BYTES}")
+        self.lane_blocks = np.array([(n // DRAW_SEQUENCES) * self.heads + h for n in range(self.sequences)
+                                     for h in range(self.heads)])
+        sources = self._sources(sc)
+        self.outs = [PositionMoments(t, self.groups * self.heads) for _ in (op, *self.after)]
         with torch.no_grad():
             for a, b in self._chunks():
-                y = self.run([values[x][a:b] for x in op.inputs])
-                self.out.add(y.reshape(b - a, t, -1).numpy(), self.blocks[a:b])
-        self.se = {op.output.name: self.out.relative_se()}
+                for moments, y in zip(self.outs, self._forward({k: x[a:b] for k, x in sources.items()})):
+                    moments.add(y.reshape(len(y), t, -1).numpy(), self.lane_blocks[a * self.heads:b * self.heads])
+        self.se = {m.output.name: moments.relative_se() for m, moments in zip((op, *self.after), self.outs)}
+        self._certified(self.se)
         # independent sources that read one fixed-size input are not independent at any width: their scores and
         # values meet across positions with overlap f, an excess up to f (T - 1) of the memory sum (P52), refused where
         # the draw would resolve it
-        overlap = shared_fixed_input(sc, list(dict.fromkeys(c.source for c in chains)))
+        overlap = shared_fixed_input(sc, list(dict.fromkeys(source for _, source in self.sources)))
         if overlap is not None and overlap[0] * (t - 1) > self.se[op.output.name]:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: two of its inputs' sources read "
-                                   f"the fixed-size input {overlap[1]} (overlap f = {overlap[0]:.3g}): their meeting across "
-                                   f"{t} positions, up to f (T - 1) = {overlap[0] * (t - 1):.3g} of the memory sum "
-                                   "(P52), is beyond the draw's resolution, which reads them independent")
+                                   f"the fixed-size input {overlap[1]} (overlap f = {overlap[0]:.3g}): their meeting "
+                                   f"across {t} positions, up to f (T - 1) = {overlap[0] * (t - 1):.3g} of the memory "
+                                   "sum (P52), is beyond the draw's resolution, which reads them independent")
         self._gradients: dict = {}
 
+    @property
+    def sequences(self) -> int:
+        return self.groups * DRAW_SEQUENCES
+
+    def _certified(self, se: dict) -> None:
+        """Refuses a quantity whose relative standard error exceeds `DRAW_CERTIFIED_SE`."""
+        worst = max(se, key=se.get)
+        if se[worst] > DRAW_CERTIFIED_SE:
+            raise FirstStepRefused(f"first-step coefficients of {self.op.output.name}: the draw reads {worst}'s mean "
+                                   f"square to a relative standard error of {se[worst]:.2g}, above "
+                                   f"{DRAW_CERTIFIED_SE:g} (rare rows dominate it: a tail the draw cannot certify)")
+
     def _held_bytes(self) -> int:
-        """What the draw holds besides a chunk's scan: the drawn tensors (float64, the chains' intermediates included)
-        and their lanes (float32), the three output gradient draws, the moments' per-block sums (the output's, and
-        three per distinct input) and position matrices (one per sum with them, and one being formed)."""
+        """What the draw holds besides a chunk's scan: the drawn sources (float64), the three output gradient draws,
+        the moments' per-block sums (the outputs', and three per source) and position matrices (two per output and
+        source, one being formed)."""
         size, t = self.ctx.numel, self.positions
-        sequences = self.groups * DRAW_SEQUENCES
-        drawn = sum(size(c.source.dims) + sum(size(op.output.dims) for _, op in c.maps) for c in self.chains)
-        lanes = sum(size(x.dims) for x in self.distinct)
+        sources = sum(size(c.source.dims) for c in self.chains)
         out = size(self.op.output.dims)
-        arrays = sequences * t * (8 * drawn + 4 * lanes + 3 * 12 * out)
-        sums = self.groups * t * 8 * (out + 3 * lanes)
-        matrices = (2 + 2 * len(self.distinct)) * t * t * 8
+        arrays = self.sequences * t * 8 * (sources + 3 * out)
+        sums = self.groups * t * 8 * ((1 + len(self.after)) * out + 3 * sources)
+        matrices = (3 + len(self.after) + 2 * len(self.chains)) * t * t * 8
         return arrays + sums + matrices
 
     def _chunks(self):
-        lanes = len(self.blocks)
-        return [(a, min(a + self.chunk, lanes)) for a in range(0, lanes, self.chunk)]
+        return [(a, min(a + self.chunk, self.sequences)) for a in range(0, self.sequences, self.chunk)]
 
-    def _inputs(self, sc) -> dict:
-        """Each distinct input drawn and laid out as lanes: (lanes, positions, 1[, features]) float32."""
-        import torch
+    def _sources(self, sc) -> dict:
+        """Each source drawn: (sequences, positions, *features) float64."""
         rng = np.random.default_rng([self.seed, 0])
-        drawn: dict = {}
+        stats = {(c.producer, c.source): c.stat for c in self.chains}
+        return {key: gaussian_source(stats[key], key[1], sc, self.groups, rng) for key in self.sources}
 
-        def source(c):
-            key = (c.producer, c.source)
-            if key not in drawn:
-                drawn[key] = gaussian_source(c.stat, c.source, sc, self.groups, rng)
-            return drawn[key]
+    def _forward(self, sources: dict) -> list:
+        """The op's output and its maps' on lanes, from a chunk of sources."""
+        import torch
         with torch.random.fork_rng():
             torch.manual_seed(self.seed)            # a map that draws (dropout) draws reproducibly
             values = {}
             for x, c in zip(self.op.inputs, self.chains):
                 if x not in values:
-                    values[x] = self._lanes(chain_image(source(c), c.maps, self.ctx), x).float()
-            return values
+                    image = chain_image(sources[(c.producer, c.source)], [op for _, op in c.maps], self.ctx)
+                    values[x] = self._lanes(image, x).float()
+            outs = [self.run([values[x] for x in self.op.inputs])]
+            for op in self.after:
+                outs.append(chain_image(outs[-1], [op], self.ctx))
+        return outs
 
     def _lanes(self, x, tensor):
-        """(sequences, positions, *lead[, features]) -> (sequences x lead slices, positions, 1[, features])."""
+        """(sequences, positions, *lead[, features]) -> (sequences x lead slices, positions, 1 per lead dim[,
+        features])."""
         n, t = x.shape[:2]
-        x = x.reshape(n, t, self.heads, -1).transpose(1, 2).reshape(n * self.heads, t, 1, -1)
+        ones = (1,) * len(self.lead)
+        x = x.reshape(n, t, self.heads, -1).transpose(1, 2).reshape(n * self.heads, t, *ones, -1)
         return x[..., 0] if tensor.dims == self.lead else x
 
+    def _rows(self, x, tensor):
+        """A source's array as rows: per lane where its dims start with the lead dims, else per sequence."""
+        n, t = x.shape[:2]
+        if tensor.dims[:len(self.lead)] == self.lead:
+            return x.reshape(n, t, self.heads, -1).transpose(1, 2).reshape(n * self.heads, t, -1), True
+        return x.reshape(n, t, -1), False
+
     def gradients(self, g, sc, profiled=()) -> dict:
-        """Per distinct input, its `Gradient` for the output gradient ``g`` (drawn at its position law, at its loss
-        kernel, and shared by every use of a group); inputs ``profiled`` (indices, of the output's features) are read
-        divided by the root of g's profile: the variable `Stat.profile` scales. Cached per law of g."""
+        """Per source ((producer, tensor)), its `Gradient` for the gradient ``g`` at the region's output (drawn at its
+        position law, at its loss kernel, and shared by every use of a group), by the region's joint vector-Jacobian
+        product; the sources ``carried`` from inputs ``profiled`` are read divided by the root of g's profile, the
+        variable `Stat.profile` scales. Cached per law of g."""
         key = (sc.uses_of(g).within.tobytes(), sc.uses_of(g).across_matrix.tobytes(),
                g.loss_kernel.within.tobytes(), g.loss_kernel.across_matrix.tobytes(),
                None if g.profile is None else g.profile.tobytes())
         if key not in self._gradients:
-            self._gradients[key] = self._draw_gradients(g, sc, {self.op.inputs[i] for i in profiled})
+            self._gradients[key] = self._draw_gradients(g, sc, self.carried(profiled))
         return self._gradients[key]
+
+    def carried(self, profiled) -> set:
+        """The sources the output's coordinate profile reaches unmixed: of ``profiled`` inputs (indices) of the output's
+        dims, through maps that carry a profile (`Primitive.first_step_profile`)."""
+        from .primitives import of
+        from .primitives.base import CARRIES
+        out = set()
+        for i in profiled:
+            c = self.chains[i]
+            maps = [op for _, op in c.maps] + list(self.after)
+            if c.source.dims == self.op.output.dims and all(of(op).first_step_profile == CARRIES for op in maps):
+                out.add((c.producer, c.source))
+        return out
 
     def _draw_gradients(self, g, sc, profiled) -> dict:
         import torch
@@ -354,32 +410,35 @@ class Draw:
         if not same:
             laws["kernel"] = g.loss_kernel
         root = torch.ones(rows, dtype=torch.float64) if g.profile is None else torch.from_numpy(np.sqrt(g.profile))
-        drawn = {kind: self._lanes(torch.from_numpy(colouring(u).grouped(rows, DRAW_SEQUENCES, self.groups, rng)) * root,
-                                   self.op.output).float() for kind, u in laws.items()}
-        unscale = self._lanes(root.expand(1, 1, rows).reciprocal(), self.op.output)[: self.heads].float()
-        blocks = self.groups * self.heads
-        moments = {(x, kind): PositionMoments(t, blocks, kind != "shared") for x in self.distinct for kind in laws}
-        radial, energy = dict.fromkeys(self.distinct, 0.0), dict.fromkeys(self.distinct, 0.0)
-        values = self._inputs(sc)
+        drawn = {kind: (torch.from_numpy(colouring(u).grouped(rows, DRAW_SEQUENCES, self.groups, rng)) * root)
+                 .reshape(self.sequences, t, *self.out_shape) for kind, u in laws.items()}
+        moments, radial, energy = {}, dict.fromkeys(self.sources, 0.0), dict.fromkeys(self.sources, 0.0)
+        sources = self._sources(sc)
         for a, b in self._chunks():
-            leaves = {x: values[x][a:b].clone().requires_grad_() for x in self.distinct}
-            scale = unscale[torch.arange(a, b) % self.heads]
+            leaves = {k: x[a:b].clone().requires_grad_() for k, x in sources.items()}
             with torch.enable_grad():
-                out = self.run([leaves[x] for x in self.op.inputs])
+                out = self._forward(leaves)[-1]
                 for kind, gk in drawn.items():
-                    grads = torch.autograd.grad(out, list(leaves.values()), gk[a:b], retain_graph=True)
-                    for x, dx in zip(self.distinct, grads):
-                        dx = dx.detach() * scale if x in profiled else dx.detach()
-                        flat = dx.reshape(b - a, t, -1)
-                        moments[(x, kind)].add(flat.numpy(), self.blocks[a:b])
+                    seed = self._lanes(gk[a:b], self.op.output).reshape(out.shape).to(out.dtype)
+                    grads = torch.autograd.grad(out, list(leaves.values()), seed, retain_graph=True)
+                    for (k, x), dx in zip(leaves.items(), grads):
+                        dx = dx.detach() / root.reshape(self.out_shape) if k in profiled else dx.detach()
+                        flat, per_lane = self._rows(dx, k[1])
+                        blocks = (self.lane_blocks[a * self.heads:b * self.heads] if per_lane
+                                  else np.arange(a, b) // DRAW_SEQUENCES)
+                        if (k, kind) not in moments:
+                            moments[(k, kind)] = PositionMoments(t, self.groups * (self.heads if per_lane else 1),
+                                                                 kind != "shared")
+                        moments[(k, kind)].add(flat.numpy(), blocks)
                         if kind == "signal":
-                            forward = leaves[x].detach().reshape(b - a, t, -1)
-                            radial[x] += float(torch.square((flat * forward).sum(-1)).sum())
-                            energy[x] += float(torch.square(forward).sum())
+                            value, _ = self._rows(x.detach(), k[1])
+                            radial[k] += float(torch.square((flat * value).sum(-1)).sum())
+                            energy[k] += float(torch.square(value).sum())
         out = {}
-        for x in self.distinct:
-            signal = moments[(x, "signal")]
-            self.se[x.name] = signal.relative_se()
-            ratio = radial[x] / energy[x] / signal.ms if energy[x] > 0 and signal.ms > 0 else 1.0
-            out[x] = Gradient(signal, moments[(x, "signal" if same else "kernel")], moments[(x, "shared")], ratio)
+        for k in self.sources:
+            signal = moments[(k, "signal")]
+            self.se[k[1].name] = signal.relative_se()
+            ratio = radial[k] / energy[k] / signal.ms if energy[k] > 0 and signal.ms > 0 else 1.0
+            out[k] = Gradient(signal, moments[(k, "signal" if same else "kernel")], moments[(k, "shared")], ratio)
+        self._certified({k[1].name: self.se[k[1].name] for k in self.sources})
         return out

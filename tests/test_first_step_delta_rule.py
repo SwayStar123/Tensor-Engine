@@ -5,7 +5,8 @@ without erasure, a decay per head, per key channel or none, a write strength or 
 q, k, v and the gates are maps of independent pre-normed inputs, so the draw's independence of its sources holds by
 construction (`assumptions.DELTA_RULE_DRAW`); maps of one fixed-size input break it at any width (P52) and are
 refused. q and k
-are L2-normalised over the key dim; the gates' inputs are zero-mean, where the activation's own rule is exact.
+are L2-normalised over the key dim, maps the rule reads jointly with the scan (its region, `step_constants.Region`), as
+an RMS norm after it.
 """
 import collections
 import functools
@@ -16,7 +17,6 @@ from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine.assumptions import DELTA_RULE_DRAW, DRAWN_POWER_PROFILE
-from tensor_engine.drawn_inputs import Draw
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import delta_rule
@@ -33,8 +33,12 @@ SEEDS = 120
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 VARIANTS = {"gated delta": {}, "channel delta": {"decay": "channel"},
             "gated linear": {"erase": False, "decay": "channel", "beta": False}, "delta": {"decay": None},
-            "linear": {"erase": False, "decay": None, "beta": False}}
-LAWS = {**VARIANTS, "self": {"same": True}}         # q read as k: a test of its own
+            "linear": {"erase": False, "decay": None, "beta": False}, "self": {"same": True},
+            "normed": {"normed": True}}
+LAWS = VARIANTS
+# the output norm's eps in "normed", a share of the output's mean square: at a negligible one the keys' gradient sits in
+# the rare rows where the norm's statistic is small, which the draw refuses (tests/test_conformance.py)
+NORM_EPS = 0.3
 # The model error of a gain, from what the draw reads otherwise than the executed step: the output gradient's part
 # along the output (the readout's logit-following share, which the draw's gradient independence drops), measured 4-19%
 # on q, k and the gates at 2 heads and 3-7% at 8 to 16 (findings 2026-11-14), so 7% at these 8 heads; the readout and
@@ -53,10 +57,10 @@ def budget(optimizer, variant):
     return lambda key: GAIN_BUDGET.get(key[0], GATE_BUDGET)
 
 
-def mixer(erase=True, decay="head", beta=True, same=False, shared=None):
+def mixer(erase=True, decay="head", beta=True, same=False, normed=False, shared=None):
     """q, k (L2 rows), v, a sigmoid write strength and a sigmoid decay gate, each a linear map of its own pre-normed
-    input (``shared``: all of one "rank 2" input, or of one stream of "ids"), through the delta rule, read out at every
-    position."""
+    input (``shared``: all of one "rank 2" input, or of one stream of "ids"), through the delta rule (``normed``: then an
+    RMS norm over dv), read out at every position."""
     g = Graph()
     d, heads, dk, dv = g.dim("d", width=1), g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     common = None
@@ -76,6 +80,8 @@ def mixer(erase=True, decay="head", beta=True, same=False, shared=None):
     a = None if decay is None else g.act(g.linear(source("a"), (heads,) if decay == "head" else (heads, dk), "W_a"),
                                          "sigmoid", "decay")
     o = g.delta_rule(q, k, v, a, b, "o", erase=erase)
+    if normed:
+        o = g.norm(o, "o_norm", gain=False, over=(dv,), eps=NORM_EPS)
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("classes"), "W_out"))
     return g
 
@@ -131,25 +137,15 @@ def test_the_gain_gate_catches_a_rule_without_erasure(monkeypatch):
 
 
 def test_the_gain_gate_catches_unit_gates(monkeypatch):
-    """Mutant: the gates drawn as ones, not as the images of their sources."""
-    inputs = Draw._inputs
+    """Mutant: the gates run as ones, not as the images of their sources."""
+    run = delta_rule._run
 
-    def ones(self, sc):
-        values = inputs(self, sc)
-        gates = {t for slot, t in zip(self.op.attrs["slots"], self.op.inputs) if slot in ("beta", "decay")}
-        return {t: x.new_ones(x.shape) if t in gates else x for t, x in values.items()}
-    monkeypatch.setattr(Draw, "_inputs", ones)
+    def ones(op, xs):
+        return run(op, [x.new_ones(x.shape) if slot in ("beta", "decay") else x
+                        for slot, x in zip(op.attrs["slots"], xs)])
+    monkeypatch.setattr(delta_rule, "_run", ones)
     with pytest.raises(AssertionError, match="off"):
         within_budget(predicted("sgd", "gated delta"), measured("sgd", "gated delta"), budget("sgd", "gated delta"))
-
-
-def test_a_key_read_as_its_own_query_is_an_open_gap_of_the_norms_backward():
-    """q is k: the keys' gradient (dq + dk, drawn once) has a large part along the unit key itself (its radial share,
-    which the rule carries and tests/test_conformance.py checks against the executed scan), which the norm before it
-    removes; the norm's first-step backward reads its gradient as independent of its output (removing 1/n, not
-    `Stat.radial`'s share), so the keys' map W_q is over-predicted many-fold, the rest within budget. Fails when the
-    norm's rule reads the radial share."""
-    within_budget(predicted("adam", "self"), measured("adam", "self"), budget("adam", "self"), gaps={("W_q", 0)})
 
 
 @pytest.mark.parametrize("source", ["rank 2", "ids"])
@@ -173,7 +169,7 @@ def test_an_undecayed_scans_growing_power_is_stated_and_under_read():
 
 
 def test_the_draws_seed_spread_is_its_standard_error(monkeypatch):
-    """Over six draw seeds, the spread of the output's mean square and of every input gradient's is the standard error
+    """Over six draw seeds, the spread of the output's mean square and of every source gradient's is the standard error
     the draws report (`Draw.se`): its variance over the reported one within the chi-square band of five degrees of
     freedom."""
     law, seeds = delta_rule.scan_law, range(delta_rule.DRAW_SEED, delta_rule.DRAW_SEED + 6)
@@ -184,8 +180,8 @@ def test_the_draws_seed_spread_is_its_standard_error(monkeypatch):
         sc = predicted("adam", "gated delta")
         draw = laws[0].draw
         values["o"].append(sc.forward["o"][0].rms ** 2)
-        for t in draw.distinct:
-            values[t.name].append(sc.backward[t.name][0])
+        for _, source in draw.sources:
+            values[source.name].append(sc.backward[source.name][0])
         for name in values:
             errors[name].append(draw.se[name])
     level, dof = ERROR_RATE / len(values), len(seeds) - 1
