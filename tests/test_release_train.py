@@ -23,14 +23,14 @@ from experiments.release import arms, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
-    assert_sparse_matches_dense,
+    assert_fast_matches_reference,
     build,
     construct,
     initialize,
 )
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
-from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
+from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import NotMaximal
@@ -288,6 +288,120 @@ def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
         assert resumed[split] == full[split]
 
 
+def test_ema_update_and_swap_match_hand_computation():
+    decay = 2 ** (-1 / 3)
+    params = {"w": torch.tensor([1.0, -2.0]), "b": torch.tensor([0.5])}
+    ema = {name: value.clone() for name, value in params.items()}
+    params["w"] += torch.tensor([1.0, 1.0])
+    params["b"] -= 1.0
+    _ema_update(ema, params, decay)
+    torch.testing.assert_close(ema["w"], decay * torch.tensor([1.0, -2.0]) + (1 - decay) * torch.tensor([2.0, -1.0]), rtol=0, atol=1e-7)
+    torch.testing.assert_close(ema["b"], decay * torch.tensor([0.5]) + (1 - decay) * torch.tensor([-0.5]), rtol=0, atol=1e-7)
+    trained, averaged = {k: v.clone() for k, v in params.items()}, {k: v.clone() for k, v in ema.items()}
+    _swap(params, ema)
+    assert all(torch.equal(params[k], averaged[k]) and torch.equal(ema[k], trained[k]) for k in params)
+    _swap(params, ema)
+    assert all(torch.equal(params[k], trained[k]) and torch.equal(ema[k], averaged[k]) for k in params)
+
+
+def test_ema_update_over_steps_weights_the_init_and_each_value_by_the_closed_form():
+    """After T updates the EMA is d^T x_0 + Σ_t (1 - d) d^(T-t) x_t (weights summing to 1), at the half-life decay
+    d = 2^(-1/h) the trainer uses: the init's weight after h steps is 1/2."""
+    halflife, steps = 3, 7
+    decay = 2 ** (-1 / halflife)
+    generator = torch.Generator().manual_seed(0)
+    values = [torch.randn(5, generator=generator, dtype=torch.float64) for _ in range(steps + 1)]    # x_0 .. x_T
+    ema = {"w": values[0].float()}
+    for x in values[1:]:
+        _ema_update(ema, {"w": x.float()}, decay)
+    weights = [decay**steps] + [(1 - decay) * decay ** (steps - t) for t in range(1, steps + 1)]
+    assert sum(weights) == pytest.approx(1.0, abs=1e-12)
+    expected = sum(w * x.float().double() for w, x in zip(weights, values))
+    torch.testing.assert_close(ema["w"].double(), expected, rtol=0, atol=steps * 2**-23 * float(max(abs(x).max() for x in values)))
+    assert decay**halflife == pytest.approx(0.5, abs=1e-15)
+
+
+def test_checkpoint_round_trips_the_ema(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    ema = {name: torch.randn_like(p) for name, p in model.named_parameters()}
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1, ema)
+    restored = {name: torch.zeros_like(value) for name, value in ema.items()}
+    _load(tmp_path, model, optimizer, 0, 1, restored)
+    assert all(torch.equal(restored[name], ema[name]) for name in ema)
+
+
+def test_ema_evaluates_at_the_end_and_resumes_bit_exact(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    common = {"tokens": 4 * 8 * 128, "ema_halflife": 2}
+    _, full_path = _tiny_config(tmp_path, "ema-full", **common)
+    stopped, stopped_path = _tiny_config(tmp_path, "ema-resumed", stop_at_step=2, **common)
+    _, plain_path = _tiny_config(tmp_path, "ema-none", tokens=common["tokens"])
+    assert train_main(full_path) == 0
+    assert train_main(plain_path) == 0
+    assert train_main(stopped_path) == 3
+    replace(stopped, stop_at_step=None).dump(stopped_path)
+    assert train_main(stopped_path) == 0
+
+    final = {name: json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("ema-full", "ema-resumed", "ema-none")}
+    full = final["ema-full"]
+    assert math.isfinite(full["ema_val_loss"]) and math.isfinite(full["ema_test_loss"])
+    assert full["ema_val_loss"] != full["val_loss"] and full["ema_test_loss"] != full["test_loss"]
+    assert final["ema-none"]["ema_val_loss"] is None and final["ema-none"]["ema_test_loss"] is None
+    for key in ("ema_val_loss", "ema_test_loss"):
+        assert final["ema-resumed"][key] == full[key]
+    ema_rows = [row for row in _records(tmp_path, "ema-full", "eval") if row.get("weights") == "ema"]
+    assert [(row["split"], row["loss"]) for row in ema_rows] == [("val", full["ema_val_loss"]), ("test", full["ema_test_loss"])]
+
+
+def test_the_trained_ema_is_the_recursion_over_the_parameters_after_every_optimizer_step(tmp_path, monkeypatch):
+    """Record the parameters before the first and after every `AdamW.step` and each `_ema_update` call: the updates
+    alternate with the steps (one after each), and the final EMA equals the half-life recursion
+    ema_t = d ema_(t-1) + (1 - d) x_t from the init, d = 2^(-1/ema_halflife) (an EMA updated before the step, or at another
+    decay, moves each tensor by ~lr per step, far above the fp32 rounding tolerance)."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    halflife = 2
+    cfg, path = _tiny_config(tmp_path, "ema-recursion", tokens=4 * 8 * 128, ema_halflife=halflife)
+    events, seen = [], {}
+    adam_step = torch.optim.AdamW.step
+    ema_update = train._ema_update
+
+    def step(self, *args, **kwargs):
+        tensors = [p for group in self.param_groups for p in group["params"]]
+        if not events:
+            events.append(("init", [p.detach().double().clone() for p in tensors]))
+        result = adam_step(self, *args, **kwargs)
+        events.append(("step", [p.detach().double().clone() for p in tensors]))
+        seen["tensors"] = tensors
+        return result
+
+    def update(ema, params, decay):
+        events.append(("ema", None))
+        seen["ema"], seen["params"] = ema, params
+        return ema_update(ema, params, decay)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", step)
+    monkeypatch.setattr(train, "_ema_update", update)
+    assert train_main(path) == 0
+    kinds = [kind for kind, _ in events]
+    steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
+    assert kinds == ["init"] + ["step", "ema"] * steps
+    decay = 2 ** (-1 / halflife)
+    index = {id(t): i for i, t in enumerate(seen["tensors"])}
+    snapshots = [value for kind, value in events if kind != "ema"]    # the init, then after each step
+    assert seen["ema"].keys() == seen["params"].keys() and seen["ema"]
+    for name, final in seen["ema"].items():
+        i = index[id(seen["params"][name])]
+        expected = snapshots[0][i]
+        for after in snapshots[1:]:
+            expected = decay * expected + (1 - decay) * after[i]
+        scale = float(max(abs(after[i]).max() for after in snapshots))
+        torch.testing.assert_close(final.double(), expected, rtol=0, atol=steps * 2**-23 * scale)
+        assert float((snapshots[-1][i] - expected).abs().max()) > 100 * steps * 2**-23 * scale, name    # not the last params
+
+
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
 def test_sigusr1_handler_stops_at_step_boundary(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -394,12 +508,28 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     logged = {group["name"]: group for group in start["engine"]["groups"]}
     model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
     ratios = info["traced"].ratios(target_scale(cfg))
-    for name in ("blocks.0.wq.weight", "out.weight"):
+    for name in ("blocks.0.mixer.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
         multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
         assert logged[name]["lr"] == expected * multiplier
     assert all(group["betas"] == cfg.betas for group in logged.values())
+
+
+def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "group-lr", width=128, role_lr={"hidden": 3.0})
+    _, plain, info = build(cfg)
+    group = info["traced"].engine_name("blocks.0.mixer.wq.weight")
+    _, scaled, _ = build(replace(cfg, group_lr={group: -1.5}))
+    for before, after in zip(plain, scaled):
+        assert before["name"] == after["name"]
+        moved = info["traced"].engine_name(after["name"]) == group
+        assert after["lr"] == before["lr"] * (2**-1.5 if moved else 1.0), after["name"]
+    assert any(info["traced"].engine_name(g["name"]) == group for g in scaled)
+    with pytest.raises(ValueError, match="names no stepped engine group"):
+        build(replace(cfg, group_lr={"no.such.weight": 1.0}))
+    with pytest.raises(ValueError, match="group_lr is an engine-arm control"):
+        replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
 
 
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
@@ -495,7 +625,7 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
     derivation = derive_for(traced.graph, ADAM)
     assert_only_crossed_inits_held(traced.graph, derivation.issues)
     model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
-    assert_sparse_matches_dense(model)
+    assert_fast_matches_reference(model)
 
 
 def test_llama_smoke_dims_trace_derives_with_sdpa_gqa():
@@ -534,15 +664,15 @@ def test_shards_windows_cross_file_boundaries(tmp_path):
 
 def test_sparse_moe_matches_dense_and_checker_fires(monkeypatch):
     model = DeepSeekV41(64, 1, 4, dims=Dims(), sparse_moe=True)
-    assert_sparse_matches_dense(model)
+    assert_fast_matches_reference(model)
     original = torch.Tensor.index_add_
 
     def perturbed(tensor, dim, index, source, *args, **kwargs):
         return original(tensor, dim, index, source * 1.01, *args, **kwargs)
 
     monkeypatch.setattr(torch.Tensor, "index_add_", perturbed)
-    with pytest.raises(RuntimeError, match="sparse MoE"):
-        assert_sparse_matches_dense(model)
+    with pytest.raises(RuntimeError, match="fast executor"):
+        assert_fast_matches_reference(model)
 
 
 def test_sparse_moe_runs_forward_and_backward_under_bf16_autocast():
@@ -607,8 +737,8 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
     kinds = _width_scaled_shapes(cfg)
     from experiments.release.arms import construct
 
-    small = dict(construct(cfg, sparse_moe=False).named_parameters())
-    large = dict(construct(cfg.__class__(**(cfg.__dict__ | {"width": 128})), sparse_moe=False).named_parameters())
+    small = dict(construct(cfg, fast=False).named_parameters())
+    large = dict(construct(cfg.__class__(**(cfg.__dict__ | {"width": 128})), fast=False).named_parameters())
     for name, parameter in small.items():
         ratios = [] if parameter.ndim < 2 else [b / a for a, b in zip(parameter.shape[-2:], large[name].shape[-2:])]
         expected = {
@@ -618,7 +748,7 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
         }.get(tuple(ratios))
         if ratios == [1, 2]:
             path = name.rsplit(".", 1)[0]
-            expected = "input" if isinstance(construct(cfg, sparse_moe=False).get_submodule(path), torch.nn.Embedding) else "output"
+            expected = "input" if isinstance(construct(cfg, fast=False).get_submodule(path), torch.nn.Embedding) else "output"
         if parameter.ndim < 2:
             expected = "vector"
         assert kinds[name] == expected, name
@@ -631,7 +761,7 @@ def test_axis_rule_diff_width_classes_agree_with_the_arms_shapes():
     from axis_rule_diff import width_classes
     from experiments.release import arms
     cfg = _classification_config("llama")
-    traced, _, _ = arms._engine(cfg)
+    traced, _, _ = arms.engine(cfg)
     graph_classes = width_classes(traced.graph)
     shapes = _width_scaled_shapes(cfg)
     assert {traced.engine_name(name): kind for name, kind in shapes.items()} == graph_classes
@@ -855,7 +985,7 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     )
     assert train_main(path) == 0
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
-    assert final["config"] == cfg.__dict__
+    assert final["config"] == json.loads(json.dumps(cfg.__dict__))    # JSON reads tuples back as lists
     assert final["transfer_source"] == "own"
     assert final["role_lr"] == {"hidden": 2.0}
     assert final["duration_factor"] == 4.0
@@ -1123,7 +1253,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
     and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
-    traced, derivation, rules = arms._engine(cfg)
+    traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "starved", "not_maximal"}, "\n".join(map(str, findings))
@@ -1163,10 +1293,10 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding."""
     cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
                           **({"experts": 8} if arch == "deepseek" else {}))
-    traced, derivation, rules = arms._engine(cfg)
+    traced, derivation, rules = arms.engine(cfg)
     unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
     mup_model, mup_groups, _ = build(cfg)
-    monkeypatch.setattr(arms, "_engine", lambda _: (traced, derivation, unit_rules))
+    monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
     unit_model, unit_groups, _ = build(cfg)
     ratios = traced.ratios(target_scale(cfg))
     assert any(ratio != 1 for ratio in ratios.values())

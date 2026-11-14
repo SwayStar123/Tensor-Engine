@@ -6,6 +6,8 @@ from dataclasses import MISSING, asdict, dataclass, fields
 import json
 from pathlib import Path
 
+from experiments.models.llama import MIXERS
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -49,6 +51,7 @@ class RunConfig:
     nodes: int
     stop_at_step: int | None = None
     role_lr: dict[str, float] | None = None
+    group_lr: dict[str, float] | None = None    # the engine arm's {engine group: log2 multiplier of its lr}
     bench: bool = False
     planned_stage: str | None = None
     duration_factor: float = 1.0
@@ -56,10 +59,12 @@ class RunConfig:
     scan_role: str | None = None
     dense_moe_benchmark: bool = False
     nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
+    mixers: tuple[str, ...] = ("attention",)    # Llama's layer pattern of token mixers (`llama.layer_mixers`)
+    ema_halflife: int = 0    # weight EMA half-life in optimizer steps, evaluated at the end of training; 0 = none
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT", "armd"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -73,13 +78,21 @@ class RunConfig:
             raise ValueError(
                 f"name must be a non-empty run directory name, got {self.name!r}"
             )
+        object.__setattr__(self, "mixers", tuple(self.mixers))    # a JSON list reads back as the same pattern
+        if not self.mixers or not set(self.mixers) <= set(MIXERS):
+            raise ValueError(f"mixers must be a non-empty pattern of {sorted(MIXERS)}, got {self.mixers!r}")
+        if self.arch != "llama" and self.mixers != ("attention",):
+            raise ValueError("a mixer pattern is a Llama variant")
+        if isinstance(self.ema_halflife, bool) or not isinstance(self.ema_halflife, int) or self.ema_halflife < 0:
+            raise ValueError(f"ema_halflife must be a non-negative int, got {self.ema_halflife!r}")
+        if self.ema_halflife and self.parallel == "fsdp":
+            raise ValueError("ema_halflife is not supported with parallel='fsdp' (sharded parameters)")
         if len(self.betas) != 2:
             raise ValueError(f"betas must contain two values, got {self.betas!r}")
-        object.__setattr__(
-            self, "role_lr", {} if self.role_lr is None else self.role_lr
-        )
-        if self.arm != "engine" and self.role_lr:
-            raise ValueError("role_lr is an engine-arm control")
+        for control in ("role_lr", "group_lr"):
+            object.__setattr__(self, control, getattr(self, control) or {})
+            if self.arm != "engine" and getattr(self, control):
+                raise ValueError(f"{control} is an engine-arm control")
         if self.stage == "bench" and (
             not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
         ):

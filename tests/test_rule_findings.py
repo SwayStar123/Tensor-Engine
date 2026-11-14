@@ -1109,7 +1109,7 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
         targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
         opt.zero_grad()
         logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
-        validate._mean_loss(graph, logits, targets, batch).backward()
+        validate.mean_loss(graph, logits, targets, batch).backward()
         return rec
 
     before = model.params["W_out__0"].detach().clone()
@@ -1212,7 +1212,7 @@ def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) ->
             def gradient():
                 opt.zero_grad()
                 logits, rec = model(None, inputs=inputs, record=True, retain_grad=True)
-                validate._mean_loss(graph, logits, targets, batch).backward()
+                validate.mean_loss(graph, logits, targets, batch).backward()
                 return rec["y"][0].grad.detach().clone()
 
             before = gradient()
@@ -1355,7 +1355,7 @@ def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int 
                 opt.zero_grad()
                 logits, rec = model(None, inputs=inputs, record=True)
                 seen.append([rec[name][0].detach().clone() for name in names])
-                validate._mean_loss(graph, logits, targets, 4).backward()
+                validate.mean_loss(graph, logits, targets, 4).backward()
                 opt.step()
             energy[row] += [(after - before).pow(2).mean().item() for before, after in zip(seen[-2], seen[-1])]
     return [log_slope(CONCAT_RATIOS, np.sqrt(energy[:, col])) for col in range(len(names))]

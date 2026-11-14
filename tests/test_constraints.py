@@ -288,7 +288,7 @@ def test_dual_composes_with_the_constraints(manifold):
     for the hidden matrix, unit-RMS columns for the lookup), its derived steps fit under the init's spectral norm, and
     the executed matrices stay on the manifold (every singular value at s) or in the ball."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
     assignment = _assignment(DUAL, manifold)
     derivation, rules = _rules(assignment)
     matrices = ("W_in", "W_h1", "W_out")
@@ -301,7 +301,7 @@ def test_dual_composes_with_the_constraints(manifold):
         f"{name}__0": ("dual", manifold.constraint) for name in matrices}
     init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}
     optimizer = EngineOptimizer(groups)
-    inputs = _draw_inputs(model, 2, 3)
+    inputs = draw_inputs(model, 2, 3)
     for _ in range(3):
         optimizer.zero_grad()
         (logits,), _ = model(None, inputs=inputs)

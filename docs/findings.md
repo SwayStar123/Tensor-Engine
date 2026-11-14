@@ -9,6 +9,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+Gate 2.1's compared seeds run in weighted-Bonferroni looks (8 / 16 / 24 / 40): fewer seeds where noise is low at the same
+level; shape-reading estimators and a 3-seed blinded pilot fail the double-well or divergence laws ([log](findings_log.md#2026-11-13--gate-21s-seeds-weighted-bonferroni-looks-beat-a-blinded-pilot-shape-reading-estimators-fail-the-double-well)).
+
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
 states m at its mean elsewhere, stated. It refuses a statistic scaled by gates whose law reaches 0 (tanh, relu) and at
@@ -600,6 +603,7 @@ before they are relied on.
 - [κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale](findings_log.md#2026-11-14--κ-is-b--a-of-the-losss-quadratic-model-ratios-only-under-a-jacobian-only-rescale)
 - [A norm statistic scaled by gates reaching 0 is refused, not read at its mean](findings_log.md#2026-11-14--a-norm-statistic-scaled-by-gates-reaching-0-is-refused-not-read-at-its-mean)
 - [Pool's shared input derived: the logit map's energy is a + b · paired / energy](findings_log.md#2026-11-14--pools-shared-input-derived-the-logit-maps-energy-is-a--b--paired--energy)
+- [The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it](findings_log.md#2026-11-12--the-demo-qk-pairs-κ-ratios-match-the-measured-first-step-the-final-norm-gains-κ-is-041-of-it)
 - [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
 - [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)

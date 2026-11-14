@@ -67,7 +67,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
     from torch import nn
 
     from tensor_engine.frontend import trace
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
 
     class Projection(nn.Module):
         def __init__(self, width):
@@ -83,14 +83,14 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 4}), {}))
-    assert _draw_inputs(model, batch=2, T=3)["source"].shape == (2, 5, 4)
+    assert draw_inputs(model, batch=2, T=3)["source"].shape == (2, 5, 4)
     traced.graph.position_extents[("source", 2)] = (5, Mono.of(width=1))        # an extent that scales with the width
     wide = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert _draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
+    assert draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
     traced.graph.position_extents[("source", 1)] = (3, Mono())
     with pytest.raises(ValueError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
-        _draw_inputs(model, batch=2, T=3)
+        draw_inputs(model, batch=2, T=3)
 
 
 def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns():

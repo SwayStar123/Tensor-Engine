@@ -351,15 +351,16 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   | target cost at the median n | r = 0.1 | 0.25 | 0.5 | 1 |
   |---|---|---|---|---|
   | T multiplier (3n + 7)/13 | 14.2 | 89.6 | 481 | 8534 |
-  | T GPU-h small / medium | 3.1k / 34k | 19k / 217k | 104k / 1.2M | 1.9M / 21M |
-  | T GPU-h large | 130k | 825k | 4.4M | 79M |
-  | extra P GPU-h, median, Llama / DeepSeek | 14 / 22 | 70 / 110 | 145 / 227 | 145 / 227 |
+  | T GPU-h small / medium | 2.4k / 31k | 15k / 194k | 81k / 1.0M | 1.4M / 19M |
+  | T GPU-h large | 122k | 768k | 4.1M | 73M |
+  | extra P GPU-h, median, Llama / DeepSeek | 9 / 13 | 47 / 67 | 98 / 139 | 98 / 139 |
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
-  both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.78 / 1.22 GPU-h per
+  both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.52 / 0.75 GPU-h per
   Llama / DeepSeek P run (`sweep.run_gpu_hours`); the exploratory arm's n-dependent DeepSeek P-shape runs are 3n
   (own, zero-shot and retuned seeds), 3n + 32 in all (arms (d) and d-init add about 42). From r ≈ 0.25 the budget is
-  far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
+  far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is
+  measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
   target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
   before any stage, is that decision.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
@@ -528,15 +529,15 @@ measured. It tests whether the init-κ ratio predicts the conversion as well as 
 
 Neither (d) nor d-init has runner code yet: no sweep phase, κ probe or conversion code exists.
 
-**Cost** (at the 3-seed pilot, n_ds = 3; 0.78 / 1.22 GPU-h per Llama / DeepSeek P run, `sweep.run_gpu_hours`):
+**Cost** (at the 3-seed pilot, n_ds = 3; 0.52 / 0.75 GPU-h per Llama / DeepSeek P run, `sweep.run_gpu_hours`):
 - steps 2–3, arms (a)–(c): 28 Llama runs (25 role scans, 3 at m*) and 3n_ds + 32 = 41 DeepSeek runs (25 role scans,
-  n_ds each for (a) and (b), 7 + n_ds for (c)), about 72 GPU-h;
-- arm (d): about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group), about 37 GPU-h, plus the κ
+  n_ds each for (a) and (b), 7 + n_ds for (c)), about 45 GPU-h;
+- arm (d): about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group), about 23 GPU-h, plus the κ
   measurement;
-- d-init: 12 DeepSeek P runs (d0-init 3, d1-init 7 + 2), about 15 GPU-h; the export runs on CPU.
+- d-init: 12 DeepSeek P runs (d0-init 3, d1-init 7 + 2), about 9 GPU-h; the export runs on CPU.
 
-About 123 GPU-h in all. It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
-DeepSeek T run (41 GPU-h for medium, 8.5 for small).
+About 77 GPU-h in all. It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
+DeepSeek T run (33 GPU-h for medium, 6.2 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
 
@@ -595,8 +596,8 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 `tests/test_release_tools.py` checks this copy. Nothing in it is measured; Stage 1b's throughput replaces the MFU.
 - **GPU-hours per run** (`sweep.config_gpu_hours`) = FLOPs per token × tokens / (peak × MFU), the FLOP model
   `arms.flops_per_token`:
-  - Llama: 6·(non-embedding + head params) + 6·L·T·d.
-  - DeepSeek: 6·(active non-embedding + head params) + 42·L·T·d (materialised attention). Active means 2 of the 8
+  - Llama: 6·(non-embedding params, the untied head among them) + 6·L·T·d.
+  - DeepSeek: 6·(active non-embedding params, head included) + 42·L·T·d (materialised attention). Active means 2 of the 8
     routed experts, since the MoE is sparse.
 - **Assumed MFU:** Llama 25% (d ≤ 512), 35% (d ≤ 1024), 40% (wider); DeepSeek half of that.
 - **Tokens:** W and L D_W; the others 20 × total params (embeddings and all experts included, counted exactly on the
@@ -607,9 +608,9 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
 - **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
-  exploratory arm, about 123 GPU-h in Stage 2 (including arm (d) and d-init) for every variant at the 3-seed pilot
+  exploratory arm, about 77 GPU-h in Stage 2 (including arm (d) and d-init) for every variant at the 3-seed pilot
   (its n-dependent DeepSeek P-shape runs are 3n at the chosen n), plus at most one DeepSeek T run in Stage 3.
-- **W's compared seeds:** each adds 144 / 288 / 576 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
+- **W's compared seeds:** each adds 103 / 205 / 410 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
   architectures).
 - **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps of 8 × 128 tokens and
   two recording forwards; measurements = seeds × widths × 3 arms: Llama's registered 46-seed pilot 828 and its
@@ -622,9 +623,9 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (8.2 GPU-h/run) | d1024 L4, 234M, 4.69B tok (8.5 GPU-h/run) | 2583 | 287 | 273 | 90 | 225 | **3977** | 5.2 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (145.3 GPU-h/run) | d1536 L6, 594M, 11.9B tok (40.5 GPU-h/run) | 5166 | 804 | 273 | 90 | 2416 | **10061** | 13.1 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (549.5 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (158.4 GPU-h/run) | 10331 | 2062 | 273 | 90 | 9203 | **25253** | 32.9 |
+| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (6.8 GPU-h/run) | d1024 L4, 234M, 4.69B tok (6.2 GPU-h/run) | 1838 | 202 | 174 | 57 | 174 | **2811** | 3.7 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (134.1 GPU-h/run) | d1536 L6, 594M, 11.9B tok (32.8 GPU-h/run) | 3675 | 609 | 174 | 57 | 2170 | **7687** | 10.0 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (522.3 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (136.8 GPU-h/run) | 7350 | 1574 | 174 | 57 | 8568 | **20382** | 26.5 |
 
 - Each run uses whole nodes (4 GPUs); a stage runs at most 8 nodes at once (`sweep.MAX_NODES`).
 - A Slurm array holds at most MaxArraySize elements (indices 0..MaxArraySize − 1): Slurm's default 1001
@@ -710,7 +711,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
    CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
-   requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
+   requeue job (sized to two slices' work at the assumed MFU, `requeue.slices`, so it runs in two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
    bash experiments/release/slurm/stage1b.sh
@@ -727,7 +728,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3977 GPU-h; ≥ 5.2 days on 32 GPUs:
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 2811 GPU-h; ≥ 3.7 days on 32 GPUs:
    phases run in sequence, each as long as its longest run, ≈ 2 h for the targets on one node). `advance.sh` submits
    one phase at a time (one array per node count and MaxArraySize slice, together ≤ 8 nodes) and a follow-up job
    (≤ 30 min) that submits the next; a failure
@@ -757,8 +758,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 10061 GPU-h, less the P and D
-   it shares with the pilot; ≥ 13.1 days on 32 GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 7687 GPU-h, less the P and D
+   it shares with the pilot; ≥ 10.0 days on 32 GPUs, the Llama target ≈ 8 h per run on 4 nodes). Gate 2.4 reads FLAG
    unless the Engine is non-inferior to the β control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
    ```bash
@@ -1336,6 +1337,13 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
   predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
   undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
+- 2026-11-12, before any release stage ran (FLOP model; task 131): `arms.flops_per_token` counted the untied head
+  twice: `parameter_counts`' non-embedding count already holds `out.weight` / `head.weight`, and a further
+  6·vocab·width added it again. Fixed at the cause (the model's matmuls once each; a toy model counted by hand checks
+  it). Compute: totals with contingency small 3977 → 2811, medium 10061 → 7687, large 25253 → 20382 GPU-h; per run
+  T 8.2 / 8.5 → 6.8 / 6.2 (small), P 0.78 / 1.22 → 0.52 / 0.75 GPU-h (Llama / DeepSeek); a W compared seed 144 / 288 /
+  576 → 103 / 205 / 410. Gate 1a.1's estimates move by under 2%. Run node counts (`sweep._resources`) follow the
+  same model. The exploratory arm (d-init included) 123 → 77 GPU-h.
 - 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **confirmed by the
   owner 2026-11-14 (for now: arm (d) re-registers with frozen predictions once exact κ via the TP limit lands)**,
   arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
