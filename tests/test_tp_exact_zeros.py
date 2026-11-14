@@ -20,10 +20,10 @@ from .tp_checks import limit_vs_finite
 
 
 
-def _norm(kind: str, eps: float):
+def _norm(kind: str, eps: float, clamp: bool = False):
     g = Graph()
     d = g.dim("d")
-    g.norm(g.input("x", d, encoding="dense"), "y", gain=False, kind=kind, eps=eps)
+    g.norm(g.input("x", d, encoding="dense"), "y", gain=False, kind=kind, eps=eps, clamp=clamp)
     return g, d, g.ops[-1]
 
 
@@ -31,20 +31,33 @@ def _random(shape, seed):
     return torch.randn(shape, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
 
 
-@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
-@pytest.mark.parametrize("eps", [0.0, 1e-3])
-def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
-    """x . J^T g of the executed norm (autograd) is share(x) f(x) . g: exactly zero at eps = 0, the eps term otherwise."""
-    _, _, op = _norm(kind, eps)
+@pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)])
+@pytest.mark.parametrize("eps", [0.0, 1e-3, 2.8])
+def test_radial_share_is_the_executed_norms_radial_derivative(kind, clamp, eps):
+    """x . J^T g of the executed norm (autograd) is share(x) f(x) . g: exactly zero at eps = 0, the eps term otherwise
+    (a clamp's: f(x) on the rows it binds, zero on the others; eps = 2.8 binds on some of the rows, ||x|| ~ sqrt 8)."""
+    _, _, op = _norm(kind, eps, clamp)
     x, g = _random((3, 5, 8), 0), _random((3, 5, 8), 1)
     f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
     radial = (x * back(g)[0]).sum(-1, keepdim=True)
     share = radial_share(op, x, _eps(op))
+    if clamp:
+        assert 0 < int(share.sum()) < share.numel() if eps > 1 else not share.any()
     if eps == 0:
         assert torch.equal(share, torch.zeros_like(share))
         assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
     else:
-        torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=0)
+        # an unbound clamp's rows: zero up to the executed map's rounding, as at eps = 0
+        torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=1e-13 if clamp else 0)
+
+
+def test_a_clamps_radial_share_binds_at_its_threshold():
+    """At ||x|| = eps exactly the executed clamp takes its x / eps branch's derivative: share 1 there."""
+    _, _, op = _norm("l2", 5.0, clamp=True)
+    x, g = torch.tensor([[[3.0, 4.0] + [0.0] * 6]], dtype=torch.float64), _random((1, 1, 8), 1)
+    f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
+    assert float(radial_share(op, x, _eps(op))) == 1.0
+    torch.testing.assert_close((x * back(g)[0]).sum(-1, keepdim=True), (f * g).sum(-1, keepdim=True), rtol=1e-12, atol=0)
 
 
 def _orders(shape, seed, exponents):

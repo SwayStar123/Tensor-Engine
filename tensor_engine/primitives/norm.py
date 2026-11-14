@@ -9,8 +9,9 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence, Stated)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, LAYER_NORM_UNCORRELATED,
+                           NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
+                           Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -574,29 +575,70 @@ class Norm(Primitive):
         over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
         grows = [d for d in over if model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
-        # the norm grows like r^(lead + power/2) past the fixed eps: the clamp never binds (eps = 0). Dominant term
-        # only: a row whose leading coefficient vanishes (structurally zero, masked) could still clamp.
         lead = xs[0].value.lead
-        if clamp and (lead is None or lead + Fraction(power, 2) <= 0):
-            raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
-                                      "Theta(1) or smaller: not smooth at its threshold)")
+        dims = tuple(range(len(axes) - len(over), len(axes)))
+        eps = _clamp_threshold(op, model, xs[0], dims, coef, power, name) if clamp else _eps(op, model.ctx)
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
+            return _normalise(op, a, None, model.ctx, eps)
         held = model.eps_moments.get(op.output.name)
-        dims = tuple(range(len(axes) - len(over), len(axes)))
-        if held is not None and lead is not None and op.attrs.get("norm_kind", "rms") != "l2":
+        held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
+        rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
+        if rows and not power and held is None and lead is not None and lead >= 0:   # law-sampled rows, eps negligible
+            _tail_guard(op, model, name)
+        if held is not None:
             out = _held_eps(op, model, xs[0], axes, dims, name, held)
         elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
-        else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
-            out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
+        else:       # its exact input gradient (`Tape.smooth`'s radial)
+            out = model.smooth(normalise, op, xs[0], axes, name, radial=(lambda a: radial_share(op, a, eps), dims))
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
+
+
+def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
+    """The clamp of x / max(||x||, eps) on the particles' coefficients, or a refusal where the expansion is not exact.
+    The map is Lipschitz, x / ||x|| (smooth) above the clamp and x / eps (linear) below, not smooth on ||x|| = eps; the
+    true norm is r^(lead + power/2) sqrt(coef) ||c|| (c: a row's coefficients). A particle whose leading norm exceeds
+    eps (growing: is nonzero) keeps x within a neighbourhood above the clamp as r grows (its lower orders vanish like
+    r^(e - lead)), so its expansion is x / ||x||'s to every order: any strict margin suffices. A particle at or below it
+    (a zero row) is refused; the law's mass the particles do not sample is stated (`CLAMPED_NORM_LAW`, the derivation's
+    `NORM_EPS_DOMINANCE_BEYOND_SAMPLE` in the limit). Vanishing (or exactly zero), the clamp binds on every particle
+    and eps sets the output's scale: off the derivation's regime (`NORM_EPS_DOMINANCE`), refused."""
+    order, eps = x.value.lead, _eps(op, model.ctx)
+    if order is None or order + Fraction(power, 2) < 0:
+        raise NotImplementedError(f"{name}: a clamped l2 norm whose input vanishes with width (or is exactly zero): the "
+                                  "clamp binds on every particle, the limit x / eps is off the eps-dominated regime")
+    growing = order + Fraction(power, 2) > 0
+    threshold = 0.0 if growing else eps
+    lowest = x.value.terms[order].coef.double().pow(2).sum(dims).sqrt().min().item() * math.sqrt(coef)
+    if not lowest > threshold:
+        raise NotImplementedError(f"{name}: a clamped l2 norm with a particle's leading norm {lowest:.3g} at or below "
+                                  f"its clamp {threshold:.3g} at this order: the clamp may bind there (a sampled "
+                                  "particle's; the guard depends on the sample where eps nears its smallest norm)")
+    if growing:
+        return 0.0
+    model.issue(f"{op.output.name}: {CLAMPED_NORM_LAW.statement}")
+    return eps / math.sqrt(coef)
+
+
+def _tail_guard(op, model, name) -> None:
+    """Refuse a normaliser over a fixed statistic, its rows particles of a law (a growing row axis), whose input-law tail
+    the limit cannot read; state the rest. Over d entries (d - 1 centred) its k-th derivative is of size ||x||^-k, so
+    under a bounded input density near 0 (stated, `NORMALISER_TAIL`) E ||x||^-m is finite iff m < d. The limit reads
+    the leading gradient J(x)^T g by its RMS
+    (gradients, SGD's updates, the next step's change): E ||x||^-2, d > 2; its particles (and a finite width's heads)
+    estimate that mean square with a finite variance only if E ||x||^-4 is finite, d > 4. Uniform in a negligible eps,
+    which cuts the tail at ||x|| ~ sqrt(eps) (a clamp: eps), the variance then growing like eps^-((4 - d)/2)."""
+    entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
+    if entries <= 4:
+        raise NotImplementedError(f"{name}: a normaliser over a fixed statistic of {entries} free entries: its "
+                                  "gradient's mean square reads E ||x||^-2 and the particles' estimate of it a variance "
+                                  "E ||x||^-4, finite under a density at 0 only over more than 4 entries")
+    model.issue(f"{op.output.name}: {NORMALISER_TAIL.statement}")
 
 
 def _held_eps(op, model, x, axes, dims, name, held):
@@ -615,12 +657,15 @@ def _held_eps(op, model, x, axes, dims, name, held):
 
 
 def radial_share(op, x, eps):
-    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
+    """share = eps / (ms + eps) (a clamp: 1 where it binds, else 0), kept over the normalised dims: x . J^T g =
+    share f(x) . g (J x = share f(x))."""
     dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
+    if op.attrs.get("clamp"):
+        return (ms.sqrt() <= eps).to(x.dtype)
     return eps / (ms + eps)
 
 

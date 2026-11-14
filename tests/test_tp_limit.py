@@ -965,13 +965,14 @@ def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
 
 
 @pytest.mark.parametrize(("over_width", "zero_init"), [(False, False), (True, True)])
-def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_init):
-    """Over the fixed output dim the norm is Theta(1), and a zero-initialised input has no leading order: the clamp at
-    eps competes with it."""
+def test_clamped_l2_limit_rejects_a_clamp_that_binds(over_width, zero_init):
+    """Over the fixed output dim the readout's output vanishes with width, and a zero-initialised input has no leading
+    order: the clamp binds on every particle (`norm._clamp_threshold`)."""
     g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="clamp may bind"):
+    with pytest.raises(NotImplementedError, match="vanishes with width \\(or is exactly zero\\): the clamp "
+                       "binds on every particle"):
         model.train(TOKENS, TARGETS, 1)
 
 
