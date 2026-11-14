@@ -7,10 +7,10 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
+from ..assumptions import CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
 from ..exponents import leading
-from ..graph import Dim, Graph, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
@@ -31,12 +31,31 @@ FORWARD = Each(_share("input"))
 # Each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over the parts
 # (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
 # slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
-# cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (stated).
+# cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (an upper
+# bound where its columns are alike; `solve._concat_built` decides which, or states it).
 SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 
 Along = Literal["features", "positions"]
 ALONG = get_args(Along)
+
+
+def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
+    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
+    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
+    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
+    from . import of
+    joined = op.output.dims.index(op.attrs["axis"])
+    for r in readers:
+        try:
+            groups = of(r).axis_links(r)
+        except NotImplementedError:
+            return False
+        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
+                  for group in groups if ("in", i, joined) in group for slot in group]
+        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
+            return False
+    return True
 
 
 class Concat(Gather, Primitive):
@@ -64,6 +83,14 @@ class Concat(Gather, Primitive):
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
+
+    def upstream_stated(self, op, graph):
+        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
+        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
+        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
+            return ()
+        readers = [r for r in graph.ops if op.output in r.inputs]
+        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
 

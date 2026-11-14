@@ -195,13 +195,12 @@ class FeatureReduce(Primitive):
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
-            random = read.keys() - sweep.out.inputs
             repeated = sorted({k for dim in over if provenance.grows((dim,))
                                for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
-            even = random and not provenance.zero_mean(x.name, sweep.out)
+            even = provenance.mean_sources(x, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+                      f"no flip of {', '.join(even)} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
                                                                  bool(repeated or even), reason, lineage=True,

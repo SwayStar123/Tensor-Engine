@@ -51,8 +51,10 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
     """Correlation inflation ``K_a`` for a decayed stationary update sequence.
 
     This is ``1 + 2 sum_(d>=1) a^d f(rho_d)`` from claim ``weight_decay_equilibrium`` (d), using the
-    transform's correlation map at this shape (`shape_map`). It assumes stationary steps: claim (d)'s Toeplitz Gram
-    holds from step 0, after any optimizer burn-in. Terms end when geometric decay reaches float resolution.
+    transform's correlation map at this shape (`shape_map`). rho_d is the filter's autocorrelation under white input:
+    i.i.d. mean zero gradients (a mean adds a lag-independent rho_d, and K_a grows like 1/(1-a)). It assumes
+    stationary steps: claim (d)'s Toeplitz Gram holds from step 0, after any optimizer burn-in. Terms end when
+    geometric decay reaches float resolution.
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")

@@ -1,11 +1,12 @@
 /- Write-erasure telescoping of the erasing delta rule (`Ops.deltaRuleScan` with `erase = true`): the read's
-   weights, the identity that the writes' squared weights plus the surviving read of the initial state equal the
+   weights (for either erase flag), the identity that the writes' squared weights plus the surviving read of the initial state equal the
    query's energy (exactly without decay, bounded with it), and the uniform bound on the sum of squared weights
    behind `effective_memory`'s erasure horizon (`delta_rule_state_cap`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal.Recurrence
 import TensorEngine.Proofs.Recurrence.Identities
+import TensorEngine.Proofs.Recurrence.Step
 
 open Finset MeasureTheory
 
@@ -190,21 +191,8 @@ end Step
 
 section Scan
 
-variable {m : ℕ} (k α : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (β : Fin T → ℝ)
+variable {m : ℕ} (erase : Bool) (k α : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (β : Fin T → ℝ)
   (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ)
-
-/-- The scan's state after the first p steps, as `Ops.deltaRuleScan` folds it. -/
-def stateAfter (p : ℕ) : Fin n → Fin m → ℝ :=
-  ((List.finRange T).take p).foldl
-    (fun state s => Ops.deltaRuleStep true (k s) (v s) (α s) (β s) state) fun _ _ => 0
-
-lemma stateAfter_succ (p : ℕ) (hp : p < T) :
-    stateAfter k α v β (p + 1) = Ops.deltaRuleStep true (k ⟨p, hp⟩) (v ⟨p, hp⟩) (α ⟨p, hp⟩) (β ⟨p, hp⟩)
-      (stateAfter k α v β p) := by
-  unfold stateAfter
-  have hp' : p < (List.finRange T).length := by simpa using hp
-  rw [List.take_add_one, List.foldl_append, List.getElem?_eq_getElem hp']
-  simp
 
 /-- A sum of rank-one terms carried by one transition. -/
 lemma carry_sum (U : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (a kk : Fin n → ℝ) (b : ℝ) (i : Fin n) :
@@ -219,29 +207,29 @@ lemma carry_sum (U : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (a kk : Fin n 
 
 variable (hΦ0 : ∀ t x, Φ t t x = x)
   (hΦ : ∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
-    fun i => α t i * Φ t.val s x i - β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l))
+    fun i => α t i * Φ t.val s x i - (if erase then 1 else 0) * β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l))
 
 include hΦ0 hΦ in
 /-- The unrolled state: the sum of the past writes, each carried by the later transitions. -/
-lemma stateAfter_unroll (j : Fin m) : ∀ p, p ≤ T → ∀ i,
-    stateAfter k α v β p i j = ∑ s : Fin T,
+lemma state_unroll (j : Fin m) : ∀ p, p ≤ T → ∀ i,
+    DeltaMemory.deltaRuleState erase k v α β (fun _ _ => 0) p i j = ∑ s : Fin T,
       (if s.val < p then β s * v s j else 0) * Φ p (s.val + 1) (k s) i := by
   intro p
   induction p with
   | zero =>
     intro _ i
-    simp [stateAfter]
+    simp
   | succ p ih =>
     intro hp i
     have hpt : p < T := hp
-    rw [stateAfter_succ k α v β p hpt, Ops.deltaRuleStep_apply]
-    simp only [if_true, ih hpt.le]
+    rw [DeltaMemory.deltaRuleState_succ _ _ _ _ _ _ hpt, DeltaMemory.deltaRuleStep_apply_e]
+    simp only [ih hpt.le]
     have hΦ' : ∀ (s : ℕ) (x : Fin n → ℝ), s ≤ p → Φ (p + 1) s x =
-        fun i => α ⟨p, hpt⟩ i * Φ p s x i - β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i *
+        fun i => α ⟨p, hpt⟩ i * Φ p s x i - (if erase then 1 else 0) * β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i *
           ∑ l, k ⟨p, hpt⟩ l * (α ⟨p, hpt⟩ l * Φ p s x l) := fun s x hs => hΦ ⟨p, hpt⟩ s x hs
     have hsum : ∑ s : Fin T, (if s.val < p + 1 then β s * v s j else 0) * Φ (p + 1) (s.val + 1) (k s) i
         = ∑ s : Fin T, (if s.val < p then β s * v s j else 0) *
-            (α ⟨p, hpt⟩ i * Φ p (s.val + 1) (k s) i - β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i *
+            (α ⟨p, hpt⟩ i * Φ p (s.val + 1) (k s) i - (if erase then 1 else 0) * β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i *
               ∑ l, k ⟨p, hpt⟩ l * (α ⟨p, hpt⟩ l * Φ p (s.val + 1) (k s) l))
           + β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i * v ⟨p, hpt⟩ j := by
       rw [show β ⟨p, hpt⟩ * k ⟨p, hpt⟩ i * v ⟨p, hpt⟩ j
@@ -266,16 +254,13 @@ lemma stateAfter_unroll (j : Fin m) : ∀ p, p ≤ T → ∀ i,
 include hΦ0 hΦ in
 /-- The executed scan's read: the sum of the past writes' scores times the values. -/
 lemma scan_read (q : Fin T → Fin n → ℝ) (t : Fin T) (j : Fin m) :
-    Ops.deltaRuleScan true q k v α β t j =
+    Ops.deltaRuleScan erase q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) * v s j else 0 := by
   have hle : ∀ s : Fin T, s ≤ t ↔ s.val < t.val + 1 := fun s => by
     rw [Fin.le_def]
     omega
-  have hscan : Ops.deltaRuleScan true q k v α β t j
-      = ∑ i, q t i * stateAfter k α v β (t.val + 1) i j := by
-    simp only [Ops.deltaRuleScan, Ops.sumFin_eq_sum, stateAfter]
-  rw [hscan]
-  simp only [stateAfter_unroll k α v β Φ hΦ0 hΦ j (t.val + 1) t.isLt, Finset.mul_sum]
+  rw [DeltaMemory.deltaRuleScan_eq_state]
+  simp only [state_unroll erase k α v β Φ hΦ0 hΦ j (t.val + 1) t.isLt, Finset.mul_sum]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun s _ => ?_
   by_cases h : s ≤ t
@@ -327,6 +312,11 @@ theorem write_erasure_telescope {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v
   have hle : ∀ s : Fin T, s ≤ t ↔ s.val < t.val + 1 := fun s => by
     rw [Fin.le_def]
     omega
+  have hΦe : ∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
+      fun i => α t i * Φ t.val s x i - (if true then 1 else 0) * β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l) :=
+    fun t s x hs => by
+      rw [hΦ t s x hs]
+      simp
   have hb : t.val + 1 ≤ T := t.isLt
   have hsurv : 0 ≤ survive Φ (t.val + 1) (q t) := Finset.sum_nonneg fun i _ => sq_nonneg _
   have hcap : ∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
@@ -349,7 +339,7 @@ theorem write_erasure_telescope {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v
             simp
       _ ≤ C * ∑ i, q t i ^ 2 := mul_le_mul_of_nonneg_left hw hC
   refine ⟨fun j => ?_, fun hα => ?_, fun hα => ?_, hcap, fun b c hα hbk h0 h2 => ?_, ?_⟩
-  · exact scan_read k α v β Φ hΦ0 hΦ q t j
+  · exact scan_read true k α v β Φ hΦ0 hΦe q t j
   · have h := telescope_le k α β Φ hΦ0 hΦ hα (t.val + 1) hb (q t)
     simpa only [writes, survive, ← hle] using h
   · have h := telescope_eq k α β Φ hΦ0 hΦ hα (t.val + 1) hb (q t)
@@ -377,7 +367,7 @@ theorem write_erasure_telescope {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v
     have hread : ∀ ω, Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j = ∑ s : Fin T, V s j ω *
         (if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0) := by
       intro ω
-      rw [scan_read k α (fun s i => V s i ω) β Φ hΦ0 hΦ q t j]
+      rw [scan_read true k α (fun s i => V s i ω) β Φ hΦ0 hΦe q t j]
       refine Finset.sum_congr rfl fun s _ => ?_
       split_ifs
       · ring

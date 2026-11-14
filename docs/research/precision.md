@@ -49,9 +49,6 @@ Open:
   path's bf16 SR escapes run ~1 step late for tanh and ReLU alike (40 seeds, +1.0 ± 0.35 pooled, findings
   2026-10-30): candidates are the seed's projection constant (`mode_seed`, E ln|Z|), the step-1 entry offset,
   and kink crossings under rounding (ReLU);
-- `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
-  limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
-  the `onset.cancelled` parameters);
 - compounding (`compounding`): the sign of v's bias and the noisy-accumulation onset need per-entry gradient SNR
   (task statistics; both branches reported); fused Adam kernel unmodelled; no error bound for the mean-field
   ratchet / sum; the feedback of deviation-independent multipliers (Adam's stalled-low v: ×1.4-1.95 moves the linear edge to

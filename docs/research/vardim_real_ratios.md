@@ -1,6 +1,6 @@
 # VarDim with real ratios: gpt-6-pro proofs (2026-11-01, unverified)
 
-This is the external answer to `results/pro_prompts/P3_vardim_real_ratios.md`. It is the formalisation target for
+This is an external answer to problem P3. It is the formalisation target for
 extending #78's commensurate theorem to all n_𝔠(m)/m → ρ_𝔠 ∈ (0, ∞). Labels are the source's (all "proved").
 
 ## Theorem (positive real ratios)
@@ -76,7 +76,7 @@ QᵀQ1 = 1 exactly, while the Gaussian gives 1 + N(0, 1).
 9. Limit-law continuity.
 10. The rational upper approximation.
 
-## P3b follow-up (gpt-6-pro, unverified; full text `results/pro_answers/p3b.txt`)
+## P3b follow-up (gpt-6-pro, unverified)
 - **The §3.6 identification** follows from three lemmas, now proved in Lean on `cl-vardim-ident`:
   - (5.1) the Gaussian covariance lemma, ‖S⁺b‖ ≤ L;
   - (5.10) the normal-equations estimate across rank changes;

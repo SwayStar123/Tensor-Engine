@@ -746,7 +746,7 @@ def _own_crossings(d, name, premise):
 
 @pytest.mark.parametrize("optimizer", ["hyperp", "shampoo"])
 def test_a_full_rank_the_rules_rest_on_is_read_off_the_declared_counts(optimizer):
-    """A1 (results/fuzz/REPORT.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
+    """A1 (docs/research/fuzz_report.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
     counted rank sets, so HyperP's MuonH at rank "full" rests on `FULL_RANK_GRADIENT`, as Shampoo's singular-value map
     does (plain Muon does not: its unit singular values make the lr rank-free). The grouped case declares its counts,
     so the rank is read off them: full at the base (where the premise holds), until the vocabulary V caps it, V over

@@ -27,12 +27,15 @@
    `MlpTanh` (tanh with the logistic or squared loss discharges every hypothesis; the executed output converges),
    `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
    in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
-   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MlpTExec` (the T-step program is T executed SGD steps));
+   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MZdotDefs` / `MZdotId`
+   (Lean's limit satisfies Yang's definition of Z at every program, zero pivots included), `MlpTExec` (the T-step
+   program is T executed SGD steps));
    `Degenerate/` (round 3: no nondegeneracy hypotheses: `Defs` (`empPivot`, `RankStableG`, `MomentFree`), `Chol`
    (continuity of `cholRec` with zero pivots), `Cvp` (convergence of the parameters and the NETSOR⊤+ master theorem
    under rank stability), `GS` (Gram-Schmidt for a positive semidefinite form, zero pivots allowed), `Exact` /
-   `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `Bridge` (general
-   NETSOR⊤ is the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
+   `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `RankAny` (rank
+   and zero stability for any continuous vectors: every executed row is a limit row), `Bridge` (general NETSOR⊤ is
+   the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
    `Kernel` (Yang's kernel with zero pivots), `FrozenDefs` / `FrozenStab` / `Frozen` (NETSOR⊤+ with mean-square stable
    nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenRows` / `FrozenClose` (row functionals
    of a frozen program: LLN, and closeness of an executed program to it), `FrozenMlp` / `FrozenMlpLimit` (the MLP
@@ -41,11 +44,12 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
-import TensorEngine.Proofs.Programs.Degenerate.Kernel
+import TensorEngine.Proofs.Programs.Degenerate.RankAny
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
 import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
+import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep
@@ -150,6 +154,15 @@ theorem netsor_rank_stability_identity_holds : netsor_rank_stability_identity :=
       Programs.GenX.rankStableG_of_degMomentFree mat tr σ hφ hψ K hMF⟩,
     fun hMF => Programs.GenX.rankStableG_of_momentFree mat tr σ hφ hψ hMF K⟩
 
+theorem netsor_rank_stability_general_identity_holds : netsor_rank_stability_general_identity :=
+  ⟨fun mat tr σ _ _ hφ hψ _ hMF =>
+    ⟨fun n Ws j => Programs.GenX.rows_mem_range mat tr σ hφ hψ hMF n Ws j,
+      fun _ y f b hy hf hZ n Ws j => Programs.GenX.rank_stability_any mat tr σ hφ hψ hMF y f b hy hf hZ n Ws j,
+      fun _ _ _ hf h0 havg n Ws j => Programs.GenX.zero_stability mat tr σ hφ hψ hMF hf h0 havg n Ws j⟩,
+    fun mat tr σ φ hφ _ =>
+      ⟨fun _ y f b hy hf hZ n Ws j => Programs.netsorGen_rank_stability mat tr σ φ hφ y f b hy hf hZ n Ws j,
+        fun _ _ _ hf h0 havg n Ws j => Programs.netsorGen_zero_stability mat tr σ φ hφ hf h0 havg n Ws j⟩⟩
+
 theorem netsor_first_use_pivot_identity_holds : netsor_first_use_pivot_identity := by
   intro M mat tr σ φ ψ hφ K u hfirst
   exact Programs.GenX.pivot_first_ne_iff mat tr σ φ ψ hφ hfirst
@@ -186,6 +199,9 @@ theorem netsor_yang_zdot_identity_holds : netsor_yang_zdot_identity := by
     fun ξ => Programs.GenX.yang_form hφ hK hpiv ξ,
     fun j hj hjc => Programs.GenX.yangA_eq_cov hφ hpiv hj hjc,
     fun hφd j hj hjc => Programs.GenX.yangA_eq_deriv hφ hφd hpiv hj hjc⟩
+
+theorem netsor_zdot_identification_identity_holds : netsor_zdot_identification_identity :=
+  fun mat tr σ φ ψ hφ K => Programs.GenX.zdot_identification mat tr σ ψ hφ K
 
 theorem netsor_mlp_t_steps_executed_identity_holds : netsor_mlp_t_steps_executed_identity := by
   intro act dact dl η T

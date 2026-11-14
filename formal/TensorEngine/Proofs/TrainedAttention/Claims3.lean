@@ -1,6 +1,7 @@
 /- The attention ops' per-op claims (scores, probs, attn, merge) for `qAll`: the shapes of `ContractClaims`,
-   `SoftmaxClaims`, `AttendClaims`, `ReshapeClaims`, from the scales and the base point's two forward claims (the scores'
-   CLT bound, through the definition of `q6`'s forward; value independence for the attention output, `hZ`). -/
+   `SoftmaxClaims`, `AttendOverlapClaims`, `ReshapeClaims`, from the scales and the base point's two forward claims (the
+   scores' CLT bound, through the definition of `q6`'s forward; the attention output's common part and score-value
+   covariance, `hZ`). -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
 import TensorEngine.Proofs.TrainedAttention.Claims1
 import TensorEngine.Proofs.TrainedAttention.Quant2Basic
@@ -158,24 +159,23 @@ theorem q7_nonnegQ (M0 M1 : ℝ) (qs : ChangeQ) (hs : NonnegQ qs) : NonnegQ (q7 
     (have := hs.2 0 N hN; have := hs.2 1 N hN; have := hs.2 2 N hN; have := hs.2 3 N hN; simp only [chq] at *;
      positivity)
 
-/-- **The attention output's claims** (T = Θ(N^seq) keys, aligned gain T²), with the base point's value-independence
-    claim E[1_E ms(attn)] ≤ K_Z q_v / T for its forward quantity zf. -/
-theorem attend_claims (S : Scales A r p V H D T ed hk) (β KZ M0 : ℝ) (hβ : 0 ≤ β) (hKZ : 0 ≤ KZ) (M1 : ℝ)
-    (qs qv : ChangeQ) (hs : NonnegQ qs) (hv : NonnegQ qv) (zf : ℝ → ℝ) (hz0 : Nonneg zf)
-    (hZ : ∀ N : ℝ, 1 ≤ N → zf N ≤ KZ * qv.1 N / T N) :
-    AttendClaims A r (q7 M0 M1 T qs) qv (q8 β T qv (q7 M0 M1 T qs) zf) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) := by
+/-- **The attention output's claims** (T = Θ(N^seq) keys, aligned gain T², `AttendOverlapClaims` at overlap exponent
+    e with the scores qs as logits). The model's common-part count is 1 (fixed-vocabulary collision floor).
+    The stronger base-point bound E[1_E ms(attn)] ≤ K_Z (q_v / T + q_v q_s N^(2e)) remains an explicit `zBound`
+    hypothesis of this trained theorem; it is not derived from that collision floor. -/
+theorem attend_claims (S : Scales A r p V H D T ed hk) (β KZ M0 : ℝ) (hKZ : 0 ≤ KZ) (M1 : ℝ)
+    (qs qv : ChangeQ) (hs : NonnegQ qs) (hv : NonnegQ qv) (e : Exp) (zf : ℝ → ℝ)
+    (hZ : ∀ N : ℝ, 1 ≤ N → zf N ≤ KZ * (qv.1 N / T N + qv.1 N * qs.1 N * N ^ (2 * val A r e))) :
+    AttendOverlapClaims A r (q7 M0 M1 T qs) qv qs (q8 β T qv (q7 M0 M1 T qs) zf) (Attn.seq 1) one e
+      (Attn.seq 1) := by
   obtain ⟨c2, hc2, hT⟩ := size_le S.sT
   obtain ⟨c1, hc1, hTl⟩ := size_ge S.sT
   have h7 := q7_nonnegQ (T := T) M0 M1 qs hs
-  set K := 3 * max β 1 + KZ * c2 * Real.exp (-(2 * M0)) with hK
-  have hK1 : 3 * max β 1 ≤ K := by
-    have : 0 ≤ KZ * c2 * Real.exp (-(2 * M0)) := by positivity
-    linarith
-  have hK2 : KZ * c2 * Real.exp (-(2 * M0)) ≤ K := by
-    have : 0 ≤ 3 * max β 1 := by positivity
-    linarith
+  set K := 3 * max β 1 + KZ * (c2 + c2 ^ 2) * Real.exp (-(2 * M0)) with hK
+  have hKZ' : 0 ≤ KZ * (c2 + c2 ^ 2) * Real.exp (-(2 * M0)) := by positivity
+  have hK1 : 3 * max β 1 ≤ K := by linarith
   refine ⟨fun N => N ^ val A r (Attn.seq 1), fun _ => 0, fun N => (T N : ℝ) ^ 2, 0, K, fun N _ => rfl,
-    upper_size_sq S.sT, ⟨h7.1, fun N _ => le_rfl, hv.1, fun N _ => sq_nonneg _, fun c => ⟨h7.2 c, hv.2 c⟩⟩,
+    upper_size_sq S.sT, ⟨h7.1, fun N _ => le_rfl, hv.1, hs.1, fun N _ => sq_nonneg _, fun c => ⟨h7.2 c, hv.2 c⟩⟩,
     ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩, fun N hN => by simp [hv.1 N hN], fun N hN => ?_,
     fun c N hN => ?_⟩
   · have := h7.2 0 N hN; have := hv.2 0 N hN; have := hv.1 N hN; have := h7.1 N hN
@@ -186,32 +186,51 @@ theorem attend_claims (S : Scales A r p V H D T ed hk) (β KZ M0 : ℝ) (hβ : 0
     show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
   · have := h7.2 3 N hN; have := hv.2 3 N hN; have := hv.1 N hN; have := h7.1 N hN
     show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
-  · -- forward: value independence
-    show zf N ≤ K * ((N ^ val A r (Attn.seq 1)) ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * 0
-      + N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N)
-    have hp : 0 < N ^ val A r (Attn.seq 1) := Real.rpow_pos_of_pos (by linarith) _
-    have hTp : 0 < (T N : ℝ) := lt_of_lt_of_le (mul_pos hc1 hp) (hTl N hN)
+  · -- forward: the common part at the noise's term, the covariance term at the overlap's
+    set a := N ^ val A r (Attn.seq 1)
+    set Z := qv.1 N * qs.1 N * N ^ (2 * val A r e)
+    have ha : 0 < a := Real.rpow_pos_of_pos (by linarith) _
+    have hTp : 0 < (T N : ℝ) := lt_of_lt_of_le (mul_pos hc1 ha) (hTl N hN)
     have hTu := hT N hN
     have hq := hv.1 N hN
-    have hz := hZ N hN
-    rw [mul_zero, zero_add]
-    -- zf ≤ KZ qv / T ≤ KZ c2 e^{-2M0} · (N^s e^{2M0} / T² · qv)
-    have key : KZ * qv.1 N / T N ≤ KZ * c2 * Real.exp (-(2 * M0)) *
-        (N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N) := by
-      have e : KZ * c2 * Real.exp (-(2 * M0)) * (N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2)
-          * qv.1 N) = KZ * qv.1 N * (c2 * N ^ val A r (Attn.seq 1)) / (T N : ℝ) ^ 2 := by
+    have hZ0 : 0 ≤ Z := mul_nonneg (mul_nonneg hq (hs.1 N hN)) (Real.rpow_nonneg (by linarith) _)
+    -- q_v / T ≤ c2 e^{-2M0} · (a e^{2M0} / T² · q_v)
+    have k1 : qv.1 N / T N ≤ c2 * Real.exp (-(2 * M0)) * (a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N) := by
+      have e1 : c2 * Real.exp (-(2 * M0)) * (a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N)
+          = qv.1 N * (c2 * a) / (T N : ℝ) ^ 2 := by
         rw [Real.exp_neg]
         field_simp
-      rw [e, div_le_div_iff₀ hTp (by positivity)]
-      have : KZ * qv.1 N * (T N : ℝ) ≤ KZ * qv.1 N * (c2 * N ^ val A r (Attn.seq 1)) :=
-        mul_le_mul_of_nonneg_left hTu (mul_nonneg hKZ hq)
+      rw [e1, div_le_div_iff₀ hTp (by positivity)]
+      have : qv.1 N * (T N : ℝ) ≤ qv.1 N * (c2 * a) := mul_le_mul_of_nonneg_left hTu hq
       nlinarith
-    have hpos : 0 ≤ N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N := by positivity
-    calc zf N ≤ KZ * qv.1 N / T N := hz
-      _ ≤ KZ * c2 * Real.exp (-(2 * M0)) * (N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2)
-          * qv.1 N) := key
-      _ ≤ K * (N ^ val A r (Attn.seq 1) * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N) :=
-          mul_le_mul_of_nonneg_right hK2 hpos
+    -- Z ≤ c2² e^{-2M0} · (a² e^{2M0} / T² · Z)
+    have k2 : Z ≤ c2 ^ 2 * Real.exp (-(2 * M0)) * (a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z) := by
+      have e2 : c2 ^ 2 * Real.exp (-(2 * M0)) * (a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z)
+          = (c2 * a) ^ 2 * Z / (T N : ℝ) ^ 2 := by
+        rw [Real.exp_neg]
+        field_simp
+      rw [e2, le_div_iff₀ (by positivity)]
+      have hsq : (T N : ℝ) ^ 2 ≤ (c2 * a) ^ 2 := pow_le_pow_left₀ hTp.le hTu 2
+      nlinarith
+    have hY : 0 ≤ a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N := by positivity
+    have hX : 0 ≤ a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z := by positivity
+    show zf N ≤ K * (a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * 0
+      + a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z + a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N)
+    have hm : 0 ≤ 3 * max β 1 := by positivity
+    have hc : KZ * c2 * Real.exp (-(2 * M0)) ≤ K := by
+      have : 0 ≤ KZ * c2 ^ 2 * Real.exp (-(2 * M0)) := by positivity
+      linarith
+    have hc' : KZ * c2 ^ 2 * Real.exp (-(2 * M0)) ≤ K := by
+      have : 0 ≤ KZ * c2 * Real.exp (-(2 * M0)) := by positivity
+      linarith
+    calc zf N ≤ KZ * (qv.1 N / T N + Z) := hZ N hN
+      _ ≤ KZ * c2 * Real.exp (-(2 * M0)) * (a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N)
+          + KZ * c2 ^ 2 * Real.exp (-(2 * M0)) * (a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z) := by
+        nlinarith [mul_le_mul_of_nonneg_left k1 hKZ, mul_le_mul_of_nonneg_left k2 hKZ]
+      _ ≤ K * (a * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * qv.1 N)
+          + K * (a ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * Z) :=
+        add_le_add (mul_le_mul_of_nonneg_right hc hY) (mul_le_mul_of_nonneg_right hc' hX)
+      _ = _ := by ring
   · -- change
     have hx : 0 ≤ (T N : ℝ) ^ 2 * (chq (q7 M0 M1 T qs) c N * qv.1 N + (q7 M0 M1 T qs).1 N * chq qv c N
         + chq (q7 M0 M1 T qs) c N * chq qv c N) := by

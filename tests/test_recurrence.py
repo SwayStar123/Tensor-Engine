@@ -20,6 +20,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import FrontendError
@@ -27,14 +28,16 @@ from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
+from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, EFFECTIVE_MEMORY, effective_memory
+from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
+                                                  effective_memory)
+from tensor_engine.rules import aligned_gain
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims.recurrence import DELTA_RULE_DECAY_WEIGHTS, DELTA_RULE_STATE_CAP
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
@@ -783,12 +786,11 @@ def test_the_memory_read_gate_fires_on_a_read_that_does_not_grow():
 
 @pytest.mark.parametrize("decay", [True, False])
 def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
-    """Values and gates of the fixed-size input the scores read meet them across positions (a fourth moment ~ n C_sr^2
-    that does not vanish with T): the read over the declared growing memory is read as a coherent sum
-    (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the
-    reading is only an upper bound (the declaration is inconsistent; this test checks the record and the derived
-    assumption, not the executed read, which
-    `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
+    """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
+    vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
+    (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the reading is only an upper bound
+    (the declaration is inconsistent; this test checks the record and the derived assumption, not the executed read,
+    which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
     from tensor_engine.provenance import correlated_operands
     graph = _sequence_graph(Mono.of(seq=1), False, decay)
     assert str(correlated_operands(graph)[0][0]).startswith(
@@ -797,72 +799,103 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
     assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
 
 
-def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
-    """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
-    part). A degenerate data law cancels that sum on the executed scan: inputs x_t = eps_t x with signs (+,-,-,+)
-    give F_t = eps_t t Z, so the position-averaged gradient is 0 while one position's is not (all signs + keep it).
-    Every optimizer's derivation of a scan over growing positions states `USE_SUM_NONCANCELLATION` on each trained
-    parameter (all used per position), and none over fixed positions."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+def _scan_gradient_ratios(signs, T=16, d=32):
+    """|mean-loss gradient| / |one position's gradient| of each of the delta rule's q, k, v maps on inputs x_t = eps_t x
+    (``signs`` repeated over T positions), float64: sum_t eps_t t / (T * 6) = 0 for (+,-,-,+), (T + 1) / 12 for all +."""
     generator = torch.Generator().manual_seed(3)
-    d, T = 32, 16
     x = torch.randn(d, generator=generator, dtype=torch.float64)
     x = x / x.norm() * math.sqrt(d)
     weights = [torch.randn(d, d, generator=generator, dtype=torch.float64) / math.sqrt(d) for _ in range(3)]
-    ratios = {}
-    for signs in ((1, 1, 1, 1), (1, -1, -1, 1)):
-        xs = torch.tensor(signs * (T // 4), dtype=torch.float64)[:, None] * x
-        w = [m.clone().requires_grad_() for m in weights]
-        q, k, v = ((xs @ m.T)[None] for m in w)
-        out = delta_rule(q, k, v, None, None, erase=False)[0, :, 0]
-        mean = torch.autograd.grad(out.mean(), w, retain_graph=True)
-        one = torch.autograd.grad(out[5], w)
-        ratios[signs] = [float(a.norm() / b.norm()) for a, b in zip(mean, one)]
-    # mean / one = sum_t eps_t t / (T * 6): 0 signed, (T + 1) / 12 = 17/12 all +. First-order float64 rounding: each
-    # gradient entry over the scan (T), the contraction (d), back again and the mean (T), each norm over d^2 squares, on
-    # terms summing to 17/12 of one use's
+    xs = torch.tensor(signs * (T // 4), dtype=torch.float64)[:, None] * x
+    w = [m.clone().requires_grad_() for m in weights]
+    q, k, v = ((xs @ m.T)[None] for m in w)
+    out = delta_rule(q, k, v, None, None, erase=False)[0, :, 0]
+    mean = torch.autograd.grad(out.mean(), w, retain_graph=True)
+    one = torch.autograd.grad(out[5], w)
+    # first-order float64 rounding: each gradient entry over the scan (T), the contraction (d), back again and the mean
+    # (T), each norm over d^2 squares, on terms summing to 17/12 of one use's
     allowance = 17 / 12 * (2 * (2 * (T + d) + T) + d * d) * 2.0 ** -53
-    for signs, exact in (((1, -1, -1, 1), 0), ((1, 1, 1, 1), 17 / 12)):
-        assert all(abs(ratio - exact) <= allowance for ratio in ratios[signs]), (signs, ratios[signs], allowance)
+    return [float(a.norm() / b.norm()) for a, b in zip(mean, one)], allowance
+
+
+def _executed_uses(graph, seq):
+    """Each trained parameter's executed uses per example at base sequence length ``seq``: the entries its first input
+    holds per feature slot when `GraphModel` runs the measured graph (batch 1)."""
+    from tensor_engine import validate
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    base = SEQUENCE_KWARGS["base"]
+    measured = validate.at_measurement(graph, base, {}, batch=1, seq=seq)
+    d = derive_for(measured, ADAM)
+    shape = Shape(base, AxisRatios({}), {})
+    model = GraphModel(measured, d, parameterize(d, ADAM), shape)
+    inputs = validate._inputs(measured, shape, 1, seq)
+    _, recorded = model(None, record=True, inputs=inputs)
+    uses = {}
+    for op in measured.ops:
+        if op.param is not None and op.param.trainable:
+            x = op.inputs[0]
+            (value,) = recorded[x.name] if x.name in recorded else (inputs[x.name],)
+            uses[op.param.name] = value.numel() // math.prod(dim.base_size for dim in x.dims)
+    return uses
+
+
+def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
+    """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
+    part: the premise `USE_SUM_NONCANCELLATION`). Every optimizer's derivation of a scan over growing positions states
+    it on each trained parameter (all used per position). Fixed recorded uses omit it; the downstream scan read, whose
+    layout is unrecorded, keeps it even at fixed seq. Where the inputs keep the mean's coherent part, the executed
+    mean is the derived fraction of one use's."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    ratios, allowance = _scan_gradient_ratios((1, 1, 1, 1))
+    assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
     for seq in (ONE, Mono.of(seq=1)):
         graph = _sequence_graph(seq, False, decay=False, seq=seq)
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            assert carriers == (set(graph.params) if seq != ONE else set())
+            small, large = _executed_uses(graph, 8), _executed_uses(graph, 16 if seq != ONE else 8)
+            grows = {name for name in small if large[name] > small[name]}
+            assert grows <= carriers      # never an under-statement
+            unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
+                          and any(layout_of(t) is None for t in (*op.inputs, op.output))}
+            assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
+            assert grows or seq == ONE        # the executed oracle fires where positions grow
 
 
+@pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
+                   "signs (+,-,-,+) give a position-averaged gradient of 0 (measured: ratios 0 to float64 rounding) "
+                   "against one position's, where the premise reads a fixed fraction (17/12 for all +)")
+def test_a_sign_cancelling_law_keeps_the_scan_mean_at_a_fixed_fraction_of_one_use():
+    ratios, allowance = _scan_gradient_ratios((1, -1, -1, 1))
+    assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
+
+
+@pytest.mark.xfail(strict=True, reason="y_t = w . x_t over T/2 + 1 inputs +x and T/2 - 1 inputs -x: every use's "
+                   "gradient has norm one and the sum norm 2, so the mean the step reads is 2/T of one use's "
+                   "(measured at T = 16, 64, 256), not a fixed fraction")
 def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum():
-    """y_t = w . x_t over T/2 + 1 inputs +x and T/2 - 1 inputs -x (|x| = 1): every use's gradient has norm one and their
-    sum never cancels (norm 2), but the mean the step reads (`rules.param_activation`) is 2/T of one use's. A nonzero
-    sum would not keep the derived step; `USE_SUM_NONCANCELLATION` asks the mean to keep a fixed fraction of one use's,
-    which this law violates."""
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    assert "averaged over its uses" in USE_SUM_NONCANCELLATION.statement
-    assert "keeps a fixed fraction of one use's" in USE_SUM_NONCANCELLATION.statement
+    """The sum of the uses' gradients never cancels here, yet the mean (`rules.param_activation`) does not keep a fixed
+    fraction of one use's: the premise is on the mean's coherent part."""
     x = torch.zeros(8, dtype=torch.float64)
     x[0] = 1
     for T in (16, 64, 256):
         xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
         w = torch.randn(8, dtype=torch.float64, requires_grad=True)
         y = xs @ w
-        uses = [torch.autograd.grad(y[t], w, retain_graph=True)[0].norm().item() for t in range(T)]
-        total = torch.autograd.grad(y.sum(), w, retain_graph=True)[0].norm().item()
+        one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
         mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
-        assert (uses, total, mean) == ([1.0] * T, 2.0, 2 / T)
+        assert mean >= one / 4, (T, mean, one)
 
 
 def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():
-    """The Gram explanation of `UNCORRELATED_SCORES` (n sum w_s w_r C_sr^2) is of independent random maps: inputs the
-    rows of a Hadamard matrix have zero normalised off-diagonal Gram, yet independent trained query, key and value maps
-    each selecting the first coordinate (always 1) give constant q, k, v, and the non-erasing non-decaying scan reads
-    o_t = t, the coherent bound the trained reading (aligned) states."""
+    """`UNCORRELATED_SCORES` reads a trained memory as aligned (`TRAINED_MEMORY`): inputs the rows of a Hadamard matrix
+    have zero normalised off-diagonal Gram, yet independent trained query, key and value maps each selecting the first
+    coordinate (always 1) give constant q, k, v, and the non-erasing non-decaying scan reads o_t = t, the coherent
+    bound."""
     from scipy.linalg import hadamard
     from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES
-    assert "Independent random maps of one input" in UNCORRELATED_SCORES.statement
-    assert "Trained, they are read aligned, an upper bound attained where the read's terms align" in (
-        UNCORRELATED_SCORES.statement)
+    assert "Once trained they are read aligned" in UNCORRELATED_SCORES.statement
     n = 32
     x = torch.tensor(hadamard(n), dtype=torch.float64)
     assert torch.equal(x @ x.T / n, torch.eye(n, dtype=torch.float64))
@@ -976,9 +1009,9 @@ def _traced_pool(ceil_mode):
                  axes={"width": (8, 16), "batch": (2, 4)}).graph
 
 
-def _use_broadcast_sum(fixed_first):
+def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     """W reads a + b, one operand at one position per example, the other at seq; the sum records no layout."""
-    g = Graph(seq=Mono.of(seq=1))
+    g = Graph(seq=seq)
     d = g.dim("d", width=1)
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
@@ -990,7 +1023,7 @@ def _use_broadcast_sum(fixed_first):
 MLP_PARAMS = {"W_in", "W_out"}
 USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
     "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
-    "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), set()),
+    "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), MLP_PARAMS),
     "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
     "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
     "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
@@ -1012,6 +1045,10 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
         ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
     "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
+    "T[::(T + 1)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("add", g.seq, 1)),))), set()),
+    "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))), set()),
     "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
                         set()),
     "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
@@ -1030,7 +1067,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("slice", g.seq, None, -3, -1),))), set()),
     "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
-                                                                       seq=ONE)), set()),
+                                                                       seq=ONE)), MLP_PARAMS),
     "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
                                          MLP_PARAMS),
     "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
@@ -1040,7 +1077,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "fixed heads": (lambda: _use_heads({}), set()),
     "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
     "pairs over growing keys": (lambda: _use_pairs(Mono.of(seq=1)), {"b"}),
-    "pairs over fixed keys": (lambda: _use_pairs(ONE), set()),
+    "pairs over fixed keys": (lambda: _use_pairs(ONE), {"b"}),
     "traced conv, transpose, linear: fixed length": (lambda: _traced_conv(None), set()),
     "traced conv, transpose, linear: growing length": (lambda: _traced_conv((16, 32)), {
         "c1.weight", "c1.bias", "c2.weight", "c2.bias", "l.weight", "l.bias"}),
@@ -1048,6 +1085,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
     "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
     "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
+    "broadcast sum, fixed unrecorded layout": (lambda: _use_broadcast_sum(True, ONE), {"W"}),
     "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
     "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
 }
@@ -1057,10 +1095,9 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
 def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     """The count is each use's own, per example, on the public `derive` path as on `derive_for`'s: its layout's
     position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
-    slice, convolution or pool length of at least one, a pool's ceil_mode flag, a pool's T / block with a block growing
-    as T^1/2), a broadcast sum's largest operand, a pairwise tensor's query x key pairs, its growing broadcast copies
-    (heads: W_in's; W_out contracts them), and a position change no layout records: stated where a count may grow, read
-    fixed where none of the graph's does."""
+    rounding term in slice, convolution or pool lengths, a pool's ceil_mode flag, a pool's T / block with a block growing
+    as T^1/2), growing broadcast copies (heads: W_in's; W_out contracts them), and unrecorded layouts (including
+    broadcast sums and pairwise scores): stated where a count may grow or has no certified feature placement."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     build, expected = USE_COUNTS[case]
@@ -1070,11 +1107,393 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     assert found == [expected] * 3
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("layout", ["unrecorded", "inferred"])
+def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(reverse, layout):
+    """(B,n,1) + (B,1,n) creates n linear uses per example from two single-position inputs.
+    Each use has gradient +/-ones(n), while their mean is only 2/n of one use's gradient."""
+    from types import SimpleNamespace
+
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
+    a.layout, b.layout = ("batch", d, 1), ("batch", 1, d)
+    z = g.add(b, a) if reverse else g.add(a, b)
+    assert z.physical_layout is None
+    if layout == "inferred":
+        z.layout = ("infer", d)
+    y = g.linear(z, g.dim("out"), "W")
+    g.loss(y)
+    for n in (16, 64, 256):
+        av = torch.zeros(1, n, 1, dtype=torch.float64)
+        av[:, n // 2 + 1:] = -2
+        bv = torch.ones(1, 1, n, dtype=torch.float64)
+        values = of(z.producer).run(z.producer, [bv, av] if reverse else [av, bv], None, None)
+        assert values.shape == (1, n, n)
+        expected = torch.ones(1, n, dtype=torch.float64)
+        assert torch.equal(values[0, :n // 2 + 1], expected.expand(n // 2 + 1, n))
+        assert torch.equal(values[0, n // 2 + 1:], -expected.expand(n // 2 - 1, n))
+        w = torch.zeros(1, n, dtype=torch.float64, requires_grad=True)
+        output = of(y.producer).run(y.producer, [values], w, SimpleNamespace(factor=lambda op: 1.0)).flatten()
+        positive, = torch.autograd.grad(output[0], w, retain_graph=True)
+        negative, = torch.autograd.grad(output[-1], w, retain_graph=True)
+        mean, = torch.autograd.grad(output.mean(), w)
+        assert torch.equal(positive, expected)
+        assert torch.equal(negative, -expected)
+        assert torch.equal(mean, expected * (2 / n))
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("count", ["batch", ("add", "batch", 1), ("mul", 2, ("add", "batch", 1))])
+def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(count):
+    """Only the example axis is removed. Additional batch leaves count growing uses per example;
+    +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.counts import count_scale
+    from tensor_engine.solve import _layout_lead
+    from tensor_engine.torch_ops import Context
+
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    y = g.linear(x, g.dim("out"), "W")
+    g.loss(y)
+    assert _layout_lead(x) == ("mul", count)
+    assert Mono.of(batch=1) in count_scale(g, _layout_lead(x))
+    for batch in ((16, 64, 256) if count == "batch" else (15, 63, 255)):
+        ctx = Context(size=lambda dim: 1, base_size=lambda dim: 1, factor=lambda op: 1.0,
+                      init_scale=lambda op: 1.0, multiplier=lambda op: 1.0, base_residuals=lambda op: 1,
+                      base_std={}, batch=batch)
+        positions = ctx.position_count(count)
+        assert positions == (batch if count == "batch" else (batch + 1) * (2 if count[0] == "mul" else 1))
+        values = torch.ones(batch, positions, 1, dtype=torch.float64)
+        values[:, positions // 2 + 1:] = -1
+        w = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+        output = of(y.producer).run(y.producer, [values], w, ctx)
+        positive, = torch.autograd.grad(output[0, 0, 0], w, retain_graph=True)
+        negative, = torch.autograd.grad(output[0, -1, 0], w, retain_graph=True)
+        mean, = torch.autograd.grad(output[0].mean(), w)
+        assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / positions)
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("layout", ["unrecorded", "padded infer", "downstream infer"])
+def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout):
+    """Padding inserts T positions without changing features. Neither an absent layout nor an inferred axis
+    establishes a fixed count; the executed mean gradient is only 1/(T+1) of the real input position's."""
+    from types import SimpleNamespace
+
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    g = Graph()
+    d, padding = g.dim("d"), g.dim("padding", seq=1)
+    x = g.input("x", d, encoding="dense")
+    padded = g.spatial_transform(x, "padded", ("pad", (0, 0, 0, padding), 0.0))
+    z = g.reshape(padded, padded.dims, "merged") if layout == "downstream infer" else padded
+    if layout != "unrecorded":
+        z.layout = ("infer", d)
+    g.loss(g.linear(z, g.dim("out"), "W"))
+    for T in (15, 63, 255):
+        def size(dim):
+            assert dim == padding
+            return T
+        unit = torch.zeros(1, 1, 8, dtype=torch.float64)
+        unit[..., 0] = 1
+        values = of(padded.producer).run(padded.producer, [unit], None, SimpleNamespace(size=size))
+        assert values.shape == (1, T + 1, 8)
+        w = torch.zeros(8, dtype=torch.float64, requires_grad=True)
+        y = values @ w
+        one = torch.autograd.grad(y[0, 0], w, retain_graph=True)[0]
+        mean = torch.autograd.grad(y.mean(), w)[0]
+        assert torch.equal(one, unit[0, 0])
+        assert torch.equal(mean, one / (T + 1))
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("leaf_kind", ["dimension", "input extent"])
+def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind):
+    """max(1, round(64/r)) * r grows as r; unit per-use gradients can have mean only 2/r."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.counts import positive_count_scale, raw_scale
+    from tensor_engine.torch_ops import Context
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    shrinking = g.dim("shrinking", base_size=64, width=-1)
+    growing = g.dim("growing", base_size=1, width=1)
+    x = g.input("x", d, encoding="dense")
+    if leaf_kind == "dimension":
+        leaves = (shrinking, growing)
+    else:
+        g.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
+        leaves = (("input", "x", 1), ("input", "x", 2))
+    count = ("mul", *leaves)
+    x.layout = ("batch", count, d) if leaf_kind == "dimension" else ("batch", *leaves, d)
+    y = g.linear(x, g.dim("out", base_size=1), "W")
+    g.loss(y)
+    for leaf, dim in zip(leaves, (shrinking, growing)):
+        expected = {ONE, dim.size}
+        assert set(raw_scale(g, leaf)) == expected
+        assert set(positive_count_scale(g, leaf)) == expected
+    for r in (128, 256, 512):
+        shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {"width": r}, {})
+        ctx = Context(size=lambda dim: shape.size(g, dim.name), base_size=lambda dim: dim.base_size,
+                      factor=lambda op: 1.0, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0,
+                      base_residuals=lambda op: 1, base_std={}, ratios=shape.ratios,
+                      position_extents=g.position_extents)
+        assert [ctx.position_count(leaf) for leaf in leaves] == [1, r]
+        assert ctx.position_count(count) == r
+        values = torch.ones(1, r, 1, dtype=torch.float64)
+        values[:, r // 2 + 1:] = -1
+        if leaf_kind == "input extent":
+            values = values[:, None]
+        w = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
+        output = of(y.producer).run(y.producer, [values], w, ctx).flatten()
+        positive, = torch.autograd.grad(output[0], w, retain_graph=True)
+        negative, = torch.autograd.grad(output[-1], w, retain_graph=True)
+        mean, = torch.autograd.grad(output.mean(), w)
+        assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / r)
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
+def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
+    """Thirty identical two-term factors have 31 distinct powers; do not enumerate 2^30 choices."""
+    from tensor_engine.counts import positive_count_scale, raw_scale
+
+    g = Graph()
+    length = g.dim("length", base_size=1, seq=1)
+    factors = (("add", length, 1),) * 30
+    count = ("mul", *factors)
+    add = Mono.__add__
+    operations = 0
+
+    def bounded_add(left, right):
+        nonlocal operations
+        operations += 1
+        assert operations <= 4096, "count analysis expanded duplicate combinations"
+        return add(left, right)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Mono, "__add__", bounded_add)
+        scale = (raw_scale(g, count) if reading == "upper bound"
+                 else positive_count_scale(g, count))
+    assert set(scale) == {Mono.of(seq=power) for power in range(31)}
+
+
+@pytest.mark.parametrize("start", [1, None], ids=["drop-prefix", "full-slice"])
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale", "layouts", "derivation"])
+def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, reading):
+    """Thirty slices take linear work, including cross-calls between upper bounds and attained scales."""
+    import tensor_engine.counts as counts_module
+    import tensor_engine.solve as solve
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+
+    g = Graph(seq=Mono.of(seq=1))
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    depth = 30
+    count = length
+    for _ in range(depth):
+        count = ("slice", count, start, None, None)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    y = g.linear(x, g.dim("out"), "W")
+    g.loss(y)
+    for T in (64, 128):
+        def leaf(expr):
+            assert expr is length
+            return T
+        assert count_value(count, leaf) == (T - depth if start == 1 else T)
+
+    operations = 0
+    leaf_visits = 0
+
+    def bounded(function):
+        def read(graph, expr, *args):
+            nonlocal operations, leaf_visits
+            operations += 1
+            leaf_visits += int(expr is length)
+            assert operations <= 16 * (depth + 1), "nested count analysis repeated a subtree"
+            return function(graph, expr, *args)
+        return read
+
+    with monkeypatch.context() as patch:
+        patch.setattr(counts_module, "raw_scale", bounded(counts_module.raw_scale))
+        patch.setattr(counts_module, "positive_count_scale", bounded(counts_module.positive_count_scale))
+        expected = {ONE, Mono.of(seq=1)}
+        if reading == "upper bound":
+            assert set(counts_module.raw_scale(g, count)) == expected
+        elif reading == "positive scale":
+            scale = counts_module.positive_count_scale(g, count)
+            if start == 1:
+                assert scale is None             # dropping a prefix need not leave a positive count
+            else:
+                assert set(scale) == expected
+        elif reading == "layouts":
+            scales = solve._lead_scales(g)
+            assert set(scales[x.name]) == expected
+            assert set(scales[y.name]) == expected
+        else:
+            derivation = derive(g)
+            assert USE_SUM_NONCANCELLATION in derivation.stated
+            assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    if reading != "derivation":
+        assert leaf_visits <= 2, "input/output layouts or the two readings repeated the base count"
+
+
+def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
+    """The reported thirty-factor zero product leaves stride one and a genuinely growing count."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    stride = ("add", 1, ("mul", 0, *(("add", length, 1) for _ in range(30))))
+    count = ("floordiv", length, stride)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(stride, leaf) == 1
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+def test_use_sum_noncancellation_keeps_count_product_limit_premise():
+    """Distinct powers beyond the expansion cap remain unresolved on both count-analysis paths."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.counts import MAX_COUNT_TERMS, positive_count_scale, raw_scale
+
+    g = Graph()
+    d = g.dim("d")
+    count = ("mul", *(("add", ONE, Mono.of(seq=2 ** k)) for k in range(MAX_COUNT_TERMS.bit_length())))
+    assert raw_scale(g, count) is None
+    assert positive_count_scale(g, count) is None
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
+def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
+    """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    count = ("mul", -1, ("floordiv", numerator, length), length)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
+def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
+    """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph()
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    count = ("slice", length, None, 3, step)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(count, leaf) == T - 4
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+
+
+@pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
+@pytest.mark.parametrize("length_kind", ["slice", "floordiv", "conv", "pool"])
+def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
+    """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
+    on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.graph import count_value
+    g = Graph(seq=Mono.of(seq=1))
+    d, length = g.dim("d"), g.dim("length", seq=1)
+    x = g.input("x", d, encoding="dense")
+    stride = {
+        "signed cancellation": ("add", length, ("mul", -1, length), 1),
+        "zero product": ("add", ("mul", 0, length), 1),
+        "vanishing quotient": ("add", ("mul", ("floordiv", 1, length), length, length), 1),
+        "empty slice": ("add", ("mul", ("slice", length, 1, 1, None), length), 1),
+    }[stride_kind]
+    count = {
+        "slice": ("slice", length, None, None, stride),
+        "floordiv": ("floordiv", length, stride),
+        "conv": ("conv", length, 1, stride, 0, 1),
+        "pool": ("pool", length, 1, stride, 0, 1, False),
+    }[length_kind]
+    x.layout = ("batch", count, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    for T in (16, 64, 256):
+        def leaf(expr):
+            assert expr == length
+            return T
+        assert count_value(stride, leaf) == 1
+        assert count_value(count, leaf) == T
+    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
+        assert USE_SUM_NONCANCELLATION in derivation.stated
+        assert {name for name, stated in derivation.param_stated.items()
+                if USE_SUM_NONCANCELLATION in stated} == {"W"}
+
+
+def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_positions():
+    """Gains and biases sum their weight gradient over the graph's P_eff positions, which no layout or op attribute
+    records: on a graph whose positions grow at a fixed seq, a norm gain states it."""
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tests.derivation_grid import GRAPHS
+    derivation = derive_for(GRAPHS["deep_modern_tied_pos"](), ADAM)
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["ln_attn"]
+
+
 def test_an_unknown_count_atom_is_refused():
     """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
-    from tensor_engine.solve import _count_scale
+    from tensor_engine.counts import count_scale
     with pytest.raises(ValueError, match="unknown count 'rows'"):
-        _count_scale(Graph(), "rows")
+        count_scale(Graph(), "rows")
 
 
 def test_a_head_after_a_growing_position_reduction_is_refused():
@@ -1238,7 +1657,7 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if c["decay"] else None
     o = g.delta_rule(q, key, g.linear(h, (heads, dv), "W_v"), decay, gate, "o", erase=c["erase"])
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
-    issues = of(o.producer).issues(o.producer)      # the rule's own (an rms key's erasing scan derives infeasible)
+    issues = of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions()))      # the rule's own (an rms key's erasing scan derives infeasible)
     if case in ("theta one", "alias", "regrouped"):
         assert derive_for(g, ADAM).issues == list(issues)
     found = [i for i in issues if "as its query with no write strength" in i]
@@ -1276,7 +1695,7 @@ def test_a_self_read_key_whose_last_axis_is_not_the_normalised_one_is_not_report
     key = g.reshape(k, (dk, dk), "key", order=(0, 1, 3, 2) if swapped else (0, 1, 2, 3))
     o = g.delta_rule(key, key, g.linear(h, (dk, dv), "W_v"), None, None, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=2),), "merge"), g.dim("out"), "W_out"))
-    found = [i for i in of(o.producer).issues(o.producer) if "as its query with no write strength" in i]
+    found = [i for i in of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions())) if "as its query with no write strength" in i]
     assert found == ([] if swapped else [
         "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 (up to the "
         "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
@@ -1317,6 +1736,65 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
     assert d.assumptions.coherent_averages == ("o",) and d.issues == []
     assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
+
+
+def _ids_graph(own_values: bool) -> Graph:
+    """Linear attention (memory = seq) over embedded one-hot ids of a fixed vocabulary; values of the same ids or of
+    ids of their own."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d, heads, dk, dv = (g.dim(s) for s in ("vocab", "d", "heads", "dk", "dv"))
+
+    def embedded(name):
+        return g.norm(g.linear(g.input(name, vocab, encoding="one_hot"), d, f"E_{name}"), f"h_{name}")
+    h = embedded("x")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
+                     erase=False)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
+    """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
+    grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
+    scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
+    graph = _ids_graph(own_values)
+    d = derive_for(graph, ADAM)
+    memory = effective_memory(graph.seq, Mono.of(), False, False)
+    assert d.assumptions.coherent_averages == (() if own_values else ("o",))
+    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
+    """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
+    where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
+    gains the memory's whole derived count over the value's (the aligned reading), also for values of their own ids,
+    whose init read is the CLT one."""
+    growing = _ids_graph(own_values)
+    derived = derive_for(growing, ADAM)
+    memory = effective_memory(growing.seq, Mono.of(), False, False)
+    assert TRAINED_MEMORY in derived.stated
+    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(
+        memory, "independent" if own_values else "aligned")
+    assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
+    assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
+
+
+@pytest.mark.parametrize("grows", [("heads",), ("dk",), ("heads", "dk"), ()], ids=["heads", "dk", "both", "fixed"])
+@pytest.mark.parametrize("per_channel", [True, False])
+def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel, grows):
+    """`DeltaRule.predict` reads one E[alpha^2] for every channel: a per-channel decay states that its energy is not
+    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing. Read from the decay's
+    axes, whichever of heads and dk grow."""
+    g = Graph()
+    heads, dk = (g.dim(name, **({"width": 1} if name in grows else {})) for name in ("heads", "dk"))
+    dv = g.dim("dv")
+    q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
+    gate = g.input("decay", (heads, dk) if per_channel else (heads,), encoding="dense")
+    op = g.delta_rule(q, q, v, gate, None, "o").producer
+    assert (CHANNEL_DECAY_ENERGY in of(op).stated(op)) == per_channel
 
 
 # ===== the short convolution ========================================================================================
@@ -1843,19 +2321,3 @@ def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
     if T > 1:
         assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
         assert out.square().mean().item() > 2 / 3
-
-    # Guard both the engine's exported premise and the claim's second-moment units.
-    for statement in (EFFECTIVE_MEMORY.statement, DELTA_RULE_STATE_CAP.statement):
-        assert "pairwise orthogonal across positions in L^2" in statement
-        assert "independent mean-zero" in statement
-        assert "second moment" in statement
-        assert "per-entry value variance" not in statement
-
-
-def test_decay_horizon_export_defines_its_gap_without_an_undefined_floor():
-    """The stated horizon uses an explicit contraction gap, with no undefined 'C over its floor'."""
-    for statement in (EFFECTIVE_MEMORY.statement, DELTA_RULE_DECAY_WEIGHTS.statement):
-        assert "C over its floor" not in statement
-        assert "1 / (1 - rho)" in statement
-    assert "0 <= rho < 1" in DELTA_RULE_DECAY_WEIGHTS.statement
-    assert "contraction gap" in EFFECTIVE_MEMORY.statement

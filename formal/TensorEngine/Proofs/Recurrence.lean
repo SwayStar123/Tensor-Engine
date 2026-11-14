@@ -341,7 +341,10 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
 theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_identity :=
   ⟨fun T dk dv q k v β t j => ⟨fun decay => DecayWeights.deltaRuleScan_read q k v decay β t j,
     fun a => DecayWeights.deltaRuleScan_read_scalar q k v a β t j⟩,
-    fun _ _ _ h0 h1 h => DecayWeights.weight_sums_le h0 h1 h⟩
+    fun _ _ _ h0 h1 h => DecayWeights.weight_sums_le h0 h1 h,
+    fun erase q k v α β Φ hΦ0 hΦ t _ _ hρ0 hρ1 hB hα hβ hqk =>
+      ⟨fun j => RecurrenceProofs.WriteErasure.scan_read erase k α v β Φ hΦ0 hΦ q t j,
+        DecayWeights.read_weights_le erase k α β Φ hΦ0 hΦ q t hρ0 hρ1 hB hα hβ hqk⟩⟩
 
 theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
   intro N g ρ K H₁ H₂ hK h1 h2
