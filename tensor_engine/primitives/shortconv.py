@@ -200,6 +200,7 @@ class ShortConv(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
+        from ..along import INDEPENDENT, structured
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
@@ -214,14 +215,19 @@ class ShortConv(Primitive):
         abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
 
         def backward(g):
-            return (replace(g, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
+            # each channel's transposed window sum: independent along the features where g is, and of x's direction
+            return (replace(g, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0,
+                            along=None if structured(g.along) else INDEPENDENT, radial=1.0),)
 
         def gradient(g):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
-        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
+        # each channel's own window sum of a zero-mean input with independent entries: the same, mean zero
+        along = INDEPENDENT if x.along is not None and x.along.mean == 0.0 and x.along.cov is None else None
+        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True,
+                        structured=True, along=along)
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""

@@ -669,6 +669,8 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    forward: dict = field(default_factory=dict)         # tensor name -> its latest forward Stat (this layer's)
+    draws: dict = field(default_factory=dict)           # rules' draws (`delta_rule.scan_law`) by op and input laws
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1334,6 +1336,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
+    sc.forward.update({t.name: stat for t, stat in inputs.items()})
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
@@ -1374,6 +1377,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                 positions=positions, score_classes=classes, along=along, vanishing=rule.vanishing,
                                 row=rule.row))
         stats.append(stat)
+        sc.forward[op.output.name] = stat
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     if len(graph.loss_inputs) != 1:
