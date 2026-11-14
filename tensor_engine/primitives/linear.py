@@ -356,6 +356,7 @@ class Linear(Primitive):
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
+        # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
         if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:

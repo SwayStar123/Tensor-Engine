@@ -328,7 +328,14 @@ class Reshape(Gather, Primitive):
         cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)
         same_axes = len(y.dims) == len(x.dims) and all(y.dims[a] == x.dims[a] for a in range(len(x.dims))
                                                        if a not in (kept or {}))
-        return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
+        if kept is not None and same_axes:
+            return cut
+        # one entry of a fixed axis selected and dropped (an unbind): the cut's entries, regrouped row-major
+        single = {a for a, (k0, k1) in (kept or {}).items()
+                  if x.dims[a].size == ONE and (k1 - k0) * x.dims[a].base_size == 1}
+        if single and y.dims == tuple(d for a, d in enumerate(x.dims) if a not in single):
+            return lineage.regrouped(cut, x.dims, y.dims)
+        return lineage.spread(cut, y.dims)
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

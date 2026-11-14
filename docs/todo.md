@@ -37,6 +37,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Shifted bias on data (soundness, pre-existing).** A const-init or pretrained bias broadcast along c on a dense
+  graph input, averaged over c, derives −½ against an executed 0: `Bias.lineage` adds no source for a non-draw bias, so
+  `mean_sources` sees only data (`INDEPENDENT_DATA`) and no shared mean. A deterministic shift needs its own mark (a
+  nonzero mean, not a random source). Reproducer: findings 2026-11-13.
+- **A once-read random bias on an empty input is deterministic (soundness).** `init_provenance` marks an op
+  deterministic when its inputs are and its lineage on empty inputs is empty; a same-rank random bias read once
+  adds no lineage source (`Bias.lineage`: broadcast or reread only), so it is marked deterministic though random.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
     2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
@@ -221,10 +228,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-- **Copy-axis coherence: open cases (findings 2026-11-12 'One weight along a prefix axis is a copy...').** Under-stated:
-  `contract` over a copy axis, an rms norm over a fixed head of copies, a broadcast random bias. Over-stated: a
-  partly correlated prefix axis, expand as a spread piece, copy times centred factor, cancelling means. A sum over
-  a copy axis and an own axis needs a mixed (coherent x CLT) verdict.
+- **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
+  means that cancel (`zero_mean`'s parity heuristic); rope spreads its whole input, so a fixed-head norm after it
+  (no longer hiding the spread) makes a sum over heads coherent (1 vs 0.5; no zoo model moves): rope needs a
+  pair-rotation piece. A sum over a copy axis and a CLT axis together (C√B; a
+  feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
+  coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
+  - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
+    source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
+    read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
+    Cov(y_c, y_c') = Var b): it needs that convention replaced first.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is

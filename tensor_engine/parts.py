@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import solve
+from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
@@ -380,10 +380,10 @@ def sliced(graph: Graph) -> list[Sliced]:
         else:
             pending.append(Sliced(name, at[0]))
     if pending:
-        lineage = init_provenance(graph).lineage
+        read = init_provenance(graph).lineage
         for s in pending:
             paths = _paths(readers, kept, graph.ops[s.root].output)
-            disjoint = _disjoint([lineage[path[-1].output.name].get(s.param) for path in paths])
+            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in paths])
             found.append(s if disjoint else replace(s, reason="its slices' rows are not known to be disjoint"))
     return found
 
@@ -474,15 +474,12 @@ def _paths(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> list[list
 
 
 def _disjoint(lineages: list) -> bool:
-    """Whether the slices read disjoint boxes of the root's source (its rows); unknown (another frame) is not."""
+    """Whether the slices read disjoint boxes of the root's source (its rows): no two pieces' reads overlap
+    (`lineage.read_overlap`; another frame over a shared block is unknown, not disjoint)."""
     if any(pieces is None for pieces in lineages):
         return False
-    for i, a in enumerate(lineages):
-        for b in lineages[i + 1:]:
-            if any(p.frame != q.frame or all(max(p0, q0) < min(p1, q1) for (p0, p1), (q0, q1) in zip(p.image, q.image))
-                   for p in a for q in b):
-                return False
-    return True
+    return not any(lineage.read_overlap(p, q) for i, a in enumerate(lineages) for b in lineages[i + 1:]
+                   for p in a for q in b)
 
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:

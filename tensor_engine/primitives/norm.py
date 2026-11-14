@@ -233,7 +233,8 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs.get("norm_kind", "rms") == "layer"
+                                   else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 

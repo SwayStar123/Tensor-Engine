@@ -3,7 +3,9 @@ operands as independent while they read one source entry at the same coordinates
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
 rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
 that read one source only at distinct coordinates is a CLT sum."""
+import itertools
 import math
+from fractions import Fraction
 
 import pytest
 import torch
@@ -1378,17 +1380,23 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     count = g.dims["c"].size.get("width")
     exponent = (derivation.forward["summed"] - derivation.forward["W"]).get("width")
     assert exponent == (count if coherent else count * Fraction(1, 2))
+    assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
+
+
+def _growth(g, derivation, out: str, ref: str, sizes: dict) -> float:
+    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over 4
+    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
     growth = []
     for ratio in (2, 16):
         squares = []
-        for seed in range(4):       # one draw of W: the sum's mean square over b = 64 entries is 18% off at C = 32
+        for seed in range(4):
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                               Shape({"vocab": 256, "d": 16, "a": 4, "b": 32, "c": 16}, {"width": ratio}, {})).double()
+                               Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
             measured = _measured_rms(model, batch=4)
-            squares.append((measured["summed"][0] / measured["W"][0]) ** 2)
+            squares.append((measured[out][0] / measured[ref][0]) ** 2)
         growth.append(math.sqrt(sum(squares) / len(squares)))
-    assert abs(growth[1] / growth[0] / 8 ** float(exponent) - 1) < 0.15
+    return growth[1] / growth[0]
 
 
 def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
@@ -1411,6 +1419,194 @@ def test_a_regrouping_after_the_copy_axis_keeps_the_weight_s_entries_distinct():
                     g.dims["vocab"], "split_head"))
     read = provenance.init_provenance(g).lineage["split"]
     assert [lineage.repeated_along(read, axis, None) for axis in range(3)] == [["W"], [], []]
+    (verdict,) = [c for c in provenance.init_coherence(g) if c.op == "split_sum"]
+    assert not verdict.coherent
+
+
+class _Unbound(nn.Module):
+    """A fused map's two halves unbound (one entry of a fixed axis selected and dropped), each summed over width (the
+    first half and its sum pass the taps ``part`` and ``summed``)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.uv = nn.Linear(width, 2 * width, bias=False)
+        self.head = nn.Linear(1, 2, bias=False)
+        self.part, self.summed = nn.Identity(), nn.Identity()
+
+    def forward(self, x):
+        h = self.uv(x)
+        u, v = h.reshape(*h.shape[:-1], 2, -1).unbind(-2)
+        return self.head(self.summed(self.part(u).sum(-1, keepdim=True)) + v.sum(-1, keepdim=True))
+
+
+def test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct():
+    """Each half of a fused map reads its own block of the map's rows (not spread): sum_d u_d is a CLT sum, derived
+    rms(sum) / rms(u) ~ n^1/2 as executed by the module (width-n inputs, from width 32 to 512)."""
+    traced = trace(_Unbound, lambda model: (torch.randn(4, model.width),), (32, 64), {"x": "BF"})
+    read = provenance.init_provenance(traced.graph).lineage
+    (u,), (v,) = read["u"]["uv.weight"], read["v"]["uv.weight"]
+    assert u.own and v.own and (u.frame.block, v.frame.block) == ((0, Fraction(1, 2)), (Fraction(1, 2), 1))
+    derived = derive_for(traced.graph, ADAM)
+
+    def ratio(width):
+        squares = []
+        for seed in range(8):
+            torch.manual_seed(seed)
+            model, seen = _Unbound(width).double(), {}
+            for name in ("part", "summed"):
+                getattr(model, name).register_forward_hook(lambda m, i, out, name=name: seen.update({name: out}))
+            model(torch.randn(256, width, dtype=torch.float64))
+            squares.append(seen["summed"].square().mean() / seen["part"].square().mean())
+        return math.sqrt(sum(squares) / len(squares))
+    for summed in ("sum_1", "sum_2"):
+        (verdict,) = [c for c in provenance.init_coherence(traced.graph) if c.op == summed]
+        assert not verdict.coherent, verdict
+    exponent = (derived.forward["sum_1"] - derived.forward["u"]).get("width")
+    assert abs(math.log(ratio(512) / ratio(32), 16) - float(exponent)) < 0.1
+
+
+def test_slices_of_a_repeated_axis_read_exactly_their_groups():
+    """A source of g entries repeated r times along an axis, sliced once or twice (every slice), then spread: the frame
+    entries the pieces read (`lineage.read_entries`) are exactly the groups of the heads kept (never fewer: an
+    under-stated sharing)."""
+    from tensor_engine.graph import Dim
+    for groups, factor in itertools.product(range(1, 4), range(2, 4)):
+        frame = lineage.copied(lineage.source("W", (Dim("g", Mono.from_dict({}), groups),)), (0,), frozenset({0}))
+
+        def check(read, heads):
+            ((piece,),) = read.values()
+            lo, hi = lineage.read_entries(piece)[0]
+            assert {k for k in range(groups) if Fraction(k, groups) < hi and Fraction(k + 1, groups) > lo} \
+                == {h // factor for h in heads}, (groups, factor, heads)
+        heads = list(range(groups * factor))
+        for first in itertools.combinations(range(len(heads) + 1), 2):
+            once = lineage.sliced(frame, {0: tuple(Fraction(i, len(heads)) for i in first)})
+            kept = heads[slice(*first)]
+            check(once, kept)
+            check(lineage.spread(once, (None,)), kept)
+            for second in itertools.combinations(range(len(kept) + 1), 2):
+                check(lineage.sliced(once, {0: tuple(Fraction(i, len(kept)) for i in second)}), kept[slice(*second)])
+
+
+def _gqa_heads(i, j, op, broadcast=False):
+    """Two groups of keys repeated to four heads (repeat_interleave, or group 0 broadcast by expand), heads i and j
+    unbound and combined by ``op``."""
+    def body(m, x):
+        k = m.packed(x).reshape(*x.shape[:-1], 2, -1)
+        k = k[..., :1, :].expand(*x.shape[:-1], 4, -1) if broadcast else k.repeat_interleave(2, dim=-2)
+        heads = k.unbind(-2)
+        return heads[i] * heads[j] if op == "mul" else heads[i] + heads[j]
+    return _trace(body)
+
+
+@pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
+@pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
+def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
+    """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
+    not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
+    whose moment is read independent."""
+    def measured(traced):
+        derivation = derive_for(traced.graph, ADAM)
+        squares = []
+        for seed in range(8):
+            torch.manual_seed(seed)
+            squares.append(_measured_rms(_model(traced, derivation).double())[op][0] ** 2)
+        return math.sqrt(sum(squares) / len(squares)), _model(traced, derivation)
+    same, apart = _gqa_heads(0, 1, op, broadcast), _gqa_heads(0, 2, op)
+    (found,) = correlated_operands(same.graph)[0]
+    assert "'packed.weight'" in str(found) and correlated_operands(apart.graph)[0] == []
+    (same_rms, model), (apart_rms, apart_model) = measured(same), measured(apart)
+    with pytest.raises(NotImplementedError):
+        model.predicted_rms(8)
+    apart_model.predicted_rms(8)
+    assert abs(same_rms / apart_rms / factor - 1) < 0.1
+
+
+def _contracted_copies(g, x, c):
+    """S[a] = sum_c u[a] v[a] = C u[a] v[a]: u, v maps of x copied along c, contracted over c (coherent)."""
+    a = g.dim("a", width=1)
+    u, v = (g.expand(g.linear(x, a, f"W_{name}"), (a, c), name, new=(1,)) for name in "uv")
+    return g.contract(u, v, over=(c,), name="summed"), "u"
+
+
+def _normed_copies(g, x, c):
+    """Copies along c of a map to a fixed head h, rms-normed over h, then one W along c: summed over c, coherent."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    normed = g.norm(g.expand(g.linear(x, h, "W_u"), (c, h), "u", new=(0,)), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _rotated_normed_copies(g, x, c):
+    """`_normed_copies` rotated over h first (rope: a spread piece, not a copy one): the fixed-head norm must not hide
+    the spread's repetition along c."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    u = g.expand(g.linear(x, h, "W_u"), (c, h), "u", new=(0,))
+    normed = g.norm(g.rope(u, "ru", over=h), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _broadcast_bias(g, x, c):
+    """sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c (coherent)."""
+    b = g.dim("b", width=1)
+    y = g.bias(g.linear(x, (c, b), "W_in"), "B", dims=(b,), zero_init=False)
+    return g.feature_reduce(y, (c,), (b,), "summed", "sum", (2,), False), y.name
+
+
+def _scaled_self(g, x, c):
+    """S[a] = sum_c s[a] k[a, c]^2 (s a map of x copied along c): odd in s alone, coherent."""
+    a = g.dim("a", width=1)
+    s = g.expand(g.linear(x, a, "W_s"), (a, c), "s", new=(1,))
+    k = g.linear(x, (a, c), "W_k")
+    return g.contract(g.mul(s, k, "sk"), k, over=(c,), name="summed"), k.name
+
+
+def _scaled_pair(g, x, c):
+    """S[a] = s[a] t[a] sum_c q[a, c] k[a, c] (s, t copied along c; q, k independent): a CLT sum."""
+    a = g.dim("a", width=1)
+    s, t = (g.expand(g.linear(x, a, f"W_{name}"), (a, c), name, new=(1,)) for name in "st")
+    q, k = (g.linear(x, (a, c), f"W_{name}") for name in "qk")
+    return g.contract(g.mul(s, q, "sq"), g.mul(t, k, "tk"), over=(c,), name="summed"), q.name
+
+
+def _repeated_self(g, x, c):
+    """S[a] = sum_c s[a] k[a, c]^2 (s's size-1 axis repeated along c): odd in s alone, coherent."""
+    a, one = g.dim("a", width=1), g.dim("one", base_size=1)
+    s = g.expand(g.linear(x, (a, one), "W_s"), (a, c), "s", new=())
+    k = g.linear(x, (a, c), "W_k")
+    return g.contract(g.mul(s, k, "sk"), k, over=(c,), name="summed"), k.name
+
+
+def _copied_and_repeated(g, x, c):
+    """S[a] = sum_c s[a] s[a]: s copied along c in one operand, its size-1 axis repeated along c in the other."""
+    a, one = g.dim("a", width=1), g.dim("one", base_size=1)
+    s = g.linear(x, (a, one), "W_s")
+    copied = g.expand(g.reshape(s, (a,), "flat"), (a, c), "copied", new=(1,))
+    return g.contract(copied, g.expand(s, (a, c), "repeated", new=()), over=(c,), name="summed"), "W_s"
+
+
+@pytest.mark.parametrize("build, coherent", [
+    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
+    (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
+    (_copied_and_repeated, True)])
+def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
+    """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
+    rotated or not, a broadcast random bias, a copied or repeated scale of a self product, one copied and one
+    repeated) is coherent; copied scales of independent operands leave a CLT sum: the derived growth of rms(summed) /
+    rms(reference) is the executed one."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
+    summed, ref = build(g, g.linear(g.input("tokens", vocab), d, "embed"), c)
+    g.loss(g.linear(summed, vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
+    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4, "one": 1})
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent == coherent
 
 
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
@@ -1689,8 +1885,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)
     assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
-    assert stated[0].statement.startswith("scores (q along half: 'W_q'), scores (q along two: 'W_q'), "
-                                          "scores (k along half: 'W_k'), scores (k along two: 'W_k'): ")
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
     derivation = derive_for(g, ADAM)
     assert stated[0] in derivation.stated
     torch.manual_seed(0)
