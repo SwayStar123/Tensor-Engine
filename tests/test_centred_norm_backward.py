@@ -332,6 +332,19 @@ def test_a_fixed_group_of_undeclared_extent_is_attained_under_a_stated_premise(k
     assert FIXED_NORM_GROUP_ENTRIES not in d.param_stated["head.weight"]
 
 
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_a_declared_unit_dim_times_an_undeclared_one_is_attained_under_the_premise(kind):
+    g = Graph()
+    unit, free = g.dim("unit", base_size=1), g.dim("free")
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), (unit, free), "embed.weight")
+    over = Reduction.of(g, (unit, free), "norm")
+    g.loss(g.linear(g.norm(h, "norm", gain=False, kind=kind, over=over), g.dim("one", base_size=1), "head.weight"))
+    d = derive_for(g, ADAM)
+    assert classification(g)[0] == "conditional"
+    assert h not in unattained_gradients(g, d.assumptions, set())[1]
+    assert FIXED_NORM_GROUP_ENTRIES in d.param_stated["embed.weight"]
+
+
 @pytest.mark.parametrize("kind, positions, enough", [
     ("layer", 1, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
     ("l2", 1, False), ("l2", 2, True)])

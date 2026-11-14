@@ -501,6 +501,10 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
+    def upstream_stated(self, op: Op, graph) -> tuple[Stated, ...]:
+        """Premises this op's rules rest on, carried by the trainable parameters upstream of it (`param_stated`)."""
+        return ()
+
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype."""
         return None

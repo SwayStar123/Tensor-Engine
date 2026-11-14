@@ -70,7 +70,7 @@ import numpy as np
 from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
-from .primitives.norm import undeclared_fixed_extent
+from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -78,11 +78,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
-from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EPS_DAMPED_ONSET, EXACT_CANCELLATION, FIXED_NORM_GROUP_ENTRIES,
-                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA, EPS_DAMPED_ONSET,
+                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
+                          NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
                           GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
@@ -2937,8 +2936,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
-    _state_uncontracted_concats(d)
-    _state_undeclared_norm_groups(d)
+    _state_upstream_premises(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -3135,7 +3133,7 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     parameter after them and contributions reaching G: else other ops, uses or deeper updates shape the slices."""
     graph = d.graph
     readers = [r for r in graph.ops if op.output in r.inputs]
-    if (op.output in graph.loss_inputs or not _contract_joined_axis(op, readers)
+    if (op.output in graph.loss_inputs or not contracts_joined_axis(op, readers)
             or not all(r.param is not None and r.param.is_matrix and r.param.trainable and r.param.name in d.params
                        and d.params[r.param.name].mu is not None and d.grad[r.output.name] is not None
                        for r in readers)):
@@ -3171,37 +3169,15 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
 
 
-def _contract_joined_axis(op: Op, readers: list[Op]) -> bool:
-    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
-    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
-    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
-    joined = op.output.dims.index(op.attrs["axis"])
-    for r in readers:
-        try:
-            groups = primitives.of(r).axis_links(r)
-        except NotImplementedError:
-            return False
-        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
-                  for group in groups if ("in", i, joined) in group for slot in group]
-        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
-            return False
-    return True
-
-
-def _state_uncontracted_concats(d: Derivation) -> None:
-    """State `CONTRACTED_CONCAT_AXIS`, at any gradient scale, on the parameters upstream of each feature concat that a
-    reader does not contract along its joined axis (`_contract_joined_axis`); a concat only on the loss has unit,
-    alike slices (`UNIT_LOSS_GRADIENT`)."""
-    graph = d.graph
-    for op in graph.ops:
-        if INPUT_PROPORTIONAL_UPDATE not in primitives.of(op).stated(op):
-            continue
-        readers = [r for r in graph.ops if op.output in r.inputs]
-        if _contract_joined_axis(op, readers):
-            continue
-        d.stated = tuple(dict.fromkeys(d.stated + (CONTRACTED_CONCAT_AXIS,)))
-        for name in upstream_params(list(op.inputs)) & d.params.keys():
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (CONTRACTED_CONCAT_AXIS,)))
+def _state_upstream_premises(d: Derivation) -> None:
+    """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
+    upstream of it."""
+    for op in d.graph.ops:
+        names = upstream_params(list(op.inputs)) & d.params.keys()
+        for premise in primitives.of(op).upstream_stated(op, d.graph) if names else ():
+            d.stated = tuple(dict.fromkeys(d.stated + (premise,)))
+            for name in names:
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (premise,)))
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
@@ -3235,19 +3211,6 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
-
-
-def _state_undeclared_norm_groups(d: Derivation) -> None:
-    """State `FIXED_NORM_GROUP_ENTRIES` on the parameters upstream of each norm over a fixed group of undeclared extent,
-    whose backward attainment (`primitives.norm.backward_entries`) rests on it."""
-    for op in d.graph.ops:
-        if op.kind != "norm" or not undeclared_fixed_extent(op, d.graph):
-            continue
-        names = upstream_params(list(op.inputs)) & d.params.keys()
-        if names:
-            d.stated = tuple(dict.fromkeys(d.stated + (FIXED_NORM_GROUP_ENTRIES,)))
-        for name in names:
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (FIXED_NORM_GROUP_ENTRIES,)))
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
