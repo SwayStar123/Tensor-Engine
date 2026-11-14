@@ -246,7 +246,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`: every `Stated(...)` built with a literal name in `tensor_engine`, a name ending in … is an f-string's literal prefix; and the constants and class `assumes` holding one), with their audited disposition, the claims linked to them (`Stated.consequence` / `special_cases`, with each claim's bridge; neither discharges the assumption) and where they are built or held.
 
-*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (36):
+*(a) Explicit assumption, its consequence proved given it (a special case too where listed)* (37):
 
 - Gaussian drift seeds — distributional hypothesis of gate 2.1's level (losses are not Gaussian): the claims prove the bounds' form from that law, given the t / sign interval cuts and certified quantiles (Python only); consequence proved: `GateLevel.drift_level` (research), `GateLevel.sign_tail_domination` (research), `GateLevel.sign_reach_level` (research). At `assumptions.GAUSSIAN_DRIFT_SEEDS`
 - Gaussian gate seeds — distributional hypothesis of gate 1a.1's level (RMS^power is not Gaussian): the claims prove the rejection's form from that law, given its computed bounds (exact annihilator, interval T², polar_support's branch and bound, certified quantiles: Python only); consequence proved: `GateLevel.two_cone_level` (research), `GateLevel.certified_rejection_level` (research), `GateLevel.exact_law_level` (research). At `assumptions.GAUSSIAN_GATE_SEEDS`
@@ -304,7 +304,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (241):
+*(c) Explicit assumption, nothing proved* (242):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
