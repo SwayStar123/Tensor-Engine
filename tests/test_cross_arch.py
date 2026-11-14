@@ -2,6 +2,7 @@
 known by construction, role matching between small models, and the exported kappas' refusals and exposures (kappa's own
 checks: `tests/test_tp_kappa.py`)."""
 from fractions import Fraction
+import math
 
 import pytest
 
@@ -544,17 +545,18 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     with its standard error."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     refused = Undetermined("refused for the test")
-
-    def refusing(*args, **kwargs):
-        return {**first_steps(*args, **kwargs), "W_in": refused}
-    monkeypatch.setattr("tensor_engine.cross_arch.first_steps", refusing)
+    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.5, 0.01, 0.0, 0.5, ())
+    monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
+                        lambda *args, **kwargs: {"W_in": refused, "W": determined})
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
     assert part.groups["W_in"].first_step == refused
     (match,) = part.groups["W_in"].matches
-    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"), None, None)
+    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"),
+                                                                 None, None)
     (match,) = part.groups["W"].matches
-    assert isinstance(match.first_step, FirstStep) and match.ratio_se > 0
-    assert match.ratio == match.first_step.kappa / part.groups["W"].first_step.kappa
+    assert match.first_step == part.groups["W"].first_step == determined
+    assert (match.ratio, match.ratio_bounds) == (1.0, (1.5 / 2.5, 2.5 / 1.5))
+    assert match.ratio_se == pytest.approx(math.hypot(0.05, 0.05))
     assert KAPPA_AT_INIT in part.stated
 
 
@@ -603,9 +605,13 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
                              GraphModel(graph, derivation, rules, shape, unit=True), ADAM, betas=DEFAULT_BETAS,
                              batch=2, seq_len=1, **KAPPA)
     expected = Undetermined("the limit does not run this model: the model's unit scaling is not what the limit runs")
+    source = first_steps(GraphModel(graph, derivation, rules, shape), ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1,
+                         **KAPPA)
     for name in ("W_in", "W"):
         group = part.groups[name]
         (match,) = group.matches
         assert (group.first_step, match.name) == (expected, name)
-        assert isinstance(match.first_step, FirstStep)
-        assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"target kappa: {expected.reason}"), None, None)
+        assert match.first_step == source[name]
+        side, why = ("source", source[name]) if isinstance(source[name], Undetermined) else ("target", expected)
+        assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"{side} kappa: {why.reason}"),
+                                                                     None, None)
