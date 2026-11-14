@@ -408,11 +408,12 @@ class Primitive:
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
-        has it and no position is made up, `PositionMap`); None where the op does not determine it.
+        has it and the op does not change the position count, or only by a gather, `PositionMap`); None where the op
+        does not determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
         from ..lipschitz import layout_of
         positions = self.position_map(op)
-        kept = positions.rows is not None or positions.gathers
+        kept = positions.gathers or not positions.changes
         return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
     def position_map(self, op: Op) -> PositionMap:
