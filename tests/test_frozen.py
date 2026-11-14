@@ -5,7 +5,6 @@ import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -186,7 +185,9 @@ def test_a_gradient_free_pretrained_parameter_was_never_trained():
     h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_cut"), "h_cut")
     g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"))
     g.freeze("W_cut", pretrained=True)
-    message = rf"pretrained W_cut: trainable but unstepped \({GRADIENT_CUT_PARAMETER.name}\): pretraining never"
+    # cut by the structure alone, so decided rather than stated: the message names the cut
+    message = (r"pretrained W_cut: trainable but unstepped \(its gradient is cut by the graph's structure\): "
+               "pretraining never")
     with pytest.raises(DerivationError, match=message):
         derive_for(g, ADAM)
 

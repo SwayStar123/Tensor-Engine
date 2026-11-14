@@ -1,7 +1,7 @@
 # The spectral view against the engine's open theory items
 
 Internal (2026-10-22, S5 2026-10-23). Scope: the finite executed Sinkhorn response (S1–S5) and normalised-stream transport (N1), the
-two open items where the spectral lineage's norm arguments (`docs/papers/spectral.md`, `modular_norm.md`) apply; the
+two open items where the spectral lineage's norm arguments (`docs/papers/spectral.md`, `docs/papers/modular_norm.md`) apply; the
 other open items stay in `docs/todo.md` (P0.1, P0.3, P0.4, P0.5, P0.7.4). Labels: **proved** (complete here),
 **conditional** (complete given the named hypothesis), **conjectured**, **checked** (`experiments/spectral_view.py`,
 `tests/test_spectral_view.py`: CPU float64, seeds 0–2, the sampled iteration counts and depths only; every number

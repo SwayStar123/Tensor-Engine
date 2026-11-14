@@ -9,23 +9,29 @@ from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
+import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, Coherence, Decision
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
-                                           transformer)
+                                            readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
+from tensor_engine.primitives.route import moe_block
+from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
 from tests.test_op_order import equal_depth
+from tools import assumption_reach as reach
 
 F = Fraction
+FLOAT32_ROUNDING = 1e-6     # a relative change float32 rounding leaves (eps 1.2e-7, a few roundings)
+SIZES = 0.15        # finite-size allowance on a width slope over 16x (tests/test_conformance.py MLP_SIZES)
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
 NORMALIZED_DECISIVE = {
@@ -66,10 +72,473 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
-    # the order's point meets them, so they bind nowhere and no rule rests on them
-    assert d.enforced == {} and not {s.name for s in d.stated} & {"non-lazy tensors", "nondegenerate reads"}
-    assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
-               for f in DESIDERATA)
+    # every member reads attained, yet both stay stated, every member named open: never recorded derived
+    assert not {o.name for o in d.decided} & set(STATED) and {s.name for s in d.stated} >= set(STATED)
+    assert _listed(d, "nondegenerate reads")[0] == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
+    off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
+    assert not {s.name for s in off.stated} & set(STATED)
+    assert not {o.name for o in off.decided} & set(STATED)
+
+
+STATED = ("non-lazy tensors", "nondegenerate reads")
+UNCANCELLED = "attained change not cancelled"
+
+
+def _listed(d, name: str) -> tuple[set[str], set[str]]:
+    """The members a desideratum's statement names open and failed (`assumptions.desideratum_outcomes`); empty where it
+    is not stated."""
+    statement = next((s.statement for s in d.stated if s.name == name), None)
+    if statement is None:
+        return set(), set()
+    found = re.match(r"(?:open: (.*?)\. )?(?:failed: (.*?)\. )?Each ", statement)
+    assert found and any(found.groups()), statement
+    return tuple(set(group.split("; ")) if group else set() for group in found.groups())
+
+
+# graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
+# none, so every member is named open): in the readout stack every tensor fed by the stream, whose start is a readout of
+# the outer level, rests on one
+LEFT_OPEN = {"deep_transformer": (None, set(), None),
+             "readout_stack": ({"mid.up", "gelu(mid.up)"}, {"mid.down", "split", "tanh(split)", "W_out"},
+                               {"split (read by tanh(split))"})}
+
+
+@pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
+def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
+    """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
+    part stays below its natural scale, else "attained change not cancelled" (never both). Each named read lacks an
+    attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named; both
+    graphs have such a read. Where no member is open every member is named all the same (`solve._decide_desiderata`:
+    an attained reading rests on `absorption`). Nothing fails on either."""
+    d = derive_for(graph(), ADAM)
+    expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
+    tensors, failed_tensors = _listed(d, "non-lazy tensors")
+    reads, failed_reads = _listed(d, "nondegenerate reads")
+    uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
+    uncancelled = {use.removesuffix(" (non-lazy)") for use in uses.split("; ") if use.endswith(" (non-lazy)")}
+    covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
+               and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
+    named = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
+    assert tensors == (covered if expected_tensors is None else expected_tensors)
+    assert reads == (named if expected_reads is None else expected_reads) and uncancelled == expected_uncancelled
+    assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
+    if expected_tensors is None:
+        return
+    for name in tensors | uncancelled:
+        assert d.unattained_delta.get(name) is not None
+    regimes = d.regimes()
+    attained = [r for r in d.reads if r.enforced and r.attained_scale(d) is not None and ONE.le(r.attained_scale(d))]
+    assert attained and not {f"{r.tensor} (read by {r.op})" for r in attained} & reads
+    for r in (r for r in d.reads if f"{r.tensor} (read by {r.op})" in reads):
+        assert r.enforced and regimes[r] == "unknown"
+        assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
+
+
+HALF_DEPTH = [case[:4] for case in derivation_cases()
+              if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
+              and case[0].endswith(" / default")]
+
+
+@pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
+def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, assumptions):
+    """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
+    tensor are failures, not discharges: each desideratum's statement names them failed, the derivation records each
+    as FAILED (never DERIVED), and the reach tool counts each failure unchecked once."""
+    d = derive_for(make(), optimizer, assumptions)
+    degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+    lazy = set(d.lazy())
+    assert degenerate and len(d.degenerate_issues()) == len(degenerate)
+    assert _listed(d, "nondegenerate reads")[1] == degenerate
+    assert _listed(d, "non-lazy tensors")[1] == lazy
+    names = ["nondegenerate reads"] + (["non-lazy tensors"] if lazy else [])
+    failures = {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED}
+    assert failures == {"nondegenerate reads": "; ".join(sorted(degenerate)),
+                        **({"non-lazy tensors": "; ".join(sorted(lazy))} if lazy else {})}
+    assert not {o.name for o in d.decided if o.outcome is Decision.DERIVED} & set(names)
+    assessed = reach.assess(d, [], "grid:" + label, {})
+    counts = reach.counts(assessed)
+    assert counts["failed records"] == len(names)
+    assert counts["derived records"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
+    assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED for a in assessed["stated"].values())
+    assert all(assessed["stated"][name]["status"] not in reach.DISCHARGED for name in names)
+    alone = {"stated": {name: assessed["stated"][name] for name in names}, "decided": assessed["decided"]}
+    assert reach.unchecked(alone) == len(names)
+
+
+def _width_checks(graph, derivation=None, **options):
+    """GraphModel's measured width slopes {(quantity, name): Check} (`validate.conformance`)."""
+    from tensor_engine.validate import conformance
+    return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", derivation=derivation, seeds=4,
+                                                         gradient_scale="init", **options)}
+
+
+def test_a_failed_non_lazy_tensor_is_measured_lazy():
+    """Negative control for `solve._decide_desiderata`: scores required unit at init leave the embedding, the attention
+    norm and the query / key projections lazy; the derivation records non-lazy tensors FAILED naming them, and on
+    GraphModel each one's per-step change falls n^1/2 below its Theta(1) forward while the value path's does not."""
+    make = unit(lambda: attention_graph(scale_heads=False), "scores")
+    d = derive_for(make(), ADAM)
+    lazy = {"embed", "ln_attn", "W_q", "W_k"}
+    assert {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED} == {
+        "non-lazy tensors": "; ".join(sorted(lazy))}
+    checks = _width_checks(make(), ratios=(1, 2, 4, 8), base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16,
+                                                              "d_ff": 64}, batch=2, seq=4)
+    def gap(name):
+        return checks["forward", name].measured - checks["delta", name].measured
+    assert all(gap(name) > 0.5 - SIZES for name in lazy), {name: gap(name) for name in lazy}
+    assert abs(gap("W_v")) < SIZES
+
+
+def test_a_failed_nondegenerate_read_is_measured_degenerate():
+    """Negative control for `solve._decide_desiderata`: a frozen input matrix pinned at n^-1/2 leaves the tanh's input
+    vanishing with no change; the derivation records nondegenerate reads FAILED on it, and GraphModel measures it
+    shrinking like n^-1/2."""
+    def graph():
+        g = Graph()
+        d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
+        g.loss(g.linear(g.act(g.linear(h, n, "W_h"), "tanh", name="h1"), d_out, "W_out"))
+        g.freeze("W_in")
+        return g
+    d = derive_for(graph(), ADAM, init={"W_in": Mono.of(width=F(-1, 2))})
+    assert {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED} == {
+        "nondegenerate reads": "W_in (read by h0)"}
+    checks = _width_checks(graph(), d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1)
+    assert ("delta", "W_in") not in checks and checks["forward", "W_in"].measured < -(0.5 - SIZES)
+
+
+def _key_bias_attention(query: bool) -> Graph:
+    """Attention over keys that carry a trained bias, the values the keys; ``query``: the query projection trains and
+    the bias is frozen instead (the control: a weight change that moves the logits along the keys)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.bias(g.linear(a, (heads, head_dim), "W_k"), "b_k", zero_init=False)
+    g.freeze("embed", "W_k", "b_k" if query else "W_q")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    g.loss(g.linear(o, vocab, "unembed"))
+    return g
+
+
+def _relative_changes(optimizer, query: bool, ratios) -> dict[str, list[float]]:
+    """Per width ratio, each tensor's measured change over its forward RMS through one GraphModel step, and the scores'
+    forward RMS ("forward scores")."""
+    from tensor_engine.validate import measure
+    _, _, data, _ = measure(_key_bias_attention(query), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=3)
+    rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
+    out = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("probs", "scores")}
+    out["forward scores"] = [rms[r]["forward", "scores"] for r in ratios]
+    return out
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_shift_the_softmax_ignores_moves_no_attention(optimizer):
+    """The key bias moves every key's score by one amount, which the softmax ignores (`absorption`): the attention
+    weights have no change, so they are recorded lazy and the scores' read, left at its init scale, degenerate (FAILED,
+    not derived). GraphModel measures the weights moving at float32 rounding only while the scores move at a
+    small fraction of their size (above rounding), and the scores' forward shrinking like n^-1/2. Control: a trained query projection moves
+    the logits along the keys, so the weights change and the derivation keeps them non-lazy."""
+    ratios = (1, 2, 4, 8)
+    d = derive_for(_key_bias_attention(False), optimizer)
+    assert d.delta["probs"] is None
+    assert {o.name: (o.outcome, o.reason) for o in d.decided if o.name in ("non-lazy tensors", "nondegenerate reads")} == {
+        "non-lazy tensors": (Decision.FAILED, "probs (absorbs every change)"),
+        "nondegenerate reads": (Decision.FAILED, "scores (read by probs)")}
+    found = _relative_changes(optimizer, False, ratios)
+    assert max(found["probs"]) < FLOAT32_ROUNDING < 10 * FLOAT32_ROUNDING < min(found["scores"]), found
+    slope = np.polyfit(np.log(ratios), np.log(found["forward scores"]), 1)[0]
+    assert slope < -(0.5 - SIZES), slope
+    control = derive_for(_key_bias_attention(True), optimizer)
+    assert control.delta["probs"] is not None and "probs" not in control.lazy()
+    assert min(_relative_changes(optimizer, True, ratios)["probs"]) > 10 * FLOAT32_ROUNDING
+
+
+def _scale_into_norm() -> Graph:
+    """Frozen features times a trained scalar gain into a gain-free RMSNorm (it absorbs every rescaling); the gain also
+    scales a side path to the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    z = g.norm(g.gain(g.linear(x, n, "W_in"), "a", dims=()), "z", gain=False)
+    side = g.gain(g.linear(x, d_out, "W_side"), "a_side", dims=(), param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+def _feature_shift_into_layer_norm() -> Graph:
+    """Frozen features plus a trained per-position scalar broadcast over the features, into a gain-free LayerNorm (it
+    absorbs every shift constant along the features); the scalar's weight also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x = g.input("x", d_in, encoding="dense")
+    shifted = g.add(g.linear(x, n, "W_in"), g.expand(g.linear(x, one, "w"), (n,), "a", new=()), "shifted")
+    z = g.norm(shifted, "z", gain=False, kind="layer")
+    side = g.linear(g.linear(x, one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+def _gate_into_norm(per_feature: bool) -> Graph:
+    """Frozen features times a trained positive gate of a second input, into a gain-free RMSNorm: a per-position scalar
+    broadcast over the features (the norm absorbs the rescaling it makes), or (``per_feature``, the control) one gate
+    per feature, which it does not; the gate's weight also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    h2 = g.act(g.linear(x2, n, "W_h2"), "tanh", "h2")
+    gate = g.act(g.linear(h2, n if per_feature else one, "w"), "sigmoid", "a")
+    y = g.mul(g.linear(x1, n, "W_in"), gate if per_feature else g.expand(gate, (n,), "a_b", new=()), "y")
+    z = g.norm(y, "z", gain=False)
+    side = g.linear(g.linear(h2, n if per_feature else one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in", "W_h2")
+    return g
+
+
+def _shift_into_feature_softmax() -> Graph:
+    """Frozen expert logits plus a trained per-position scalar of a second input broadcast over the experts, into a
+    feature softmax over them (it ignores a shift constant along them); the scalar's weight also feeds the logits."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    experts = g.dim("experts", base_size=8)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    h2 = g.act(g.linear(x2, n, "W_h2"), "tanh", "h2")
+    logits = g.add(g.linear(x1, experts, "W_r"), g.expand(g.linear(h2, one, "w"), (experts,), "a", new=()), "mixed")
+    z = g.feature_softmax(logits, experts, "z")
+    side = g.linear(g.linear(h2, one, "w_side", shared="w"), d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_h2", "W_r")
+    return g
+
+
+def _one_entry(normalise) -> Graph:
+    """A trained one-entry tensor "a" normalised over its one entry (a softmax: always 1; a LayerNorm: always 0), and
+    also fed to the logits, so it trains."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    a = g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_h"), "tanh", "h"), (one,), "a")
+    g.loss(g.add(g.linear(normalise(g, a, one), d_out, "W_out"), g.linear(a, d_out, "W_a"), "logits"))
+    return g
+
+
+def _head_gain_into_head_norm() -> Graph:
+    """Frozen per-head features times a trained per-head gain ("a", a temperature broadcast over the head dim), into a
+    gain-free norm over the head dim (it absorbs a factor per position and head); the gain also feeds the logits."""
+    g = Graph()
+    d_in, d_out, heads, n = g.dim("in"), g.dim("out"), g.dim("heads", base_size=4), g.dim("hidden", width=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    z = g.norm(g.gain(g.linear(x1, (heads, n), "W_q"), "a", (heads,)), "z", gain=False, over=(n,))
+    side = g.gain(g.linear(x2, (heads, n), "W_q2"), "a_side", (heads,), param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_q", "W_q2")
+    return g
+
+
+def _bias_into_group_softmax() -> Graph:
+    """Frozen features plus a trained bias ("a"), into a softmax over groups of positions (it ignores a shift the same
+    at every position); the bias also feeds the logits, so it trains."""
+    g = Graph()
+    d_in, d_out, n = g.dim("in"), g.dim("out"), g.dim("hidden", width=1)
+    x1, x2 = g.input("x1", d_in, encoding="dense"), g.input("x2", d_in, encoding="dense")
+    z = g.group_softmax(g.bias(g.linear(x1, n, "W_in"), "a"), 1, (0, 0, 1, 1), "z")
+    side = g.bias(g.linear(x2, n, "W_s0"), "a_side", param_name="a")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_in", "W_s0")
+    return g
+
+
+ABSORBED = {"rescale": _scale_into_norm, "feature_shift": _feature_shift_into_layer_norm,
+            "gate": lambda: _gate_into_norm(False), "softmax_shift": _shift_into_feature_softmax,
+            "one_entry_softmax": lambda: _one_entry(lambda g, a, one: g.feature_softmax(a, one, "z")),
+            "one_entry_layer_norm": lambda: _one_entry(lambda g, a, one: g.norm(a, "z", gain=False, kind="layer")),
+            "head_gain": _head_gain_into_head_norm, "group_bias": _bias_into_group_softmax}
+
+
+def _moves(build, optimizer) -> dict[str, list[float]]:
+    """The relative change of "a" (the trained input) and "z" through one GraphModel step at width ratios 1 and 4."""
+    from tensor_engine.validate import measure
+    ratios = (1, 4)
+    base = {"in": 32, "hidden": 32, "out": 16, "one": 1, "experts": 8, "heads": 4}
+    _, _, data, _ = measure(build(), optimizer, "width", ratios, base, {}, batch=2, seq=4, seeds=2, base_lr=1e-2)
+    # z is normalised (unit scale; a centred one entry is 0): its change relative to at least 1
+    return {name: [float(np.mean(data[r]["delta", name]) / max(np.mean(data[r]["forward", name]), floor))
+                   for r in ratios] for name, floor in (("a", 0.0), ("z", 1.0))}
+
+
+@pytest.mark.parametrize("build", ABSORBED.values(), ids=list(ABSORBED))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
+    """The only change reaching z is one its norm or softmax ignores: GraphModel measures z moving at float32 rounding
+    only while the trained input "a" moves well above it; the derivation must not record non-lazy tensors DERIVED."""
+    found = _moves(build, optimizer)
+    assert max(found["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(found["a"]), found
+    d = derive_for(build(), optimizer)
+    assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
+    assert "non-lazy tensors" in {s.name for s in d.stated}
+
+
+def _lerp_of_equal_operands() -> Graph:
+    """lerp(y, y) with a trained weight "a" (shared with a side lerp, so it trains): its change multiplies y - y = 0."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    y = g.act(g.linear(g.input("x1", d_in, encoding="dense"), n, "W_in"), "tanh", "y")
+    y2 = g.act(g.linear(g.input("x2", d_in, encoding="dense"), n, "W_2"), "tanh", "y2")
+    z = g.lerp(y, y, "z", "a", (n,))
+    side = g.lerp(y2, g.act(y2, "sigmoid", "y2b"), "side", "a", (n,))
+    g.loss(g.add(g.linear(z, d_out, "W_out"), g.linear(side, d_out, "W_s"), "logits"))
+    g.freeze("W_in", "W_2")
+    return g
+
+
+def _attention_over_key_constant_values() -> Graph:
+    """Attention whose values are one frozen vector at every key (a bias on a zeroed projection): the weights sum to 1,
+    so their change moves nothing; W_q also feeds the logits, so it trains."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
+    v = g.bias(g.zero(g.linear(a, (heads, head_dim), "W_v"), "v0z"), "c", zero_init=False)
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "z"), (d,), "merge")
+    side = g.linear(a, (heads, head_dim), "W_q_side", shared="W_q")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    g.freeze("embed", "W_k", "W_v", "unembed", "W_s", "c")
+    return g
+
+
+UNDECLARED = {"lerp": (_lerp_of_equal_operands, "side", {"in": 32, "hidden": 32, "out": 16}),
+              "attend": (_attention_over_key_constant_values, "probs",
+                         {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16})}
+
+
+@pytest.mark.parametrize("case", UNDECLARED)
+def test_an_undeclared_absorption_keeps_non_laziness_stated(case):
+    """lerp of equal operands ignores its weight, attend over values equal at every key ignores its weights (they sum
+    to 1); no primitive declares either, so `absorption` reads z's change as attained. GraphModel measures z still (at
+    float32 rounding) while the trained input moves: the desideratum stays stated with z named, never decided."""
+    from tensor_engine.validate import measure
+    build, mover, base = UNDECLARED[case]
+    ratios = (1, 4)
+    _, _, data, _ = measure(build(), ADAM, "width", ratios, base, {}, batch=2, seq=8, seeds=2, base_lr=1e-2)
+    change = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
+              for name in (mover, "z")}
+    assert max(change["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change[mover]), change
+    d = derive_for(build(), ADAM)
+    assert "non-lazy tensors" not in {o.name for o in d.decided}
+    assert "z" in _listed(d, "non-lazy tensors")[0]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_negative_control_a_per_feature_gate_moves_the_norm_and_is_derived(optimizer):
+    """One gate per feature is no rescaling: z moves well above rounding, and the derivation keeps it non-lazy."""
+    found = _moves(lambda: _gate_into_norm(True), optimizer)
+    assert min(found["z"]) > 100 * FLOAT32_ROUNDING, found
+    d = derive_for(_gate_into_norm(True), optimizer)
+    assert d.delta["z"] is not None and "z" not in d.lazy()
+
+
+def _rescaled_query_into_qk_norm() -> Graph:
+    """Attention whose only trained input to the scores is a scalar gain on the frozen queries, inside a gain-free
+    QK-norm (it absorbs the rescaling); the gain also scales a side path to the logits, so it trains."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.norm(g.gain(g.linear(a, (heads, head_dim), "W_q"), "aq", dims=()), "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.gain(g.linear(a, vocab, "W_side"), "aq_side", dims=(), param_name="aq")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), side, "logits"))
+    return g
+
+
+def _gated_query_into_qk_norm() -> Graph:
+    """`_rescaled_query_into_qk_norm` with the rescaling a positive per-head gate of a second input ("aq", sigmoid of
+    a trained weight) broadcast over the head dim and multiplied in; the gate's weight also feeds the logits."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, one = g.dim("heads"), g.dim("head_dim", width=1), g.dim("one", base_size=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    a2 = g.norm(g.linear(g.input("tokens2", vocab), d, "embed2"), "ln2", gain=False)
+    gate = g.act(g.linear(a2, (heads, one), "w_gate"), "sigmoid", "aq")
+    gated = g.mul(g.linear(a, (heads, head_dim), "W_q"), g.expand(gate, (heads, head_dim), "aq_b", new=()), "q_gated")
+    q = g.norm(gated, "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "embed2", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.reshape(g.linear(a2, (heads, one), "w_side", shared="w_gate"), (heads,), "side_r")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(side, vocab, "W_side"), "logits"))
+    return g
+
+
+def _head_gain_query_into_qk_norm() -> Graph:
+    """`_rescaled_query_into_qk_norm` with a per-head gain (a temperature broadcast over the head dim)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q = g.norm(g.gain(g.linear(a, (heads, head_dim), "W_q"), "aq", (heads,)), "q", gain=False, over=(head_dim,))
+    k = g.linear(a, (heads, head_dim), "W_k")
+    g.freeze("embed", "W_q", "W_k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), k, "attn"), (d,), "merge")
+    side = g.gain(g.linear(a, (heads, head_dim), "W_side"), "aq_side", (heads,), param_name="aq")
+    g.loss(g.add(g.linear(o, vocab, "unembed"), g.linear(g.reshape(side, (d,), "side_r"), vocab, "W_s"), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("build", [_rescaled_query_into_qk_norm, _gated_query_into_qk_norm,
+                                   _head_gain_query_into_qk_norm], ids=["gain", "gate", "head_gain"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimizer):
+    """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
+    rounding only while the gain moves, and their forward shrinking like n^-1/2 (the softmax read degenerate); the
+    derivation must not record nondegenerate reads DERIVED."""
+    from tensor_engine.validate import measure
+    ratios = (1, 2, 4, 8)
+    _, _, data, _ = measure(build(), optimizer, "width", ratios,
+                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "one": 1}, {}, batch=2, seq=8,
+                            seeds=2, base_lr=1e-2)
+    rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
+    change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
+    assert max(change["scores"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change["aq"]), change
+    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
+    assert slope < -(0.5 - SIZES), slope
+    d = derive_for(build(), optimizer)
+    assert "nondegenerate reads" in {s.name for s in d.stated}
+    assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
+
+
+@pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
+def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
+    """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
+    rests on that bound: it stays named open, not dropped."""
+    d = derive_for(moe_block(), optimizer)
+    assert "routed" in d.exempt and "routed" not in d.lazy()
+    assert "routed" in _listed(d, "non-lazy tensors")[0]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_coupled_rules_classify_attainment_at_the_returned_scales(optimizer):
+    """Where the returned rules are coupled (`solve._at_returned_rules`), the attained and unattained changes, and the
+    non-lazy classification read from them, are those of a fresh evaluation at the returned scales."""
+    d = derive_for(readout_into_stack(), optimizer)
+    assert d.coupled
+    fresh = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
+    for field in ("attained_delta", "unattained_delta", "attained_own"):
+        assert getattr(d, field) == getattr(fresh, field), field
+    assert d.unattained_non_lazy() == fresh.unattained_non_lazy()
+    assert d.uncancelled_non_lazy() == fresh.uncancelled_non_lazy()
 
 
 def _reads(d) -> list[tuple[str, str]]:
@@ -166,6 +635,8 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
     assert set(unmet["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert unmet["non_lazy"] == d.lazy()
+    assert _listed(d, "non-lazy tensors")[1] == set(unmet["non_lazy"])
+    assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -190,6 +661,7 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     unmet = d.unmet()
     assert set(unmet.pop("conflict")) == {"width=1"}
     assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert _listed(d, "non-lazy tensors")[1] == {"embed", "ln_attn", "W_q", "W_k"}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
@@ -385,7 +857,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
 
 def test_term_splits_record_which_rest_on_frozen_term_rows():
     graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
-    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
     frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
@@ -952,7 +1424,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
     assumptions = solve.resolve_assumptions(graph, Assumptions())
-    built = solve._build(graph, assumptions, {}, set(), {}, True)
+    built = solve.build(graph, assumptions, {}, set(), {}, True)
     rows, stability = built.rows, built.stability
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)
@@ -1179,20 +1651,21 @@ def test_shifted_group_rejects_a_repeated_member():
     (lambda: dropout_mlp(p=0.2), {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}, True),
     (lambda: mlp(), None, False),
     (lambda: equal_depth(on_w=("tanh",), tied=False), None, False)])
-def test_non_laziness_is_stated_exactly_where_it_binds(graph, init, binds):
-    """`non-lazy tensors` is stated, in the derivation and on a rule, on the rules dropping it moves where its enforced
-    solution is kept: the SP-initialised dropout MLP, which the pure order leaves lazy, and the muP MLP, which it does
-    not; nor where nondegeneracy alone moves an order choice's probe (a tanh on one of two equal-depth branches)."""
+def test_non_laziness_binds_exactly_where_dropping_it_moves_a_rule(graph, init, binds):
+    """`Derivation.bound` holds the rules dropping `non-lazy tensors` moves where its enforced solution is kept: the
+    SP-initialised dropout MLP, which the pure order leaves lazy, and not the muP MLP, nor where nondegeneracy alone
+    moves an order choice's probe (a tanh on one of two equal-depth branches). Every member reads attained, yet it is
+    never decided: exactly the bound rules rest on its statement."""
     on = derive_for(graph(), ADAM, init=init)
     without = derive_for(graph(), ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
     params = {op.output.name: op.param.name for op in on.graph.ops if op.param is not None}
     moved = {name for name, r in on.params.items() if (r.sigma, r.mu) != (without.params[name].sigma,
                                                                          without.params[name].mu)}
     moved |= {params.get(t, t) for t, factor in on.factors.items() if factor != without.factors[t]}
-    assert bool(moved) is binds
-    assert (STATED_DESIDERATA["non_lazy"] in on.stated) is binds
-    rules = parameterize(on, ADAM)
-    assert {name for name, rule in rules.items() if STATED_DESIDERATA["non_lazy"] in rule.assumes} == moved
+    assert bool(moved) is binds and set(on.bound.get("non_lazy", ())) == moved
+    assert "non-lazy tensors" not in {o.name for o in on.decided} and "non-lazy tensors" in {s.name for s in on.stated}
+    assert {name for name, rule in parameterize(on, ADAM).items()
+            if any(s.name == "non-lazy tensors" for s in rule.assumes)} == moved
 
 
 def test_desiderata_that_bind_only_together_are_stated_on_each():

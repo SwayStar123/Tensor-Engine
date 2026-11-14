@@ -273,14 +273,14 @@ def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
     assert wrapped.structure == ADAM_FIXED.structure and wrapped.cap == ADAM_FIXED.cap
 
 
-def test_only_a_gradient_sized_step_states_the_peak_convention():
+def test_only_a_gradient_sized_step_reads_the_init_gradient():
     """LARS's normalised step and Shampoo2's (degree -1: largest at the smallest gradient) never read
     `ParamResult.grad_peak`; SGD's linear step does."""
-    from tensor_engine.calculus import SGD, SGD_PEAK, SHAMPOO2
-    assert SGD_PEAK in derive_for(mlp(), SGD).stated
-    assert SGD_PEAK not in derive_for(mlp(), LARS).stated
+    from tensor_engine.calculus import SGD, SHAMPOO2
+    assert all(r.grad_init is not None for r in derive_for(mlp(), SGD).params.values())
     assert SHAMPOO2.noise_powers(mlp().params["W_h1"], param_geometry(mlp())["W_h1"])[0] < 0
-    assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
+    for optimizer in (LARS, SHAMPOO2):
+        assert all(r.grad_init is None for r in derive_for(mlp(), optimizer).params.values())
 
 
 @pytest.mark.parametrize("degree, power", [(-1, 1), (-1, 2), (-2, 2), (-1, 3), (-3, 2)])
@@ -325,4 +325,16 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     assert peak / size(1.0) == pytest.approx(falling_step_cap(degree, power, c * rank), rel=1e-6)
     monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
     with pytest.raises(DerivationError, match="without bound"):
-        optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)
+        optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"])
+
+
+@pytest.mark.parametrize("dtype, entry", [(torch.float32, 1e-30), (torch.float32, 1e-40), (torch.float32, 1e30),
+                                          (torch.float16, 1e-7), (torch.bfloat16, 1e-30)])
+def test_normalised_relative_step_hits_the_weights_rms_at_any_gradient_magnitude(dtype, entry):
+    transform = Relative(Identity(memory_class="fixed"))
+    weight = torch.full((8, 6), 0.5, dtype=dtype)
+    g = torch.full((8, 6), entry, dtype=dtype) * torch.linspace(1, 2, 6).to(dtype)
+    step = transform.execute(g, {}, 1, BETAS, 0.0, weight=weight)
+    assert step.pow(2).double().mean().sqrt().item() == pytest.approx(0.5, rel=1e-3)
+    assert torch.equal(step, transform.execute(g * 2, {}, 1, BETAS, 0.0, weight=weight))
+    assert not transform.execute(torch.zeros_like(g), {}, 1, BETAS, 0.0, weight=weight).any()

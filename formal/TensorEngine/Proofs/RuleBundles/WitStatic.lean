@@ -3,7 +3,7 @@
    A tensor with no training history has quantities `st f = (f, 0, 0, 0)`: forward scale f, every change channel 0.
    For such tensors each bundle of `Concrete*.lean` reduces to its forward identity or bound (the change inequalities
    hold with K = 0 and zero action quantities). These lemmas build the bundles for given forward functions; they are
-   used to exhibit, on a growing ray, a full set of hypotheses of `attn_plain_adam_bounds_derived` and
+   used to exhibit, on a growing ray, a full set of hypotheses of `attn_plain_adam_bounds` and
    `deep_adam_bounds_derived`. A zero-history witness shows that the hypotheses (their sizes, exponents, equalities and
    lower bounds) are satisfiable together; it does not show that a trained network meets the independence
    hypotheses. -/

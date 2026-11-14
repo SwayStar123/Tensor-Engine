@@ -79,6 +79,10 @@ class SpatialTransform(Gather, Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
 
+    def flip_parity(self, op, xs, w):
+        generic = inserts_constant(op.attrs["transform"])
+        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
+
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
 

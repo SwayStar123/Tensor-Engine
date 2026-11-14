@@ -130,7 +130,7 @@ def run(builder, rules_of, scale, seed, steps, record):
 def rules_for(builder, axes):
     traced = trace(builder, example, None, LAYOUTS, axes=axes, check=False)   # check=False: see tests/test_hdit.py
     derivation = derive_for(traced.graph, ADAM)
-    assert not derivation.issues, derivation.issues
+    assert not derivation.unresolved, derivation.unresolved
     return traced, parameterize(derivation, ADAM)
 
 

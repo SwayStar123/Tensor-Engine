@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -17,7 +17,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import averages, memoized
+from .provenance import across_overlaps, averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
 
@@ -33,6 +33,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_decided: tuple[Decided, ...]     # `Derivation.decided`
     derivation_assumed: tuple[str, ...]
     diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
     unsound: dict[tuple[str, str], tuple[Violation, ...]]    # `Derivation.unsound`
@@ -62,21 +63,51 @@ def _expression(value: Mono | Envelope) -> dict:
 
 
 def _stated(item: Stated) -> dict:
+    irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
+                                        "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases), "proved": list(item.proved), "check": item.check,
-            "irreducible": item.irreducible}
+            "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
+            "irreducible": irreducible}
+
+
+def _tuples(value):
+    return tuple(map(_tuples, value)) if isinstance(value, list) else value
 
 
 def _load_stated(item, where: str) -> Stated:
     """The one place a `Stated` is built with a computed name: a serialised assumption (`_stated`)."""
-    if (not isinstance(item, Mapping) or any(not isinstance(item.get(key), str)
-                                             for key in ("name", "statement", "check", "irreducible"))
+    if (not isinstance(item, Mapping)
+            or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "proved"))):
-        raise ValueError(f"{where}: each stated premise must contain string name, statement, check and irreducible "
-                         "and the claim-name lists consequence, special_cases and proved")
-    return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                  proved=tuple(item["proved"]), check=item["check"], irreducible=item["irreducible"])
+                   for key in ("consequence", "special_cases", "references"))
+            or "irreducible" not in item):
+        raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
+                         "lists consequence, special_cases and references, and irreducible")
+    stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
+                    references=tuple(item["references"]), check=item["check"])
+    record = item["irreducible"]
+    if record is None:
+        return stated
+    owners = [t for t in INPUT_TYPES if isinstance(record, Mapping) and t.__qualname__ == record.get("owner")]
+    if (not owners or set(record) != {"owner", "values"} or not isinstance(record["values"], Mapping)
+            or set(record["values"]) != set(owners[0].declares.get(stated.name, ()))):
+        raise ValueError(f"{where}.irreducible: expected null or {{owner, values}}: an `INPUT_TYPES` name declaring "
+                         f"{stated.name!r} and the values of the fields deciding it")
+    # re-decided from the recorded input: it must supply every field deciding this assumption (`assumptions.supplied`)
+    decided = supplied(owners[0](**{name: _tuples(v) for name, v in record["values"].items()}), stated)
+    if decided.irreducible is None:
+        raise ValueError(f"{where}.irreducible: the recorded {record['owner']} does not supply {stated.name!r}")
+    return decided
+
+
+def _decided(item: Decided) -> dict:
+    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+
+
+def _load_decided(item, where: str) -> Decided:
+    if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
+        raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
+    return Decided(item["name"], item["outcome"], item["reason"])
 
 
 def _rational(value, field: str) -> Fraction:
@@ -168,10 +199,13 @@ def _ablations(derivation: Derivation):
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
         "coherent_averages": averages(graph),
+        "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
+    # a member's label key: init_coherent holds tensors, across_overlaps (op, Mono) pairs, the rest names
+    member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
@@ -221,13 +255,15 @@ def _ablations(derivation: Derivation):
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected
             # item at a time, including applicable items absent from an empty override.
-            selected = value or ()
-            members = tuple(dict.fromkeys((*structural_items[name], *selected)))
-            for member in members:
-                alternative = (tuple(item for item in selected if item != member)
-                               if member in selected else selected + (member,))
-                key = getattr(member, "name", member)
-                yield f"assumption:{name}:{key}", replace(assumptions, **{name: alternative})
+            # one member per key, a selected entry replacing the structure's (an overlap override): a selected member's
+            # alternative drops it (an average's coherent end), an unselected one's adds it
+            selected, key = value or (), member_key.get(name, str)
+            chosen = {key(item) for item in selected}
+            members = {key(item): item for item in structural_items[name]} | {key(item): item for item in selected}
+            for label, member in members.items():
+                alternative = (tuple(item for item in selected if key(item) != label)
+                               if label in chosen else selected + (member,))
+                yield f"assumption:{name}:{label}", replace(assumptions, **{name: alternative})
             continue
         for alternative, ablated in _alternatives(assumptions, name):
             yield f"assumption:{name}:{alternative}", ablated
@@ -377,6 +413,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                       "denominator": rule.exposure.constant.denominator}},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
+            "decided": [_decided(item) for item in rule.decided],
             "premises": [_stated(item) for item in rule.product_kept],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -399,7 +436,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "derivation_rests_on": rests_on, "derivation_decided": [_decided(item) for item in derivation.decided],
+            "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters,
@@ -548,6 +586,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
+                            decided=tuple(_load_decided(item, f"{name}.decided[{i}]")
+                                          for i, item in enumerate(parameter["decided"])),
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
@@ -580,6 +620,10 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for factor in factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
+    if not isinstance(data["derivation_decided"], list):
+        raise ValueError("derivation_decided: expected a list")
+    decided = tuple(_load_decided(item, f"derivation_decided[{i}]")
+                    for i, item in enumerate(data["derivation_decided"]))
     notes = {}
     for key in ("derivation_assumed", "diagnostics"):
         raw = data[key]
@@ -593,7 +637,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                         if premises[name] != result[name].product_kept):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.product_kept for name, rule in result.items()}
-    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"],
+    return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises)
 

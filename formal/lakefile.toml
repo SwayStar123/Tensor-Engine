@@ -2,7 +2,7 @@ name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
                   "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
                   "primcheck_route",
-                  "rulecheck"]
+                  "rulecheck", "attnnetcheck"]
 # Lake keeps build outputs content-addressed in its cache: `tools/lean_cache.py` shares them module by module.
 enableArtifactCache = true
 
@@ -73,3 +73,9 @@ root = "PrimCheck.Route"
 [[lean_exe]]
 name = "rulecheck"
 root = "RuleCheckExe"
+
+# The Float attention network of `Proofs/AttentionLimit/NetFloat.lean`; compared with torch by
+# tests/test_claims_attention_limit.py.
+[[lean_exe]]
+name = "attnnetcheck"
+root = "AttnNetCheck"

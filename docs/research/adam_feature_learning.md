@@ -1,6 +1,6 @@
 # Adam feature learning beyond the first step
 
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15a:staged/results/q4_adam_multistep.txt`).
+External, unverified (gpt-pro 2026-10-15; raw text not public).
 
 **Setting.** One example $x=1$; $f=n^{-1}\sum_i A_i\phi(Z_i)$ with $(A_i^0,Z_i^0)$ iid $N(0,I_2)$ and
 $\phi\in\{$ReLU, GELU, SiLU$\}$; both layers trained by bias-corrected Adam with $\epsilon$ outside the root, raw
@@ -33,7 +33,7 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
   constants are not implied by Gaussian init.
 
 ## Transformer coefficients and the every-step floor (external, gpt-pro 2026-10-15, unverified)
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qB_transformer_coefficients.txt`).
+External, unverified (gpt-pro 2026-10-15; raw text not public).
 
 **Proved (source's statements).**
 - **Smooth readout bracket.** $f=F'$ with $F$ = SiLU or exact GELU: $f(-x)=1-f(x)$, global $-\tfrac16\le f\le\tfrac76$. For any
@@ -67,7 +67,7 @@ External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/
   transformer prefix estimate and joint lower margin are unproved.
 
 ## Attention init: tested-use coefficients via $\sigma_K$, $\tau_K$ (external, gpt-pro 2026-10-16, unverified)
-External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`; the source's
+External, unverified (gpt-pro 2026-10-16; raw text not public; the source's
 `attention_init_certificate.py` is not in the repo). Targets the 7 open attention rows of todo P0.3. Hypotheses: last query only,
 $K$ attended keys, fixed $H$ (globals) with head dimension $d\to\infty$ and $(Z,A)$ jointly Gaussian ($\mathrm{Cov}Z=\delta\delta\delta$,
 $\mathrm{Cov}A=I$, $A$ independent of $Z$), RMS normalisation without additive $\epsilon$, optimizer $\epsilon=0$.

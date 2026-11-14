@@ -154,7 +154,7 @@ def test_a_tied_use_the_fixed_multiplier_overdrives_is_no_placement():
 
 def test_a_depth_stacked_tied_model_places_the_head_multiplier():
     """Stacked blocks (traced along width and depth) change nothing: the head's n^-1 is still carried by the final
-    norm, under each kind of step `_moved_rule` distinguishes (scale-invariant, linear, weight-relative)."""
+    norm, under each kind of step `moved_rule` distinguishes (scale-invariant, linear, weight-relative)."""
     axes = {"width": (8, 16), "depth": (1, 2)}
     model, freed = (trace(Stack, example, None, {"tokens": "BT"}, axes=axes, free=free) for free in (None, HEAD))
     for optimizer in (ADAM, SGD, LAMB):
@@ -293,10 +293,10 @@ def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
     from tensor_engine.parameterization import coefficient_premises
     original = solve._held_stated
 
-    def noted(d):
+    def noted(graph, d):
         d.joint_optimality_unchecked.append(Verdict(Checked.KEPT, None, "every sigma / mu / alpha over (width): "
                                                                         "injected"))
-        return original(d)
+        return original(graph, d)
 
     monkeypatch.setattr(solve, "_held_stated", noted)
     d = derive_for(shared_free(None), ADAM, init={"W_s": ONE})

@@ -642,7 +642,7 @@ def _tf_data():
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
 def test_step_one_changes_are_never_below_the_limit(opt, layers):
     """`onset.orders` bounds every step-1 change of a transformer from above (it may over-predict a transient deficit,
-    e.g. layer 0's scores, results/fuzz/REPORT.md V4; never under-predict it)."""
+    e.g. layer 0's scores, docs/research/fuzz_report.md V4; never under-predict it)."""
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import scalar_exp

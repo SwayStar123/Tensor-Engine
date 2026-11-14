@@ -17,7 +17,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 set_option linter.deprecated false
-set_option linter.unusedVariables false
 set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -79,9 +78,9 @@ lemma zG_rec {u k : ℕ} (hk : k < u) (θ : ParG u) (ξ : Fin u → ℝ) :
         + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
             pg θ 2 k t * sg (stG mat tr σ φ u θ ξ) 1 t else 0 := by
   have h : k + 1 ≤ u := Nat.succ_le_of_lt hk
-  set θ' := restrP h θ with hθ'
-  set e' : Fin (k + 1) → ℝ := fun i => ξ (Fin.castLE h i) with he'
-  set S := stG mat tr σ φ k (restP θ') (Fin.init e') with hS
+  set θ' := restrP h θ
+  set e' : Fin (k + 1) → ℝ := fun i => ξ (Fin.castLE h i)
+  set S := stG mat tr σ φ k (restP θ') (Fin.init e')
   have h1 : zG mat tr σ φ u θ ξ ⟨k, hk⟩ = newG mat tr θ' S (eg e') := by
     unfold zG
     have hc : (⟨k, hk⟩ : Fin u) = Fin.castLE h (Fin.last k) := rfl
@@ -333,7 +332,7 @@ lemma cxU_eq {K u k t : ℕ} (hk : k < u) (ht : t < k) (hc : cls mat tr t = oppC
             pg (thetaStarG mat tr σ φ ψ K u) 0 k s
               * (pg (thetaStarG mat tr σ φ ψ K u) 3 s s * pg (thetaStarG mat tr σ φ ψ K u) 2 s t) else 0 := by
   have htu : t < u := ht.trans hk
-  set θ := thetaStarG mat tr σ φ ψ K u with hθ
+  set θ := thetaStarG mat tr σ φ ψ K u
   have hpl : ∀ F : (Fin u → ℝ) → ℝ, (∃ (L : ℝ) (p : ℕ), PseudoLipschitz F L p) →
       Integrable (fun ζ => eg ζ t * F ζ) (stdPi u) := by
     rintro F ⟨L, p, h⟩
@@ -423,7 +422,7 @@ theorem zG_decomp {K u k : ℕ} (hu : u ≤ K) (hk : k < u) (ζ : Fin u → ℝ)
         + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
             cxU mat tr σ φ ψ K u k t * sg (stG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ζ) 1 t else 0 := by
   set θ := thetaStarG mat tr σ φ ψ K u with hθ
-  set S := stG mat tr σ φ u θ ζ with hS
+  set S := stG mat tr σ φ u θ ζ
   rw [zG_rec mat tr σ φ hk θ ζ, aRow_star mat tr σ φ ψ S (eg ζ) k]
   have hsame : ∀ s : Fin k, cls mat tr s = cls mat tr k →
       pg θ 0 k s * gamRow mat tr θ S (eg ζ) s

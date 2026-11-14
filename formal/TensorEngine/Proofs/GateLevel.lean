@@ -1,0 +1,30 @@
+/- Proofs of the generated claim statements of area GateLevel (`TensorEngine/Generated/GateLevel.lean`, generated from
+   `tensor_engine/claims/gate_level.py`): the release gates' finite-sample levels; the proofs and witnesses are in
+   `Proofs/GateLevel/*.lean`. -/
+import TensorEngine.Proofs.GateLevel.Compose
+import TensorEngine.Proofs.GateLevel.Drift
+import TensorEngine.Proofs.GateLevel.SignReach
+
+namespace TensorEngine
+
+theorem two_cone_level_identity_holds : two_cone_level_identity := GateLevel.two_cone_level
+
+theorem polar_shift_identity_holds : polar_shift_identity := GateLevel.polar_shift
+
+theorem certified_distance_formula_identity_holds : certified_distance_formula_identity :=
+  GateLevel.certified_distance_formula
+
+theorem drift_level_identity_holds : drift_level_identity := GateLevel.drift_level
+
+theorem sign_tail_domination_identity_holds : sign_tail_domination_identity := GateLevel.sign_tail_domination
+
+theorem sign_reach_level_identity_holds : sign_reach_level_identity := GateLevel.sign_reach_level
+
+theorem projected_form_identity_holds : projected_form_identity := GateLevel.projected_form
+
+theorem exact_law_level_identity_holds : exact_law_level_identity := GateLevel.exact_law_level
+
+theorem certified_rejection_level_identity_holds : certified_rejection_level_identity :=
+  GateLevel.certified_rejection_level
+
+end TensorEngine

@@ -89,6 +89,23 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
+def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
+    """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) only within
+    a `free` block's budget (four times the bound): solved exactly at the plain sweeps' limit, not left approaching."""
+    sizes = {True: 0, False: 0}
+    normal = exponents.normal
+
+    def spied(groups):
+        out = normal(groups)
+        free = bool(exponents.freed())
+        sizes[free] = max(sizes[free], sum(map(len, exponents._groups(out))))
+        return out
+    monkeypatch.setattr(exponents, "normal", spied)
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 12)
+    assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
+    assert sizes[False] <= 12 < sizes[True] <= 4 * 12
+
+
 CAPPED = "a reduced scale of 4 monomials (more than 3)"
 
 
@@ -99,7 +116,6 @@ def capped_stream(monkeypatch):
     assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
     with monkeypatch.context() as m:
         m.setattr(exponents, "MAX_MONOMIALS", 3)
-        exponents._reduced.__wrapped__.cache_clear()       # forms reduced under the default cap would pass unchecked
         solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
 
 
@@ -138,7 +154,7 @@ def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation
     """SGD's steps are sized by the init-scale gradients: where that evaluation outgrows the scale cap the derivation
     rests on no fixed point, unsettled with the cap as the reason (as where it does not settle), and no rule is
     rendered."""
-    _capped_inside(monkeypatch, "_derive_for", lambda a: a.gradient_scale == GradientScale.INIT)
+    _capped_inside(monkeypatch, "derive_uncertified", lambda a: a.gradient_scale == GradientScale.INIT)
     d = derive_for(M.mlp(2), SGD)
     why = f"the init-scale evaluation the steps are sized by did not settle: outgrew the scale cap ({CAPPED})"
     assert d.unsettled == (why,) and why in d.issues

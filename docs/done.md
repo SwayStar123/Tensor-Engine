@@ -1,4 +1,46 @@
 # Done
+- **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
+  of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
+  size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
+  keeps own pieces; a slice of a repeat axis reads whole entries; a contract drops sources an operand copies.
+- **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
+  sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
+  fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:
+  the init memory read's CLT condition, `TRAINED_MEMORY` (aligned trained memory an upper bound), the erasure horizon's
+  hypotheses and domains (1/θ only on θ ≤ 1; eq. (34) is read nowhere); the refereed laws executed on the shipped scan.
+  Not done: Adam's ε, sized at the trained gradient, leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed
+  step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
+  follow-up task.
+- **MoE granularity, route part (task 132, 2026-11-12).** The routed sum's coherence moves no coefficient along g
+  (test_routed_sum_coherence_moves_no_coefficient_along_granularity); a sqrt(k) reading of dw·dv was refuted (slope 0.15
+  against 0, null 0 on random signs; `route.PRODUCT`, mutation-checked) and reverted. `tools/axis_rule_diff.py` diffs
+  the engine's rules along an axis against SP and the release muP arm. Open: goal 1 (task 131's moe1 / moe4) stays
+  blocked (`docs/todo.md`); goal 3, module conformance along g, is not done; the routed-change row at the training
+  reading measures -0.32 against the engine's 0, unexplained.
+- **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
+  -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
+  descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
+- **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
+  may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
+  discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
+  fixed-member bracket now needs scores floored at a positive constant and capped): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
+  slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
+  its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
+  point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
+  swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
+  DeepSeek, 2x was not enough; not derived): every built sweep settles within 5 sweeps, test_damping_regime's DeepSeek
+  case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
+  uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
+  need not be the least fixed point (`_creeping`).
+- **Moonshots 4 (task 106, 2026-11-11).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
+  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
+  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
+  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
+  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
+- **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
+  rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
+  (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
 - **Centred norm backward (2026-11-11).** LayerNorm / BatchNorm / GroupNorm read `layer_norm_backward` (Lean, on
   `Ops.layernormVjp`) instead of the RMS claim and state `bounded centred share`; norm backward attainment is
   `conditional` on the stated share (≥ 3 entries); a gain zero at init is a structural zero that never changes (fixed)
@@ -7,6 +49,30 @@
   per-axis products qualified per coefficient (`coefficient_premises`) through rules_data and codegen, the damping test's #135 / #154 slowdowns fixed, item
   4's onset reading, coord's refused SP arm, exposures over trained uses, `Linear.sum_rule`'s own gradient → findings
   2026-11-09.
+- **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
+  the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
+  transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
+  steps (`tests/test_sde_refutations.py`).
+- **Decay equilibrium refined (P46, task 114d, 2026-11-10).** `DECAY_EQUILIBRIUM` narrowed to K_a = Theta(1) with its
+  refutations; stationarity split out; proved per use for one-pole linear steps on exact one-parameter gauges
+  (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
+  Review fixes: i.i.d. gradients give K_a = Theta(1) only when mean zero; `decay_adam_tangent_orbit` proves its loss's
+  gradient and runs on the shipped Adam step from stationary buffers.
+- **Adam's step through the run's own steps (the envelope (10), (11) P59 takes as given, 2026-11-12).**
+  `adam_horizon_bound` (Lean, on `Ops.adamUpdate`): |step| ≤ (1 + c₁) e^(c₂) for betas 1 − c_i h ≥ ½ and t h ≤ 1, no
+  relation between the betas: size-uniform, possibly astronomical. Past the horizon it fails at every ε ≥ 0. `sde.schedule` decides `moving-beta step bound` by it on the step clock where b1 > b2
+  (`horizon_bound_record`); `param_groups` refuses rendered betas below ½ and clocks other than B/D.
+- **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
+  exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
+  μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
+  only when base betas and an eps > 0 reach it through `schedule(betas=, eps=)` (at eps = 0 the executed 0/0 is nan):
+  no shipped model path passes them. Numerical representability remains a separate stated premise at rendered
+  betas, eps and state dtype; a base-betas dtype guard cannot establish it. `ademamix slow-moment bound` is carried
+  for alpha > 0 only.
+- **P47 finite-level formalisation (task 114d, 2026-11-10).** Areas FilterKernels (EMA kernel l1 under gap vs power
+  clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
+  bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
+  response from the CDF on concrete laws). No diffusion limit; no discharges attached.
 - **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
   search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
   worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
@@ -22,7 +88,7 @@
   and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
   `HeadScores` on the executed softmax; no discharge.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
-  (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
@@ -41,6 +107,10 @@
   projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
+- **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; a lag response refuses (None) unless its filter is fixed; rank-one bounds derive from declared gain rules; duplicate optimizer helpers removed. Review fixes: sphere entry gains, moving rank controls, per-part uncorrected-V damping, non-gradient moments undetermined. Tangent/undeclared constraints refuse transform-derived first-step certificates; running moments refuse range event rates pending their temporal law/clock. O-1a/b/c, O-3, A2-2, O-7 closed within these refusals; O-4 remains task 79. A depth-tied parameter's use count includes every layer it runs in (`ParamGeometry.uses`): a looped block's rank was read from one layer's tokens, under-stating Muon's (rank auto) update entry RMS by width^1/2.
+- **Assumption reach and triage (task 110, 2026-11-09).** `Stated` evidence (only an assumption its input type declares,
+  supplied at the use, leaves unchecked at this head), `Derivation.decided`, `tools/assumption_reach.py`; triage
+  table in #155.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
   cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 46 +
   66, DeepSeek 2800 + 17419 → 55920 + 6758).
@@ -95,7 +165,7 @@
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
-  (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
+  (`docs/research/tp_reference_report.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
   coherence, untrained parameters held at init (dead normalised top-1 routers, softmax-cancelled key biases), onset's
   step forward (zero-init parameters at zero), per-row norm eps crossovers held by the limit, built parts stopping at
   fixed-size tensors, the rank-regime and RoPE / regroup / no-rule refusals; open rows (nondegeneracy, bound,
@@ -213,7 +283,7 @@
   optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
   conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.
   Fixed `validate`'s dropout-mask redraw across the step; added dropout's conformance case. Findings and math
-  questions in `results/fuzz/REPORT.md`; follow-ups in todo.
+  questions in `docs/research/fuzz_report.md`; follow-ups in todo.
 - **The local AbsInt obligations (task 72, 2026-11-05).** All 35 local queue entries proved in Lean or corrected
   (findings 2026-11-05 "Task 72"); 49 obligations stated and proved, incl. softmax (fixed keys, row-stochastic law)
   and n-part concat with a law; `Node.missingFact`; softplus family in `Ops`; composed witnesses on Mlp2, CatNorm,
@@ -1337,7 +1407,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.5 Rule-model drift.** Already closed by T14 E (f27eefb): the grown-part term is in `Rules.forward` with its
   soundness and a branch-coverage gate; the stale todo / checklist entries were removed (2026-10-07).
 
-- **P0.11.2 Paper-note contradictions (2026-10-07).** Corrected or marked as interpretation every listed note against its source-anchored `docs/papers/` reference.
+- **P0.11.2 Paper-note contradictions (2026-10-07).** Corrected or marked as interpretation every listed note against its source-anchored paper transcription reference.
 
 - **P0.9 / P0.7.5 Python follow-ups (2026-10-07).** Ported nondegeneracy dual selection to `lp.Polyhedron`; clarified infeasibility messages. UD10 is deferred during the frontend rewrite.
 
@@ -1587,6 +1657,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
   scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
+- **Task 105 engine (2026-11-10):** attend reads its score-value covariance, o ~ max(m^½, sd(logits)·P^½) v, over one
+  normed shared input of fresh Gaussian q, k, v maps, on an allow-list: every op from the input declares an exact carry
+  (`Primitive.overlap_carry`, `overlap.overlap`; `Assumptions.across_overlaps`, `RuleSet.reads_logits`); the #147 issues
+  vanish where it decides, at the exponent level (lower bound verified on paper, P36 E1; not certified).
 - **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
   physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
   `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT

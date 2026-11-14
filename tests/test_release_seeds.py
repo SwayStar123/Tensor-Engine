@@ -125,8 +125,8 @@ def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(cou
     assert threshold < critical < threshold * (1 + 2e-6)
     assert p == pytest.approx(float(stats.ncf.sf(critical, *df, count * mu @ np.linalg.solve(cov, mu))), rel=1e-12)
     trials = 4000
-    fails = sum(coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY)),
-                                  level)["D2_rejects"] for _ in range(trials))
+    fails = sum(coord.lack_of_fit_fails(coord.lack_of_fit(
+        coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY)), level)) for _ in range(trials))
     assert abs(fails / trials - p) <= _bound(p, trials)
 
 
@@ -168,7 +168,7 @@ def test_refuses_a_pilot_whose_decayed_coordinates_do_not_vary():
 def _mix(bound):
     """A tie's null family in `coord.mix_atoms`' format (rate 1: u = 1 / r; atoms (1 + beta u)^(1/2) and 1 + beta u,
     beta ≤ ``bound``, beside the constant)."""
-    return {"rate": "1", "atoms": [["0", None], ["1/2", bound], ["1", bound]]}
+    return {"rate": "1", "atoms": [[], [["1/2", bound]], [["1", bound]]]}
 
 
 def _with_bound(fit, bound):
@@ -194,9 +194,9 @@ def _mixed_row(quantity, rms, bound):
 
 
 def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
-    """A mixed row whose decayed seeds' mean lies in its null set K (both `seeds.candidates` functionals' means ≤ 0;
-    the family bound twice `_boundary`'s at the pilot's curve) cannot be shown free of a slow decay: it sets no decay
-    power (``decay_unpowered``), while its t-test still sets the count with the other row's tests. A quarter of the
+    """A mixed row whose decayed seeds' mean lies in its null set K (inside `seeds.candidates`' inner wedge; the
+    family bound twice `_boundary`'s at the pilot's curve) cannot be shown free of a slow decay: it sets no decay
+    power (``decay_unpowered``, its reason the inner normals' bounds), while its t-test still sets the count with the other row's tests. A quarter of the
     bound leaves the mean outside K: a decay power at the count, and a decayed distance below the exact law's on the
     same seeds (K holds the amplitude axis, the exact law's null line). 0.5 % noise: the seeds' mean sits on its curve's
     side of K's boundary."""
@@ -209,7 +209,9 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
     n, effects = _count(rows)
     flagged, other = effects
     assert flagged["decay_unpowered"] is True and flagged["decay_distance"] is None and flagged["decay_power"] is None
+    assert "(inner normals' gaps " in flagged["decay_unpowered_reason"]
     assert other["decay_unpowered"] is False and other["decay_power"] >= coord.POWER
+    assert other["decay_unpowered_reason"] is None
     level = coord.test_level(coord.n_row_tests(rows))
 
     def met(k):
@@ -225,6 +227,53 @@ def test_a_row_whose_null_set_holds_the_decay_sets_no_decay_power():
                                      0))
     assert mixed["decay_unpowered"] is False and mixed["decay_power"] >= coord.POWER and outside >= n
     assert 0 < mixed["decay_distance"] < exact["decay_distance"]
+
+
+GEOMETRIC = tuple(2.0 ** k for k in range(6))    # six widths: a tie's fourth order leaves one lack-of-fit df
+FOURTH = [0.5, 1.0, 1.5, 2.0]    # RMS^2 = a + b1 / r + ... + b4 / r^4
+
+
+def _fourth_pilot(t, noise=2e-12, seeds=7):
+    """A pilot row on RMS^2 = 1 + t / r (relative noise ``noise``) with `_mix` (bound 4)'s fourth-order law at
+    GEOMETRIC."""
+    law = 1 + t / np.asarray(GEOMETRIC)
+    rms = np.sqrt(law * (1 + noise * np.random.default_rng(1).standard_normal((seeds, len(law)))))
+    row = {"arm": "engine", "quantity": "forward", "tensor": "x", "undetermined": None, "reported": False,
+           "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None,
+           "rms": {str(round(100 * r)): rms[:, i].tolist() for i, r in enumerate(GEOMETRIC)},
+           "low_side": [coord.low_side(0, 2, FOURTH, GEOMETRIC, rms, _mix(4.0))]}
+    return coord.judge([row], 0)
+
+
+def _fourth_boundary():
+    """The t at which `_fourth_pilot`'s decayed mean enters K (`seeds.in_null`), by bisection from outside."""
+    low, high = 14.0, 14.16
+    inside = [seeds.in_null(seeds.decayed(_fourth_pilot(t)[0]["low_side"][0])) for t in (low, high)]
+    assert inside == [False, True]
+    for _ in range(50):
+        mid = (low + high) / 2
+        low, high = (low, mid) if seeds.in_null(seeds.decayed(_fourth_pilot(mid)[0]["low_side"][0])) else (mid, high)
+    return low
+
+
+@pytest.mark.parametrize("outside", [1e-7, 1e-1])
+def test_the_count_powers_the_shipped_certified_lack_of_fit_test(outside):
+    """The review's counterexample: a mixed row at 2e-12 noise whose decayed mean lies ``outside`` (in t) of K. Just
+    outside, the numerical two-cone distance rejects at once, but the shipped gate (`coord.lack_of_fit`) rejects only on
+    a certificate, which cannot resolve that gap: the count claims no decay power there (refused or
+    ``decay_unpowered``). Farther out it claims one, and the shipped gate with the count's recorded functionals rejects
+    at least at POWER at the count (30 draws, four binomial standard errors)."""
+    t = _fourth_boundary() - outside
+    pilot = _fourth_pilot(t)
+    level = coord.test_level(coord.n_row_tests(pilot))
+    found, effects = seeds.seed_count(pilot, level, confidence=None)
+    claimed = found is not None and effects[0]["decay_power"] is not None
+    assert claimed == (outside > 1e-3), (found, effects)
+    if claimed:
+        law = (1 + t / np.asarray(GEOMETRIC)) * np.asarray(GEOMETRIC) ** (-2 * coord.DECAY)
+        rate = _shipped_rate(effects[0], law, pilot[0]["low_side"][0], found["n"], level, 30, 2e-12,
+                             np.random.default_rng(2))
+        assert rate >= coord.POWER - _bound(coord.POWER, 30), (found, rate)
 
 
 def test_refuses_a_nonpositive_effect_naming_the_row():
@@ -958,7 +1007,7 @@ def test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt():
 
     def outside(slope):
         normal = [Fraction(x) for x in mapping @ np.array([-slope, 1.0])]
-        return coord.polar_support(normal, design, 0, 0) < 0         # every atom's slope below it, certified
+        return coord.polar_support(normal, design, 0, 0)[0] < 0         # every atom's slope below it, certified
 
     low, h = generators[1].max(), shifted        # K's supremum slope, by bisection on the certificate
     for _ in range(14):      # to Δ / 10⁴
@@ -983,12 +1032,13 @@ def test_a_mean_between_k_and_the_shifted_polar_rays_is_never_exempt():
 
 
 WIDE_RATIOS = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0)    # Llama's registered width ratios
-TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
+TIE = {"rate": "1", "atoms": [[], [["1/2", 4.0]], [["1", 4.0]]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
 
 
 def _shipped_rate(effect, mean, fit, seeds_, level, draws, noise, rng):
     """The rate at which the shipped lack-of-fit test (`coord.low_side` with ``effect``'s recorded functionals,
-    `coord.lack_of_fit`) rejects ``seeds_`` seeds of RMS² ``mean`` with independent relative noise ``noise``."""
+    `coord.lack_of_fit`) rejects ``seeds_`` seeds of RMS² ``mean`` with independent relative noise ``noise``: certified
+    rejections only (an undetermined fit also fails the gate, so this is a lower bound on its power)."""
     e, drops = coord.law_arguments(fit)
     hits = 0
     for _ in range(draws):
@@ -1003,8 +1053,9 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     0.0701...), relative noise 10⁻¹⁰, where the numerical cone's power was 1 and the plug-in count 3 while the shipped
     test never rejected. The decayed mean lies within the cone's certification margin: below both shifted polar
     candidates, but not inside the inner wedge (`seeds.candidates`), so the plug-in neither powers nor exempts its
-    decay and gives no count, naming it undetectable; the shipped test, with the functionals the plug-in would record,
-    rejects none of 20 draws at 3 seeds."""
+    decay and gives no count, naming it undetectable. The decayed mean lies outside K (`seeds.in_null`), and the
+    shipped test, with the functionals the plug-in would record, resolves the departure on some of 20 draws at 3 seeds
+    (`coord.certified_distance`): the count's undetectable reading is conservative."""
     a, r = 0.07012535728523084, np.asarray(WIDE_RATIOS)
     law, noise = a + 1 / r, 1e-10
     rng = np.random.default_rng(0)
@@ -1018,7 +1069,8 @@ def test_the_plug_in_count_powers_the_shipped_certified_gate():
     sides, gaps = seeds.decay_statistics(fit)
     assert max(gaps[0]) <= 0 and min(gaps[2]) < 0
     effect = {"recorded": seeds.record(fit, seeds.chosen(sides[:2], gaps[:2])[1])}
-    assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) == 0
+    assert not seeds.in_null(seeds.decayed(fit))
+    assert _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, 20, noise, rng) > 0
 
 
 def test_the_bound_count_powers_the_shipped_gate_on_a_mixed_decayed_row():
@@ -1087,7 +1139,7 @@ def test_recorded_functionals_that_are_not_polar_never_reject_a_null_row():
         ys = law * (1 + 0.005 * rng.standard_normal((20, 6)))
         found = coord.lack_of_fit(coord.low_side(e, 2, drops, fit["ratios"], np.sqrt(ys), fit["mix"], edited), level)
         assert found["D2_reading"] != "certified lower bound, the count's functionals"
-        hits += found["D2_rejects"]
+        hits += coord.lack_of_fit_fails(found)
     assert hits / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
     assert coord.recorded_polar({**fit, "functionals": recorded["functionals"]})
     assert not coord.recorded_polar({**fit, "functionals": edited["functionals"]})
@@ -1309,7 +1361,7 @@ def test_pilot_size_refuses_a_run_that_is_not_a_selector(tmp_path, monkeypatch):
 
 
 def test_a_near_singular_but_well_posed_row_is_decided_at_the_count():
-    """Codex's case through fit → count → gate: an exact law a + b / r at Llama's ratios (p = 4) whose lack-of-fit
+    """A reviewer's case through fit → count → gate: an exact law a + b / r at Llama's ratios (p = 4) whose lack-of-fit
     noise has covariance s² diag(100 ε, 1, 1, 1) in the residual coordinates (through the map's right inverse; the
     law's own terms carry a's spread). A 400-seed pilot powers it at the fewest seeds, 5. There the residual scatter
     is near singular in floats half the time, which a float rank test refused (the row undetermined); `coord.low_side`
