@@ -78,3 +78,34 @@ def test_a_clamped_norm_over_one_entry_refuses():
     tokens, _, inputs = data(positions=4, dense=8)
     with pytest.raises(NotImplementedError, match="over one entry \\(sign\\(x\\)\\)"):
         limit_model(heads_graph(), {**BASE, "dk": 1, "hv": 4}).forward(tokens, inputs=inputs)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 4])
+def test_clamped_norm_limit_matches_finite_width_at_other_data_seeds(seed):
+    """Review counterexample: the match above holds at data seed 0 only; at these grad W_q (and W_q at seed 1) leave
+    the tolerance at ratio 8 (dk = 4: E 1/||x||^4 diverges, the gradient's RMS has a heavy tail)."""
+    tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
+    cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
+    assert_matches(cmp, 8, at_least=10, issues=(CLAMPED_NORM_LAW.statement,))
+
+
+def test_a_clamped_norm_over_two_entries_refuses():
+    """Review counterexample: over dk = 2 the gradient's second moment E 1/||x||^2 diverges (log), so its RMS has no
+    limit; the guard passes it and grad W_q misses finite width by 0.18-0.56 at ratio 32 over data seeds 1-4."""
+    tokens, _, inputs = data(positions=4, dense=8)
+    with pytest.raises(NotImplementedError):
+        limit_model(heads_graph(), {**BASE, "dk": 2, "hv": 8}).forward(tokens, inputs=inputs)
+
+
+def test_a_growing_clamped_norm_with_a_zero_row_refuses():
+    """Review counterexample: over a growing dim the clamp is read as 0, but a zero input position makes a row whose
+    leading norm is 0: x / max(||x||, eps) is 0 there, the limit is NaN (unrefused, unstated)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "nrm", gain=False, kind="l2",
+               eps=1.0, clamp=True)
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    tokens, _, inputs = data(positions=4, dense=8)
+    inputs["x"][:, 0] = 0
+    with pytest.raises(NotImplementedError):
+        limit_model(g, {"in": 16, "hidden": 16, "out": 8}).forward(tokens, inputs=inputs)
