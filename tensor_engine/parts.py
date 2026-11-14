@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import solve
+from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
@@ -95,6 +95,12 @@ ROW_BLOCK_SPECTRA = Stated(
     "others'.")
 
 
+GRADIENT_FREE_SLICE = Stated(
+    "gradient-free slice",
+    "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
+    "left out of the row-block comparison and stays at its init; the others' steps read their own slices.")
+
+
 @dataclass
 class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
@@ -122,6 +128,9 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
             "parameter's rule, which holds when their gradients have one scale.")
         _state(steps, statement, [s.param for s in unchecked])
+    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
+    if free := [name for name in free if name in steps_of]:
+        _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
     if shared:
@@ -198,39 +207,47 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
 
 
-def slice_gradients(d, gradient_scale: GradientScale) -> dict[str, list[Mono | None]]:
-    """Each sliced parameter's slices' gradients at ``d``'s point on the split graph, at ``gradient_scale``."""
-    slices = slices_of(d.graph)
+def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
+    """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
+    identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
+    settle."""
     if slices.graph is None:
         return {}
     at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
                               gradient_scale)
+    return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
+
+
+def slice_gradients(d, gradient_scale: GradientScale | None = None,
+                    slices: Slices | None = None) -> dict[str, list[Mono | None]]:
+    """Each sliced parameter's slices' gradients (`_gradients_by_slice`)."""
+    slices = slices or slices_of(d.graph)
     found: dict[str, list[Mono | None]] = {}
-    for name, part in slices.parts.items():
-        if part.param in d.params:
-            found.setdefault(part.param, []).append(at.params[name].grad if name in at.params else None)
+    for name, grad in _gradients_by_slice(d, slices, gradient_scale).items():
+        if (param := slices.parts[name].param) in d.params:
+            found.setdefault(param, []).append(grad)
     return found
 
 
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
-    split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
+    split graph, a slice without a gradient left out; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
     init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
     if not coupled:
         return []
-    assumptions = _aliased(d.assumptions, slices.copies, originals=False)
-    at = solve.evaluated_copy(d, slices.graph, assumptions, slices.copies)
+    at = _gradients_by_slice(d, slices, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = (solve.evaluated_copy(d, slices.graph, assumptions, slices.copies, GradientScale.INIT)
+    at_init = (_gradients_by_slice(d, slices, GradientScale.INIT)
                if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():
         if part.param not in roots:         # not coupled, or a use split with its root's (a bias)
             continue
-        grad = at.params[name].grad
+        if (grad := at[name]) is None:      # no gradient: no step (`GRADIENT_FREE_SLICE`)
+            continue
         if at_init is not None and part.param in peaked:
-            grad = grad.max(at_init.params[name].grad)
+            grad = grad if at_init[name] is None else grad.max(at_init[name])
         rows = d.params[part.param].param.fan_out + d.graph.tensors[part.reader].size - roots[part.param].size
         blocks.setdefault(part.param, {})[part.reader] = grad, rows
     return list(blocks.items())
@@ -363,10 +380,10 @@ def sliced(graph: Graph) -> list[Sliced]:
         else:
             pending.append(Sliced(name, at[0]))
     if pending:
-        lineage = init_provenance(graph).lineage
+        read = init_provenance(graph).lineage
         for s in pending:
             paths = _paths(readers, kept, graph.ops[s.root].output)
-            disjoint = _disjoint([lineage[path[-1].output.name].get(s.param) for path in paths])
+            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in paths])
             found.append(s if disjoint else replace(s, reason="its slices' rows are not known to be disjoint"))
     return found
 
@@ -457,15 +474,12 @@ def _paths(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> list[list
 
 
 def _disjoint(lineages: list) -> bool:
-    """Whether the slices read disjoint boxes of the root's source (its rows); unknown (another frame) is not."""
+    """Whether the slices read disjoint boxes of the root's source (its rows): no two pieces' reads overlap
+    (`lineage.read_overlap`; another frame over a shared block is unknown, not disjoint)."""
     if any(pieces is None for pieces in lineages):
         return False
-    for i, a in enumerate(lineages):
-        for b in lineages[i + 1:]:
-            if any(p.frame != q.frame or all(max(p0, q0) < min(p1, q1) for (p0, p1), (q0, q1) in zip(p.image, q.image))
-                   for p in a for q in b):
-                return False
-    return True
+    return not any(lineage.read_overlap(p, q) for i, a in enumerate(lineages) for b in lineages[i + 1:]
+                   for p in a for q in b)
 
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:

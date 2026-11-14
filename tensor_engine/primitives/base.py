@@ -18,6 +18,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
+  gradient-support eligibility for range and batch laws (`gradient_support`, refused unless declared);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
   its operands (`rescaling`; `rescaling.gauges`);
@@ -374,6 +375,15 @@ class _DepthReading:
         self.required.append(expr)
 
 
+def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | None:
+    """`Primitive.gradient_support` of an application each of whose stored coordinates meets the backward signal (a
+    matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
+    ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
+    member's, a silent op's, an attribute not yet read)."""
+    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -444,6 +454,10 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
         return ()
+
+    def certificates(self, op: Op) -> dict:
+        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
+        return {}
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -645,6 +659,15 @@ class Primitive:
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
+        return False
+
+    def gradient_support(self, op: Op) -> str | None:
+        """Structural support of this parameter-gradient application: full, columns, or undeclared.
+        Full permits the stated dense entry law; it does not prove that probability law."""
+        return None
+
+    def gradient_outer_product(self, op: Op) -> bool:
+        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
         return False
 
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
@@ -973,6 +996,21 @@ class Primitive:
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input leaves the output set by a normaliser's eps (`onset.Onset.eps_dominated`)."""
         return False
+
+    # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
+    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+
+    def odd_slots(self, op: Op) -> tuple:
+        """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
+        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
+        return self.linear_inputs(op)
+
+    def flip_parity(self, op: Op, xs: list, w) -> Mapping:
+        """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
+        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
+        in each odd slot (`odd_slots`) and generic in the rest."""
+        from ..measurable import odd_in, summed
+        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
