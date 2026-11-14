@@ -663,6 +663,26 @@ def test_kappa_ratio_is_given_under_a_jacobian_only_rescale_and_refused_elsewher
             "alignment not derived equal (3 source ops, 4 target ops beside inert multipliers): kappa = aligned")
 
 
+@pytest.mark.parametrize("change", [{"base_std": {"W_in": 3.0}}, {"init_law": "orthogonal"}, {"unit": True}],
+                         ids=["base_std", "init_law", "unit"])
+def test_a_different_init_certifies_no_rescale(change):
+    """Same graph and rules but another init function or init values is not a Jacobian-only rescale: refused."""
+    base = {"in": 8, "hidden": 32, "out": 8}
+    graph = _readout()
+    derivation = derive_for(graph, SGD)
+    rules = parameterize(derivation, SGD)
+
+    def model(**extra):
+        return GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": 1.0}), {}), **extra)
+    certified = architecture_part(model(), model(), SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    refused = architecture_part(model(), model(**change), SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    field = next(iter(change))
+    for name in ("W_in", "W"):
+        assert certified.groups[name].matches[0].ratio == 1.0
+        assert refused.groups[name].matches[0].ratio.reason.startswith(
+            f"alignment not derived equal (the models' init differs: {field})")
+
+
 def _two_inputs(order: str) -> Graph:
     """Dense inputs a and b of one type, declared in ``order``, each read by its own map into one sum."""
     g = Graph()
