@@ -210,7 +210,8 @@ class Norm(Primitive):
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)   # the gain multiplies every slot
+            # the gain multiplies every slot
+            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)
             sums += (gradient,)
         return sums
 

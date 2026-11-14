@@ -91,7 +91,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
-from .graph import (CountAnalysis, Graph, Op, Param, Tensor, along_scale, count_scale, scale_grows, total_size)
+from .graph import CountAnalysis, Graph, Op, Param, Tensor, along_scale, count_scale, scale_grows, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
