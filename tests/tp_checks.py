@@ -42,7 +42,7 @@ def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
 
 def assert_decided(rows) -> None:
     """Some row is decided and none refused (a refused run would pass "no real rows" vacuously). ``rows``: `Row`s, or a
-    {key: kind} dict."""
+    {key: kind} dict. A decided row is agree, real or onset."""
     kinds = set(rows.values()) if isinstance(rows, dict) else {r.kind for r in rows}
     assert kinds & {"agree", "real", "onset"} and "refused" not in kinds, kinds
 

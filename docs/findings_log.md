@@ -8,8 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `SHARED_SLICES`, `UNTRACKED` and `SATURATED` went to
 `Trace.issues`, which no verdict read, so a refused trace still gave "agree" rows (a shared pair's score read zero
 against a CLT variance of 2). They are now `Trace.refusals`, and `compare` marks every row of such a run "refused" (open:
-`OPEN_KINDS`) with one row per refusal (`test_a_refused_limit_decides_no_row`). A map that renames or slices away dims a
-source varies along is refused (`Layout.keeps_unmapped_axes`) instead of reading the source as summed out. The
+`OPEN_KINDS`) with one row per refusal (`test_a_refused_limit_decides_no_row`). A smooth or bilinear (outside its
+`moment`) that drops a growing dim a source varies along, and a rename or slice that does, is refused
+(`Layout.keeps_unmapped_axes`) instead of reading the source as summed out. The
 boundary-level test of the particle-noise null is removed: its measured level (11 of 120 at 128 per unit) failed its own
 bound with probability about 0.25 and the level is not established (entry below). Not run locally; awaits a cloud run.
 

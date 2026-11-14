@@ -610,7 +610,7 @@ def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
         model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}), "x")
 
 
-def test_a_drop_that_is_no_sum_is_refused_and_sums_and_broadcasts_are_not():
+def test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not():
     """A smooth map or bilinear that loses a growing dim a source varies along, outside its `moment`, would be read as
     summed out (`Layout._masks`): refused (without `_keeps_axes` the first call returns). The same ops keeping the axes,
     or summing the dim in their `moment`, are not (the depth_read keys / mix bilinears run in `test_attnres_limit`)."""
@@ -625,6 +625,8 @@ def test_a_drop_that_is_no_sum_is_refused_and_sums_and_broadcasts_are_not():
         ("W", 0)]
     with pytest.raises(NotImplementedError, match="without summing"):
         model.tape.smooth(lambda a: a.sum(-1), [u], [None], u.axes[:2], name="dropped")
+    with pytest.raises(NotImplementedError, match="without summing"):
+        model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], name="dropped bilinear")
     model.tape.smooth(torch.tanh, [u], [None], u.axes, name="kept")
     model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], moment=(d,), shift=-1, name="summed")
 
