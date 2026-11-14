@@ -206,10 +206,12 @@ class Linear(Primitive):
         return None
 
     def layout_map(self, op, layout):
-        """A convolution's channel dims, wherever the layout places them, become the output's; a matrix use reads its
-        features on the trailing axes (`output_layout`), so it leaves none to map."""
+        """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
+        channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""
         x_dims, y_dims = op.inputs[0].dims, op.output.dims
-        if "kernel" not in op.attrs or len(x_dims) != len(y_dims) or any(layout.count(d) != 1 for d in x_dims):
+        trailing = len(x_dims) <= len(layout) and layout[len(layout) - len(x_dims):] == x_dims
+        if len(x_dims) != len(y_dims) or any(layout.count(d) != 1 for d in x_dims) or not (
+                trailing or "kernel" in op.attrs):
             return None
         swap = dict(zip(x_dims, y_dims))
         return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
