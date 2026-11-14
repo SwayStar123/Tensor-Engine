@@ -35,6 +35,12 @@ class _Layout:
     def grows(self, dim):
         return True
 
+    def _names(self, dims):
+        return frozenset(d for d in dims if isinstance(d, str))
+
+    def keeps_unmapped_axes(self, value, lost, name):
+        pass
+
 
 class _Resolution:
     def __init__(self, resolved):
