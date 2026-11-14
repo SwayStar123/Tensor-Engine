@@ -944,7 +944,7 @@ def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as
     from tensor_engine.model_zoo.models import completep_transformer
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
-    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up")]
+    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up", "b_up")]
     assert stated == (noncancelling(found), GAUSSIAN_SOURCE)
     derivation = derive_for(graph, ADAM)
     assert noncancelling(found) in derivation.stated

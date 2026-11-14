@@ -191,7 +191,7 @@ def mean_sources(t: Tensor, out) -> list[str]:
 def correlated_along(t: Tensor, axis: int, out) -> bool:
     """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
     one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
-    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
+    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].extent) or mean_sources(t, out))
 
 
 def copies_along(operands, dims, out) -> frozenset:

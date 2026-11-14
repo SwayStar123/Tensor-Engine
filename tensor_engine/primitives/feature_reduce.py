@@ -202,7 +202,6 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # Repeated sources establish dependence, not a nonzero conditional mean or pair covariance.
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]

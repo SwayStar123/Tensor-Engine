@@ -1,8 +1,6 @@
 """Coordinate algebra for sources permuted, copied over new feature axes or read at fixed rows of a table."""
 from fractions import Fraction
 
-import pytest
-
 from tensor_engine import lineage
 
 
@@ -115,3 +113,19 @@ def test_permutation_moves_spread_regions_without_creating_own_coordinates():
     moved = lineage.copied(read, (1, 0))
     assert _piece(moved).region == (lineage.WHOLE, (Fraction(0), Fraction(1, 2)))
     assert not _piece(moved).own and _piece(moved).axes is None
+
+
+def test_a_drawn_bias_read_once_is_a_source_its_later_copies_share():
+    """b added along every axis of an exact zero, then copied over a growing c and summed over it: sum_c b = C b, a
+    coherent sum (break-it: lineage once dropped a drawn bias with no copy axis of its own, reading it CLT)."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.provenance import init_provenance
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d")
+    a, c = g.dim("a", width=1), g.dim("c", width=1)
+    x = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), a, "W_in")
+    y = g.bias(g.zero(x, "z"), "B", zero_init=False)
+    s = g.feature_reduce(g.expand(y, (c, a), "u", new=(0,)), (c,), (a,), "summed", "sum", (2,), False)
+    g.loss(g.linear(g.add(s, x, "out"), vocab, "head"))
+    (record,) = [r for r in init_provenance(g).contractions if r.op == "summed"]
+    assert record.coherent and "B" in record.reason, record

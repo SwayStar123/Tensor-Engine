@@ -181,10 +181,10 @@ apply, every member named open where none is shown; failures stay FAILED.
 
 A sum whose entries read one source at several coordinates has unknown pair covariance: a broadcast drawn b over n
 gives n + n² (coherent, attained), a shared b times an independent zero-mean V gives 2n (CLT). The coherent reading
-is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only); only
-sharing along some of several reduced axes is refused. Refusing every shared source (a P39 review round) dropped 52
+is a Cauchy-Schwarz upper bound in both, so it is kept and stated (`feature-reduction init mean`, upper_only), sharing
+along only some of several reduced axes included. Refusing every shared source (a P39 review round) dropped 52
 suite tests, most through false sharing: lineage now carries a broadcast (`expand`, a bias) along its own axes, a
-table read at fixed rows as a gathered axis, a position selection unchanged, and an order or physical shape as the
+table read at fixed rows as a gathered frame (`Frame.gathered`), a position selection unchanged, and an order or physical shape as the
 feature bijection its executed links give.
 
 ## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions

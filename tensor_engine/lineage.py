@@ -7,9 +7,9 @@ by its primitive's rule (`Primitive.lineage`). This module is the coordinate alg
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
 piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation; the same
 entry along an axis it copies, `Piece.axes`: one weight applied along an axis of its input; any row of a table read at
-fixed rows, `Frame.gathered`); a spread
-piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
-tracked: entries of one source at different positions are never taken as independent.
+fixed rows, `Frame.gathered`); a spread piece lets every entry of its box read any entry of a box of the source (a
+contraction, a broadcast). Positions are not tracked: entries of one source at different positions are never taken as
+independent.
 """
 from __future__ import annotations
 
@@ -126,9 +126,8 @@ def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
     contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``; whole in a
     gathered frame, whose rows are not contiguous) reads each entry at its own flat offset, so it is read alike in that
-    block laid out as ``after``. A whole one with copy axes
-    keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
-    regrouped alike); any other piece (a repeat's too) is spread."""
+    block laid out as ``after``. A whole one with copy axes keeps them where the regrouping leaves them and the axes it
+    reads after them alone (its frame's trailing axes regrouped alike); any other piece (a repeat's too) is spread."""
     kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
     moved = tuple(range(kept, len(before)))
 

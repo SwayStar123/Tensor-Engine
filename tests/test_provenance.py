@@ -1723,9 +1723,9 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     biased.layout = ("batch", 2, 2, heads)
     total = g.feature_reduce(biased, heads, (), "total", "sum", (3,), False)
     read = init_provenance(g)
-    table = {name: pieces for name, pieces in read.lineage[biased.name].items() if name == "table"}
-    assert lineage.repeated_along(table, 0, heads.extent) == (
-        [] if per_head else ["table"])
+    (piece,) = read.lineage[biased.name]["table"]
+    assert piece.frame == lineage.Frame((heads,) if per_head else (), lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[biased.name], 0, heads.extent) == ([] if per_head else ["table"])
     (record,) = [c for c in read.contractions if c.op == "total"]
     assert record.coherent is (not per_head)
 
@@ -1739,6 +1739,23 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     result = of(total.producer).run(total.producer, [values], None, ctx)
     row_sums = table.sum(-1) if per_head else 8 * table
     torch.testing.assert_close(result[0], weight.sum() + row_sums[torch.tensor([[0, 1], [1, 0]])])
+
+
+@pytest.mark.parametrize("per_head", [True, False])
+def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
+    """A drawn table read by two score biases is a source of its own: each read lays its columns on the heads they are
+    added along, its rows gathered (read at fixed, untracked rows), so it repeats along heads only when shared by them."""
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None
+    dims = (heads,) if per_head else ()
+    first = g.score_bias(scores, "first", rows, ((0, 1), (1, 0)), dims=dims, zero_init=False, param_name="table")
+    second = g.score_bias(first, "second", rows, ((1, 0), (0, 1)), dims=dims, zero_init=False, param_name="table")
+    read = init_provenance(g)
+    (piece,) = read.lineage[first.name]["table"]
+    assert piece.own and piece.frame == lineage.Frame(dims, lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[second.name], 0, heads.extent) == ([] if per_head else ["table"])
 
 
 def test_physical_index_of_positions_keeps_lineage():

@@ -162,36 +162,28 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
-        # a draw another read sees, or one applied along output axes no stored axis is added along (one entry at every
-        # coordinate along them: a copy), is read as its own entries: each stored axis on the output axis it is added
-        # along (`axis_links`), leading ones none indexes gathered (a table read at fixed rows), a sliced one in its
-        # block of the stored parameter
+        # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the
+        # output axis it is added along (`axis_links`), copies along the others, leading ones none indexes gathered (a
+        # table read at fixed rows), a sliced one in its block of the stored parameter
         read = super().lineage(op, ins, sweep)
+        if not _draw(op, sweep):
+            return read
         stored, to = self._stored_axes(op)
         gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
         along = tuple(to[gathered:])
-        copies = len(along) < len(op.output.dims)
-        if not _draw(op, sweep) or not copies and op.param.name not in sweep.out.reread:
-            return read
-        if None in along:           # a stored axis between linked ones: no layout of its entries on the output
-            bias = lineage.spread(lineage.source(op.param.name, op.param.shape), op.output.dims)
-        else:
-            bias = lineage.source(op.param.name, op.output.dims, along=along, block=op.attrs.get("param_slice")
-                                  or lineage.WHOLE, gathered=stored[:gathered])
+        bias = lineage.source(op.param.name, op.output.dims, along=along,
+                              block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
         return lineage.merged([read, bias])
 
     def _stored_axes(self, op) -> tuple[tuple, list]:
         """The stored dims read (a sliced bias: its slice's) and the output axis each is added along (None: none)."""
-        p, sliced = op.param, op.attrs.get("param_slice") is not None
-        stored = op.attrs["bias_dims"] if sliced else p.shape
-        offset = {"bias_dims": 0, "group_dims": 0, "out_dims": len(p.group_dims),
-                  "in_dims": len(p.group_dims) + len(p.out_dims)}
+        stored = op.attrs["bias_dims"] if op.attrs.get("param_slice") is not None else op.param.out_dims
         to = [None] * len(stored)
         for group in self.axis_links(op):
             outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]  # x's axes are y's
             for slot in group:
                 if slot[0] in ("param", "attr") and len(outs) == 1:
-                    to[offset[slot[1]] + slot[2]] = outs[0]
+                    to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
         return tuple(stored), to
 
     def law(self, op, ins, sweep):

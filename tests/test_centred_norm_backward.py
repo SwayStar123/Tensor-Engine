@@ -2,9 +2,9 @@
 
 A centred norm annihilates an output cotangent constant over the features (one along its output it shrinks to the eps
 scale), so the rule's reading (`layer_norm_backward`) is exact in exponent only outside those directions, and its
-attainment is conditional on the stated `bounded radial share` and `bounded centred share`, never a proved lower
-bound. Negative control: a graph that violates the premise states it and classifies the attainment as conditional.
-Positive control: a fresh random cotangent attains the shipped first-step coefficient (`Norm.first_step`, `LAYER_NORM_BACKWARD_LOWER_INIT`)."""
+attainment is conditional on the stated `bounded centred share`, never a proved lower bound. Negative control: a graph
+that violates the premise states it and classifies the attainment as conditional. Positive control: a fresh random
+cotangent attains the shipped first-step coefficient (`Norm.first_step`, `LAYER_NORM_BACKWARD_LOWER_INIT`)."""
 from types import SimpleNamespace
 
 import numpy as np
