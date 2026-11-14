@@ -25,7 +25,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
     gaps pinned at 1/32 seeds' resolution.
   - κ ratio off a Jacobian-only rescale needs an exact ||Δf|| (use correlations). d-init as registered does not run on
-    Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) / d-init edit awaits user confirmation.
+    Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) / d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture

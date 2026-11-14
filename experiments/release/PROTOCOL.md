@@ -461,7 +461,7 @@ The inputs:
   own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = b / a, the loss's
   curvature over its decrease along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
   optimizer state; the note's §2), from finite differences of the loss L on a fixed probe batch of 16 val windows,
-  in float64 (change log 2026-11-14, awaiting user confirmation):
+  in float64 (change log 2026-11-14, confirmed by the owner):
   - a(ε) = (L(θ − ε u_h) − L(θ + ε u_h)) / 2ε, b(ε) = (L(θ + ε u_h) − 2 L(θ) + L(θ − ε u_h)) / ε², D(ε) = b(ε) / a(ε),
     with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
   - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return (4 D(ε_{i+1}) − D(ε_i)) / 3;
@@ -1336,8 +1336,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
   predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
   undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
-- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **awaiting user
-  confirmation**, arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
+- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **confirmed by the
+  owner 2026-11-14 (for now: arm (d) re-registers with frozen predictions once exact κ via the TP limit lands)**,
+  arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
   optimal-constant conversion needs b / a of the loss's quadratic model along the step (c* ∝ a / b; the note's §2),
   which ‖Δf‖ gives only at equal alignment with −∇_f L; κ is now b / a by central finite differences of the loss
   (exact, no Gauss-Newton), on the same halving protocol with an ε² Richardson step. (2) d-init read κ at init as the
