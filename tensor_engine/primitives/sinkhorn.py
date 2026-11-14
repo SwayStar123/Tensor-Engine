@@ -346,7 +346,8 @@ class Sinkhorn(Primitive):
                             score_rows=None, along=Along(0.0, covariance / ms), radial=1.0),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
-                        along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms))
+                        along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
+                        root=False)   # positive entries: no root
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

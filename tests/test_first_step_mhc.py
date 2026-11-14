@@ -90,14 +90,19 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False):
+def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
     statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias), gate_fn, name="C")
+    if gate_fn is None:
+        gate = g.offset(g.linear(e, (n,), "W_post"), "shift", value=0.5)
+    else:
+        gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias), gate_fn, name="C")
+    if between is not None:
+        gate = between(g, gate)
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
                   "write")
     if through is not None:
@@ -189,6 +194,8 @@ CASES = {
     "written_tanh_two": (lambda: _written(True, "tanh", "two"), {**BASE, "two": 2}, {}),
     **{f"written_tanh_{op}": (lambda op=op: _written(True, "tanh", through=THROUGH[op]), BASE, {}) for op in THROUGH},
     "written_relu": (lambda: _written(True, "relu"), BASE, {}),
+    "written_relu_scaled": (lambda: _written(True, "relu", between=lambda g, x: g.scale(x, name="s")), BASE, {}),
+    "written_shifted_gaussian": (lambda: _written(True, None), BASE, {}),
     "written_tanh_biased": (lambda: _written(True, "tanh", random_bias=True), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
     "lin_read": (lambda: _zero_mean_read(), BASE, {}),
@@ -554,6 +561,7 @@ def _at_mean(monkeypatch):
 
 
 GATED = ["written_tanh", "written_tanh_two", "tanh_read", "lin_read", "written_relu", "written_tanh_biased",
+         "written_relu_scaled", "written_shifted_gaussian",
          *(f"written_tanh_{op}" for op in ("relu", "dropout", "concat")), "gqa_growing"]
 
 
@@ -571,7 +579,9 @@ def test_a_statistic_scaled_by_gates_reaching_zero_is_refused(case):
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
     *((case, name, None, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu")
       for name in ("sgd", "adam")),
-    ("written_relu", "adam", None, BATCH, SEQ), *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam"))])
+    ("written_relu", "adam", None, BATCH, SEQ),
+    *(("written_shifted_gaussian", name, None, BATCH, SEQ) for name in ("sgd", "adam")),
+    *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam"))])
 def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
                                                                            monkeypatch):
     """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47

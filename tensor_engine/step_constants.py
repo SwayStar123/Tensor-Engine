@@ -369,9 +369,11 @@ def gamma_root_var(k: float, nu: float) -> float:
 
 
 def reaches_zero(x: Stat) -> bool:
-    """Whether ``x``'s entries are per-use gates whose law reaches 0: an activation with a real root (`Stat.root`), or
-    independent zero-mean entries (an odd law of a centred Gaussian). Gates of another law are not tracked."""
-    return x.root or (x.along is not None and x.along.cov is None and x.along.mean == 0.0)
+    """Whether ``x``'s entries are per-use gates whose law reaches 0: a law with a root or an atom there (`Stat.root`;
+    a Gaussian's density at 0 survives a shift), or independent zero-mean entries of a row without a fixed statistic
+    (a centred Gaussian). Gates of another law are not tracked."""
+    free = not isinstance(x.row, frozenset)
+    return x.root or (free and x.along is not None and x.along.cov is None and x.along.mean == 0.0)
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:
@@ -675,7 +677,7 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     vanishing: bool | None = None       # its output's `Stat.vanishing` (None: any input's)
-    root: bool = False                  # its output's `Stat.root`
+    root: bool | None = None            # its output's `Stat.root` (None: any input's)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1400,7 +1402,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes, along=along,
                                 vanishing=any(x.vanishing for x in xs) if rule.vanishing is None else rule.vanishing,
-                                row=rule.row, root=rule.root))
+                                row=rule.row,
+                                root=any(x.root for x in xs) if rule.root is None else rule.root))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

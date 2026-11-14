@@ -238,7 +238,7 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis, summand_gradient
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, reaches_zero, mix_uses, sum_kurtosis, summand_gradient
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
@@ -260,7 +260,8 @@ class Bias(Primitive):
         cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
         return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
-                        structured=True, along=_random_bias_along(op, xs[0], std, ctx), vanishing=False)
+                        structured=True, along=_random_bias_along(op, xs[0], std, ctx), vanishing=False,
+                        root=reaches_zero(xs[0]))
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

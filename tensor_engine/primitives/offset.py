@@ -143,7 +143,7 @@ class Offset(Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, mix_uses, summand_gradient
+        from ..step_constants import Stat, StepRule, mix_uses, reaches_zero, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -168,7 +168,7 @@ class Offset(Primitive):
             return (summand_gradient(g, cosine),)
         # a nonzero shift keeps the statistic away from 0 (`Stat.vanishing`)
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                        vanishing=None if c == 0 else False)
+                        vanishing=None if c == 0 else False, root=reaches_zero(x))
 
     def limit(self, op, model, xs, layer, name):
         import torch
