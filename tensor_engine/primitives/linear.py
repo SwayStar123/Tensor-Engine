@@ -655,12 +655,13 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
-    from .route import selects_every_member       # cycle: route imports base
+    from . import of                              # cycles: the package and route import this module
+    from .route import selects_every_member
     if "support_over" in op.attrs and not selects_every_member(op):
         raise NotImplementedError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
+    s = weight_gradient(op, d, of(op).gradient_positions(op, d.graph), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

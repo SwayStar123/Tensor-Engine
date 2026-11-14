@@ -816,6 +816,27 @@ def _scan_gradient_ratios(signs, T=16, d=32):
     return [float(a.norm() / b.norm()) for a, b in zip(mean, one)], allowance
 
 
+def _use_sum_carriers(graph, derivation):
+    """The trained parameters one of whose uses sums over a count that may grow: its primitive's weight-gradient
+    counts (`gradient_positions`, `uses`) or an input's or output's position count (`solve._lead_scales`), read through
+    `graph.scale_grows`."""
+    from tensor_engine import primitives
+    from tensor_engine.graph import scale_grows
+    from tensor_engine.solve import _lead_scales
+    leads = _lead_scales(graph)
+    carriers = set()
+    for op in graph.ops:
+        if op.param is None or not op.param.trainable or derivation.grad.get(op.output.name) is None:
+            continue
+        counts = (op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph))
+        counted = [Mono.from_dict({a: p for a, p in m.powers if a != "batch"}) if isinstance(m, Mono) else m
+                   for m in counts]
+        if any(scale_grows(leads[t.name]) for t in (*op.inputs, op.output)) or any(
+                scale_grows((m,)) if isinstance(m, Mono) else True for m in counted):
+            carriers.add(op.param.name)
+    return carriers
+
+
 def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
     """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
     part: the premise `USE_SUM_NONCANCELLATION`). Every optimizer's derivation of a scan over growing positions states
@@ -831,7 +852,7 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            assert carriers == (set(graph.params) if seq != ONE else {"W_out"})
+            assert carriers == _use_sum_carriers(graph, derivation)
 
 
 @pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
