@@ -136,8 +136,9 @@ class _Scaled:
 
 class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
-    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving a normaliser's input exactly zero at init (``zero``)
-    is refused: the loss along it is eps-dominated, b ~ 1 / eps (`cross_arch_conversion.md` §2, R1 / R2)."""
+    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving a
+    normaliser's input exactly zero at init (``zero``) is refused: the loss along it is eps-dominated, b ~ 1 / eps
+    (`cross_arch_conversion.md` §2, R1 / R2)."""
 
     def __init__(self, limit: LimitModel, before: dict, joint, held: int, zero: list):
         self.limit, self.joint, self.held, self.zero = limit, joint, held, zero
@@ -176,10 +177,11 @@ class _Replica:
     logits: list
 
 
-def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
+def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat), loss
-    and gradient. The two batches run as one (the step weighs the held-out rows 0): a held-out forward after the step
-    would draw its new directions' fresh parts with a kink in c."""
+    and gradient; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
+    determine (`LimitModel.refuse_backward`). The two batches run as one (the step weighs the held-out rows 0): a
+    held-out forward after the step would draw its new directions' fresh parts with a kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
@@ -190,6 +192,10 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, step
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
+    through = [why for name, why in limit.backward_refused.items()
+               if group in upstream_params([limit.graph.tensors[name]])]
+    if through:
+        raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
     zero = _zero_norm_inputs(limit)
     init = [x[held:].clone().requires_grad_() for x in _logits(limit)]
     loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
@@ -200,7 +206,8 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, step
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
-    return _Line(limit, before, (tokens, targets, inputs), held, zero), _flat([x.detach() for x in init]), loss.item(), _flat(grad)
+    line = _Line(limit, before, (tokens, targets, inputs), held, zero)
+    return line, _flat([x.detach() for x in init]), loss.item(), _flat(grad)
 
 
 def _pilot(line: _Line, f0: torch.Tensor) -> float:
@@ -214,10 +221,9 @@ def _pilot(line: _Line, f0: torch.Tensor) -> float:
     return step * MOVE / _rms(_flat(pilot.forward(step)) - f0)
 
 
-def _replica(line: _Line, group: str, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
+def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
     """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where the
-    limit could not determine something, or the group's gradient flows back through a tensor whose backward it could
-    not (`LimitModel.refuse_backward`)."""
+    limit could not determine something."""
     limit, targets = line.limit, line.joint[1][line.held:]
     if _rms(_flat(line.forward(0.0)) - f0) > ZERO_TOL * _rms(f0):
         raise _Refused("the forward at the init parameters does not reproduce the init logits (a random op draws "
@@ -227,11 +233,7 @@ def _replica(line: _Line, group: str, f0: torch.Tensor, loss: float, grad: torch
         pair = [line.forward(s) for s in (c, -c)]
         losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
         logits.append([_flat(x) for x in pair])
-    scoped = limit.backward_refused
-    through = [why for name, why in scoped.items() if group in upstream_params([limit.graph.tensors[name]])]
-    if through:
-        raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
-    issues = [i for i in limit.issues if i not in scoped.values()]
+    issues = [i for i in limit.issues if i not in limit.backward_refused.values()]
     issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
@@ -278,9 +280,9 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in range(seed + offset, seed + offset + replicas):
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            line, f0, loss, grad = _stepped(model, rules, optimizer, betas, v, r, *batches)
+            line, f0, loss, grad = _stepped(model, h, rules, optimizer, betas, v, r, *batches)
             step = _pilot(line, f0) if step is None else step
-            runs.append(_replica(line, h, f0, loss, grad, step))
+            runs.append(_replica(line, f0, loss, grad, step))
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error) = estimates
     z = stats.t.ppf(1 - TAIL, replicas - 1)
