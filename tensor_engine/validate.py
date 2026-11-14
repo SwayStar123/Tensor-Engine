@@ -42,7 +42,7 @@ from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
-from .parameterization import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, UnitInit, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
@@ -1643,12 +1643,14 @@ def _set_rng_states(states: tuple) -> None:
 
 def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                       base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                      init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN, unit: bool = False):
+    """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws;
+    ``unit``: unit scaling at ``seq``."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    model = GraphModel(graph, d, parameterize(d, optimizer, UnitInit() if unit else MultiplierFree()), shape,
+                       init_law=init_law, unit=unit, seq_len=seq if unit else None).double()
     return model, _draw_inputs(model, batch, seq, data)
 
 
@@ -1773,17 +1775,19 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
-                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                       unit: bool = False) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
-    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s. ``unit``: unit scaling (`UnitInit`,
+    `GraphModel`'s op constants at ``seq``)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law)
+                                      init_independent_of=init_independent_of, init_law=init_law, unit=unit)
     masks = _rng_states()
     logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()

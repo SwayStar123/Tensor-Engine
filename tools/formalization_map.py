@@ -754,6 +754,9 @@ ASSUMPTION_DISPOSITIONS = {
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
+    "activation input centred": "open limitation, not proved — an activation's input with no derived mean (an op whose first-step rule derives none) is read zero-mean; the error is unbounded (3-10x on a gate's map at an offset of 4)",
+    "entrywise parameter signal": "open limitation, not proved — a fixed-fan-in parameter product read by an activation: its gradient reads fn'(x) independent of the factor, missing E fn'(x)^2 x^2 / (E fn'(x)^2 E x^2) and the population part at nonzero logits (a per-head sigmoid gate's gain 1.2x Adam, 1.5x SGD)",
+    "unit constant at a zero-mean input": "approximation, not proved — unit scaling's activation constant is read at a zero-mean input of the same RMS, so an activation of a shifted input does not start at unit RMS; the first step reads the executed scale",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).

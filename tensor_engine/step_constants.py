@@ -36,8 +36,9 @@ covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; ra
 use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
 entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
-by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
-everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
+by default uniform tokens and targets independent of the inputs, so a use's gradient has mean softmax(f) - 1/V given its logits,
+zero only at vanishing logits: the rules read it as zero (no population part; findings 2026-11-14) and everything predicted is
+the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
 gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
@@ -305,13 +306,25 @@ def mapped_uses(z: Uses, h: Callable) -> Uses:
 
 def fluctuation_uses(z: Uses, ratio: float) -> Uses:
     """The uses of a tensor's fluctuations about its mean, from its own ``z`` and E x / RMS ``ratio``: each correlation
-    u -> (u - ratio^2) / (1 - ratio^2) (`along.fluctuation`), the spread by the slope squared."""
+    u -> (u - ratio^2) / (1 - ratio^2) (`along.fluctuation`; a constant's: all ones), the spread by the slope squared.
+    The map amplifies u's rounding by 1 / (1 - ratio^2), which the [-1, 1] check allows for."""
     if ratio == 0:
         return z
-    slope = 1.0 / (1.0 - ratio * ratio) ** 2 if ratio * ratio < 1.0 else 0.0
+    share = 1.0 - ratio * ratio
+    if share <= 0.0:
+        ones = np.ones_like(z.within)
+        return Uses(ones, ones, None if z.spread_within is None else 0.0 * z.spread_within, 0.0 * z.spread_across)
+
+    def mapped(u):
+        f = fluctuation(u, ratio)
+        excess = float(np.max(np.abs(f), initial=0.0)) - 1.0
+        if not excess <= 8 * np.finfo(float).eps / share:     # also a NaN
+            raise ValueError(f"a fluctuation correlation exceeds 1 by {excess:.3g}: the uses are not those of a "
+                             f"tensor of mean ratio {ratio:g}")
+        return np.clip(f, -1.0, 1.0)
+    slope = 1.0 / share ** 2
     spread = None if z.spread_within is None else slope * z.spread_within
-    return Uses(_correlation(fluctuation(z.within, ratio), 1), _correlation(fluctuation(z.across_matrix, ratio), 1),
-                spread, slope * z.spread_across_matrix)
+    return Uses(mapped(z.within), mapped(z.across_matrix), spread, slope * z.spread_across)
 
 
 def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: float, abs_mean: float,
@@ -1370,13 +1383,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             if op.output in ctx.notes:
                 raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
                                           "prediction metadata; its consumers reconstruct unscaled moments")
-            original = rule
-            rule = replace(rule,
-                           backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
-                           gradient=None if original.gradient is None else
-                           lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
-                           rms=None if rule.rms is None else abs(factor) * rule.rms)
+            rule = scaled_rule(rule, factor)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
@@ -1535,6 +1542,15 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
     kernel = Uses(w_within, w_across)
     return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / rows, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
                 kernel, positions=positions, loss_kernel=kernel)
+
+
+def scaled_rule(rule: StepRule, factor: float) -> StepRule:
+    """``rule`` of an op whose executed output is multiplied by ``factor`` (unit scaling's op constant): the signals it
+    receives scaled back, its own output moments (``abs_mean``, ``rms``) scaled."""
+    return replace(rule, backward=lambda g: rule.backward(scaled(g, factor)),
+                   gradient=None if rule.gradient is None else lambda g: rule.gradient(scaled(g, factor)),
+                   abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                   rms=None if rule.rms is None else abs(factor) * rule.rms)
 
 
 def _undeclared(xs: Sequence[Stat]) -> Along | None:

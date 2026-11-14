@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
-                           Mono, derive_for, parameterize)
+                           Mono, MultiplierFree, UnitInit, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
@@ -39,10 +39,11 @@ from tests import cached
 from tensor_engine.model_zoo.models import gpt, mlp
 
 
-def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gaussian"):
+def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gaussian", unit=False):
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
-    rules = parameterize(d, optimizer)
-    model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), {}), init_law=init_law)
+    rules = parameterize(d, optimizer, UnitInit() if unit else MultiplierFree())
+    model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), {}), init_law=init_law, unit=unit,
+                       seq_len=seq if unit else None)
     return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data, betas=DEFAULT_BETAS)
 
 

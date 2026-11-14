@@ -2942,3 +2942,29 @@ def test_held_reading_states_boundary_avoidance_once(case):
     d = derive_for(_counterexample(case), ADAM)
     names = [s.name for s in held_reading(d).stated]
     assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+
+
+def test_derive_marks_the_routed_support_on_the_callers_graph_beside_an_untrained_map():
+    """An untrained map behind a stop_gradient makes `derive` solve on a copy (`solve.unstepped_graph`); the routed
+    members' support marks (`route.refresh_routed_support`) are still set on the caller's graph, which the model reads.
+    Control: they are stripped first, so only `derive` can set them."""
+    from tensor_engine.primitives.route import MOE_BASE, ROUTED_ATTRS
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"])
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "W_expert"), experts, topk, "routed")
+    frozen = g.stop_gradient(g.linear(x, d, "W_frozen"), "sg")
+    g.loss(g.linear(g.norm(g.add(g.add(h, routed, "res"), frozen, "out"), "ln_f"), vocab, "unembed"))
+    marked = {op.output.name: {a: op.attrs[a] for a in ROUTED_ATTRS} for op in g.ops if "support_over" in op.attrs}
+    assert marked
+    for op in g.ops:
+        if op.output.name in marked:
+            for attr in ROUTED_ATTRS:
+                del op.attrs[attr]
+    assert "W_frozen" in derive_for(g, ADAM).unstepped
+    assert {op.output.name: {a: op.attrs.get(a) for a in ROUTED_ATTRS}
+            for op in g.ops if "support_over" in op.attrs} == marked

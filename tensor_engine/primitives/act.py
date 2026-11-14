@@ -13,7 +13,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
-from ..errors import DerivationError
+from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
@@ -31,19 +31,26 @@ SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 # stated by `Act.first_step` where its input's mean is not derived (`_input_mean`)
 ACT_INPUT_CENTRED = Stated(
     "activation input centred",
-    "an activation's first-step moments and backward factor are those of its input's Gaussian law N(mean, var); where "
-    "the rules derive no mean for the input (`Stat.along`: an op whose first-step rule derives none), it is read as "
-    "zero")
+    "an activation's first-step moments and backward factor are those of its input's law N(mean, var); where no mean "
+    "is derived for its input (`Stat.along`: an op whose rule is not `StepRule.structured`, e.g. attend, contract, "
+    "concat, dropout, feature_reduce, keymask, lerp, pool, residual, rope, stop_gradient, the softmaxes; or a supplied "
+    "input Stat) it is read as zero, an error without bound (a sigmoid gate at an offset of 4: its map's gain 3-10x "
+    "the executed one)")
+
+# stated by `Act.first_step` under unit scaling at an input of nonzero mean
+UNIT_CONSTANT_AT_ZERO_MEAN = Stated(
+    "unit constant at a zero-mean input",
+    "unit scaling divides an activation by its predicted RMS (`GraphModel.unit_op_scales`), which `Act.predict` reads "
+    "at a zero-mean input of the same RMS: at an input of nonzero mean its output does not start at unit RMS (the "
+    "first step reads the executed scale)")
 
 
-# stated by `Act.first_step` where its input is an entrywise product with a trained parameter (`_reads_own_entry`)
+# stated by `Act.first_step` where it reads a fixed-fan-in parameter product's entries (`_reads_parameter_entry`)
 ENTRYWISE_PARAMETER_SIGNAL = Stated(
     "entrywise parameter signal",
-    "an activation reading an entrywise product x = w u (a gain) passes back fn'(x) g, a function of the same entry the "
-    "parameter's gradient sum_k fn'(x_k) g_k u_k multiplies by; the gradient law reads the two independent (assumption "
-    "2 of `step_constants`), so it misses E fn'(x)^2 x^2 / (E fn'(x)^2 E x^2) (0.53 for a sigmoid at a unit Gaussian) "
-    "and the population part E fn'(x) x g (nonzero at nonzero logits, where the random-target cross-entropy gradient "
-    "has mean softmax(f) - 1/V), which sums coherently over the uses; neither is derived")
+    "the gradient of a parameter whose product x = w u an activation reads entrywise (a gain) is read with fn'(x) "
+    "independent of u: the factor E fn'(x)^2 x^2 / (E fn'(x)^2 E x^2) and the population part E fn'(x) x g (nonzero "
+    "at nonzero logits) are not derived")
 
 
 def executed(op) -> str:
@@ -407,11 +414,15 @@ class Act(Primitive):
                                  act_kurtosis, act_moment, act_rms)
         from ..step_constants import StepRule, fluctuation_uses, mapped_signal, mapped_uses
         fn, x = executed(op), xs[0]
-        if _reads_own_entry(op):
+        if _reads_parameter_entry(op):
             sc.state(ENTRYWISE_PARAMETER_SIGNAL)
         # the input read as N(m, r^2): its derived mean m (E x / RMS times the RMS) and the fluctuation about it
-        ratio = _input_mean(op, x, sc)
+        ratio = _input_mean(x, sc)
         m, r = ratio * x.rms, x.rms * math.sqrt(max(1.0 - ratio * ratio, 0.0))
+        if m != 0 and sc.ctx.unit:
+            sc.state(UNIT_CONSTANT_AT_ZERO_MEAN)
+        if r == 0:
+            _deterministic(op, fn, m)
         z, hd = fluctuation_uses(sc.uses_of(x), ratio), act_corr_map(fn, r, derivative=True, mean=m)
 
         def backward(g):
@@ -448,7 +459,7 @@ class Act(Primitive):
 _UNDERIVED = object()
 
 
-def _input_mean(op, x, sc) -> float:
+def _input_mean(x, sc) -> float:
     """E x / RMS of an activation's input (`Stat.along`), which its first-step moments read; where it is not derived,
     zero, stated (`ACT_INPUT_CENTRED`)."""
     if x.along is None or x.along.mean is None:
@@ -457,15 +468,43 @@ def _input_mean(op, x, sc) -> float:
     return x.along.mean
 
 
-def _reads_own_entry(op) -> bool:
-    """Whether a non-identity activation reads an entrywise product of its input's producer's trained parameter and
-    its input (linear in both: the parameter's gradient multiplies by the entry fn' reads)."""
+def _deterministic(op, fn: str, m: float) -> None:
+    """Refuses a constant input m where the rule's correlations are undefined: fn(m) or fn'(m) zero, or a kink other
+    than 0 (whose derivative is not declared)."""
+    from ..constants import act_derivative_rms, act_moment
+    if m != 0 and m in ACTIVATIONS[op.attrs["fn"]].breakpoints:
+        raise FirstStepRefused(f"act {op.output.name}: its input is the constant {m:g}, a kink of {fn} where its "
+                               "derivative is not declared")
+    if act_moment(fn, 1, 0.0, m) == 0 or act_derivative_rms(fn, 0.0, m) == 0:
+        raise FirstStepRefused(f"act {op.output.name}: its input is the constant {m:g}, where {fn} or its derivative "
+                               "vanishes: the correlation of its output or gradient across uses is undefined")
+
+
+def _reads_parameter_entry(op) -> bool:
+    """Whether the activation's input entries are, through ops keeping entries in place (`Primitive.elementwise`,
+    `keeps_entries`) that pass a gradient back, the output of a trained parameter's product of fixed fan-in: degree one
+    in the parameter (`Rescaling.homogeneous`), each output entry reading a fixed count of its entries (a gain, a norm's
+    gain, a depthwise convolution, a map over a fixed-size axis). That parameter's gradient then multiplies fn'(x) by a
+    factor correlated with x at O(1)."""
     from . import of
-    producer = op.inputs[0].producer
-    if ACTIVATIONS[op.attrs["fn"]].preserves_values or producer is None or producer.param is None:
-        return False
-    linear = of(producer).linear_inputs(producer)
-    return producer.param.trainable and of(producer).elementwise and 0 in linear and PARAM in linear
+    from ..along import fixed_dims
+    if ACTIVATIONS[op.attrs["fn"]].preserves_values:
+        return False                            # fn' is constant
+    pending, seen = [op.inputs[0]], set()
+    while pending:
+        producer = pending.pop().producer
+        if producer is None or id(producer) in seen:
+            continue
+        seen.add(id(producer))
+        rule, p = of(producer), producer.param
+        if p is not None and p.trainable and PARAM in rule.rescaling(producer).homogeneous:
+            fan_in = [d for d in p.shape if d not in producer.output.dims]
+            if len(fixed_dims(fan_in)) == len(fan_in):
+                return True
+        if rule.elementwise or rule.keeps_entries(producer):
+            blocked = rule.backward_zero(producer, [False] * len(producer.inputs), None if p is None else False)[0]
+            pending.extend(t for t, cut in zip(producer.inputs, blocked) if not cut)
+    return False
 
 
 def _input_correlation(along, ratio):

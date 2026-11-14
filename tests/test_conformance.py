@@ -38,7 +38,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
@@ -1173,7 +1173,7 @@ def _act_rule(fn, mean, rms, read_mean):
     total = math.hypot(mean, rms)
     ratio = mean / total if read_mean else 0.0
     x = Stat(total, ratio ** 2, along=Along(ratio))         # independent fluctuations: two uses share the mean
-    return op.attrs["fn"], of(op).first_step(op, [x], None, StepContext(None, batch=1, seq_len=1))
+    return op.attrs["fn"], of(op).first_step(op, [x], None, StepContext(SimpleNamespace(unit=False), batch=1, seq_len=1))
 
 
 def _act_misses(fn, mean, rms, read_mean=True):
@@ -1210,12 +1210,23 @@ def test_act_conformance_detects_a_shifted_input_read_as_zero_mean(fn, mean, rms
     assert _act_misses(fn, mean, rms, read_mean=False) != []
 
 
+@pytest.mark.parametrize("fn,mean", [("relu", 0.0), ("tanh", 0.0), ("relu", -1.0), ("relu6", 6.0)])
+def test_act_first_step_refuses_a_constant_input_where_its_correlations_are_undefined(fn, mean):
+    """A zero-RMS input at m: fn(m) = 0 (relu, tanh at 0), fn'(m) = 0 (relu at -1), or a kink other than 0 (relu6's
+    at 6) leaves the output's or the gradient's correlation across uses undefined."""
+    graph = Graph()
+    op = graph.act(graph.input("x", graph.dim("d", width=1)), fn, "y").producer
+    x = Stat(abs(mean), 1.0, along=Along(math.copysign(1.0, mean) if mean else 0.0))
+    with pytest.raises(FirstStepRefused, match="its input is the constant"):
+        of(op).first_step(op, [x], None, StepContext(SimpleNamespace(unit=False), batch=1, seq_len=1))
+
+
 @pytest.mark.parametrize("mean,stated", [(None, True), (0.0, False)])
 def test_act_first_step_states_an_input_of_underived_mean(mean, stated):
     """An input whose mean is not derived (`Stat.along`) is read as zero-mean and that is stated; a derived zero is not."""
     graph = Graph()
     op = graph.act(graph.input("x", graph.dim("d", width=1)), "sigmoid", "y").producer
-    sc = StepContext(None, batch=1, seq_len=1)
+    sc = StepContext(SimpleNamespace(unit=False), batch=1, seq_len=1)
     of(op).first_step(op, [Stat(1.0, along=Along(mean))], None, sc)
     assert (ACT_INPUT_CENTRED in sc.stated) == stated
 

@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — An activation's first step reads its input's mean; a gate on a gain misses its signal law
+
+Task 134b, break-it pass (48-192 hashed seeds; pred/meas of the first-step gain).
+- `Act.first_step` read every input as zero-mean of its RMS. A decay gate sigmoid(W_a x + 4) (an offset's derived
+  mean): W_a 3.29 Adam / 10.1 SGD, the values and readout 0.4-0.6; in Gated DeltaNet the same (3.29 / 10.0). Its
+  moments, backward factor and Mehler maps now integrate N(mean, var): 0.98 / 0.95 (gate), 0.95 / 0.91 (GDN). Where
+  no mean is derived (an op whose rule derives none) it is read zero and stated (`ACT_INPUT_CENTRED`): through a
+  dropout the readout is 0.5x. Unit scaling's constant still reads the zero-mean RMS (`UNIT_CONSTANT_AT_ZERO_MEAN`).
+- A per-head gain on a sigmoid gate: 1.20 Adam / 1.48 SGD. Not the mean: its gradient sum_u fn'(x_u) g_u u_u multiplies
+  fn' by the entry it reads, E fn'(x)^2 x^2 = 0.53 E fn'^2 E x^2 for a sigmoid at unit RMS (gradient independence
+  fails), and the cross-use terms add +35%: with random targets E dL/df = softmax(f) - 1/V, nonzero at nonzero
+  logits, so the gradient has a population part summing over uses. The "E dL/df = 0 / no population part" wording of
+  `step_constants` assumption (7) and `DataLaw` is wrong there. Stated (`ENTRYWISE_PARAMETER_SIGNAL`), not derived.
+- A stop_gradient made `derive` solve on a copy, leaving `input_reads_weight` (and routed support) unmarked on the
+  caller's graph: every W x lost its Gaussian row law (W_q 0.735 SGD); now marked on the caller's graph (0.98).
+
 ## 2026-11-14 — The delta rule's first step on a draw through the executed scan; the upstream rules' gaps it exposed
 
 Task 134b. No closed form covers the delta rule's first step with position-correlated inputs, random gates and the
