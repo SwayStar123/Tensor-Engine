@@ -14,6 +14,8 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
+from ..step_constants import StepRule, restrict_gradient, with_profile
+from ..use_kernels import Uses
 from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
                    rescaled, union_restrictions, visible_keys, same_axes)
@@ -276,8 +278,6 @@ class Concat(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("along") != "positions":
             return self._features_first_step(op, xs, sc)
-        from ..step_constants import StepRule, restrict_gradient
-        from ..use_kernels import Uses
         extents = [x.positions for x in xs]
         if any(n is None for n in extents):
             raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
@@ -309,8 +309,6 @@ class Concat(Gather, Primitive):
     def _features_first_step(self, op, xs, sc):
         """Parts of one mean square side by side: their size-weighted mixture; the backward hands each part its
         coordinates of the gradient (`Stat.profile`)."""
-        from ..step_constants import StepRule, with_profile
-        from ..use_kernels import Uses
         dims = op.output.dims
         axis = dims.index(op.attrs["axis"])
         ms = [x.rms ** 2 for x in xs]

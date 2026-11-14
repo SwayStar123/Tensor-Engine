@@ -12,12 +12,12 @@ from dataclasses import replace
 import numpy as np
 
 from .. import rulelang
-from ..along import ALONG_ENTRIES, fixed_size
+from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
-                   backward_coherence, own_first, rescaled)
+                   UnsupportedFirstStepError, backward_coherence, own_first, rescaled)
 from .dependence import Gather
 
 
@@ -139,9 +139,7 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..along import INDEPENDENT, Along, structured
         from ..step_constants import StepRule, reaches_zero
-        from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -211,8 +209,6 @@ def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: 
     """The input gradient of fixed entries c copied along growing axes, x = c (x) 1, under g = h - a (h . x^) x^ of
     radial share q = (1 - a)^2 (h of covariance C over the entries): N [C - a (C P + P C) + a^2 tr(C P) P] with
     P = E[c^ c^T] read at the ratio of expectations S_c / tr S_c (exact for a deterministic direction)."""
-    from ..along import Along
-    from .base import UnsupportedFirstStepError
     if g.radial is None or g.along is None or x is None or x.mean is None or repeats or entries.shape[1] != 1:
         raise UnsupportedFirstStepError(op.kind, op, "a gradient orthogonal to copies along growing axes whose "
                                         "orthogonality, correlation or copied direction is not derived")

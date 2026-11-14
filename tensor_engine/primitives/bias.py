@@ -7,6 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, provenance, rulelang
+from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -23,7 +24,6 @@ from .dependence import param_copies, pointwise
 def _random_bias_along(op, x, std: float, ctx):
     """The along of x + b for a zero-mean b of entry std ``std``, independent per coordinate of its own dims and
     shared along the output's other fixed axes: second moments add (x's mean diluted)."""
-    from ..along import Along, checked_entries, fixed_dims, structured
     out_fixed = fixed_dims(op.output.dims)
     shared = [d for d in out_fixed if d not in op.param.shape]
     if not structured(x.along) and not shared:
@@ -238,7 +238,6 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import Along, summand_cosines
         from ..step_constants import Column, GradientLaw, Stat, StepRule, mix_uses, sum_kurtosis, summand_gradient
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions

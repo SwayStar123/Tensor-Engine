@@ -23,17 +23,23 @@ shrinks every weight, `sink_shrink`). Refused: a drawn sink, keys or values corr
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Stated
+from ..claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from ..rulelang import semantics
+from ..step_constants import Column, GradientLaw, Stat, StepRule, mixed_gaussian, population_gradient
+from ..use_kernels import Uses
 from . import softmax
+from .attend import mean_cosine
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, UnsupportedFirstStepError,
                    gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
@@ -176,8 +182,6 @@ class SinkSoftmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, population_gradient
         if not op.param.zero_init:
             raise UnsupportedFirstStepError(op.kind, op, "a drawn sink logit enters every row's normaliser at its own "
                                                          "value per head; the row law reads one sink logit, 0")
@@ -314,11 +318,6 @@ def sink_signal(sc, g, law: RowLaw):
     """The sink logit's per-use signal from its weights' gradient ``g`` (`sink_moments`): a sum over the keys (Gaussian,
     `mixed_gaussian`) whose covariance and loss kernel over the queries are g's times M at the signals' mean variance,
     its Jacobian Gram (`Stat.gram`) the same at its own (every `Uses` at unit mean diagonal)."""
-    from dataclasses import replace
-
-    from ..step_constants import mixed_gaussian
-    from ..use_kernels import Uses
-    from .attend import mean_cosine
     within, across = sink_moments(law, _values(g, law))
 
     def carried(u, scale=None):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
@@ -18,6 +19,8 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
+from ..step_constants import StepRule, mixed_gaussian
+from ..use_kernels import Uses
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
@@ -245,10 +248,6 @@ class Attend(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, mixed_gaussian
-        from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
@@ -362,7 +361,6 @@ def attend_between_sequence_covariance(law: RowLaw, query_corr):
 
 def _transport_uses(uses, law: RowLaw, scale):
     """Push a query-axis covariance through the attention Jacobian, over the signals' mean source variance ``scale``."""
-    from ..use_kernels import Uses
     within = attend_value_covariance(law, uses.within)
     across = attend_between_sequence_covariance(law, uses.across_matrix)
     return Uses(within / scale, across / scale)

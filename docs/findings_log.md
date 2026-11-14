@@ -29,44 +29,30 @@ Open: SGD's W_v, W_in and W_out read 0.92–0.96 on every variant, shared or not
 ## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
 Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's
-mean). A normalisation's input gradient carries its orthogonality as a radial share (`Stat.radial`). The share is exact
-through: scalings, gains, streams and feature reshapes; a product's factors (both keep it, the lost direction then
-oblique); a positively homogeneous activation (relu, leaky relu, abs: (g o f'(x)) . x = g . f(x)); one summand of a sum,
-by its squared cosine with the sum including the means' cross term; a sum over copies along growing axes, which loses
-its projection on the copied direction. It is not derived, and refused where a read uses it, for: another activation; a
-second split of a share whose first split had a cross term (the lost direction is not the summand's); a normalisation
-over some fixed axes only (orthogonal per group); a broadcast factor. A normalisation reads its statistic m by its row
-law (`Stat.row`: chi^2 over Gaussian rows, exact over a fixed statistic), else at its mean (stated,
-`NORM_STATISTIC_AT_MEAN`); where m varies per use with a fixed count of gates (copies read or written by them, mixed
-streams) that reading's Jensen gap is not O(1/n): about 2x for tanh-gated writes over four streams (strict xfails).
-Over at most two zero-mean gates copied along features (`Stat.vanishing`) E 1/m is infinite and the norm refuses (tanh
-over two streams had read W_post 0.16 SGD, 0.49 Adam). Where a gate sum reaches 0 the eps share of the radial part at
-those uses is not carried (stated; the tanh read's gates measure 4e-7 SGD, 1.6e-3 Adam where 0 is predicted, strict
-xfails); bare zero-mean gates' read stays within budget. A quadrature of E[1 / m] over the
-gates' law was tried and removed: the backward's factors downstream carry the same per-use draw (the read's S), so the
-mean of 1 / m read independently of them was off by up to ~10^4 where S has density at 0.
-Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian
-law (init logit RMS ≈ 0.95 in `multi_stream`: not the uniform matrix), shift-averaged (an exact symmetry).
+mean); a normalisation's input gradient carries its orthogonality as a radial share (`Stat.radial`). The share is exact
+through scalings, gains, streams, feature reshapes, a product's factors, positively homogeneous activations
+((g o f'(x)) . x = g . f(x)), one summand of a sum (by its squared cosine) and a sum over copies along growing axes. It
+is refused where a read uses it for another activation, a second split after a cross term, a normalisation over some
+fixed axes only and a broadcast factor. A norm reads its statistic m by its row law (`Stat.row`), else at its mean
+(stated, `NORM_STATISTIC_AT_MEAN`); where m varies per use with a few gates that Jensen gap is not O(1/n): about 2x for
+tanh-gated writes over four streams (strict xfails). Over at most two zero-mean gates E 1/m is infinite and the norm
+refuses (tanh over two streams had read W_post 0.16 SGD, 0.49 Adam). Where a gate sum reaches 0 the eps share of the
+radial part is not carried (stated, strict xfails). A quadrature of E[1 / m] over the gates' law was removed: the
+backward's downstream factors carry the same per-use draw, so reading 1 / m independently was off by up to ~10^4.
+Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian law
+(init logit RMS ≈ 0.95 in `multi_stream`), shift-averaged (an exact symmetry).
 
-Block 0 is exact: the read gate (a normalised read of copies) and the Sinkhorn logits (a source-constant cotangent)
-get no gradient, measured 0 to rounding (predicted up to sqrt(tens of eps) of the cancelled scale, float64).
-Measured / predicted (24 seeds):
-- `multi_stream(blocks=3)`: Adam 0.77–1.25; SGD 0.63–1.50 (`S_post2` 1.50, `W_pre2` 0.63, `S_pre2` 0.62, `ln_f` 0.74).
-- `multi_stream(blocks=4)`: Adam 0.81–1.19; SGD 0.62–1.39, later blocks' gates low (`S_res1` 0.62, `S_head_pre`
-  0.64, `W_res1` 0.66, `W_head_pre` 0.67; 11 of 37 groups below 0.85).
-- independent (not copied) streams: SGD 0.62–1.41 (`W_post0` 1.41).
-- gates times a branch, normalised over streams and features (statistic at its mean): sigmoid gates 0.78 SGD, 0.89
-  Adam; tanh gates 0.55 SGD, 0.82 Adam (the stated gap, strict xfail).
-- streams mixed, a random bias, a write, normalised: `W_post` 1.22 SGD, 1.12 Adam.
-The later gates' misses are those statistics read at their mean and the ratio-of-expectations reading of a normalised
-read whose values' coefficients vary per use. Shifted reads of copies: c = 0.5 1.05 / 1.07 (SGD / Adam), c = -0.5
-0.36 ± 0.34 / 0.65, c = 2 1.35 / 1.19. Not mHC's: `ln_f` (embed → norm(gain) → head measures 0.73 ± 0.06 under SGD), Adam's readout of
-a normalised nonzero-mean tensor (a shifted read 1.25, a relu of the read 1.24 with the embedding 0.76), and the GQA
-embedding under Muon (1.25, on master too).
-An unbounded (sigmoid) mixing of streams was ×2–8 off and is refused. Entrywise steps read only each entry's marginal,
-so correlation along fixed axes changes nothing for them; steps that are not entrywise refuse correlated or underived
-entries. That refuses Muon on heads repeated along a fixed axis, a deliberate tightening: the independent reading had
-measured W_o 1.03, W_v 0.83.
+Block 0 is exact: the read gate and the Sinkhorn logits (a source-constant cotangent) get no gradient, measured 0 to
+rounding. Measured / predicted (24 seeds): `multi_stream(blocks=3)` Adam 0.77–1.25, SGD 0.63–1.50; `blocks=4` Adam
+0.81–1.19, SGD 0.62–1.39 (later blocks' gates low: 11 of 37 groups below 0.85); independent streams SGD 0.62–1.41;
+gates times a branch, normalised over streams and features: sigmoid 0.78 SGD / 0.89 Adam, tanh 0.55 / 0.82 (the stated
+gap); streams mixed with a random bias and a write: 1.22 / 1.12. The later gates' misses are statistics read at their
+mean and the ratio-of-expectations reading of a normalised read. Not mHC's: `ln_f` (0.73 ± 0.06 under SGD), Adam's
+readout of a normalised nonzero-mean tensor (1.25), the GQA embedding under Muon (1.25, on master too).
+An unbounded (sigmoid) mixing was ×2–8 off and is refused. Entrywise steps read only each entry's marginal; steps that
+are not entrywise refuse correlated or underived entries, which refuses Muon on heads repeated along a fixed axis (a
+deliberate tightening: the independent reading had measured W_o 1.03, W_v 0.83).
+
 ## 2026-11-12 — QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m
 
 Task 134. On Llama (width 32, head_dim 8, seq 32, batch 4, Adam, 16 paired seeds) the engine put W_q's and W_k's κ
@@ -90,7 +76,7 @@ coherent. The radial share at q̂ / k̂ is not 1/n (W_q passes 4% more, W_k 6% l
 ## 2026-11-12 — A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ
 
 Task 134. `feature_softmax` and `sink_softmax` now have first-step rules (`step_constants`); measured gains are within
-25% (Adam, SGD; tests/test_first_step_softmaxes.py). The sink logit's gradient -Σ_t p_sink <p_t, dP_t> has a
+10-25% by configuration (Adam, SGD; `TOLERANCES` in tests/test_first_step_softmaxes.py). The sink logit's gradient -Σ_t p_sink <p_t, dP_t> has a
 population part: the sink shrinks every weight, which lowers the expected loss at init, coherently over all K uses. Read
 as zero-mean signals only, SGD's sink gain was predicted at half the measurement (0.52 at 4 × 8 uses, 0.27 at 16 × 8);
 with the part (`population_gradient`, as lerp's weight) 1.02–1.09. Open: sink rows over keys or values correlated across

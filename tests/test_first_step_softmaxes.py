@@ -1,9 +1,9 @@
 """First-step rules of `feature_softmax` and `sink_softmax` (`Primitive.first_step`) against the shipped execution.
 
 Gains: predictions from the primitives' rules (`step_constants.step_constants`), measurements from the shipped path
-(`validate.measure_first_step`: `GraphModel`, `EngineOptimizer`, float64) at hashed seeds. Error budget per gain: 25% of
-model error (the documented accuracy of the covered primitives' first-step rules, `NEW_PRIMITIVES` in
-`tests/step_constants_cases.py`) plus the sampling margin of the seed sample (`assert_gains_within`). Each rule has a
+(`validate.measure_first_step`: `GraphModel`, `EngineOptimizer`, float64) at hashed seeds. Error budget per gain: the
+model error `TOLERANCES` states per configuration (at most 25%, the documented accuracy of the covered primitives'
+first-step rules, `NEW_PRIMITIVES` in `tests/step_constants_cases.py`) plus the sampling margin of the seed sample (`assert_gains_within`). Each rule has a
 mutant the comparison catches. Op-level statistics: the rule's moments against the executed op by Monte Carlo, at a
 stated sampling tolerance.
 """
@@ -27,7 +27,13 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
+# Model error per configuration (the sampling margin comes on top). Achieved |predicted / measured - 1| at 100 seeds
+# (theory leaves the first-step model's finite-batch error open, so these are measured bounds just above the worst
+# parameter): gate Adam 8x4 worst 0.115 (readout); gate SGD 8x4 0.058; sink Adam 4x8 0.132 (the sink logit's own
+# gradient). The rest stay at 0.25 because the worst parameter is near it: gate Adam 1x1 0.244 (W_gate: one use,
+# non-Gaussian rows), sink SGD 4x8 0.233 (W_k); the 16x8 SGD pins sit beyond it.
 TOLERANCE = 0.25
+TOLERANCES = {("gate", ADAM, 8, 4): 0.15, ("gate", SGD, 8, 4): 0.10, ("sink", ADAM, 4, 8): 0.15}
 SEED_BLOCK = 5          # `hashed_seeds` block; 0-3 are step_constants_cases'
 
 
@@ -75,7 +81,8 @@ def _measured(name, optimizer, batch, seq, count):
 def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True, gaps=()):
     graph, base = GRAPHS[name]
     sc = predict(graph(), optimizer, base, {"width": 1.0}, batch, seq)
-    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep, lambda key: TOLERANCE, gaps)
+    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep,
+                       lambda key: TOLERANCES.get((name, optimizer, batch, seq), TOLERANCE), gaps)
     return sc
 
 
