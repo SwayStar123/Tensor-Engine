@@ -274,6 +274,7 @@ class Activation:
     reaches: Callable | None = None          # on_range: magnitude -> the input where |phi| reaches it (exp: log)
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
+    zero_set: tuple[float, float] | None = None   # an interval (lo, hi) of positive length where phi is exactly 0
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -374,22 +375,24 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
-                       lipschitz=1.0, magnitude=(0.0, 1.0, None)),
+                       lipschitz=1.0, magnitude=(0.0, 1.0, None), zero_set=(-math.inf, 0.0)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True,
                         derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
+                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0),
+                        zero_set=(-math.inf, 0.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
                               derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
-                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0)),
+                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0), zero_set=(-math.inf, -3.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
+                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None),
+                            zero_set=(-math.inf, -3.0)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,

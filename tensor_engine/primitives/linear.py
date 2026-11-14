@@ -624,11 +624,13 @@ class Linear(Primitive):
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
         gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
         # a fixed-size summed row whose mean square varies per use scales every output's variance alike (`Stat.gated`);
-        # an atom is kept (the output row is 0 where the input row is, with positive probability at every fan-in)
-        per_use = not fixed and not any(d.size.powers for d in summed_side(op)) and varies(x)
+        # an output row is 0 only where its whole input row is: over a growing fan-in that event's bound is stated where
+        # a norm reads it (`norm.NORM_STATISTIC_AT_MEAN`), over a fixed one the atom is kept
+        growing = any(d.size.powers for d in summed_side(op))
+        per_use = not fixed and not growing and varies(x)
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None)
+                        gated=True if per_use else None, atom=None if growing or x.atom is None else 0.0)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

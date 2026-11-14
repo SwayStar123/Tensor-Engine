@@ -11,10 +11,7 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
-reads m at its mean only over a growing group free of per-use factors and atoms at 0 (stated, error O(1/n)).
-It refuses a statistic carrying per-use factors (`Stat.gated`: any gates on a fixed number of streams, sigmoid and
-shifted ones included, so mHC), entries with an atom at 0 below eps = E m (dropout, relu), a fixed-size group of
-underived law, and at most two Gaussian entries below eps = E m ([log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses ([log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).

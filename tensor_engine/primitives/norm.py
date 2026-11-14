@@ -32,11 +32,12 @@ NORM_PROFILE_FLOOR = Stated(
     "product of Gaussians at one use) are read with the gradient's own shape law")
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
-    "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n independent "
-    "entries of kurtosis kurt, neither Gaussian nor of a fixed statistic, free of per-use factors and of atoms at 0 "
-    "(`Norm._concentrates`): its relative error is O(1/n), which vanishes as the group grows: m's own Jensen gap "
-    "Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 plus the covariance of each entry's backward factor "
-    "with its own square, which shares its draw (that coefficient is not derived)")
+    "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
+    "neither Gaussian nor of a fixed statistic, independent along the group (the premise `Stat.gated` enforces): m's "
+    "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
+    "entry's backward factor with its own square is not; an atom at 0 of floor f is read only where eps + f >= E m, "
+    "which bounds that factor (E m / (E m + eps + f))^2 by 1/4, and one a linear map of growing fan-in removed adds at "
+    "most P(its input row is 0) / eps to E 1/(m + eps) against 1/E m")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -546,21 +547,23 @@ class Norm(Primitive):
                         row=dims if settled else None, structured=True, along=along)
 
     def _concentrates(self, op, x, dims, eps, ms):
-        """Refuse the at-mean reading of a statistic whose law is not derived unless it concentrates: a growing group of
-        rows free of per-use factors and of atoms at 0 (or eps >= E m, `inverse_bounded`)."""
+        """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
+        atom below E m - eps, a fixed-size group)."""
+        name = op.output.name
         if x.gated:
-            raise UnsupportedFirstStepError(self.kind, op, "its rows' mean square carries per-use factors "
-                                            "(`Stat.gated`): the statistic keeps a Theta(1) relative variance at every width, and its "
-                                            "inverse moments jointly with those factors' own backward, which shares "
-                                            "the per-use draw, set the step; that joint law is not derived")
-        if x.atom and eps < ms:         # `inverse_bounded` at every group size: m = 0 has positive probability
-            raise UnsupportedFirstStepError(self.kind, op, "its entries have an atom at 0 (`Stat.atom`): the statistic "
-                                            "is 0 with positive probability at every group size, so E 1/m is infinite "
-                                            "without eps, finite only through eps < E m: rare uses set the step, and "
-                                            "the backward shares the atom's draw; that law is not derived")
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows' mean square carries per-use factors "
+                                            "(`Stat.gated`): the statistic keeps a Theta(1) relative variance at "
+                                            "every width, and its inverse moments jointly with those factors' own "
+                                            "backward, which shares the per-use draw, set the step; that joint law is "
+                                            "not derived")
+        if x.atom is not None and eps + x.atom < ms:    # `inverse_bounded`, with the atom's floor beside eps
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its entries have an atom at 0 (`Stat.atom`) of "
+                                            f"floor {x.atom:.3g} below E m - eps: the statistic nears 0 with positive "
+                                            "probability at every group size, so rare uses set E 1/(m + eps), and the "
+                                            "backward shares the atom's draw; that law is not derived")
         if not any(d.size.powers for d in dims):
-            raise UnsupportedFirstStepError(self.kind, op, "its statistic over a fixed-size group of rows whose law is "
-                                            "not derived: a Theta(1) Jensen gap at every width")
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "
+                                            "whose law is not derived: a Theta(1) Jensen gap at every width")
 
     def _radial_share(self, op, g, whole):
         """g's share along the normalised rows (`Stat.radial`, the whole tensor's)."""

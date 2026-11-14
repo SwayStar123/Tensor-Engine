@@ -5,19 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-14 — One rule for a norm's statistic: per-use factors and atoms at 0 are refused
 
-PR #233 break-it 1–3. Gating by "a law reaching 0" missed: a small offset of tanh writes (c = 0.05: SGD W_post 0.49,
-Adam 0.72), sharper sigmoid gates (0.60 / 0.79), dropout into a head norm (head 8, p 0.3: 0.65 / 0.83; heads of 2:
-0.18). The at-mean reading is the limit only where m concentrates. Now `Norm._concentrates` reads m at its mean only
-over a growing group free of per-use factors (`Stat.gated`: set by expand copying a varying fixed-size input along
-growing axes, a linear map of a fixed-size row whose mean square varies (a dense input), a mix whose weights over fixed
-dims vary per use; nothing clears it) and of atoms at 0 (`Stat.atom`: dropout, an activation zero on an interval;
-cleared by an atomless summand, a nonzero offset or bias), stated with its O(1/n) error (m's Jensen gap (kurt − 1)/n
-derived; the backward factors' covariance with the entries' squares not). Atoms are refused below eps = E m (m = 0 with
-positive probability at every group size; eps = 10: 0.99–1.05), fixed-size groups of underived law refused. A linear map
-keeps an atom (its row is 0 when its input row is). Refused now: `multi_stream`, `hyper_residual`, `parallel_block` (one
-fixed-size kv head copied to growing heads), every gated case of `tests/test_first_step_mhc.py`, a dense input's linear
-map into a norm (tests now normalise the input first). tanh rows over a growing head (SGD W): 0.76 at 8 entries, 0.94 at
-64 (m's Jensen gap alone: 8%, 1%; with the factor covariance 1.22/n: 15%, 2%; the rest is not derived).
+PR #233 break-it. Gates and atoms evaded the old guard (measured pred/meas: tanh writes shifted by 0.05, SGD W_post 0.49;
+sharper sigmoid gates 0.60; dropout into a head norm 0.65, with a random bias after it 0.50). The norm now reads m at its
+mean only over a growing group free of per-use factors (`Stat.gated`) and of atoms floored below E m − eps (`Stat.atom`),
+else refuses (`Norm._concentrates`). This refuses `multi_stream`, `hyper_residual`, `parallel_block` and a dense input's
+linear map into a norm; a linear map of growing fan-in clears an atom (stated bound).
 
 ## 2026-11-14 — κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale
 

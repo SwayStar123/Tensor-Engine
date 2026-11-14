@@ -166,9 +166,9 @@ class Offset(Primitive):
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is
             return (summand_gradient(g, cosine),)
-        # a shift keeps a gated statistic's per-use factors (`Stat.gated`); a nonzero one moves an atom off 0
+        # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                        atom=None if c == 0 else False)
+                        atom=None if x.atom is None else x.atom + c * c)
 
     def limit(self, op, model, xs, layer, name):
         import torch

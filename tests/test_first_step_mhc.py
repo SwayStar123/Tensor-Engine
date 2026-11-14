@@ -20,6 +20,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
@@ -29,7 +30,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
 from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import sinkhorn
+from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -154,6 +155,19 @@ def _nested_sum(shift):
     return g
 
 
+def _summed_sigmoids(shift):
+    """Three sigmoid maps of the embedding over the growing features, one shifted by ``shift``, summed in two adds and
+    normalised: each summand takes its share of the norm's orthogonality by its cosine with the sum, means included."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    a, first, second = (g.act(g.linear(e, d, f"W_{k}"), "sigmoid", name=f"s_{k}") for k in ("a", "s1", "s2"))
+    if shift:
+        first = g.offset(first, "shift", value=shift)
+    g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"))
+    return g
+
+
 def _zero_mean_read(gate_fn=None):
     """Copies read by zero-mean gates (a linear of their norm, bare or through tanh), normalised: the read's per-use
     mean square is S^2 |v|^2 with S the gates' sum, one square whose law reaches 0."""
@@ -224,6 +238,8 @@ CASES = {
     "nested_sum": (lambda: _nested_sum(0.0), BASE, {}),
     "nested_sum_negative": (lambda: _nested_sum(-1.0), BASE, {}),
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
+    "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
+    "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -290,11 +306,12 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize(("case", "name"), [("multi_stream", "adam"), ("multi_stream", "sgd"), ("hyper", "adam")])
-def test_mhc_normalisations_of_gated_reads_and_writes_are_refused(case, name):
-    """mHC reads copies through per-use sigmoid gates and writes through them into a fixed number of streams: each
-    later normalisation's statistic carries those per-use factors (`Stat.gated`), whose joint law is not derived."""
-    with pytest.raises(UnsupportedFirstStepError, match=GATED_REFUSAL):
+@pytest.mark.parametrize(("case", "name", "norm"), [("multi_stream", "adam", "ln0"), ("multi_stream", "sgd", "ln0"),
+                                                    ("hyper", "adam", "ln")])
+def test_mhc_normalisations_of_gated_reads_and_writes_are_refused(case, name, norm):
+    """mHC reads copies through per-use sigmoid gates: the first norm of the read carries those per-use factors
+    (`Stat.gated`), whose joint law is not derived."""
+    with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(norm)):
         _predict(case, name)
 
 
@@ -455,6 +472,14 @@ def _step(graph, optimizer, base=BASE):
     return step_constants(model, optimizer, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
 
 
+@pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
+    """Each summand of the normalised sum takes its share of the orthogonality by its cosine with the sum, the means'
+    cross term included: every gain within budget (no gated read, so the at-mean reading of the norm stands)."""
+    assert _misses(case, name, _predict(case, name)) == []
+
+
 def test_a_shifted_activation_input_matches_the_executed_step():
     """A shifted activation input keeps independent entries, so Muon is not refused."""
     assert _misses("offset_act", "muon", _predict("offset_act", "muon")) == []
@@ -509,18 +534,23 @@ def _at_mean(monkeypatch):
     norm = PRIMITIVES["norm"]
     rule = type(norm).first_step
     monkeypatch.setattr(type(norm), "first_step", lambda self, op, xs, y, sc: rule(
-        self, op, [dataclasses.replace(x, gated=False, atom=False) for x in xs], y, sc))
+        self, op, [dataclasses.replace(x, gated=False, atom=None) for x in xs], y, sc))
 
 
-GATED_REFUSAL = "norm.*per-use factors.*joint law is not derived"
+def gated_refusal(norm):
+    return rf"\}}: {norm}: its rows' mean square carries per-use factors \(`Stat.gated`\)"
+
+
 # per-use gates on a fixed number of streams or reads, whatever their law (zero-mean, tanh, relu, sigmoid, shifted,
 # sharper, two streams) or what follows them (an offset, an ungated summand, a bias, relu, dropout, a concat);
-# copies of a fixed-size value along growing heads
-GATED = ["written_whole", "written_tanh", "written_tanh_two", "written_sharp", "written_two", "written_per_stream",
-         "tanh_read", "lin_read", "relu_read", "gelu_read", "written_relu", "written_tanh_biased", "written_relu_scaled",
-         "written_shifted_gaussian", *(f"written_tanh_{op}" for op in THROUGH), "shifted_read", "shifted_read_negative",
-         "shifted_read_tanh", "nested_sum", "nested_sum_negative", "mixed_biased_written", "bias_before_norm",
-         "gqa_growing", "parallel_block"]
+# copies of a fixed-size value along growing heads. Each with the norm that refuses.
+GATED = {**{case: "ny" for case in ("written_whole", "written_tanh", "written_tanh_two", "written_sharp", "written_two",
+                                    "written_per_stream", "written_relu", "written_tanh_biased", "written_relu_scaled",
+                                    "written_shifted_gaussian", *(f"written_tanh_{op}" for op in THROUGH))},
+         **{case: "ln" for case in ("tanh_read", "lin_read", "relu_read", "gelu_read", "shifted_read",
+                                    "shifted_read_negative", "shifted_read_tanh", "nested_sum", "nested_sum_negative",
+                                    "bias_before_norm")},
+         "mixed_biased_written": "l0", "gqa_growing": "lnf", "parallel_block": "ln_f"}
 
 
 @pytest.mark.parametrize("case", GATED)
@@ -530,7 +560,7 @@ def test_a_statistic_carrying_per_use_factors_is_refused(case):
     statistic, a nonzero shift or an ungated summand included) the normalisation's statistic keeps a Theta(1) relative
     variance at every width, so the at-mean reading is not its limit and the joint law is refused."""
     for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match=GATED_REFUSAL):
+        with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(GATED[case])):
             _predict(case, name)
 
 
@@ -547,22 +577,33 @@ def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case,
     """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47
     (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
     whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). A small shift (0.05) of tanh-gated
-    writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Relu gates under SGD
-    (W_post 0.37) and sigmoid gates over two streams (0.75, SGD) are inside their budget at 48 seeds."""
+    writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Not listed: relu gates
+    under SGD (W_post 0.37) and sigmoid gates over two streams (0.75, SGD), inside their budget at 48 seeds."""
     _at_mean(monkeypatch)
     assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
 
 
-def test_an_activation_marks_an_atom_at_zero_only_where_it_is_zero_on_an_interval():
-    """relu is 0 on a half-line (positive Gaussian mass: `Stat.atom`); tanh, gelu and sigmoid are not, and keep an
+def test_an_activation_marks_an_atom_at_its_declared_zero_set():
+    """relu is 0 on a half-line (`Activation.zero_set`: an atom of floor 0); tanh, gelu and sigmoid are not, and keep an
     input atom only through f(0) = 0; no activation clears per-use factors (`Stat.gated` inherited)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
     sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
     rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
                                                       [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
-             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (False, True)}
+             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, 0.5)}
     assert {key: (r.atom, r.gated) for key, r in rules.items()} == {
-        ("relu", False): (True, None), ("relu", True): (True, None), ("tanh", False): (False, None),
-        ("tanh", True): (True, None), ("gelu", False): (False, None), ("gelu", True): (True, None),
-        ("sigmoid", False): (False, None), ("sigmoid", True): (False, None)}
+        ("relu", None): (0.0, None), ("relu", 0.5): (0.0, None), ("tanh", None): (None, None),
+        ("tanh", 0.5): (0.0, None), ("gelu", None): (None, None), ("gelu", 0.5): (0.0, None),
+        ("sigmoid", None): (None, None), ("sigmoid", 0.5): (None, None)}
+
+
+@pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
+def test_a_declared_zero_set_is_where_the_executed_activation_is_zero(fn):
+    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its declared zero interval and
+    nowhere else but at most one point (a root, or the interval's closed end)."""
+    x = torch.linspace(-5, 5, 10001, dtype=torch.float64)
+    zero = act(x, fn) == 0
+    lo, hi = ACTIVATIONS[fn].zero_set or (0.0, 0.0)
+    inside = (x > lo) & (x < hi)
+    assert bool(zero[inside].all()) and int(zero[~inside].sum()) <= 1

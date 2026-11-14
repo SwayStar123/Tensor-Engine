@@ -150,8 +150,8 @@ class Stat:
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
     gated: bool = False
-    # its entries have positive probability mass at exactly 0 (a dropout mask, relu of a Gaussian)
-    atom: bool = False
+    # its entries' atom at 0 (a dropout mask, relu of a Gaussian): None, none; f, the rows' statistic is floored by f
+    atom: float | None = None
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -224,8 +224,10 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis and the correlations do not."""
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
+    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
+    correlations do not."""
+    atom = None if stat.atom is None else factor * factor * stat.atom
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, atom=atom)
 
 
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_rows: float | None = None) -> Stat:
@@ -368,16 +370,18 @@ def gamma_root_var(k: float, nu: float) -> float:
 
 
 def varies(x: Stat) -> bool:
-    """Whether ``x``'s entries vary per use: a fluctuation about their shared mean, rms^2 (1 - mean^2) > 0 (an
-    underived along or mean: read as varying)."""
-    return x.rms > 0 and (x.along is None or x.along.mean is None or x.along.mean ** 2 < 1.0)
+    """Whether ``x``'s entries vary per use: rms^2 (1 - mean^2) > 0 (an underived along or mean: read as varying)."""
+    # a deterministic tensor's mean ratio E y / RMS rounds within a few ulps of 1 (its square within 8)
+    return x.rms > 0 and (x.along is None or x.along.mean is None
+                          or x.along.mean ** 2 < 1.0 - 8 * np.finfo(float).eps)
 
 
 def sum_flags(parts: Sequence[Stat]) -> dict:
-    """`Stat.gated` and `Stat.atom` of a sum of independent tensors: gated where a nonzero part is (an added part leaves
-    the gated part's Theta(1) share of the statistic), an atom at 0 only where every nonzero part has one."""
+    """`Stat.gated` and `Stat.atom` of a sum of independent tensors: gated where a nonzero part is; an atom where one
+    is, its floor the atoms' floors plus the atom-free parts' mean squares."""
     live = [x for x in parts if x.rms > 0]
-    return {"gated": any(x.gated for x in live), "atom": all(x.atom for x in live)}
+    atom = None if all(x.atom is None for x in live) else sum(x.rms ** 2 if x.atom is None else x.atom for x in live)
+    return {"gated": any(x.gated for x in live), "atom": atom}
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:
@@ -660,6 +664,14 @@ class StepResponse:
     sm: object = field(default=None, compare=False, repr=False)         # its S_D M
 
 
+INHERITED = object()        # a `StepRule.atom` its output takes from its inputs (`_inherited_atom`)
+
+
+def _inherited_atom(xs: Sequence[Stat]) -> float | None:
+    """An op's output atom by default: floor 0 (none derived) where an input has an atom."""
+    return None if all(x.atom is None for x in xs) else 0.0
+
+
 @dataclass(frozen=True)
 class StepRule:
     """What one op contributes to the first step's coefficients, from its inputs' statistics (`Primitive.first_step`).
@@ -681,7 +693,7 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
-    atom: bool | None = None            # its output's `Stat.atom` (None: any input's)
+    atom: float | None | object = INHERITED     # its output's `Stat.atom` (`INHERITED`: floor 0 where an input has one)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1406,7 +1418,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes, along=along,
                                 gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
-                                row=rule.row, atom=any(x.atom for x in xs) if rule.atom is None else rule.atom))
+                                row=rule.row, atom=_inherited_atom(xs) if rule.atom is INHERITED else rule.atom))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

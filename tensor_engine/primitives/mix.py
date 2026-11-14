@@ -94,7 +94,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
                along=replace(along, mean=math.copysign(along.mean, scale)),
-               gated=x.rms > 0 and (varies(w) or w.gated or x.gated), atom=w.atom or x.atom)
+               gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
+               atom=None if w.atom is None and x.atom is None else 0.0)
 
     def backward(g):
         if g.along is None:
@@ -450,7 +451,7 @@ class Mix(Primitive):
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated)
+                            structured=True, along=out.along, gated=out.gated, atom=out.atom)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
