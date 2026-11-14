@@ -2253,15 +2253,25 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
 
 
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
-    """The one-sided argument does not depend on where the crossover is; a path mix's null set does (`coord.mix_atoms`),
-    so a mixed row reached by an unknown crossover is undetermined."""
+    """The one-sided slope check and the open decay bound do not depend on where the crossover is; the closed bound
+    starts from K's least end ratio, which an unknown crossover leaves at its unbounded β's limit
+    (`coord.family_end_ratio`), so an unmixed row it reaches holds every check but has no closed-bound power on K
+    (`design._bounded`) and does not pass. A path mix's null set needs the crossover (`coord.mix_atoms`), so a mixed
+    row reached by an unknown crossover is undetermined."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     first, *rest = derivation.crossover_reach("width")[key]
     unknown = replace(first, crossover=replace(first.crossover, crossover=None))
-    _reached(derivation, key, replace(unknown, tied=False), *(replace(r, tied=False) for r in rest))
+    unmixed = (replace(unknown, tied=False), *(replace(r, tied=False) for r in rest))
+    _reached(derivation, key, *unmixed)
     row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, FIRST_ORDER_SEEDS, np.random.default_rng(0))
-    assert row["undetermined"] is None and row["direction"] == crossover.LOWERS and row["passed"] is True
+    assert row["undetermined"] is None and row["direction"] == crossover.LOWERS
+    assert _slope_holds(row) and row["slope_powered"] and row["decay_bounds"]["open"]["rejects"]
+    assert all(fit["passed"] and fit["decay"]["D2_rejects"] for fit in row["low_side"])
+    ratios = tuple(width / LLAMA_WIDTHS[0] for width in LLAMA_WIDTHS)
+    power = coord.law_terms(unmixed, len(LLAMA_WIDTHS))[1]
+    assert design._bounded(crossover.LOWERS, power, Fraction(0), unmixed, None, ratios, "closed") is not None
+    assert row["passed"] is False
     assert row["local_min_widths"][0] is None
     _reached(derivation, key, unknown, *rest)
     row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
