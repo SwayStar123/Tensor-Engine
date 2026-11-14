@@ -45,6 +45,11 @@ def structured(along: Along | None) -> bool:
     return along is None or along.cov is not None
 
 
+def zero_mean(along: Along | None) -> bool:
+    """Entries independent along the fixed axes with mean zero."""
+    return along is not None and along.mean == 0.0 and along.cov is None
+
+
 def fixed_dims(dims) -> tuple:
     """The dims of fixed size (no scaling), in order."""
     return tuple(d for d in dims if not d.size.powers)

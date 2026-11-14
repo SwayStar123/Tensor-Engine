@@ -654,9 +654,15 @@ ASSUMPTION_DISPOSITIONS = {
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
     "delta-rule first-step draw": ("conditional modelling approximation, no error bound — the delta rule's first step "
                                    "read on one fixed-seed draw of its inputs' stated laws through the executed scan "
-                                   "(`primitives.delta_rule.scan_law`; relative standard errors reported); distinct "
-                                   "sources drawn independent (P52) and the output gradient independent of the inputs; "
-                                   "a draw is not formalised"),
+                                   "(`drawn_inputs.Draw`; relative standard errors reported); distinct sources drawn "
+                                   "independent (P52), the output gradient independent of the inputs; a draw is not "
+                                   "formalised"),
+    "drawn output power profile": ("conditional modelling approximation, measured — a drawn position-mixing output "
+                                   "is read at its mean power at every use; an undecayed scan's growing power "
+                                   "under-reads the readout's gain (0.30 at T = 256, SGD)"),
+    "drawn non-Gaussian source": ("conditional modelling approximation — a drawn input's non-Gaussian source (a short "
+                                  "convolution's scale mixture) is drawn Gaussian at its second moments; its higher "
+                                  "moments are not carried"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

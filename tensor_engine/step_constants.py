@@ -669,12 +669,19 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
-    forward: dict = field(default_factory=dict)         # tensor name -> its latest forward Stat (this layer's)
-    draws: dict = field(default_factory=dict)           # rules' draws (`delta_rule.scan_law`) by op and input laws
+    # per op instance in sweep order: (op, its inputs' Stats, their producers' instances, None for a graph input)
+    upstream: list = field(default_factory=list)
+    instance: int | None = None                         # the instance whose rule is being built
+    draws: dict = field(default_factory=dict)           # rules' draws (`drawn_inputs.Draw`) by op and input laws
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
+
+    def producer(self, instance: int, index: int) -> tuple[int | None, Stat]:
+        """Input ``index`` of op ``instance``: its producer's instance (None: a graph input) and its Stat."""
+        _, xs, ins = self.upstream[instance]
+        return ins[index], xs[index]
 
     def extent(self, x: Stat) -> int:
         """A tensor's position extent: its own, else the sequence length."""
@@ -1336,7 +1343,6 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
-    sc.forward.update({t.name: stat for t, stat in inputs.items()})
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
@@ -1353,6 +1359,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+        sc.instance = len(sc.upstream)
+        sc.upstream.append((op, xs, ins))
         rule = of(op).first_step(op, xs, y, sc)
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
@@ -1377,7 +1385,6 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                 positions=positions, score_classes=classes, along=along, vanishing=rule.vanishing,
                                 row=rule.row))
         stats.append(stat)
-        sc.forward[op.output.name] = stat
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     if len(graph.loss_inputs) != 1:

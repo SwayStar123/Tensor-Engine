@@ -237,6 +237,12 @@ class Colouring:
             shared = rng.standard_normal((rows, t)) @ self.shared.T
         return np.concatenate([shared + rng.standard_normal((rows, t)) @ self.own.T for _ in range(batch)], axis=1)
 
+    def grouped(self, rows: int, batch: int, groups: int, rng: np.random.Generator) -> np.ndarray:
+        """(groups batch, t, rows): ``groups`` independent `sample`s, each sharing its own between-sequence draw."""
+        t = len(self.own)
+        return np.concatenate([self.sample(rows, batch, rng).reshape(rows, batch, t).transpose(1, 2, 0)
+                               for _ in range(groups)])
+
 
 def colouring(u: Uses) -> Colouring:
     """The `Colouring` of ``u``."""

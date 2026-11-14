@@ -5,27 +5,24 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-14 — The delta rule's first step on a draw through the executed scan; the upstream rules' gaps it exposed
 
-Task 134b. No closed form covers the delta rule's first step with position-correlated inputs, random gates and the
-erasure's transition products, so `DeltaRule.first_step` reads it on one fixed-seed draw of its inputs' stated laws
-through the executed scan and its vector-Jacobian products (`scan_law`, `DELTA_RULE_DRAW`): each input the image,
-through the position-wise maps of known parameters, of a source drawn Gaussian at its Stat (mean along the features,
-RMS, use correlation within and across sequences, row statistic imposed). Against independent draws
-(tests/test_conformance.py) the output's moments and correlations and each input gradient's mean square, covariance,
-loss-kernel transport and shared response conform; on independent unit inputs the output RMS meets `DeltaRule.predict`'s
-exact closed form. Gains at 8 heads, d 128, T 16, 120 seeds (tests/test_first_step_delta_rule.py): within 5% under Adam
-and SGD, erasing or not, decay per head / per channel / none, with or without beta; without decay the readout 9% low
-(SGD). Measured departures that are not the rule's own:
-- Projections of one input (P52): q, k, v, gates of one rank-16 input at d 32 put the output's mean square 1.48x the
-  independent draw's (rank 256: 1.02); rank 2 over 16 positions without decay: gains 4-40x (the test's control).
-- The output gradient's part along the output (the readout's logit-following share): q, k and gate gradients 4-19% above
-  the draw at 2 heads, 3-7% at 8-16 heads.
-- A norm's first-step backward ignores `Stat.radial`: q read as k (the gradient largely along the unit key) over-predicts
-  W_q 15x (Adam) / 200x (SGD); reading the radial share in the norm's backward brings it to the other keys' level.
-- An activation's rule reads a shifted input (an offset, a constant bias: GDN's decay) as zero-mean: sigmoid(z + 2)'s
-  RMS 0.60 for 0.85, W_a's gain 0.53 (SGD) / 0.72 (Adam). The draw runs the executed maps, not that Stat.
-- A norm over silu(shortconv) rows (GDN's q, k) reads its statistic at its mean (stated): the norm's input gradient 0.34
-  of measured, while the delta rule's slot gradients are within 7%.
-Cost at T 2048, 16 heads, dk = dv = 64: 70 s, 2.5 GB peak (64 lanes in float32 chunks).
+Task 134b. `DeltaRule.first_step` reads its statistics on one fixed-seed draw of its inputs' stated laws through the
+executed scan (`drawn_inputs.Draw`, `DELTA_RULE_DRAW`). It conforms to independent draws (moments, covariances,
+loss-kernel transport, shared response, radial share; tests/test_conformance.py) and to `DeltaRule.predict`'s exact
+RMS on independent positions. Gains at 8 heads, d 128, T 16 (L2 keys): within 3% under Adam and 5% under SGD with a
+decay; without one 4.5% (Adam) and 9% (SGD) low, the output's power growing with the position. Departures not the
+rule's own:
+- Projections of one input (P52): one rank-16 input at d 32 puts the output's mean square 1.48x the draw's (rank 256:
+  1.02); rank 2 over 16 undecayed positions, gains 4-40x; embeddings of 4 ids 2-3x at every width. Sources sharing a
+  fixed-size input (ids, a fixed-rank map) are now refused where the excess f (T - 1) exceeds the draw's resolution.
+- An undecayed scan's power grows with the position, which the output's correlation drops: plain linear attention's
+  readout 0.64 (T = 64) and 0.30 (T = 256) of measured under SGD, 0.71 / 0.85 with a wide readout; stated
+  (`DRAWN_POWER_PROFILE`), not carried: the loss law reads one logit scale for every use.
+- The output gradient's part along the output (the readout's logit-following share): q, k and gate gradients 4-19%
+  above the draw at 2 heads, 3-7% at 8-16.
+- A norm's backward ignores `Stat.radial`: q read as k, W_q 4.5x (Adam) / 19x (SGD); reading the share fixes it.
+- An activation reads a shifted input (GDN's decay bias) as zero-mean: sigmoid(z + 2)'s RMS 0.60 for 0.85.
+- A norm over silu(shortconv) rows (GDN's q, k) at its statistic's mean: its input gradient 0.34 of measured.
+Cost at T 2048, 16 heads, dk = dv = 64: about 70 s, 2.5 GB.
 
 ## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 

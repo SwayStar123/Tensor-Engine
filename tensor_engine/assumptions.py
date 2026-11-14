@@ -1280,6 +1280,31 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.")
 
+DELTA_RULE_DRAW = Stated(
+    "delta-rule first-step draw",
+    "the delta rule's first step is read on one fixed-seed draw of its inputs' stated laws through the executed scan "
+    "and its vector-Jacobian products (`drawn_inputs.Draw`): distinct sources and the heads drawn independent (exact "
+    "for independent inputs; projections of one growing input meet with overlap f ~ 1 / width, P52, a finite-width "
+    "excess up to f (T - 1); a shared fixed-size input, ids or a fixed-rank map, is refused where its excess exceeds "
+    "the draw's resolution, `drawn_inputs.shared_fixed_input`); the output gradient "
+    "Gaussian at its position covariance and independent of the inputs, its own kurtosis not carried. Each quantity's "
+    "relative standard error is reported; the T x T matrices' per-entry noise ~ 1 / sqrt(lanes x features) averages "
+    "out of linear reads (the gains) and reads as an excess of about T / (lanes x features) in quadratic ones "
+    "(`use_kernels.Coherence.shared`)")
+
+DRAWN_POWER_PROFILE = Stated(
+    "drawn output power profile",
+    "a drawn position-mixing output's per-position power is dropped by the correlation its Stat carries (as attend's): "
+    "every use is read at the mean power. Where the power grows with the position (a scan without decay: memory t) "
+    "the readout's gain is under-read, by 0.64 at T = 64 and 0.30 at T = 256 under SGD for plain linear attention at "
+    "dk = dv = 8 (findings 2026-11-14)")
+
+DRAWN_NON_GAUSSIAN_SOURCE = Stated(
+    "drawn non-Gaussian source",
+    "a drawn input's source whose stated kurtosis or mean absolute value is not a Gaussian's (a short convolution's "
+    "scale mixture) is drawn Gaussian at its mean, RMS and position correlation, as an activation's rule reads its "
+    "input: its second moments are kept, its higher ones not")
+
 
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(

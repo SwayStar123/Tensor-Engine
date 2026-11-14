@@ -3,9 +3,9 @@
 without erasure, a decay per head, per key channel or none, a write strength or none, and q read as k.
 
 q, k, v and the gates are maps of independent pre-normed inputs, so the draw's independence of its sources holds by
-construction (`delta_rule.DELTA_RULE_DRAW`); maps of one low-rank input break it (P52), which a test shows. q and k
-are unit rows by an RMS norm over the key dim times dk^-1/2 (the L2 norm's first step is refused until its rule
-lands); the gates' inputs are zero-mean, where the activation's own rule is exact.
+construction (`assumptions.DELTA_RULE_DRAW`); maps of one fixed-size input break it at any width (P52) and are
+refused. q and k
+are L2-normalised over the key dim; the gates' inputs are zero-mean, where the activation's own rule is exact.
 """
 import collections
 import functools
@@ -15,42 +15,60 @@ import pytest
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine.assumptions import DELTA_RULE_DRAW, DRAWN_POWER_PROFILE
+from tensor_engine.drawn_inputs import Draw
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import delta_rule
 from tensor_engine.validate import ERROR_RATE, measure_first_step
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import (assert_aligned_within, assert_gains_within, assert_group_constants_within,
+                                        hashed_seeds, predict)
 
 HEADS, KEY = 8, 8
-BASE = {"d": 128, "heads": HEADS, "dk": KEY, "dv": KEY, "hv": HEADS * KEY, "feats": 2, "classes": 16}
+BASE = {"d": 128, "heads": HEADS, "dk": KEY, "dv": KEY, "hv": HEADS * KEY, "feats": 2, "vocab": 4, "classes": 16}
 BATCH, SEQ = 4, 16
+LONG = 64                           # an undecayed scan's growing power (`DRAWN_POWER_PROFILE`)
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
 SEEDS = 120
-# the model error of a gain: the output gradient's part along the output itself (the readout's logit-following share,
-# which the draw's gradient independence drops: measured 2-4% on q, k and the gates at 8 heads, falling with the heads),
-# and, without a decay, the output's power growing with the position, which its correlation drops (as `attend`'s):
-# the readout 9% low under SGD there
-GAIN_BUDGET = 0.08
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 VARIANTS = {"gated delta": {}, "channel delta": {"decay": "channel"},
             "gated linear": {"erase": False, "decay": "channel", "beta": False}, "delta": {"decay": None},
             "linear": {"erase": False, "decay": None, "beta": False}}
 LAWS = {**VARIANTS, "self": {"same": True}}         # q read as k: a test of its own
+# The model error of a gain, from what the draw reads otherwise than the executed step: the output gradient's part
+# along the output (the readout's logit-following share, which the draw's gradient independence drops), measured 4-19%
+# on q, k and the gates at 2 heads and 3-7% at 8 to 16 (findings 2026-11-14), so 7% at these 8 heads; the readout and
+# the values', which read the forward Stat and v's gradient, 4%.
+GAIN_BUDGET = {"W_out": 0.04, "W_v": 0.04}
+GATE_BUDGET = 0.07
+# Without a decay the output's power grows with the position (memory t), which its correlation drops (as attend's):
+# the logit-following share then weights the late positions, measured up to 4.5% low under Adam and 9% under SGD on
+# every group (the readout most).
+UNDECAYED = {"adam": 0.06, "sgd": 0.12}
 
 
-def mixer(erase=True, decay="head", beta=True, same=False, shared=False):
-    """q, k (unit rows), v, a sigmoid write strength and a sigmoid decay gate, each a linear map of its own pre-normed
-    input (with ``shared``, all of one low-rank input), through the delta rule, read out at every position."""
+def budget(optimizer, variant):
+    if LAWS[variant].get("decay", "head") is None:
+        return lambda key: UNDECAYED[optimizer]
+    return lambda key: GAIN_BUDGET.get(key[0], GATE_BUDGET)
+
+
+def mixer(erase=True, decay="head", beta=True, same=False, shared=None):
+    """q, k (L2 rows), v, a sigmoid write strength and a sigmoid decay gate, each a linear map of its own pre-normed
+    input (``shared``: all of one "rank 2" input, or of one stream of "ids"), through the delta rule, read out at every
+    position."""
     g = Graph()
     d, heads, dk, dv = g.dim("d", width=1), g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
-    common = g.norm(g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in"), "h", gain=False) if shared \
-        else None
+    common = None
+    if shared is not None:
+        x = g.input("ids", g.dim("vocab")) if shared == "ids" else g.input("x", g.dim("feats"), encoding=DENSE)
+        common = g.norm(g.linear(x, d, "W_in"), "h", gain=False)
 
     def source(name):
         return common if shared else g.norm(g.input(f"x_{name}", d, encoding=DENSE), f"n_{name}", gain=False)
 
     def unit(name):
-        return g.norm(g.linear(source(name), (heads, dk), f"W_{name}"), name, gain=False, over=(dk,),
-                      constant_gain=KEY ** -0.5)
+        return g.norm(g.linear(source(name), (heads, dk), f"W_{name}"), name, gain=False, over=(dk,), kind="l2")
     q = unit("q")
     k = q if same else unit("k")
     v = g.linear(source("v"), (heads, dv), "W_v")
@@ -67,115 +85,109 @@ def groups(g):
 
 
 @functools.cache
-def measured(optimizer, variant, shared=False):
-    g = mixer(**LAWS[variant], shared=shared)
+def measured(optimizer, variant, seq=SEQ):
+    g = mixer(**LAWS[variant])
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
-    return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=BATCH, seq=SEQ, seed=s,
+    return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=BATCH, seq=seq, seed=s,
                                derivation=derivation, groups={"all": list(g.params)})
             for s in hashed_seeds(SEEDS, SEED_BLOCK)]
 
 
-def predicted(optimizer, variant, shared=False):
-    return predict(mixer(**LAWS[variant], shared=shared), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
+def predicted(optimizer, variant, seq=SEQ):
+    return predict(mixer(**LAWS[variant]), OPTIMIZERS[optimizer], BASE, {}, BATCH, seq)
 
 
-def assert_aligned(sc, ms):
-    """`StepConstants.function_space`'s loss-aligned step of all parameters against the measured one, within the gain
-    budget and the sampling margin."""
-    values = np.array([m.aligned["all"] for m in ms])
-    ratio = sc.function_space()["aligned"] / values.mean()
-    assert abs(ratio - 1) <= GAIN_BUDGET + sampling_sds(len(ms), 1) * values.std() / np.sqrt(len(ms)) / values.mean()
-
-
-def assert_group_constants(sc, ms, names):
-    """`StepConstants.group_constants` (the readout's gain over the mixer's) against the measured gains' ratio, within
-    twice the gain budget (a ratio of two gains) and the sampling margin."""
-    constants = sc.group_constants(names, "readout")
-
-    def gains(params):
-        values = np.array([sum(v for key, v in m.gain.items() if key[0] in params) for m in ms])
-        return values.mean(), values.std() / np.sqrt(len(ms)) / values.mean()
-    reference, reference_se = gains(names["readout"])
-    mean, se = gains(names["mixer"])
-    k = sampling_sds(len(ms), 1)
-    assert abs(constants["mixer"] * mean / reference - 1) <= 2 * GAIN_BUDGET + k * np.hypot(se, reference_se)
-
-
-def within_budget(sc, ms, gaps=()):
-    assert_gains_within(sc, ms, lambda key: True, lambda key: GAIN_BUDGET, gaps)
+def within_budget(sc, ms, tol, gaps=()):
+    assert_gains_within(sc, ms, lambda key: True, tol, gaps)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 def test_delta_rule_gains_match_the_executed_first_step(optimizer, variant):
+    """Each gain within its budget; the aligned step and every group's constant within the largest (a sum of
+    gains)."""
     sc, ms = predicted(optimizer, variant), measured(optimizer, variant)
-    within_budget(sc, ms)
-    assert_aligned(sc, ms)
-    assert_group_constants(sc, ms, groups(mixer(**VARIANTS[variant])))
-    assert delta_rule.DELTA_RULE_DRAW in sc.stated
+    tol = budget(optimizer, variant)
+    within_budget(sc, ms, tol)
+    largest = max(tol(key) for key in sc.params)
+    assert_aligned_within(sc, ms, largest)
+    assert_group_constants_within(sc, ms, groups(mixer(**VARIANTS[variant])), largest)
+    assert DELTA_RULE_DRAW in sc.stated
 
 
 def test_the_gain_gate_catches_a_rule_without_erasure(monkeypatch):
     """Mutant: the draw runs the scan without its erasure on an erasing op (no decay: the erasure bounds the state)."""
-    run = delta_rule.ScanLaw._run
+    run = delta_rule._run
 
-    def unerased(self, values):
-        self.op.attrs["erase"] = False
+    def unerased(op, xs):
+        op.attrs["erase"] = False
         try:
-            return run(self, values)
+            return run(op, xs)
         finally:
-            self.op.attrs["erase"] = True
-    monkeypatch.setattr(delta_rule.ScanLaw, "_run", unerased)
+            op.attrs["erase"] = True
+    monkeypatch.setattr(delta_rule, "_run", unerased)
     with pytest.raises(AssertionError, match="off"):
-        within_budget(predicted("adam", "delta"), measured("adam", "delta"))
+        within_budget(predicted("adam", "delta"), measured("adam", "delta"), budget("adam", "delta"))
 
 
 def test_the_gain_gate_catches_unit_gates(monkeypatch):
     """Mutant: the gates drawn as ones, not as the images of their sources."""
-    inputs = delta_rule.ScanLaw._inputs
+    inputs = Draw._inputs
 
     def ones(self, sc):
         values = inputs(self, sc)
         gates = {t for slot, t in zip(self.op.attrs["slots"], self.op.inputs) if slot in ("beta", "decay")}
         return {t: x.new_ones(x.shape) if t in gates else x for t, x in values.items()}
-    monkeypatch.setattr(delta_rule.ScanLaw, "_inputs", ones)
+    monkeypatch.setattr(Draw, "_inputs", ones)
     with pytest.raises(AssertionError, match="off"):
-        within_budget(predicted("sgd", "gated delta"), measured("sgd", "gated delta"))
+        within_budget(predicted("sgd", "gated delta"), measured("sgd", "gated delta"), budget("sgd", "gated delta"))
 
 
 def test_a_key_read_as_its_own_query_is_an_open_gap_of_the_norms_backward():
-    """q is k: the keys' gradient (dq + dk, drawn once) has a large part along the unit key itself, which the norm
-    before it removes; the norm's first-step backward reads its gradient as independent of its output (its removed
-    share 1/n, not `Stat.radial`'s), so the keys' map W_q is over-predicted many-fold (the rest within the budget). Fails
-    when the norm's rule reads the radial share."""
-    within_budget(predicted("adam", "self"), measured("adam", "self"), gaps={("W_q", 0)})
+    """q is k: the keys' gradient (dq + dk, drawn once) has a large part along the unit key itself (its radial share,
+    which the rule carries and tests/test_conformance.py checks against the executed scan), which the norm before it
+    removes; the norm's first-step backward reads its gradient as independent of its output (removing 1/n, not
+    `Stat.radial`'s share), so the keys' map W_q is over-predicted many-fold, the rest within budget. Fails when the
+    norm's rule reads the radial share."""
+    within_budget(predicted("adam", "self"), measured("adam", "self"), budget("adam", "self"), gaps={("W_q", 0)})
 
 
-def test_projections_of_one_low_rank_input_are_outside_the_draws_assumption():
-    """q, k, v of one rank-2 input over the 16 positions of a scan without decay: their scores and values are
-    coherent across positions (P52: (N - 1) f ~ 7), not the independent sources the draw reads, and every measured gain
-    is several times the prediction; the engine states the draw's assumption there."""
-    sc, ms = predicted("adam", "linear", shared=True), measured("adam", "linear", shared=True)
-    assert delta_rule.DELTA_RULE_DRAW in sc.stated
-    within_budget(sc, ms, gaps=set(sc.params))
+@pytest.mark.parametrize("source", ["rank 2", "ids"])
+def test_sources_reading_one_fixed_size_input_are_refused(source):
+    """q, k, v and the gates of one rank-2 input, or of embeddings of one stream of 4 ids: they meet across positions
+    with overlap f = 1/2 or 1/4 at every width (P52), the excess f (T - 1) far beyond the draw's resolution, so the
+    rule refuses, naming the input; the measured gains of the rank-2 mixer are several times the independent reading
+    (gains 0.15-0.26 of measured), which the refusal keeps out of the coefficients."""
+    g = mixer(**LAWS["linear"], shared=source)
+    with pytest.raises(FirstStepRefused, match="fixed-size input (x|ids)"):
+        predict(g, ADAM, BASE, {}, BATCH, SEQ)
+
+
+def test_an_undecayed_scans_growing_power_is_stated_and_under_read():
+    """Plain linear attention at T = 64: the output's power grows with the position, which its correlation drops; the
+    engine states it (`DRAWN_POWER_PROFILE`), and the readout's, the values' and the keys' measured gains lie beyond
+    the budget (open gaps: fail when the power profile is carried)."""
+    sc, ms = predicted("sgd", "linear", seq=LONG), measured("sgd", "linear", seq=LONG)
+    assert DRAWN_POWER_PROFILE in sc.stated
+    within_budget(sc, ms, budget("sgd", "linear"), gaps={("W_out", 0), ("W_v", 0), ("W_k", 0)})
 
 
 def test_the_draws_seed_spread_is_its_standard_error(monkeypatch):
     """Over six draw seeds, the spread of the output's mean square and of every input gradient's is the standard error
-    the draws report (`ScanLaw.se`): its variance over the reported one within the chi-square band of five degrees of
+    the draws report (`Draw.se`): its variance over the reported one within the chi-square band of five degrees of
     freedom."""
-    draw, seeds = delta_rule.scan_law, range(delta_rule.DRAW_SEED, delta_rule.DRAW_SEED + 6)
+    law, seeds = delta_rule.scan_law, range(delta_rule.DRAW_SEED, delta_rule.DRAW_SEED + 6)
     values, errors = collections.defaultdict(list), collections.defaultdict(list)
     for seed in seeds:
         laws = []
-        monkeypatch.setattr(delta_rule, "scan_law", lambda op, sc, seed=seed: laws.append(draw(op, sc, seed)) or laws[0])
+        monkeypatch.setattr(delta_rule, "scan_law", lambda op, sc, seed=seed: laws.append(law(op, sc, seed)) or laws[0])
         sc = predicted("adam", "gated delta")
-        (law,) = set(laws)
-        values["output"].append(sc.forward["o"][0].rms ** 2)
-        errors["output"].append(law.se["output"])
-        for t in law.distinct:
+        draw = laws[0].draw
+        values["o"].append(sc.forward["o"][0].rms ** 2)
+        for t in draw.distinct:
             values[t.name].append(sc.backward[t.name][0])
-            errors[t.name].append(law.se[t.name])
+        for name in values:
+            errors[name].append(draw.se[name])
     level, dof = ERROR_RATE / len(values), len(seeds) - 1
     band = stats.chi2.ppf([level / 2, 1 - level / 2], dof) / dof
     for name, ms in values.items():

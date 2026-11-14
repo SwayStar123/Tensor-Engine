@@ -200,7 +200,7 @@ class ShortConv(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import INDEPENDENT, structured
+        from ..along import INDEPENDENT, structured, zero_mean
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
@@ -225,7 +225,7 @@ class ShortConv(Primitive):
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
         # each channel's own window sum of a zero-mean input with independent entries: the same, mean zero
-        along = INDEPENDENT if x.along is not None and x.along.mean == 0.0 and x.along.cov is None else None
+        along = INDEPENDENT if zero_mean(x.along) else None
         return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True,
                         structured=True, along=along)
 

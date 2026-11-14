@@ -25,9 +25,8 @@ requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the ke
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
 gradients are the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 
-First step (`DeltaRule.first_step`): no closed form covers position-correlated inputs, random gates and the erasure's
-products of transitions, so the output's and the input gradients' statistics are read on one fixed-seed draw of the
-inputs' stated laws through the executed scan and its vector-Jacobian products (`scan_law`, `DELTA_RULE_DRAW`).
+First step: no closed form covers position-correlated inputs, random gates and the erasure's products of transitions,
+so it is read on a draw through the executed scan (`ScanLaw`, `assumptions.DELTA_RULE_DRAW`).
 """
 from __future__ import annotations
 
@@ -39,8 +38,8 @@ import numpy as np
 
 from .. import coordinates, provenance, rulelang, rules
 from ..errors import FirstStepRefused
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, DELTA_RULE_DRAW, DRAWN_POWER_PROFILE, JOINT_CAPTURE_INDEPENDENCE,
+                           TRAINED_GAIN_READING, Coherence, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
@@ -693,10 +692,6 @@ class DeltaRule(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        """Read on `scan_law`'s draw (`DELTA_RULE_DRAW`): the output's RMS, mean absolute value, kurtosis and position
-        correlation within and across sequences; backward, each input's gradient's position covariance, its loss
-        kernel's transport and its response to a gradient shared by every use, all from the executed op's
-        vector-Jacobian products (claims.DELTA_RULE_BACKWARD_*)."""
         from ..step_constants import StepRule
         law = scan_law(op, sc)
         sc.state(DELTA_RULE_DRAW)
@@ -766,168 +761,74 @@ def conformance_graph() -> Graph:
 
 
 DRAW_SEED = 0
-DRAW_POSITIONS = 1 << 16        # lanes x positions a draw reads at least
-DRAW_LANES = 32                 # and at least this many lanes (one head of one sequence)
-DRAW_SEQUENCES = 4              # sequences per group, which share a between-sequence draw
-DRAW_BYTES = 1 << 30            # the cap on one executed chunk's autograd graph and on the position matrices
-STATE_COPIES = 6                # state-sized tensors a chunk's forward and backward hold per position (measured 5.2)
-
-DELTA_RULE_DRAW = Stated(
-    "delta-rule first-step draw",
-    "the delta rule's first step at init is read on one fixed-seed draw (`scan_law`) of its inputs' stated laws "
-    "through the executed scan (`torch_ops.delta_rule`) and its autograd vector-Jacobian products: each input the "
-    "image, through the position-wise maps of known parameters between them (`drawn_inputs.known_chain`), of a "
-    "source with Gaussian coordinates at its Stat's mean, RMS and position correlation within and across sequences, "
-    "its row statistic imposed; a gate's source must be stated Gaussian (kurtosis 3, mean 0), a non-Gaussian source of "
-    "q, k or v is read Gaussian at its moments (as an activation's rule reads its input). A tensor in two slots is "
-    "drawn once; distinct sources (projections of one input: uncorrelated, not independent at finite width, P52) "
-    "and the heads are drawn independent. The output gradient is Gaussian at its position covariance (the loss "
-    "kernel's and a use-shared one's for their transports) and independent of the inputs (gradient independence); "
-    "its own kurtosis is not carried. The scan runs in float32 on max(32, 2^16 / T) lanes (one head of one sequence) "
-    "in groups of 4 sequences; each quantity's relative standard error is reported (`ScanLaw.se`). The T x T "
-    "position matrices carry per-entry noise ~ 1 / sqrt(lanes x features), which linear reads (tr(Gamma S): the "
-    "gains) average out and quadratic ones (`use_kernels.Coherence.shared`) read as an excess of about "
-    "T / (lanes x features)")
+STATE_COPIES = 6                # state-sized float32 tensors a chunk's forward and backward hold per position (measured 5.2)
 
 
 def scan_law(op, sc, seed: int = DRAW_SEED) -> ScanLaw:
-    """`DELTA_RULE_DRAW` at the op's inputs' laws (`StepContext.forward`), drawn once per law (a depth stack's layers
-    at one law share it)."""
-    from ..drawn_inputs import known_chain
-    sources = [known_chain(t)[0] for t in dict.fromkeys(op.inputs)]
-    key = (id(op), seed, *(_law_key(sc.forward[s.name]) for s in sources))
-    if key not in sc.draws:
-        sc.draws[key] = ScanLaw(op, sc, seed)
-    return sc.draws[key]
+    return ScanLaw(op, sc, seed)
 
 
-def _law_key(stat) -> tuple:
-    along = stat.along
-    return (stat.rms, stat.kurt, stat.abs_mean, stat.positions, str(stat.row),
-            None if along is None else (along.mean, None if along.cov is None else along.cov.tobytes()),
-            *(_uses_key(stat.uses)))
-
-
-def _uses_key(u) -> tuple:
-    return (None,) if u is None else (u.within.tobytes(), u.across_matrix.tobytes())
+def _run(op, xs):
+    """The executed scan on the draw's lanes, one tensor per input."""
+    from ..torch_ops import delta_rule
+    s = dict(zip(op.attrs["slots"], xs))
+    return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
 
 class ScanLaw:
-    """`DELTA_RULE_DRAW` for one op at its inputs' laws: the output's statistics on construction, each output
-    gradient law's input gradients on request (`backward`), and the draw's relative standard errors ``se``."""
+    """The scan's slot semantics on its `drawn_inputs.Draw` (a lane is one head of one sequence): the output's Stat
+    fields, and each input gradient's Stat (`backward`)."""
 
     def __init__(self, op, sc, seed: int):
-        import torch
-
-        from ..along import INDEPENDENT
-        from ..drawn_inputs import PositionMoments, known_chain
-        ctx = sc.ctx
-        self.op, self.seed, self.ctx = op, seed, ctx
-        self.distinct = tuple(dict.fromkeys(op.inputs))
-        extents = {sc.extent(sc.forward[t.name]) for t in self.distinct}
-        if len(extents) != 1:
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its inputs have position extents "
-                                   f"{sorted(extents)}")
-        (self.positions,) = extents
+        from . import of
+        from ..along import INDEPENDENT, zero_mean
+        from ..drawn_inputs import Draw
         q, v = op.inputs[0], op.inputs[2]
-        self.heads, dk, self.dv = ctx.numel(q.dims[:-1]), ctx.size(q.dims[-1]), ctx.size(v.dims[-1])
-        t = self.positions
-        lanes = max(DRAW_LANES, math.ceil(DRAW_POSITIONS / t))
-        self.groups = math.ceil(lanes / (DRAW_SEQUENCES * self.heads))
-        self.chunk = DRAW_BYTES // (STATE_COPIES * dk * self.dv * t * 4)
-        matrices = 2 * (1 + 2 * len(self.distinct)) * t * t * 8
-        if self.chunk == 0 or matrices > DRAW_BYTES:
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a draw of the scan at {t} positions "
-                                   f"and a {dk} x {self.dv} state exceeds the cap of {DRAW_BYTES} bytes")
-        self.chains = {}
-        for i, tensor in enumerate(op.inputs):
-            source, maps = known_chain(tensor)
-            stat = sc.forward[source.name]
-            if maps and ctx.unit:
-                raise FirstStepRefused(f"first-step coefficients of {op.output.name}: unit scaling's output scales of "
-                                       f"the maps between {source.name} and {tensor.name} are not applied to the draw")
-            gaussian = stat.kurt == 3.0 and stat.abs_mean is None and stat.along is not None and stat.along.mean == 0.0
-            if op.attrs["slots"][i] in ("beta", "decay") and not gaussian:
-                raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its {op.attrs['slots'][i]} "
-                                       f"gate's source {source.name} is not stated Gaussian (kurtosis {stat.kurt:g}, "
-                                       "a mean or a mean absolute value of its own): the gate's law is not derived")
-            self.chains[tensor] = (source, maps)
-        self.units = np.array([(n // DRAW_SEQUENCES) * self.heads + h
-                               for n in range(self.groups * DRAW_SEQUENCES) for h in range(self.heads)])
-        values = self._inputs(sc)
-        out = PositionMoments(t, self.groups * self.heads, DRAW_SEQUENCES)
-        with torch.no_grad():
-            for a, b in self._chunks():
-                out.add(self._run({x: values[x][a:b] for x in self.distinct}).reshape(b - a, t, self.dv).numpy(),
-                        self.units[a:b])
+        dk, self.dv = sc.ctx.size(q.dims[-1]), sc.ctx.size(v.dims[-1])
+        self.op = op
+        gates = [i for i, slot in enumerate(op.attrs["slots"]) if slot in ("beta", "decay")]
+        self.draw = Draw.of(op, sc, seed, lambda xs: _run(op, xs), q.dims[:-1], STATE_COPIES * dk * self.dv * 4,
+                            gates)
+        out, self.positions = self.draw.out, self.draw.positions
         power = np.diag(out.within_cov())
         if not np.all(power > 0):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its output at position "
                                    f"{int(np.argmin(power))} is exactly zero, so its correlations are undefined")
+        # the per-position power its correlation drops (as attend's), stated where the draw resolves its spread (three
+        # standard errors of one position's mean square)
+        if np.std(power) / np.mean(power) > 3 * self.draw.se[op.output.name] * math.sqrt(self.positions):
+            sc.state(DRAWN_POWER_PROFILE)
         root = np.sqrt(np.outer(power, power))
         self.uses = Uses(np.clip(out.within_cov() / root, -1.0, 1.0), out.across_cov() / root)
         self.rms, self.abs_mean = math.sqrt(out.ms), out.abs / out.count
         self.kurt = out.fourth / out.count / out.ms ** 2
-        self.along = INDEPENDENT if _zero_mean(sc.forward[v.name]) else None
-        self.se = {"output": out.relative_se()}
-        self.zero_mean_keys = all(_zero_mean(sc.forward[x.name]) for x in op.inputs[:2])
+        xs = sc.upstream[sc.instance][1]
+        # o = sum_s c_ts v_s: independent along the features where v is zero-mean; the heads are independent
+        self.along = INDEPENDENT if zero_mean(xs[2].along) else None
+        self.zero_mean_keys = zero_mean(xs[0].along) and zero_mean(xs[1].along)
         # a unit key read as its own query with no write strength: o_t = v_t, the keys' gradient exactly zero
         # (claims.DELTA_RULE_SELF_READ), which the float32 draw would leave at its rounding
-        self.self_read = bool(DeltaRule()._self_read_issues(op))
-        self.backwards: dict = {}
+        self.self_read = bool(of(op)._self_read_issues(op))
 
-    def _chunks(self):
-        lanes = len(self.units)
-        return [(a, min(a + self.chunk, lanes)) for a in range(0, lanes, self.chunk)]
-
-    def _run(self, values):
-        from ..torch_ops import delta_rule
-        s = dict(zip(self.op.attrs["slots"], (values[x] for x in self.op.inputs)))
-        return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=self.op.attrs["erase"])
-
-    def _inputs(self, sc) -> dict:
-        """Each distinct input drawn (`DELTA_RULE_DRAW`) and laid out as lanes: (lanes, positions, 1[, features])."""
-        import torch
-
-        from ..drawn_inputs import chain_image, gaussian_source
-        rng = np.random.default_rng([self.seed, 0])
-        drawn: dict = {}
-
-        def value(tensor):
-            if tensor not in drawn:
-                source, maps = self.chains.get(tensor) or (tensor, ())
-                drawn[tensor] = (chain_image(value(source), maps, self.ctx) if maps else
-                                 gaussian_source(sc.forward[tensor.name], tensor, sc, self.groups, DRAW_SEQUENCES,
-                                                 rng))
-            return drawn[tensor]
-        with torch.random.fork_rng():
-            torch.manual_seed(self.seed)            # a map that draws (dropout) draws reproducibly
-            return {x: self._lanes(value(x), x).float() for x in self.distinct}
-
-    def _lanes(self, x, tensor):
-        """(sequences, positions, *lead[, features]) -> (sequences x heads, positions, 1[, features])."""
-        n, t = x.shape[:2]
-        per_head = tensor.dims == self.op.inputs[0].dims[:-1]
-        x = x.reshape(n, t, self.heads, -1).transpose(1, 2).reshape(n * self.heads, t, 1, -1)
-        return x[..., 0] if per_head else x
+    @property
+    def se(self) -> dict:
+        return self.draw.se
 
     def backward(self, g, sc) -> list:
         """The input gradients' Stats for the output gradient ``g``, slot by slot; a tensor in two slots gets its whole
         gradient on the first, none on the second."""
         from ..along import INDEPENDENT, structured
-        from ..primitives.base import UnsupportedFirstStepError
+        from .base import UnsupportedFirstStepError
         from ..step_constants import mixed_gaussian, wishart_inv_width
         if g.loss_kernel is None:
             raise UnsupportedFirstStepError(self.op.kind, self.op, "its gradient carries no loss kernel to transport")
-        key = (*_uses_key(sc.uses_of(g)), *_uses_key(g.loss_kernel),
-               None if g.profile is None else g.profile.tobytes())
-        if key not in self.backwards:
-            self.backwards[key] = self._gradients(g, sc)
-        moments = self.backwards[key]
+        values = self.op.attrs["slots"].index("v")
+        drawn = self.draw.gradients(g, sc, profiled=(values,))
         base = None if structured(g.along) else INDEPENDENT
         out, seen = [], set()
         for slot, tensor in zip(self.op.attrs["slots"], self.op.inputs):
-            signal, kernel, shared, radial = moments[tensor]
+            moments = drawn[tensor]
+            signal, kernel = moments.signal, moments.kernel
             scale = signal.ms
             if tensor in seen or scale <= 0 or (self.self_read and slot in ("q", "k")):
                 out.append(replace(g, rms=0.0, abs_mean=0.0, uses=None, loss_kernel=None, positions=self.positions,
@@ -935,70 +836,22 @@ class ScanLaw:
                 continue
             seen.add(tensor)
             uses = Uses(signal.within_cov() / scale, signal.across_cov() / scale)
-            within, across = shared.pair_means()
+            within, across = moments.shared.pair_means()
             share = sc.pair_correlation(replace(g, rho=within, rho_across=across, uses=None, positions=self.positions))
             # entries independent along the key channels by their sign flip (q and k zero-mean), not a per-channel
-            # decay's (each sums one state row's products); the heads are independent
+            # decay's (each sums one state row's products)
             channel = slot == "decay" and tensor.dims == self.op.inputs[0].dims
             along = None if channel or (slot in ("q", "k") and not self.zero_mean_keys) else base
-            # v's gradient mixes g over positions; the others read its dv coordinates through a random map
+            # v's gradient mixes g over positions (and keeps its profile); the others read its dv coordinates through
+            # a random map
             width = g.inv_width if slot == "v" else wishart_inv_width(g.inv_width, self.dv)
             out.append(replace(
                 mixed_gaussian(g, g.rms ** 2 * scale), abs_mean=g.rms * signal.abs / signal.count,
                 kurt=signal.fourth / signal.count / scale ** 2, rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                 positions=self.positions, loss_kernel=Uses(kernel.within_cov() / scale, kernel.across_cov() / scale),
                 share=g.share * share, inv_width=width, profile=g.profile if slot == "v" else None,
-                radial=radial / scale, along=along))
+                radial=moments.radial, along=along))
         return out
-
-    def _gradients(self, g, sc) -> dict:
-        """Per distinct input: the moments of its gradient for the drawn signals, loss kernel and a use-shared
-        gradient (`DELTA_RULE_DRAW`), and E[(dx . x)^2] / E|x|^2 for the signals."""
-        import torch
-
-        from ..drawn_inputs import PositionMoments, colour
-        t, rows = self.positions, self.heads * self.dv
-        rng = np.random.default_rng([self.seed, 1])
-        signals = sc.uses_of(g)
-        laws = {"signal": signals, "shared": Uses(np.ones((t, t)), 1.0)}
-        same = (np.array_equal(signals.within, g.loss_kernel.within)
-                and np.array_equal(signals.across_matrix, g.loss_kernel.across_matrix))
-        if not same:
-            laws["kernel"] = g.loss_kernel
-        profile = 1.0 if g.profile is None else torch.from_numpy(np.sqrt(g.profile))
-        drawn = {kind: self._lanes(torch.from_numpy(colour(u, rows, self.groups, DRAW_SEQUENCES, rng)) * profile,
-                                   self.op.output).float() for kind, u in laws.items()}
-        units = self.groups * self.heads
-        moments = {(x, kind): PositionMoments(t, units, DRAW_SEQUENCES, kind != "shared")
-                   for x in self.distinct for kind in laws}
-        radial = dict.fromkeys(self.distinct, 0.0)
-        energy = dict.fromkeys(self.distinct, 0.0)
-        values = self._inputs(sc)
-        for a, b in self._chunks():
-            leaves = {x: values[x][a:b].clone().requires_grad_() for x in self.distinct}
-            with torch.enable_grad():
-                out = self._run(leaves)
-                for kind, gk in drawn.items():
-                    grads = torch.autograd.grad(out, list(leaves.values()), gk[a:b], retain_graph=True)
-                    for x, dx in zip(self.distinct, grads):
-                        flat = dx.detach().reshape(b - a, t, -1)
-                        moments[(x, kind)].add(flat.numpy(), self.units[a:b])
-                        if kind == "signal":
-                            forward = leaves[x].detach().reshape(b - a, t, -1)
-                            radial[x] += float(torch.square((flat * forward).sum(-1)).sum())
-                            energy[x] += float(torch.square(forward).sum())
-        out = {}
-        for x in self.distinct:
-            signal = moments[(x, "signal")]
-            self.se[x.name] = signal.relative_se()
-            out[x] = (signal, moments[(x, "kernel" if not same else "signal")], moments[(x, "shared")],
-                      radial[x] / energy[x] if energy[x] > 0 else 1.0)
-        return out
-
-
-def _zero_mean(stat) -> bool:
-    """Its entries are independent along fixed axes with mean zero (`Stat.along`)."""
-    return stat.along is not None and stat.along.mean == 0.0 and stat.along.cov is None
 
 
 def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
