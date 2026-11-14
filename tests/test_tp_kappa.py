@@ -174,5 +174,5 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and
     found = first_steps(_model(g, ADAM, base), ADAM, **PROBE, replicas=2, virtual=8)
     for name in ("W_in", "W_q", "W_k", "W_v"):
         assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
-                                             "o vanishes with order 1 (delta_rule)"), name
+                                             "o: it vanishes with order 1:"), name
     assert "flows back" not in getattr(found["W_out"], "reason", ""), found["W_out"]
