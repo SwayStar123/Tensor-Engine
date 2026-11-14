@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
-from tensor_engine.cross_arch import _rescale_map
+from tensor_engine.cross_arch import NO_FIRST_STEP, _kappa_ratio, _rescale_map
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.param_geometry import param_geometry
@@ -747,6 +747,20 @@ def test_a_factor_on_one_of_a_groups_paths_is_no_rescale_and_on_all_of_them_is(o
         _closed_form_against_executed(_two_paths("uniform", 1.0), _two_paths("uniform", scale), optimizer, scale)
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("factor", [2.0, -2.0, 0.0])
+def test_a_group_without_a_first_step_gets_no_ratio(optimizer, factor):
+    """Wb reads s z, zero at init: a = b = 0, kappa 0 / 0, so no ratio although the certificate holds (c = 1 for Wb).
+    At s = 0 Z's Jacobian is zero too (c = 0): no ratio, the guard holding even without the gain's."""
+    source, target = _two_paths("uniform", 1.0), _two_paths("uniform", factor)
+    part = _two_paths_part(source, target, optimizer)
+    assert part.groups["Wb"].matches[0].ratio == Undetermined(NO_FIRST_STEP)
+    assert _rescale_map(_two_paths_model(source, optimizer), _two_paths_model(target, optimizer))["Wb"] == ("Wb", 1.0)
+    if factor == 0:
+        assert part.groups["Z"].matches[0].ratio == Undetermined(NO_FIRST_STEP)
+        assert isinstance(_kappa_ratio(0.0, None, 0), Undetermined)
+
+
 def _stream_reading_z() -> Graph:
     """A zero-initialised Z computed once before a stream, read in every block through an inert multiplier."""
     g = Graph()
@@ -773,6 +787,22 @@ def test_an_edge_run_in_every_block_is_checked_at_every_layer():
     assert refused.startswith("Z's paths to the loss are not one rescale: ")
     assert "branch slots (0, 1) at layer 1: 3 (target), 1 (source)" in refused
     assert _rescale_map(*models({0: 3.0, 1: 3.0}))["Z"] == ("Z", pytest.approx(3.0, rel=1e-12))
+
+
+def test_an_inert_edge_into_another_streams_block_is_not_certified():
+    """Z in stream s1's block, read through a multiplier in stream s2's block: which s1 layer each s2 layer reads is
+    not followed, refused."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tok", vocab), d, "embed"), "s1", depth=Mono.of(depth=1))
+    z = g.linear(g.norm(h, "n_z"), d, "Z", zero_init=True)
+    h = g.residual(h, g.add(g.linear(g.norm(h, "n_1"), d, "W1"), z, "b1"), "r1")
+    h2 = g.stream(h, "s2", depth=Mono.of(depth=1))
+    h2 = g.residual(h2, g.add(g.linear(g.norm(h2, "n_2"), d, "W2"), g.scale(z, Mono.of(), "zs", base_factor=2.0),
+                              "b2"), "r2")
+    g.loss(g.linear(g.norm(h2, "n_f"), vocab, "head"))
+    model = _model(g, {"vocab": 16, "d": 16}, depth={"s1": 2, "s2": 2})
+    assert _rescale_map(model, model) == "zs in stream s2 reads stream s1's block"
 
 
 def test_a_table_multiplier_on_a_zero_tensor_is_not_certified():

@@ -399,18 +399,20 @@ def _first_step(constants, name: str) -> tuple:
 NO_FIRST_STEP = "no first step at init (its gradient is zero there, or it is not stepped)"
 
 
-def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple, frozenset | str]:
-    """Each group's (kappa, cosine), or why they are undetermined; what the step constants state; the groups with a
-    first step at init, or why they are unknown."""
+def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple, dict]:
+    """Each group's (kappa, cosine), or why they are undetermined; what the step constants state; by group, why it has
+    no first step at init (a zero first-order gain a: kappa is 0 / 0), or None where it has one."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
     except FirstStepRefused as error:
         refused = Undetermined(f"first-step constants refused: {error}")
-        return {name: (refused, refused) for name in model.graph.params}, (), refused.reason
-    stepped = frozenset(name for name, _ in constants.params)
-    absent = Undetermined(NO_FIRST_STEP)
-    return ({name: _first_step(constants, name) if name in stepped else (absent, absent)
-             for name in model.graph.params}, constants.stated, stepped)
+        return ({name: (refused, refused) for name in model.graph.params}, (),
+                {name: f"whether {name} has a first step at init is unknown: {refused.reason}"
+                 for name in model.graph.params})
+    stepped = {name for name, _ in constants.params}
+    return ({name: _first_step(constants, name) if name in stepped else (Undetermined(NO_FIRST_STEP),) * 2
+             for name in model.graph.params}, constants.stated,
+            {name: None if constants.gain({name}) else NO_FIRST_STEP for name in model.graph.params})
 
 
 def _vanishing(op) -> bool:
@@ -523,6 +525,8 @@ def _edge_weights(model, consumers, z: Tensor, at: tuple[str, int] | None) -> Co
         found.update({_Edge(None, (i,), 0): w for i, end in enumerate(model.graph.loss_inputs)
                       if end is t and _final(model, at)})
         for op, i in consumers.get(id(t), ()):
+            if _vanishing(op):
+                continue
             runs = _runs(model, op, at)
             if isinstance(runs, str):
                 return runs
@@ -531,7 +535,7 @@ def _edge_weights(model, consumers, z: Tensor, at: tuple[str, int] | None) -> Co
             for layer, out in runs:
                 if _inert(op):
                     stack.append((op.output, w * model.factor(op) * model.op_scale.get((op, layer), 1.0), out))
-                elif not _vanishing(op):
+                else:
                     slots = of(op).symmetric_inputs(op)
                     found[_Edge(op, slots if i in slots else (i,), layer)] += w
     return found
@@ -622,7 +626,7 @@ def _rescale_map(source, target) -> dict[str, tuple[str, float]] | str:
 
 def _kappa_ratio(scale: float | str, first_step: str | None, degree) -> float | Undetermined:
     """kappa_g / kappa_h (`KAPPA_AT_INIT`) where `_rescale_map` certifies the target's Jacobian c times the source's
-    (``scale``; else why not) and the source group has a first step at init (``first_step``: else why not), in closed
+    (``scale``; else why not) and both groups have a first step at init (``first_step``: else why not), in closed
     form: with ``degree`` d the transform's (`noise_powers`, odd in the gradient), g -> c g moves the first step
     u -> sign(c) |c|^d u (c != 1 only on zero-initialised groups: no decay), so a = -g.u -> |c|^(1+d) a and
     b = |J u|_H^2 -> c^2 |c|^(2d) b at the same H: |c|^-(1+d), as exact as d (eps not binding). Not the kappas'
@@ -690,8 +694,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a, stated_a, moving = _first_steps(source, optimizer, betas, batch, seq_len, data)
-    steps_b, stated_b, _ = _first_steps(target, optimizer, betas, batch, seq_len, data)
+    steps_a, stated_a, still_a = _first_steps(source, optimizer, betas, batch, seq_len, data)
+    steps_b, stated_b, still_b = _first_steps(target, optimizer, betas, batch, seq_len, data)
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)
@@ -714,10 +718,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
             scale = _scale(rescale, s, name)
             degree = None if isinstance(scale, str) else optimizer.noise_powers(target.graph.params[name],
                                                                                  geometry[name])[0]
-            first_step = (f"whether {s} has a first step at init is unknown: {moving}" if isinstance(moving, str)
-                          else None if s in moving else NO_FIRST_STEP)
             matches.append(SourceMatch(s, *steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
-                                       _kappa_ratio(scale, first_step, degree)))
+                                       _kappa_ratio(scale, still_a[s] or still_b[name], degree)))
         groups[name] = GroupPart(
             **common_fields, matches=tuple(matches),
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
