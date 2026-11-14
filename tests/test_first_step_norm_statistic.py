@@ -456,16 +456,16 @@ def test_floors_masses_and_fan_ins_set_the_forward_atoms():
     forward = {name: predict(dropped_heads(0.5, norm=False, after=after), SGD, base, {"width": 1.0}, BATCH,
                              SEQ).forward for name, after in {**FLOORED, "sigmoid": TO_CONSTANT["sigmoid"]}.items()}
     drop = forward["offset"]["drop"][0]
-    assert drop.atom == Atom(0.5)
+    assert drop.atom == Atom(0.5, zero=True)
     assert forward["offset"]["shift"][0].atom == Atom(0.5, pytest.approx(1e-4))
     assert forward["bias"]["b"][0].atom == Atom(0.5, pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2))
     assert forward["summand"]["sum"][0].atom == Atom(0.5, pytest.approx(forward["summand"]["small"][0].rms ** 2))
     assert forward["sigmoid"]["sg"][0].atom == Atom(0.5, 0.25)
     wide = predict(relu_mlp(norm=False, p=0.5), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
     narrow = predict(relu_mlp(False, norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
-    assert wide["a"][0].atom == Atom(0.5) and wide["drop"][0].atom == Atom(0.75)
-    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, Atom(pytest.approx(0.75 ** 64)))
-    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, Atom(0.5 ** 4))
+    assert wide["a"][0].atom == Atom(0.5, zero=True) and wide["drop"][0].atom == Atom(0.75, zero=True)
+    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, Atom(pytest.approx(0.75 ** 64), zero=True))
+    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, Atom(0.5 ** 4, zero=True))
     assert not wide["W"][0].gated and not wide["W2"][0].gated
     dense = Graph()
     x = dense.input("x", dense.dim("feats"), encoding="dense")
