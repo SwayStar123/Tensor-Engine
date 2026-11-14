@@ -5,19 +5,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-14 — Pool's shared input derived: the logit map's energy is a + b · paired / energy
 
-PR #233 review. Values v = W_v h and logits z = W_z h of one input at uniform weights: W_z's gradient
-Σ_u dz_u h_u with dz_s = g Σ_k P_sk v_k (P = diag p − p pᵀ per row) has energy
-g² σ_v² (E(tr Σ)² Σ P² + E tr Σ² Σ_(s,s′ one channel) (P_ss P_s′s′ + P_ss′²)) (Isserlis, h Gaussian given its
-covariance Σ); the independent reading is the first term at (E tr Σ)². So F = a + b · paired/energy (a + r b at r
-uniform slots; b ≈ 1/D_eff), a and b composed exactly through Gaussian maps (Wishart: a + 2b/d, a/d + (1 + 1/d) b) from
-an i.i.d. Gaussian input (1, 1/n) (`pool._shared_input`, `Stat.coupled`). The test's h = W_in x (16 → 32, r = 4): F =
-1.387 (numpy 1.387); overlapped 1.413. SGD W_z: 0.733 ± 0.033 → 1.016 ± 0.033 (overlap 0.725 → 1.024 ± 0.025). A sign
-step reads √F; the entries' spread leaves a Jensen gap (numpy 1.154 against 1.178): Adam W_z 0.950 → 1.119 ± 0.013
-(independent inputs: 1.076, the Gamma root). Refused: random logits with a shared input (the weights correlate with the
-values), shared inputs not reached through Gaussian maps from such an input (a norm, a nonlinearity: moments not
-derived), a coupled gradient merged with other paths. Budgets per optimizer: Adam 0.08 (0.10 shared), SGD 0.09.
+PR #233 review. Values and logits Gaussian / linear maps of one input h at uniform weights: by Isserlis (h Gaussian
+given Σ), W_z's gradient energy is F = a + b · paired/energy times the independent reading's (a + r b at r uniform
+slots, b ≈ 1/D_eff), a, b composed through Gaussian maps by Wishart moments from an i.i.d. Gaussian input
+(`pool._shared_input`, `Stat.coupled`); F matches the executed op's sampled energy ratio (depth 1 and 2, r = 2–8,
+overlap). Test graph (rank-16 h, r = 4): F = 1.387; SGD W_z 0.733 ± 0.033 → 1.016 ± 0.033. A sign step reads √F, high
+by the entries' Jensen gap (numpy 1.178 against 1.139): with the Gamma root's 1.076, Adam W_z predicts 1.117 against
+1.119 ± 0.013. Refused: random logits, a shared input or weight not reached through Gaussian maps (h's RMS norm: SGD
+W_z 0.83 read as independent), spectral steps (Muon) on a coupled gradient, a coupled path merged with others.
+Open: SGD's W_v, W_in and W_out read 0.92–0.96 on every variant, shared or not (not derived).
 
-: copied streams as second moments along fixed axes; Sinkhorn by quadrature
+## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
 Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's
 mean). A normalisation's input gradient carries its orthogonality as a radial share (`Stat.radial`). The share is exact

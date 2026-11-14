@@ -91,6 +91,14 @@ def chi_mean(k: float) -> float:
 
 
 @dataclass(frozen=True)
+class Coupling:
+    """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
+    energy is ``energy`` times the independent reading's (`pool`'s logits of the values' input)."""
+    input: object
+    energy: float
+
+
+@dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
@@ -153,9 +161,8 @@ class Stat:
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
     removed: tuple | None = field(default=None, compare=False, repr=False)
-    # backward signals only: (x, F), the signal correlated with x, the input of the linear map producing its tensor: that
-    # map's gradient energy is F times the independent reading's (`pool`'s logits of the values' input); None: independent
-    coupled: tuple | None = field(default=None, compare=False, repr=False)
+    # backward signals only: its correlation with the input of the linear map producing its tensor; None: independent
+    coupled: Coupling | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -225,7 +232,8 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_r
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
     ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
     out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None,
-                  along=INDEPENDENT, radial=1.0, profile=None, coupled=None)
+                  along=INDEPENDENT, radial=1.0, profile=None,
+                  coupled=None)     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -672,7 +680,7 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
-    inputs: dict = field(default_factory=dict)          # graph input tensor -> its statistics
+    graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1337,7 +1345,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
-    sc.inputs = inputs
+    sc.graph_inputs = inputs
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
@@ -1442,6 +1450,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             rendered = group["betas"]                       # the user's, by the group's clock rules
+            if law.delta.coupled is not None and not transform.entrywise:
+                raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
+                                       f"{transform.name}: its coherent part's spectrum is not derived, only its energy")
             _law_entries(op, law, transform.entrywise)
             in_context = replace(law, context=sc)          # a step read on its draw states DRAWN_STEP in sc
             response, ratio = transform.first_step(in_context, rendered), transform.action_ratio(in_context, rendered)

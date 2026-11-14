@@ -609,10 +609,10 @@ class Linear(Primitive):
             if g.profile is not None:
                 g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
             if g.coupled is not None:       # its energy against this input, F times the independent reading's
-                coupled, energy = g.coupled
-                if coupled is not op.inputs[0]:
-                    raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {coupled.name}, not its input")
-                g = scaled(g, math.sqrt(energy))
+                if g.coupled.input is not op.inputs[0]:
+                    raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
+                                                                   "its input")
+                g = scaled(g, math.sqrt(g.coupled.energy))
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
