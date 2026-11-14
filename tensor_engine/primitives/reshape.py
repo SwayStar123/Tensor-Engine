@@ -175,6 +175,15 @@ class Reshape(Gather, Primitive):
         prefix = layout[:-len(x.dims)] if x.dims else layout
         return (*prefix, *op.output.dims)
 
+    def layout_map(self, op, layout):
+        attrs = op.attrs
+        if "order" in attrs:
+            return tuple(layout[index] for index in attrs["order"]) if len(attrs["order"]) == len(layout) else None
+        index = attrs.get("position_index")
+        strided = any(isinstance(part, slice) and part.step not in (None, 1) for part in
+                      (index if isinstance(index, tuple) else (index,)))
+        return None if strided else super().layout_map(op, layout)     # a stride's count is a rounded quotient
+
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""

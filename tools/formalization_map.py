@@ -214,6 +214,7 @@ ASSUMPTION_DISPOSITIONS = {
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "

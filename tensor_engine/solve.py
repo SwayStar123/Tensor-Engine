@@ -82,8 +82,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
                           NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
-                          GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
@@ -92,6 +92,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
+from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -99,6 +100,7 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
+from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -3313,6 +3315,65 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
+def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
+    """The counts a parameter's gradient sums over across its uses: the op's hard uses and the P_eff its primitive gives
+    its weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads). Not `weight_gradient`'s
+    ``within`` terms (a depth read's sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`,
+    not across uses; its ``share`` and routed fractions only shrink the count."""
+    return op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph)
+
+
+def _grows_per_example(scale) -> bool:
+    """Whether a count grows along an axis other than the batch (any term of an envelope)."""
+    monos = [scale] if isinstance(scale, Mono) else [m for group in scale.groups for m in group]
+    return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
+
+
+def _layout_lead(t: Tensor) -> tuple | None:
+    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
+    producer's input's): remove one leading example axis and each feature dim
+    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
+    None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
+    layout = layout_of(t)
+    if layout is None:
+        return None
+    lead = list(layout)
+    if lead and lead[0] == "batch":
+        del lead[0]
+    for dim in t.dims:
+        if dim not in lead:
+            return None
+        lead.remove(dim)
+    return ("mul", *lead)
+
+
+def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
+    """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
+    the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
+    scales = {}
+    analysis = CountAnalysis(graph)
+    for t in graph.tensors.values():
+        entries = _layout_lead(t)
+        scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
+    return scales
+
+
+def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_SUM_NONCANCELLATION` on each trained parameter one use of which sums its gradient over a count per example
+    not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight gradient's own counts
+    (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated, never dropped)."""
+    result: dict[str, tuple[Stated, ...]] = {}
+    leads = _lead_scales(graph)
+    for op in graph.ops:
+        if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
+                or d.grad.get(op.output.name) is None):
+            continue
+        scales = [leads[t.name] for t in (*op.inputs, op.output)]
+        if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
+            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
+    return result
+
+
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """Data statistics read by broadcast parameter sums, grouped by parameter."""
     means = dict(assumptions.broadcast_means or ())
@@ -3395,8 +3456,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                                    for name in dict.fromkeys([*graph.params, *regimes, *solved])
                                    if name in regimes or name in solved}
-        for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)

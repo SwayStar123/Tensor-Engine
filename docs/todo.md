@@ -39,6 +39,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
+  input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
+  compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
+  `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **Shifted bias on data (soundness, pre-existing).** A const-init or pretrained bias broadcast along c on a dense
   graph input, averaged over c, derives −½ against an executed 0: `Bias.lineage` adds no source for a non-draw bias, so
   `mean_sources` sees only data (`INDEPENDENT_DATA`) and no shared mean. A deterministic shift needs its own mark (a

@@ -1077,6 +1077,16 @@ TESTED_USE_NONCANCELLATION = Stated(
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 
+USE_SUM_NONCANCELLATION = Stated(
+    "use-sum noncancellation",
+    "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
+    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's: `rules.param_activation` reads "
+    "the mean's coherent part as one use's, so the uses' sum grows as the count. This is a premise on the mean, not on "
+    "a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It keeps the coherent part c of "
+    "`TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law "
+    "cancels it, so the derived step is a bound.")
+
+
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "Conditional on the realised selector, each member of a top-k selection (a router's expert, a key mask's "

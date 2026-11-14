@@ -75,7 +75,7 @@ from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Op, Tensor
+    from ..graph import Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -405,6 +405,16 @@ class Primitive:
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def layout_map(self, op: Op, layout: tuple) -> tuple | None:
+        """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
+        has it and the op does not change the position count, or only by a gather, `PositionMap`); None where the op
+        does not determine it.
+        `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
+        from ..lipschitz import layout_of
+        positions = self.position_map(op)
+        kept = positions.gathers or not positions.changes
+        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
     def position_map(self, op: Op) -> PositionMap:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
@@ -1028,6 +1038,10 @@ class Primitive:
         if self.sums is Sums.DECLARED:
             return self.sum_rule(op, d)
         raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
+
+    def gradient_positions(self, op: Op, graph: Graph) -> Mono:
+        """The P_eff of the op's weight gradient (`weight_gradient`): the graph's positions unless the op's own differ."""
+        return graph.positions
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
