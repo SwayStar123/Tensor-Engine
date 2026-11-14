@@ -1,4 +1,4 @@
-"""The beta-clock check (docs/cloud_leads/73.md item 4): the loss-optimal memory 1 - beta of an EMA-then-sign step
+"""The beta-clock check: the loss-optimal memory 1 - beta of an EMA-then-sign step
 along steps K and batch B on the frozen quadratics, against the engine's slow clock (1 - beta ~ B / D) and the momentum
 rule of arXiv 2603.21191 (references/papers/scg_batch/main_arxiv.tex).
 

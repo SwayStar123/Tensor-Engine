@@ -266,7 +266,7 @@ def test_named_cases_run_end_to_end(band):
             for row in (optim.run_case(c, optim.case_null(c, band)) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
-    # finding A3 of results/fuzz/REPORT.md: one step at a fixed force has no iso-horizon family, so the engine refuses
+    # finding A3 of docs/research/fuzz_report.md: one step at a fixed force has no iso-horizon family, so the engine refuses
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine"] is None
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_reason"] == NO_ISO_HORIZON_FAMILY
     # fixed Lion is derived: alpha = 0, p16's rule at gamma = 0, judged on fixed-memory heavy ball's null

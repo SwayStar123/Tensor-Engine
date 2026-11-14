@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from tests import propagation_cases as P  # noqa: E402
 from tensor_engine.provenance import contractions  # noqa: E402
 
 PATH = REPO / "tests" / "golden" / "propagation_preregistered.json"
-PARTIAL = Path("/tmp/claude-0/t9/prereg_partial.json")     # progress of a long run, not part of the repo
+PARTIAL = Path(tempfile.gettempdir()) / "propagation_prereg_partial.json"  # a long run's progress
 MEASURED = {"mlp_readout": ({"in": 32, "hidden": 32, "out": 32}, {}, 1, 1),
             "transformer_unembed": ({"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}, {"stream": 2},
                                     1, 4),

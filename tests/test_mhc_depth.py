@@ -124,7 +124,7 @@ def mhc_projections(graph):
 
 def upper_gradients(d):
     """The parameters whose gradient the derivation reports as an upper bound only (`bounds`)."""
-    return {name for (what, name), bound in bounds(d, d, "depth", False).items()
+    return {name for (what, name), bound in bounds(d, d, "depth", None).items()
             if what == "param" and bound.side == UPPER}
 
 

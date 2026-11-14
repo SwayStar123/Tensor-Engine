@@ -256,7 +256,7 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     mean_response = (h - delta) * Fraction(1, 2)
     covariance = -delta
     base = Identity()
-    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, True, False, MemoryClocks(delta, delta))
+    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, False, True, False, MemoryClocks(delta, delta))
     result = schedule(data, ranged(stationary_mean_response=mean_response,
                                    integrated_covariance=covariance))
     assert result.lr == (h + delta) * Fraction(1, 2)
@@ -314,7 +314,8 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
     base = Elementwise()
-    data = TransformRuleData(base, memory, base.output, base.damping, True, base.centred_response, True, clocks(h))
+    data = TransformRuleData(base, memory, base.output, base.damping, True, True, base.centred_response, True,
+                           clocks(h))
     with pytest.raises(ValueError, match="contradicts"):
         schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
@@ -1704,7 +1705,7 @@ def test_hybrid_memory_refuses_a_first_moment_tail_on_the_moving_beta2_clock():
     """Lion's sign argument decays at beta2, so on hybrid memory (first clock fixed, second moving) its first moment
     moves; the declaration is refused, the slow class (both clocks move) derives."""
     transform = Elementwise(damped=False)
-    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", second_moment_normalised=True), WEAK)
+    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", keeps_second_moment=True), WEAK)
     assert isinstance(hybrid.lr, Undetermined) and "first-moment clock" in hybrid.lr.reason
     slow = schedule(transform_rule_data(transform, memory_class="slow"), WEAK)
     assert not isinstance(slow.lr, Undetermined)

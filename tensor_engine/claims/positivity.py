@@ -1327,12 +1327,16 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the Gaussian lower bounds that pair phi(z) with phi(-z) (relu6: relu's half), so rest on a symmetric input
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+# the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
+# at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
+SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+                            and ATTAINS[key].removeprefix('lower: ') in _PAIRED - {ACT_RELU6_LOWER.name})
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

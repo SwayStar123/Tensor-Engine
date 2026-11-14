@@ -114,9 +114,15 @@ def test_unit_rms_settings_and_registry():
 def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
     """The batch / duration rule reads the wrapped transform's running second moment (hybrid memory needs one)."""
     data = transform_rule_data(UnitRMS(inner))
-    assert data.second_moment_normalised is normalised and data.memory_class == transform_rule_data(inner).memory_class
+    assert data.second_moment_sized is normalised and data.memory_class == transform_rule_data(inner).memory_class
     if normalised:
         assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
+
+
+def test_unit_rms_by_actual_renormalises_so_the_inners_second_moment_does_not_size_the_step():
+    inner = Elementwise(memory_class="fixed")
+    assert transform_rule_data(UnitRMS(inner)).second_moment_sized
+    assert not transform_rule_data(UnitRMS(inner, by="actual")).second_moment_sized
 
 
 # ----- UnitRMS: execution ----------------------------------------------------------------------------------------------
@@ -651,7 +657,7 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
 
 
 def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere():
-    """A8 (results/fuzz/REPORT.md; the optimizer fuzzer's `sgd_clipped`): a clip leaves SGD's batch / duration rule
+    """A8 (docs/research/fuzz_report.md; the optimizer fuzzer's `sgd_clipped`): a clip leaves SGD's batch / duration rule
     alone only while it is inactive. Heavy-ball SGD on slow memory sums ~ D / B lags, so its derived step RMS (update
     over lr) grows along tokens: the clip binds there, refused. On fixed memory it falls along both: SGD's rule, on the
     stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
