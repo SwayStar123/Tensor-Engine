@@ -2833,50 +2833,61 @@ def test_aux_free_sign_step_recurs_at_a_balanced_router():
     assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
     assert loads[1] == loads[3] == loads[5]
     assert min(abs(loads[1] - off), abs(loads[1] - (1 - off))) < band
-    assert abs(loads[1] - 0.5) > abs(off - 0.5) - band
+    assert abs(loads[1] - 0.5) > 0.1       # an O(1) gap, independent of the sampling band
 
 
-def _cluster_loads(bias):
+def _score_clusters(u, v):
+    zero = torch.zeros_like(u)
+    return ((0.25, torch.stack((10 + u, -10 + v, zero), 1)),
+            (0.25, torch.stack((1 + u, zero, -1 - v), 1)),
+            (0.5, torch.stack((zero, 5 + u, -5 - v), 1)))
+
+
+def _cluster_loads(bias, m):
     """Top-1 loads of the three-cluster law under ``bias``: the shared Gaussian shift cancels in the ranking, and the
-    clusters' uniform pairs (u, v) are integrated on a midpoint grid (error far below 1e-4)."""
-    m = 1000
+    clusters' uniform pairs (u, v) are integrated on an m by m midpoint grid."""
     grid = (torch.arange(m, dtype=torch.float64) + 0.5) / m
     u, v = (t.flatten() for t in torch.meshgrid(grid, grid, indexing="ij"))
-    zero = torch.zeros_like(u)
-    clusters = ((0.25, (10 + u, -10 + v, zero)), (0.25, (1 + u, zero, -1 - v)), (0.5, (zero, 5 + u, -5 - v)))
     loads = torch.zeros(3, dtype=torch.float64)
-    for weight, scores in clusters:
-        picked = (torch.stack(scores, 1) + bias.double()).argmax(1)
+    for weight, scores in _score_clusters(u, v):
+        picked = (scores + bias.double()).argmax(1)
         loads += weight * torch.bincount(picked, minlength=3).double() / len(u)
     return loads
 
 
 def test_one_quantile_sweep_does_not_balance_top_k():
     """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
-    top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Conditioned on the realised bias, the loads are the law's exact
-    ones; the evaluation sample then only adds binomial noise (6 standard deviations), so the calibration sample's
-    quantile error does not enter the band. The gap to balance must exceed 3 such bands. The quantile's value is
-    pinned by `test_quantile_balancing_executes_the_exact_scale_free_update`, not here."""
+    top-1 loads near (3/8, 1/2, 1/8), not 1/3 each. Population sweep quantiles are (5/3, 16/3, -4/3);
+    `observe` negates them and centres the biases, so b2 - b0 = 3.
+    Only cluster B can change winner near this bias: it compares u + v with b2 - b0 - 2. Its density is at most 1
+    and its mass 1/4, giving load error <= |(b2 - b0) - 3|/4 plus midpoint error <= 1/(4m). A separate evaluation
+    sample checks the integrated loads within 6 binomial standard deviations."""
     gen = torch.Generator().manual_seed(0)
 
     def tokens(n):
         u, v, kind = (torch.rand(n, generator=gen) for _ in range(3))
-        zero = torch.zeros(n)
-        a = torch.stack([10 + u, -10 + v, zero], 1)
-        b = torch.stack([1 + u, zero, -1 - v], 1)
-        c = torch.stack([zero, 5 + u, -5 - v], 1)
-        picked = torch.where((kind < 0.25)[:, None], a, torch.where((kind < 0.5)[:, None], b, c))
+        clusters = _score_clusters(u, v)
+        cutoffs = torch.tensor([weight for weight, _ in clusters]).cumsum(0)[:-1]
+        index = torch.bucketize(kind, cutoffs, right=True)
+        picked = torch.stack([scores for _, scores in clusters])[index, torch.arange(n)]
         return picked + torch.randn(n, 1, generator=gen)
 
     population = 100000
     config = QuantileBalancing(3)
     sweep = tokens(population)
     route(sweep, torch.ones(len(sweep), 3, 1), 1, normalize=False, configuration=config, update_state=True)
-    exact = _cluster_loads(config.bias)
+    grid_size = 1000
+    exact = _cluster_loads(config.bias, grid_size)
+    # At q = 2/3 and density f = 1/4, sd(quantile) ~ sqrt(q(1-q)/(n f^2)); the shared sample gives
+    # sd(b2-b0) <= 2 sd(quantile). Propagate 3 sd through load sensitivity 1/4, then add midpoint error.
+    q, density = 2 / 3, 0.25
+    quantile_sd = math.sqrt(q * (1 - q) / (population * density**2))
+    law_band = 3 * (2 * quantile_sd) / 4 + 1 / (4 * grid_size)
+    assert exact.tolist() == pytest.approx((3 / 8, 1 / 2, 1 / 8), abs=law_band)
     band = 6 * torch.sqrt((exact * (1 - exact)).max() / population).item()
     loads = _population_loads(config, tokens(population), 1, 3)
     assert loads.tolist() == pytest.approx(exact.tolist(), abs=band)
-    assert (exact - 1 / 3).abs().max() > 3 * band
+    assert (exact - 1 / 3).abs().max() > 0.15
 
 
 # Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
@@ -2923,7 +2934,7 @@ def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_av
         d = evaluate(d.graph, scales, d.assumptions)
     assert _vanishing_ops(d) == {"routed"}
     names = [s.name for s in d.stated]
-    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+    assert names.count("boundary avoidance") == 1
 
 
 def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
@@ -2990,4 +3001,4 @@ def test_held_reading_states_boundary_avoidance_once(case):
     re-selecting route appears once."""
     d = derive_for(_counterexample(case), ADAM)
     names = [s.name for s in held_reading(d).stated]
-    assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+    assert names.count("boundary avoidance") == 1

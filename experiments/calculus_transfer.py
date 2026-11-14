@@ -26,7 +26,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
-from experiments.lr_transfer import fit_optimum
+from experiments.xarch_transfer import fit_optimum
 
 OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP,
               # SOAP's rules with the spread measured by experiments/soap_spectrum.py (left 0.75, right 0.2)
