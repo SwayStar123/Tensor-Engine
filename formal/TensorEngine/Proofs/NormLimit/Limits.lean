@@ -80,7 +80,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
   have hμ := hMo _ hkμ
   have hτ := hMo _ hkτ
   have hυ := hMo _ hkυ
-  have hμ0 : 0 ≤ μs := cvp_nonneg hμ fun n Ws => MoN_mu_nonneg act dact dl ε η γ T Ws htT
+  have hμ0 : 0 ≤ μs := CvP.nonneg hμ fun n Ws => MoN_mu_nonneg act dact dl ε η γ T Ws htT
   have hR : μs + ε ≠ 0 := by linarith
   have hmoms : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), True := fun _ => trivial
   have hid := fun {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ) =>
@@ -167,7 +167,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
       (dAStar ε υs τs μs) := CvP.congr (fun n Ws => e_dA Ws) h_dA
   refine ⟨hμ0, CvP.congr (fun n Ws => (e_out Ws).symm) (hMo _ hko), CvP.congr (fun n Ws => (e_mu Ws).symm) hμ,
     CvP.congr (fun n Ws => (e_x1 Ws).symm) h_x1, CvP.congr (fun n Ws => (e_up Ws).symm) hυ,
-    CvP.congr (fun n Ws => (e_tau Ws).symm) hτ, h_dA, cvp_unique (hMo _ hkd) h_dI,
+    CvP.congr (fun n Ws => (e_tau Ws).symm) hτ, h_dA, CvP.unique (hMo _ hkd) h_dI,
     dAStar_le hε hμ0, dAStar_eq_iff hε hμ0⟩
 
 end TensorEngine.Programs.NormNet
