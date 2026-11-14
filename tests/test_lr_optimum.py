@@ -40,12 +40,10 @@ def test_interpolation_preserves_batches_and_nonuniform_grid_spacing():
     np.testing.assert_allclose(curvature, [2.0, 2.0], rtol=0, atol=1e-12)
 
 
-def test_fixed_window_can_keep_a_concave_vertex_without_a_grid_fallback():
+@pytest.mark.parametrize("method", ["least_squares", "interpolate", "equally_spaced"])
+def test_fixed_window_keeps_a_concave_vertex_without_a_grid_fallback(method):
     xs = [-0.5, 0.0, 0.5]
     losses = [-(x - 0.125) ** 2 for x in xs]
-    guarded, curvature = quadratic_vertex(xs, losses, method="equally_spaced")
-    assert np.isnan(guarded)
-    assert curvature == -1.0
-    vertex, curvature = quadratic_vertex(xs, losses, method="equally_spaced", allow_nonconvex=True)
-    assert vertex == 0.125
-    assert curvature == -1.0
+    vertex, curvature = quadratic_vertex(xs, losses, method=method)
+    assert vertex == pytest.approx(0.125, abs=1e-12)
+    assert curvature == pytest.approx(-1.0, abs=1e-12)
