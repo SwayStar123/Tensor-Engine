@@ -583,8 +583,8 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
 
 def _merge_refusals(trace: Trace, other: Trace, which: str) -> None:
     """``other``'s refusals and saturation, a run the rows of ``trace`` also read, as refusals of ``trace``."""
-    found = [*other.refusals, *([f"LIMIT SATURATES: {other.saturation}"] if other.saturated is not None else [])]
-    trace.refusals.extend(f"{which}: {why}" for why in found if f"{which}: {why}" not in trace.refusals)
+    found = [*other.refusals, *([f"{which}: LIMIT SATURATES: {other.saturation}"] if other.saturated is not None else [])]
+    trace.refusals.extend(why for why in found if why not in trace.refusals)
 
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,

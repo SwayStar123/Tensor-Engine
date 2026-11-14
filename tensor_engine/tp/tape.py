@@ -875,6 +875,7 @@ class Tape:
                active: list[bool] | None = None) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
         ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
+        self._keeps_axes(inputs, axes, name)
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
         if odd:
@@ -883,7 +884,6 @@ class Tape:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
                               all_orders=radial is not None, name=name, active=active)
-        self._keeps_axes(inputs, axes, name)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: noises(inputs))

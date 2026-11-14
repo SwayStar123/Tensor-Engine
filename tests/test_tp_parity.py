@@ -593,6 +593,24 @@ def test_a_refused_limit_decides_no_row(shared):
         assert refused == []
 
 
+def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
+    """`Tape._keeps_axes`: the same refusal for a smooth map, and an unregistered source key raises."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(NotImplementedError, match="loses"):
+        model.tape.smooth(torch.tanh, [u], [None], (*u.axes[:2], e), name="renamed")
+    with pytest.raises(ValueError, match="not a registered source"):
+        model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}),
+                                         frozenset({"e"}), "x")
+
+
 def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     """A rename of a dim a source varies along leaves the source's key on axes it no longer has, which `_masks` would
     read as summed out; only a sum drops a source's dims (a fused projection's slice is such a map)."""
