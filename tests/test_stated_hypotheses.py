@@ -80,7 +80,8 @@ def test_tested_use_bound_needs_unit_inputs():
     text = TESTED_USE_NONCANCELLATION.statement
     for phrase in ("E x_j^2 = 1", "G = c x + R", "P_sign = infinity"):   # unordered: the counterexample precedes the proof
         assert phrase in text
-    assert "uniform in width" in text
+    assert "P_eff = infinity" not in text                                                # P_sign, not the covariance P_eff
+    assert "cancel with probability 1/2" in text and "uniform in width" in text
 
 
 def _positions(g):
@@ -130,4 +131,7 @@ def test_band_criterion_is_labelled_unformalised_gpt_pro_answer():
             assert energy <= 1e-28
         outcomes.add(criterion > 0)
     assert outcomes == {True, False}
-    assert "band criterion is an unformalised gpt-pro answer (P40" in ATTAINED_STEP_MAGNITUDE.statement
+    text = ATTAINED_STEP_MAGNITUDE.statement
+    assert "band criterion is an unformalised gpt-pro answer (P40" in text
+    assert "band criterion is not formalised (the reconciliation proves it)" not in text   # old, wrong status
+    assert "`entry_attainment_criterion`" in text
