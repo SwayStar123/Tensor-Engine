@@ -22,11 +22,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
-    (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
-    gaps pinned at 1/32 seeds' resolution.
-  - κ ratio off a Jacobian-only rescale needs an exact ||Δf|| (use correlations). d-init as registered does not run on
-    Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) / d-init edit confirmed for now (re-registers once exact κ lands).
+  - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
+    (V ≥ 64 and ≥ 32 replicas needed; the proxy's vocab and sequence need a large box), so arm (d)'s export is not
+    regenerated; paired replicas across the two models would shrink a ratio's scatter.
+  - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
+    the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
+    in closed form over the stated law.
+  - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
+    d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)

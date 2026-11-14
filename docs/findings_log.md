@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it
+
+Task 134 lead. κ = E[b]/E[a] is computed in the width limit (`tp.kappa`), superseding the rescale certificate.
+- In-sample κ was the batch fitting its own labels; held-out, a μP init under random targets has E[a] ≈ 0, so κ needs
+  a declared data law with signal. A held-out forward after the step drew a kink in c (E[b] −97 vs executed +0.01);
+  one joint forward fixes it: mlp W_h limit 0.198, executed 0.206 ± 0.014 at width 256 (SGD).
+- The bound (t-quantile SEs, the V → 2V bias with its SE, the step error) is wide: Adam's particle bias moves κ 28%
+  from V = 64 to 128 on the mlp; at V = 8 on the tiny GDN, bounds are 10–100× κ.
+- The delta rule's output vanishes with order 1 (q_0 · k_0 = 0; measured 1.0 on the executed op), so its per-head
+  RMS norm's backward reads E‖o‖⁻² (ε-dominated) and the particles' estimate of it: the mechanism of the first
+  step's up-to-14× under-prediction. Every group whose gradient crosses it is refused; the order is derived along
+  the producers (break-it: 8 hidden low-order inputs), refused where underived.
+
 ## 2026-11-14 — One rule for a norm's statistic: per-use factors and atoms at 0 are refused
 
 PR #233 break-it. Gates and atoms evaded the old guard (measured pred/meas: tanh writes shifted by 0.05, SGD W_post 0.49;
