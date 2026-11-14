@@ -458,15 +458,15 @@ The inputs:
 - **e_h:** the exposure, k/N for routed experts and 1 otherwise, read from the engine's rule output, never from
   names or configs.
 - **κ:** measured on both models at corresponding checkpoints: step 200 of the seed-1 P run at each architecture's
-  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = Δfᵀ H_f Δf /
-  ⟨−∇_f L, Δf⟩ (the note's §2: b / a of the loss's quadratic model, Gauss-Newton; H_f the softmax covariance per
-  position at the probe logits), with Δf the directional derivative of the logits along the group's unit-constant
-  Adam update direction u_h (taken from the checkpoint's optimizer state) on a fixed probe batch of 16 val windows:
-  - Δf(ε) = (f(θ + ε u_h) − f(θ)) / ε and D(ε) = ‖Δf(ε)‖, with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for
-    i = 0…6;
-  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and take Δf = 2 Δf(ε_{i+1}) − Δf(ε_i);
-  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, if any D(ε_i) is zero or
-    non-finite, or if ⟨−∇_f L, Δf⟩ ≤ 0.
+  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = b / a, the loss's
+  curvature over its decrease along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
+  optimizer state; the note's §2), from finite differences of the loss L on a fixed probe batch of 16 val windows,
+  in float64 (change log 2026-11-14, awaiting user confirmation):
+  - a(ε) = (L(θ − ε u_h) − L(θ + ε u_h)) / 2ε, b(ε) = (L(θ + ε u_h) − 2 L(θ) + L(θ − ε u_h)) / ε², D(ε) = b(ε) / a(ε),
+    with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
+  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return (4 D(ε_{i+1}) − D(ε_i)) / 3;
+  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any a(ε_i) or b(ε_i)
+    is non-positive or non-finite.
   - The gradient-spectral probe of the note's §3 is refuted and is not used.
 
 The unconverted set U is each group counted once among:
@@ -508,10 +508,9 @@ measured. It tests whether the init-κ ratio predicts the conversion as well as 
 - **Inputs:** `tensor_engine.architecture_part(llama, deepseek, ADAM, betas=…, batch=…, seq_len=…)`
   (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
   length. Per DeepSeek group h it gives the matched Llama groups g, each match's ratio κ_g / κ_h at init
-  (`KAPPA_AT_INIT`: b / a of the first step's quadratic model, given only where the two steps' alignment cosines agree,
-  else undetermined with the reason, as where the engine refuses a primitive), the exposure ratios e_h / e_g, the
-  factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g
-  and α̂ stay as in (d).
+  (`KAPPA_AT_INIT`: b / a of the first step's quadratic model, given only where structure certifies a Jacobian-only
+  rescale, else undetermined with the reason, as where the engine refuses a primitive), the exposure ratios e_h / e_g,
+  the factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g and α̂ stay as in (d).
 - **Conversion** (the export's first-order rule, κ_h c_h = φ_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
   c_B,h = φ_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with φ_h = 1/m for one of m factors of a composed
   map and 1 otherwise. With one match, φ_h = 1 and e_g = 1 this is (d)'s formula.
@@ -523,8 +522,9 @@ measured. It tests whether the init-κ ratio predicts the conversion as well as 
   κ), so D = d0-init − a.
 - **Rule:** (d)'s pass / fail / void rule and its secondary rule, unchanged. Reported next to (d): both verdicts and
   the paired gap d0-init − d0.
-- It runs when at least one matched non-gated group has κ determined on both sides; otherwise it stays registered but
-  not run, as (d) does.
+- It runs when at least one matched non-gated group has a determined engine ratio κ_g / κ_h; otherwise it stays
+  registered but not run, as (d) does. Llama → DeepSeek certifies no Jacobian-only rescale, so as registered it does
+  not run (change log 2026-11-14).
 
 Neither (d) nor d-init has runner code yet: no sweep phase, κ probe or conversion code exists.
 
@@ -1336,3 +1336,12 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
   predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
   undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
+- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **awaiting user
+  confirmation**, arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
+  optimal-constant conversion needs b / a of the loss's quadratic model along the step (c* ∝ a / b; the note's §2),
+  which ‖Δf‖ gives only at equal alignment with −∇_f L; κ is now b / a by central finite differences of the loss
+  (exact, no Gauss-Newton), on the same halving protocol with an ε² Richardson step. (2) d-init read κ at init as the
+  aligned first step, wrong by the same alignment factor; it now reads each match's ratio, which the engine gives only
+  where structure certifies a Jacobian-only rescale (its rms closure omits use correlations, so equal alignment is
+  never derived otherwise). U and the run condition follow: a match without a determined ratio is unconverted, and
+  d-init runs only with at least one determined ratio, which Llama → DeepSeek does not have.

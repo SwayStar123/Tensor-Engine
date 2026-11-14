@@ -1247,10 +1247,12 @@ class StepConstants:
         and logits, from the aligned part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent
         uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
         up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
-        parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
-        (p = 1/V, so the mean cross-entropy's Hessian on the logits is (1/K V) (I - 11'/V) per use) for an isotropic change:
-        (1 - 1/V) rms^2 (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
-        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms)."""
+        parameters). ``curvature``: the Gauss-Newton second-order term of the loss along the step, per unit lr
+        squared, at the logits the gain reads (the mean cross-entropy's Hessian on them is (diag p - pp') / K per use)
+        for a change isotropic over the classes and independent of p: (1 - E|p|^2) rms^2, E|p|^2 from the loss
+        gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a lower bound on that term, as rms is.
+        ``greedy``: gain / curvature, the lr that minimises this quadratic model: the best one-step lr of the group
+        alone, an upper bound by the same lower bound (the dropped term dL/df . d2f[u, u] has either sign)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
@@ -1274,7 +1276,9 @@ class StepConstants:
                for p in params]
         total = coherent + sum(own)
         rms_sq = total / (k * v)
-        curvature = (1 - 1 / v) * rms_sq if v > 1 else 0.0
+        # E |p|^2 from the loss gradient's mean square per use, (E |p|^2 - 2 / V + 1) / V (`cross_entropy_gradient_ms`)
+        p_sq = v * self.loss_gradient_ms * self.loss_rows ** 2 - 1 + 2 / v
+        curvature = (1 - p_sq) * rms_sq if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 

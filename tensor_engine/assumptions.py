@@ -558,13 +558,14 @@ FACTORISED_RATE_SPLIT = Stated(
 
 KAPPA_AT_INIT = Stated(
     "kappa at init",
-    "A group's kappa is b / a of the loss's quadratic model along its first step at init per unit base lr, "
-    "L0 - c a + c^2 b / 2 (docs/research/cross_arch_conversion.md section 2): `StepConstants.function_space` "
-    "curvature / gain, the Gauss-Newton term with the loss's Hessian on the logits at vanishing logits (the "
-    "parameter-space term dL/df . d2f[u, u] neglected), = (1 - 1/V) aligned / (K V ||dL/df|| cosine^2). The "
-    "cosine reads ||Delta f|| from the rms closure (a lower bound where uses correlate), so a kappa alone is a "
-    "lower bound and a ratio kappa_g / kappa_h is given only at equal cosines, where the closure cancels. Not "
-    "Theorem S's kappa at a trained checkpoint: the ratio holds while each group keeps its init alignment.",
+    "A group's kappa is b / a of the loss's quadratic model L0 - c a + c^2 b / 2 along its first step at init per "
+    "unit base lr (docs/research/cross_arch_conversion.md section 2): `StepConstants.function_space` curvature / "
+    "gain, = (1 - E|p|^2) aligned / (K V ||dL/df|| cosine^2), every factor at the init logits. An approximation: b "
+    "keeps the Gauss-Newton term only (the dropped dL/df . d2f[u, u] has either sign; its size at init is unproven) "
+    "for a change isotropic over the classes; within that model the rms closure (use correlations omitted) makes "
+    "kappa a lower bound. The ratio kappa_g / kappa_h is given only where the two models are one function at init up "
+    "to fixed multipliers on tensors zero there (a Jacobian-only rescale: exact, s^(1+d)); elsewhere undetermined. "
+    "Not Theorem S's kappa at a trained checkpoint: the ratio holds while each group keeps its init alignment.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
