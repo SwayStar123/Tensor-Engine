@@ -209,6 +209,25 @@ variable (hΦ0 : ∀ t x, Φ t t x = x)
   (hΦ : ∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
     fun i => α t i * Φ t.val s x i - (if erase then 1 else 0) * β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l))
 
+/-- The transition products as executed: positions s, ..., p - 1 applied in order (decay, then erasure). -/
+def transport : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ
+  | 0, _, x => x
+  | p + 1, s, x => if h : s ≤ p ∧ p < T then
+      fun i => α ⟨p, h.2⟩ i * transport p s x i - (if erase then 1 else 0) * β ⟨p, h.2⟩ * k ⟨p, h.2⟩ i *
+        ∑ l, k ⟨p, h.2⟩ l * (α ⟨p, h.2⟩ l * transport p s x l)
+    else x
+
+/-- The hypotheses that characterise Φ are satisfiable: `transport` meets them. -/
+lemma transport_spec : (∀ t x, transport erase k α β t t x = x) ∧
+    ∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → transport erase k α β (t.val + 1) s x =
+      fun i => α t i * transport erase k α β t.val s x i - (if erase then 1 else 0) * β t * k t i *
+        ∑ l, k t l * (α t l * transport erase k α β t.val s x l) := by
+  refine ⟨fun t x => ?_, fun t s x hs => ?_⟩
+  · cases t with
+    | zero => rfl
+    | succ p => simp [transport]
+  · simp [transport, hs, t.isLt]
+
 include hΦ0 hΦ in
 /-- The unrolled state: the sum of the past writes, each carried by the later transitions. -/
 lemma state_unroll (j : Fin m) : ∀ p, p ≤ T → ∀ i,

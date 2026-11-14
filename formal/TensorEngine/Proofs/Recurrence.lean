@@ -344,17 +344,22 @@ theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_ident
     fun _ _ _ h0 h1 h => DecayWeights.weight_sums_le h0 h1 h,
     fun erase q k v α β Φ hΦ0 hΦ t _ _ hρ0 hρ1 hB hα hβ hqk =>
       ⟨fun j => RecurrenceProofs.WriteErasure.scan_read erase k α v β Φ hΦ0 hΦ q t j,
-        DecayWeights.read_weights_le erase k α β Φ hΦ0 hΦ q t hρ0 hρ1 hB hα hβ hqk⟩⟩
+        DecayWeights.read_weights_le erase k α β Φ hΦ0 hΦ q t hρ0 hρ1 hB hα hβ hqk⟩,
+    fun erase k α β => ⟨_, RecurrenceProofs.WriteErasure.transport_spec erase k α β⟩⟩
 
 theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
-  intro N g ρ K H₁ H₂ hK h1 h2
+  intro N g ρ K B S₁ S₂ hB hK h1 h2
   rw [one_mul]
-  exact ⟨h1.trans hK, h2.trans (h1.trans hK)⟩
+  have hB2 : 0 < B ^ 2 := by positivity
+  refine ⟨(div_le_iff₀ hB).2 ?_, (div_le_iff₀ hB2).2 ?_⟩
+  · nlinarith [mul_le_mul_of_nonneg_left hK hB.le]
+  · nlinarith [mul_le_mul_of_nonneg_left hK hB2.le]
 
 /-! ### delta_rule_state_cap -/
 
 theorem delta_rule_state_cap_identity_holds : delta_rule_state_cap_identity :=
-  write_erasure_telescope
+  ⟨fun k α β => ⟨RecurrenceProofs.WriteErasure.transport true k α β, by
+    simpa using RecurrenceProofs.WriteErasure.transport_spec true k α β⟩, write_erasure_telescope⟩
 
 theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
   intro N g dk b c Q θ₀ K hdk hθ h1 h2 hg

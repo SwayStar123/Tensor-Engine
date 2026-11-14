@@ -75,7 +75,8 @@ EFFECTIVE_MEMORY = Stated(
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
     "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
-    "read at the init horizon",
+    "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
+    "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(

@@ -2207,7 +2207,7 @@ def _batched_reads(sample, runs, batch=5000):
 
 
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
-    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is Lemma 12's closed
+    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is p30 Lemma 12's closed
     form b / N M_T(1 - h b / N) (theta = 1: h = 1), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
     (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
     `DeltaRule.predict`: 1.016, saturated). Conditional on the keys the read is centred Gaussian with variance <= 1
@@ -2246,7 +2246,7 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
 
 def test_the_state_covariance_is_capped_whatever_the_keys():
     """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
-    Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
+    p30 Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
     (beta r nu)^2 / h |q|^2. With keys fixed and Gaussian values resampled, (runs - 1) sample_var / exact is exactly
     chi-square(runs - 1); its equal-tail quantiles give a finite-sample test at level LEVEL."""
     n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8

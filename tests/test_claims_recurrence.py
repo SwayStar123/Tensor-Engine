@@ -359,8 +359,44 @@ def test_decay_weights_are_the_executed_scans_and_obey_their_bounds():
             assert torch.allclose(out[t], want, rtol=1e-10, atol=1e-12)
             h1, h2 = sum(w), sum(x * x for x in w)
             assert h2 <= h1 <= min(t + 1, 1 / (1 - rho))
-    alpha, t = 0.9, 400                                  # a constant decay attains the horizon as t grows
-    assert 0.999 / (1 - alpha) <= sum(alpha ** (t - s) for s in range(t + 1)) <= 1 / (1 - alpha)
+
+
+def _executed_weights(q, k, decay, beta, erase):
+    """W_s of the executed read at every t: the read of one-hot values v_s = e_s (the scan is linear in v)."""
+    T = q.shape[1]
+    return torch_ops.delta_rule(q, k, torch.eye(T, dtype=DT).unsqueeze(0), decay, beta, erase=erase)[0]
+
+
+@pytest.mark.parametrize("erase", [False, True])
+def test_decay_weights_contract_for_any_erase_flag_and_channel_decay(erase):
+    """Conjunct (2) of `delta_rule_decay_weights` on the executed scan: per-channel decays of either sign with
+    |alpha| <= rho and keys with theta = beta ||k||^2 in [0, 2] give |W_s| <= B rho^(t - s) and the two sums' bounds."""
+    gen = torch.Generator().manual_seed(4)
+    T, dk = 30, 4
+    for rho in (0.5, 0.95):
+        decay = rho * (2 * torch.rand(1, T, dk, generator=gen, dtype=DT) - 1)
+        k = torch.nn.functional.normalize(torch.randn(1, T, dk, generator=gen, dtype=DT), dim=-1)
+        k = k * (2 * torch.rand(1, T, 1, generator=gen, dtype=DT)).sqrt()          # ||k||^2 in [0, 2]
+        q = torch.randn(1, T, dk, generator=gen, dtype=DT)
+        beta = torch.rand(1, T, generator=gen, dtype=DT)
+        W = _executed_weights(q, k, decay, beta, erase)
+        for t in range(T):
+            B = max(beta[0, s] * q[0, t].norm() * k[0, s].norm() for s in range(t + 1)).item()
+            w = W[t, :t + 1].abs()
+            assert all(w[s] <= B * rho ** (t - s) * (1 + 1e-12) for s in range(t + 1))
+            assert w.sum() <= B * min(t + 1, 1 / (1 - rho)) * (1 + 1e-12)
+            assert w.square().sum() <= B ** 2 / (1 - rho) * (1 + 1e-12)
+            assert (W[t, t + 1:] == 0).all()
+
+
+def test_decay_weights_bound_is_attained():
+    """A constant decay rho on every channel, no erasure and q = k = e_0 give W_s = beta rho^(t - s) = B rho^(t - s)."""
+    T, dk, rho, b = 20, 3, 0.8, 0.7
+    e0 = torch.zeros(1, T, dk, dtype=DT)
+    e0[..., 0] = 1
+    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.full((1, T), b, dtype=DT), False)
+    want = torch.tensor([[b * rho ** (t - s) if s <= t else 0 for s in range(T)] for t in range(T)], dtype=DT)
+    assert torch.allclose(W, want, rtol=1e-12, atol=0)
 
 
 def test_bounded_decay_identity():

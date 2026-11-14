@@ -419,27 +419,23 @@ _DW_H2 = "(∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2)"
 
 DELTA_RULE_DECAY_WEIGHTS = Claim(
     name="delta_rule_decay_weights",
-    used_by=("primitives.delta_rule.effective_memory (the decay horizon of an erasing or non-erasing scan with a "
-             "scalar or per-channel decay: the weights' sum H1, which the aligned memory sum reads, and their "
-             "squares' sum H2, which the independent one reads, are at most the horizon 1 / (1 - rho) (times the "
-             "weights' per-position bound B), read as its scale in the memory's min; at a fixed gap the horizon is Theta(1) whatever "
-             "the claim's coefficient, so the reading is invariant to it)"),
-    statement=("The decay weights of the executed scan (`Ops.deltaRuleScan`, write strength beta). (1) With erase = "
-               "false the read at t is exactly sum_{s <= t} w_s beta_s v_s[j] (q_t . k_s) with w_s = "
-               "prod_{s < j <= t} a_j for a scalar decay a_j on every key channel (a per-channel decay gives each "
-               "channel's own products inside the key-channel sum). For any a_j in [0, rho], 0 <= rho < 1, H1 = "
-               "sum_s w_s <= min(t + 1, 1 / (1 - rho)) and H2 = sum_s w_s^2 <= H1, uniformly in t. (2) For either "
-               "erase flag and a per-channel decay with |alpha_s[i]| <= rho < 1, when erasing with beta_s (2 - "
-               "beta_s ||k_s||^2) >= 0 (0 <= theta_s <= 2 for beta_s >= 0), with the transition products Phi "
-               "(decay, then erasure when erasing) the read is sum_{s <= t} W_s v_s[j], W_s = beta_s (q_t . "
-               "Phi(t + 1, s + 1) k_s), and |W_s| <= B rho^(t - s) for any B >= 0 with B^2 >= beta_s^2 ||q_t||^2 "
-               "||k_s||^2 (s <= t), so sum_s |W_s| <= B min(t + 1, 1 / (1 - rho)) and sum_s W_s^2 <= B^2 / (1 - "
-               "rho): each transition contracts by rho (the erasure I - beta k k^T is a contraction at theta in "
-               "[0, 2]). A negative decay is covered by (2), not (1). Exponent reading: a horizon 1 / (1 - rho) <= "
-               "K N^g bounds H1 and H2 (and the weights' sums over B) by K N^g. The exponent is not a constant "
-               "bound at the shipped certificate (`activations.DECAY_FLOAT32_GAP` = 2^-24): K is about 2^24, so the "
-               "binding bound at realistic lengths is t + 1 and Theta(1) is only the exponent. Deterministic; the "
-               "contraction gap is a hypothesis on the trained decay, not derived."),
+    used_by=("primitives.delta_rule.effective_memory (the decay horizon, read Theta(1) in the memory's min: the "
+             "weights' sum over their per-position bound, which the aligned memory sum reads, is at most "
+             "1 / (1 - rho) for an erasing or non-erasing scan and a scalar or per-channel decay; their squares' "
+             "sum, which the independent sum reads, is bounded in the same aligned units B^2, so in a random-key "
+             "position's units only (1) (non-erasing, scalar decay) bounds it, the rest rests on `EFFECTIVE_MEMORY`. "
+             "At a fixed gap the horizon is Theta(1) whatever the claim's coefficient)"),
+    statement=("The decay weights of the executed scan (`Ops.deltaRuleScan`, write strength beta), over the reals. "
+               "(1) Erase = false, scalar decay a_j: the read at t is sum_{s <= t} w_s beta_s v_s[j] (q_t . k_s), "
+               "w_s = prod_{s < j <= t} a_j; for a_j in [0, rho], 0 <= rho < 1, H1 = sum_s w_s <= min(t + 1, "
+               "1 / (1 - rho)) and H2 = sum_s w_s^2 <= H1. (2) Either erase flag, per-channel decay |alpha| <= rho "
+               "< 1, and when erasing beta_s (2 - beta_s ||k_s||^2) >= 0: the read is sum_{s <= t} W_s v_s[j], "
+               "W_s = beta_s (q_t . Phi(t + 1, s + 1) k_s) with Phi the transition products (which exist), and "
+               "|W_s| <= B rho^(t - s) for B^2 >= beta_s^2 ||q_t||^2 ||k_s||^2, so sum_s |W_s| <= B min(t + 1, "
+               "1 / (1 - rho)) and sum_s W_s^2 <= B^2 / (1 - rho). Exponent reading: 1 / (1 - rho) <= K N^g "
+               "bounds these sums over B (B^2) by K N^g. Not a float32 statement: at the shipped cap 1 - 2^-24 "
+               "(`activations.DECAY_FLOAT32_GAP`) K is about 2^24, t + 1 binds at realistic lengths, and float32 "
+               "rounding is of the gap's order. The contraction gap is a hypothesis on the trained decay."),
     terms=((("horizon", F(1)),),),
     lean_identity="""
 (∀ (T dk dv : ℕ) (q k : Fin T → Fin dk → ℝ) (v : Fin T → Fin dv → ℝ) (β : Fin T → ℝ) (t : Fin T) (j : Fin dv),
@@ -463,11 +459,13 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
     (∀ s, s ≤ t → |β s * """ + _WE_X + """| ≤ B * ρ ^ (t.val - s.val)) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B * ((t.val : ℝ) + 1) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B / (1 - ρ) ∧
-    ∑ s : Fin T, (if s ≤ t then (β s * """ + _WE_X + """) ^ 2 else 0) ≤ B ^ 2 / (1 - ρ))
+    ∑ s : Fin T, (if s ≤ t then (β s * """ + _WE_X + """) ^ 2 else 0) ≤ B ^ 2 / (1 - ρ)) ∧
+(∀ {T n : ℕ} (erase : Bool) (k α : Fin T → Fin n → ℝ) (β : Fin T → ℝ), ∃ Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ,
+  (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """)
 """,
     lean_scaling="""
-∀ (N g ρ K H₁ H₂ : ℝ), 1 / (1 - ρ) ≤ K * N ^ g → H₁ ≤ 1 / (1 - ρ) → H₂ ≤ H₁ →
-  H₁ ≤ K * N ^ ({c0_horizon} * g) ∧ H₂ ≤ K * N ^ ({c0_horizon} * g)
+∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B * (1 / (1 - ρ)) → S₂ ≤ B ^ 2 * (1 / (1 - ρ)) →
+  S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
 )
 
@@ -514,13 +512,14 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("primitives.delta_rule.effective_memory (the erasure horizon: the read's squared weights at a constant "
-             "write strength b and key norm^2 c are at most dk / h times one random-key position's b^2 c ||q||^2 / "
-             "dk, for any keys and uniformly in T, read as the horizon's scale dk in the memory's min; an energy "
-             "horizon, no aligned count)"),
+    used_by=("primitives.delta_rule.effective_memory (the erasure horizon: for any keys and uniformly in T the "
+             "read's squared weights, the independent memory sum, are at most C ||q||^2, at a constant write "
+             "strength b and key norm^2 c dk / h times one random-key position's b^2 c ||q||^2 / dk; the count dk is "
+             "that unit convention. The aligned count is not covered (slowly rotating keys at a fixed dk reach "
+             "sum_s |w_s| ~ T) and rests on `EFFECTIVE_MEMORY`)"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
-               "queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, "
+               "queries, values, write strengths and decay, with the transition products Phi (they exist; Phi(t, t) = id, "
                "Phi(t + 1, s) = A_t Phi(t, s)). (1) The read is o_t[j] = sum_{s <= t} w_s v_s[j] with the weights "
                "w_s = beta_s (q_t . Phi(t + 1, s + 1) k_s). (2) For |alpha| <= 1, with theta_s = beta_s ||k_s||^2, "
                "sum_{s <= t} beta_s (2 - theta_s) (q_t . Phi(t + 1, s + 1) k_s)^2 + ||P^T q_t||^2 <= ||q_t||^2, P "
@@ -545,6 +544,8 @@ DELTA_RULE_STATE_CAP = Claim(
                "2 - theta0]: the energy horizon has dk's scale."),
     terms=((("key", F(1)),),),
     lean_identity="""
+(∀ {T n : ℕ} (k α : Fin T → Fin n → ℝ) (β : Fin T → ℝ), ∃ Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ,
+  (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="") + """) ∧
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
   (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
   (∀ t x, Φ t t x = x) →
