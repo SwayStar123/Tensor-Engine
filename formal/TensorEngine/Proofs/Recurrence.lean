@@ -15,7 +15,6 @@ import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
-import TensorEngine.Proofs.Recurrence.WriteErasure
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
 open MeasureTheory ProbabilityTheory
@@ -350,6 +349,7 @@ theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_ident
 theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
   intro N g ρ K B S₁ S₂ hB hK h1 h2
   rw [one_mul]
+  rw [← mul_one_div] at h1 h2
   have hB2 : 0 < B ^ 2 := by positivity
   refine ⟨(div_le_iff₀ hB).2 ?_, (div_le_iff₀ hB2).2 ?_⟩
   · nlinarith [mul_le_mul_of_nonneg_left hK hB.le]

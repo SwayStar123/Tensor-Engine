@@ -433,7 +433,7 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
                "W_s = beta_s (q_t . Phi(t + 1, s + 1) k_s) with Phi the transition products (which exist), and "
                "|W_s| <= B rho^(t - s) for B^2 >= beta_s^2 ||q_t||^2 ||k_s||^2, so sum_s |W_s| <= B min(t + 1, "
                "1 / (1 - rho)) and sum_s W_s^2 <= B^2 / (1 - rho). Exponent reading: 1 / (1 - rho) <= K N^g "
-               "bounds these sums over B (B^2) by K N^g. Not a float32 statement: at the shipped cap 1 - 2^-24 "
+               "bounds these sums over B (B^2) by K N^g ((1) is B = 1). Not a float32 statement: at the shipped cap 1 - 2^-24 "
                "(`activations.DECAY_FLOAT32_GAP`) K is about 2^24, t + 1 binds at realistic lengths, and float32 "
                "rounding is of the gap's order. The contraction gap is a hypothesis on the trained decay."),
     terms=((("horizon", F(1)),),),
@@ -464,7 +464,7 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """)
 """,
     lean_scaling="""
-∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B * (1 / (1 - ρ)) → S₂ ≤ B ^ 2 * (1 / (1 - ρ)) →
+∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
 )
@@ -513,10 +513,10 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
     used_by=("primitives.delta_rule.effective_memory (the erasure horizon: for any keys and uniformly in T the "
-             "read's squared weights, the independent memory sum, are at most C ||q||^2, at a constant write "
-             "strength b and key norm^2 c dk / h times one random-key position's b^2 c ||q||^2 / dk; the count dk is "
-             "that unit convention. The aligned count is not covered (slowly rotating keys at a fixed dk reach "
-             "sum_s |w_s| ~ T) and rests on `EFFECTIVE_MEMORY`)"),
+             "read's squared weights, the independent memory sum, are at most C ||q||^2; at a constant write "
+             "strength b and key norm^2 c, that is dk / h times one random-key position's b^2 c ||q||^2 / dk, the "
+             "count dk being that unit convention. The aligned count is not covered: the energy cap only gives "
+             "sum_s |w_s| <= B sqrt((t + 1) / h), B = b c^(1/2) ||q||; it rests on `EFFECTIVE_MEMORY`)"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
                "queries, values, write strengths and decay, with the transition products Phi (they exist; Phi(t, t) = id, "

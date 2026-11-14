@@ -389,6 +389,17 @@ def test_decay_weights_contract_for_any_erase_flag_and_channel_decay(erase):
             assert (W[t, t + 1:] == 0).all()
 
 
+def test_decay_weights_bound_needs_theta_at_most_two():
+    """The erasure's hypothesis is needed: at theta = beta ||k||^2 = 3 one key's erasure multiplies its own direction
+    by 1 - theta = -2, so the weight of the first write grows past B rho^(t - s)."""
+    T, dk, rho = 6, 2, 0.9
+    e0 = torch.zeros(1, T, dk, dtype=DT)
+    e0[..., 0] = 3 ** 0.5
+    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.ones(1, T, dtype=DT), True)
+    B = 3.0                                                   # beta ||q|| ||k||
+    assert abs(W[T - 1, 0]) > B * rho ** (T - 1)
+
+
 def test_decay_weights_bound_is_attained():
     """A constant decay rho on every channel, no erasure and q = k = e_0 give W_s = beta rho^(t - s) = B rho^(t - s)."""
     T, dk, rho, b = 20, 3, 0.8, 0.7

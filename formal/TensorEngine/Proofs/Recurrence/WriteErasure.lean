@@ -4,8 +4,6 @@
    behind `effective_memory`'s erasure horizon (`delta_rule_state_cap`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.OpsReal.Recurrence
-import TensorEngine.Proofs.Recurrence.Identities
 import TensorEngine.Proofs.Recurrence.Step
 
 open Finset MeasureTheory
