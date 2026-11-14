@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale
+
+PR #233 review. The first-step κ was the aligned-gain ratio, off by the groups' alignment factor. κ = b / a (Gauss-Newton
+model of the loss along the group's step). A ratio κ_g / κ_h is given only where `_rescale_map` certifies the models one
+function at init up to multipliers on tensors zero there; elsewhere undetermined (exact ||Δf|| is open: use
+correlations). So no ratios between different architectures, and deep models (even identical ones) lose per-layer
+matching. d-init as registered does not run on Llama → DeepSeek.
+
 ## 2026-11-14 — A norm statistic scaled by gates reaching 0 is refused, not read at its mean
 
 PR #233 review. A row law of m alone does not fix the at-mean reading: the backward factors share each use's draw
@@ -35,9 +43,9 @@ through scalings, gains, streams, feature reshapes, a product's factors, positiv
 is refused where a read uses it for another activation, a second split after a cross term, a normalisation over some
 fixed axes only and a broadcast factor. A norm reads its statistic m by its row law (`Stat.row`), else at its mean
 (stated, `NORM_STATISTIC_AT_MEAN`); where m varies per use with a few gates that Jensen gap is not O(1/n): about 2x for
-tanh-gated writes over four streams (strict xfails). Over at most two zero-mean gates E 1/m is infinite and the norm
+tanh-gated writes over four streams, refused since (2026-11-14). Over at most two zero-mean gates E 1/m is infinite and the norm
 refuses (tanh over two streams had read W_post 0.16 SGD, 0.49 Adam). Where a gate sum reaches 0 the eps share of the
-radial part is not carried (stated, strict xfails). A quadrature of E[1 / m] over the gates' law was removed: the
+radial part is not carried (stated; refused since 2026-11-14). A quadrature of E[1 / m] over the gates' law was removed: the
 backward's downstream factors carry the same per-use draw, so reading 1 / m independently was off by up to ~10^4.
 Sinkhorn's moments and Jacobian are scrambled-Sobol expectations through the executed op over the logits' Gaussian law
 (init logit RMS ≈ 0.95 in `multi_stream`), shift-averaged (an exact symmetry).
