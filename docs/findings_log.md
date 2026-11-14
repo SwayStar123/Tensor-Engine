@@ -14,6 +14,18 @@ stated: sigmoid-gated writes (W_post 0.89 SGD, 0.95 Adam), an offset or an indep
 Gaussian entries refuse below eps = E m. A whole norm reads its output gradient's radial share (norm into a damped
 norm: 0.98; read as 1: 0.86).
 
+## 2026-11-14 — Pool's shared input derived: the logit map's energy is a + b · paired / energy
+
+PR #233 review. Values and logits Gaussian / linear maps of one input h at uniform weights: by Isserlis (h Gaussian
+given Σ), W_z's gradient energy is F = a + b · paired/energy times the independent reading's (a + r b at r uniform
+slots, b ≈ 1/D_eff), a, b composed through Gaussian maps by Wishart moments from an i.i.d. Gaussian input
+(`pool._shared_input`, `Stat.coupled`); F matches the executed op's sampled energy ratio (depth 1 and 2, r = 2–8,
+overlap). Test graph (rank-16 h, r = 4): F = 1.387; SGD W_z 0.733 ± 0.033 → 1.016 ± 0.033. A sign step reads √F, high
+by the entries' Jensen gap (numpy 1.178 against 1.139): with the Gamma root's 1.076, Adam W_z predicts 1.117 against
+1.119 ± 0.013. Refused: random logits, a shared input or weight not reached through Gaussian maps (h's RMS norm: SGD
+W_z 0.83 read as independent), spectral steps (Muon) on a coupled gradient, a coupled path merged with others.
+Open: SGD's W_v, W_in and W_out read 0.92–0.96 on every variant, shared or not (not derived).
+
 ## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
 Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's

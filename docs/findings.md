@@ -156,10 +156,9 @@ law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; 
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
 A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
-logit inputs); values and logits mapped from one input add a coherent per-block part to the logit map's gradient of
-relative energy ≈ (r − 1)/D_eff, D_eff the participation ratio of that map's input (open, stated:
-`pool.POOLED_SHARED_INPUT`; SGD 1.33× at r = 4 on a rank-16 input; a few percent at HCA's r = 128 on a full-rank
-4096-wide stream).
+logit inputs); values and logits as Gaussian maps of one input at uniform weights carry the derived factor
+a + b · paired/energy (≈ 1 + r/D_eff) on the logit map's gradient energy (`pool.POOLED_SHARED_INPUT`; SGD 1.02 of
+execution, 0.73 without it); random logits or an input not reached through Gaussian maps (a normed stream) are refused.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
@@ -598,6 +597,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Pool's shared input derived: the logit map's energy is a + b · paired / energy](findings_log.md#2026-11-14--pools-shared-input-derived-the-logit-maps-energy-is-a--b--paired--energy)
 - [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
 - [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
