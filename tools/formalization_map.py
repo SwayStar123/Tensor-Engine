@@ -760,6 +760,7 @@ RESEARCH_AREA_REASONS = {
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
+    "ProgramsModes": "TP3's mean, conditional-mean and distributional modes of the NETSOR⊤ limit, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
