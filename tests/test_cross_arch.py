@@ -615,3 +615,18 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
         side, why = ("source", source[name]) if isinstance(source[name], Undetermined) else ("target", expected)
         assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"{side} kappa: {why.reason}"),
                                                                      None, None)
+
+
+def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
+    """Z zero-initialised, read through tanh: architecture_part reports every group, the readout after tanh(0) = 0
+    undetermined with its reason (its first step is zero), never raising."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
+    g.loss(g.linear(g.act(g.linear(h, n, "Z", zero_init=True), "tanh"), g.dim("out"), "W_out"))
+    part = _part(g, g, {"in": 8, "hidden": 16, "out": 8}, seq_len=1)
+    assert list(part.groups) == ["W_in", "Z", "W_out"]
+    assert part.groups["W_out"].first_step == Undetermined(
+        "its first step does not move the logits at leading order (a -> 0 in the limit)")
+    for group in part.groups.values():
+        assert isinstance(group.first_step, (FirstStep, Undetermined)) and group.matches
