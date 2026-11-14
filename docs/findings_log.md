@@ -3,6 +3,62 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — A refused limit decided rows; refusals are now scoped to the rows reading them
+
+PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `UNTRACKED` and `SATURATED` went to
+`Trace.issues`, which no verdict read, so a refused trace still gave "agree" rows. Refusals now taint the value or
+gradient being computed (`Tape.refuse`, `Node.refused`), flow through the tape, gradients and updates
+(`Trace.refused`), and `compare` marks open ("refused") exactly the rows reading one (`test_a_refusal_opens_only_the_rows_reading_it`);
+the first cut refused every row of the run. An unrepresented CLT below the window its series keeps is no refusal (the
+SGD LoRA stack's sits at r^-2 under a lead of r^-1/2). Saturation (`GaussianMatrix.side_fill`) refuses the products
+of the saturated side only; a replica's refusals only untest its rows. A random init's fixed-axis slices get one parity
+source each at any count (the law is invariant under flipping one slice; the former cap of 16 was bookkeeping). The
+mHC comparisons ran at 4 particles per unit, where W_up / W_down saturate; at 16 and 32 the residual gate's step-1
+gradient is r^-1/2, not the r^-1 the saturated run read. A drop that is no sum is refused
+(`Layout.keeps_unmapped_axes`); an expand repeating a growing axis into another maps its sources (a segment).
+A gradient's unrepresented CLT is checked against its whole cotangent (`Tape._settle`); a product of a matrix reads every
+vector its Gaussian conditioned on; a selection's gradient reads its scores (`Tape.linear_map`'s ``data``). Slices past
+`MAX_PARTS` in one order merge to mixed parity, so their cross-slice moments are sampled and null-tested, as any merge's;
+the bookkeeping holds one part per slice, memory slices x the init (1.7 GB at 1024; a real vocabulary is out of reach).
+`LimitModel(momentum=...)` that no transform takes (SGD: betas[0]) is refused instead of ignored.
+
+## 2026-11-12 ? TP update cancellation and uncertainty states
+
+PR #173 source review found that pruning cumulative updates before adding initialization could delete the entire
+leading parameter value after cancellation. Explicit update accumulators now retain every supplied order until
+combined with initialization (`test_initialization_cancellation_preserves_later_subwindow_updates`).
+No shipped producer certified a numeric noise magnitude: the tape now tracks only Exact or named Unknown states,
+including through softplus at its execution threshold. The nonlinear reader comparison uses HC3 studentization
+and a conditional permutation null with an explicit cross-path exchangeability assumption; it establishes no
+finite-width or particle remainder bound. Regressions were written; no runtime checks ran locally.
+
+## 2026-11-12 — TP selector uncertainty needs more than first-order errors
+
+Source review of PR #173 found three unsupported readings: squaring a sampled zero erased its uncertainty;
+expand's repetitions within one growing axis were counted as independent samples; asymmetric dropout means
+were judged with the independent, sign-symmetric null threshold. The tape now refuses product errors without
+joint moments (`bilinear_noise_product_unproved`) and LLN contraction errors without a coordinate covariance
+certificate (`sampled_contraction_covariance`). This includes ordinary independent LLN contractions: the tape
+does not encode their certificate. A selector whose noise is not tracked is refused whatever the gap
+(`select.UNTRACKED`; the per-pair `selector_noise_law_unproved` count was never reachable and is removed).
+Deterministic regressions are in `tests/test_tp_selector_uncertainty.py`; no tests or measurements ran locally.
+
+## 2026-11-12 — Particle-noise flags have no established calibration boundary
+
+PR #173 review: 11/120 boundary calls at 128 particles per unit has upper-tail probability 0.038 under nominal 0.05;
+neither that draw nor a larger particle count bounds the unidentified u/N^2 remainder or establishes the seed law.
+The former 128-per-unit cutoff is removed. `compare` retains the diagnostic statistics and flags, but every flag
+is `unresolved (particle_noise_uncalibrated: ...)`. Regressions: `test_particle_noise_calls_remain_unresolved_without_a_remainder_bound`
+and `test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise`. No new measurements were run locally.
+
+## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
+
+With the loss seeded over the logits' full series (p33) the boundary dropout row's level is 14 of 120 calls at 64 per
+unit (nominal 0.05) and 11 of 120 at 128. `particle_t`'s E D carries (lam + 1 - 2 lam^2) u / N^2 = -27 u / N^2, not
+identifiable from two counts (at the boundary E D is that term). On 200 + 200 held-out seeds at 64 per unit
+u / N^2 = 4.9e-5 +- 2.7e-5 against w / N = 1.7e-3 (2.8%, against master's 0.6-1.8%): a t shift of about -0.9 residue-only
+standard errors, falling like 1 / N. These measurements do not establish a supported domain; the former
+128-per-unit cutoff was withdrawn on review (2026-11-12 entry above).
 ## 2026-11-13 — Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies
 
 Each read a sum over an axis its terms copy as CLT; each now derives its executed size:
