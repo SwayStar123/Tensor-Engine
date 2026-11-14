@@ -283,7 +283,7 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
 
 SINK_SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     name="sink_softmax_backward_second_moment",
-    used_by=_USED_BY_SIDE + ": the backward constants of sink attention (the scores' and the sink logit's gradients)",
+    used_by=_USED_BY_SIDE + ": the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests)",
     statement=("The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of "
                "`sink_softmax`: softmax over the q + 1 unmasked keys and a sink slot of logit b, the slot's weight "
                "dropped, so its incoming gradient is 0; P = `Ops.causalSinkRow`, P_sink = `Ops.causalSinkWeight`) "

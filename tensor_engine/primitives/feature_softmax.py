@@ -206,7 +206,7 @@ class FeatureSoftmax(Primitive):
             return super().first_step(op, xs, y, sc)
         from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
         sc.state(LOGIT_LAW)
-        n, rms = sc.ctx.size(op.attrs["over"]), round(xs[0].rms, 3)
+        n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
         m = member_moments(n, rms)
         z = sc.uses_of(xs[0])
 

@@ -524,10 +524,9 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
-- **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis
-  and a quadrature of the executed Sinkhorn (SGD 0.62–1.50 at three and four blocks, Adam 0.77–1.25); unbounded
-  mixings, norms over at most two vanishing gates and Muon on entries correlated along fixed axes refused; a
-  normalisation whose statistic varies with a few gates is read at its mean, stated (~2x for tanh-gated writes)
+- **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis and a
+  quadrature of the executed Sinkhorn (SGD 0.62–1.50, Adam 0.77–1.25 at three and four blocks); a norm whose statistic
+  varies with a few gates is read at its mean, stated (~2x for tanh-gated writes)
   ([log](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)).
 - **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
   constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves

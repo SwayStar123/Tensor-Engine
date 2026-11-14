@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 import string
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -20,6 +20,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
+from ..step_constants import StepRule, mixed_gaussian
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
                    visible_counts, visible_keys, same_axes)
@@ -181,7 +182,6 @@ class Softmax(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        from ..step_constants import StepRule
         rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         return StepRule(score_backward(rows), classes=xs[0].score_classes)     # the attend reads its weights at these
 
@@ -203,7 +203,6 @@ def _mask(op) -> str:
 def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
     """The `ScoreRows` of a softmax-like op's first step at its scores' classes and the visibility it noted (with its
     sink, if any); ``row_energy``: the claim's row energy of fixed weights."""
-    from dataclasses import replace
     score_rms, mask = sc.ctx.notes[op.output]
     visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
     classes = xs[0].score_classes
@@ -215,9 +214,6 @@ def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
 def score_backward(rows: ScoreRows | None):
     """The weights' gradient -> the scores': its mean square per entry -> the score gradient's row-summed mean square (the
     claim's row energy averaged over the row law, at the values' covariance), carrying ``rows``."""
-    from dataclasses import replace
-
-    from ..step_constants import mixed_gaussian
 
     def backward(gp):
         if rows is None:

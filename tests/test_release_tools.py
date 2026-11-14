@@ -3,7 +3,6 @@ import csv
 import json
 import math
 import random
-import re
 import shutil
 import statistics
 from pathlib import Path

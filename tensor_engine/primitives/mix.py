@@ -23,6 +23,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
+from ..along import Along, fluctuation, of_second
 from ..errors import FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -35,8 +36,10 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
                         claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled)
+from ..step_constants import Stat, StepRule, product_stat, scaled
+from ..use_kernels import Uses
+from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
+                   UnsupportedFirstStepError, backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -71,10 +74,6 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..along import Along, fluctuation, of_second
-    from ..step_constants import Stat, product_stat, scaled
-    from ..use_kernels import Uses
-    from .base import UnsupportedFirstStepError
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
@@ -432,8 +431,6 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, scaled
-        from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):
@@ -441,7 +438,6 @@ class Mix(Primitive):
             producer = op.inputs[0].producer
             if op.attrs["targets"] and (producer is None or of(producer).mixing_bound(
                     producer, op.attrs["over"][0].name) is None):
-                from .base import UnsupportedFirstStepError
                 raise UnsupportedFirstStepError(self.kind, op, "streams mixed by weights whose sums over the sources "
                                                 "are not bounded (`Primitive.mixing_bound`): the streams' coefficients "
                                                 "vary per use, and a later normalisation's orthogonality reaches the "

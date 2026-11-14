@@ -95,7 +95,7 @@ def softmax_backward_second_moment_identity : Prop :=
           (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
 
 /-- The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of `sink_softmax`: softmax over the q + 1 unmasked keys and a sink slot of logit b, the slot's weight dropped, so its incoming gradient is 0; P = `Ops.causalSinkRow`, P_sink = `Ops.causalSinkWeight`) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2. (1) The scores' gradient dS_k = P_k (dP_k - Sum_j P_j dP_j) has E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2), `softmax_backward_second_moment`'s form at weights summing to 1 - P_sink. (2) The sink logit's gradient db = -P_sink Sum_j P_j dP_j has E db^2 = sigma^2 P_sink^2 Sum_j P_j^2. The weights are fixed (deterministic): the engine averages them over the assumed score law by quadrature. No mean-zero hypothesis: the identities are second moments of linear maps of the gradients.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constants of sink attention (the scores' and the sink logit's gradients).
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests).
     Read by (generated): primitives.sink_softmax.SinkSoftmax.first_step. -/
 def sink_softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

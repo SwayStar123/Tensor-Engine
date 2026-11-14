@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
@@ -29,6 +30,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
+from ..step_constants import StepRule
+from ..use_kernels import Uses
 from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
 
@@ -185,12 +188,8 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
         import numpy as np
 
-        from ..step_constants import StepRule
-        from ..use_kernels import Uses
         x = xs[0]
         if not sc.ctx.training:
             return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
@@ -284,8 +283,6 @@ class Dropout(Primitive):
     def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
         """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
         first (the op is named ``name``, default the node's). Identity when no build drops."""
-        from dataclasses import replace
-
         from ..errors import FrontendError
         if len(set(training)) != 1:
             raise FrontendError(f"{node.name}: the training flag differs between builds")
