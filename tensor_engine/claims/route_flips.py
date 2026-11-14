@@ -308,8 +308,9 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
 ROUTE_TWO_SCALE = Claim(
     name="route_two_scale",
     used_by=("the two-scale selection statement (`TWO_SCALE_SELECTION`'s consequence: its lexicographic selection "
-             "follows given its margins); tp/select.py topk_mask's lexicographic reading of ordered scales (prose); "
-             "unbiased, unmasked selection only"),
+             "follows given its margins; a decreasing map through phi(-x) on the negated fields); tp/select.py "
+             "topk_mask's lexicographic reading of ordered scales (prose); unmasked selection with no or an equal "
+             "bias only"),
     statement=("Scores s = sum_j w_j c_j + rho: ordered scales c_j (coarsest first), weights w_j >= 0, remainder "
                "|rho| <= r, |c_j| <= B_j below the coarsest. If S (card k) beats every non-member lexicographically "
                "(at some level j, tied at all coarser levels and ahead by g_j at j) and each level's gap beats "

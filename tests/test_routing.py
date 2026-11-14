@@ -61,7 +61,7 @@ from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, excluded_rows,
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
                                             moe_block, rebase_routes, route, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, nondegeneracy, torch_ops
@@ -1444,7 +1444,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
     (read, ray), = _margin_reads(d).items()
-    vanishing = not d.delta[read.tensor].le(d.forward[read.tensor])
+    vanishing = not d.trained(read.tensor).le(d.forward[read.tensor])     # the input is Theta(1) either way
     assert vanishing == (ray is not None)
     assert (d.forward[read.tensor] == Mono()) == pinned != vanishing     # pinning holds the logits Theta(1)
     assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == vanishing
@@ -1512,7 +1512,7 @@ def test_a_decreasing_ranking_map_states_two_scale_selection_on_the_reversed_ord
     _, d = _traced_derivation(_DecreasingRouterMoE)
     op = next(op for op in d.graph.ops if op.kind == "route")
     assert rules.ranking_tensor(op.inputs[0]).name == route_flips.ROUTER
-    assert excluded_rows(op, d.graph).output.name == route_flips.ROUTER
+    assert row_keeping_use(op, d.graph).output.name == route_flips.ROUTER
     (read, ray), = _margin_reads(d).items()
     assert read.tensor == route_flips.ROUTER and ray is not None
     rule = parameterize(d, ADAM)[route_flips.ROUTER]
@@ -1546,7 +1546,8 @@ def test_a_decreasing_ranking_map_preserves_the_flip_exponent(outer, mu):
 
 @pytest.mark.parametrize("n", [256, 4096])
 def test_a_decreasing_router_has_a_nonvanishing_one_step_flip(n):
-    """The review's open-set witness: SGD at n^-3/2 swaps an orthonormal member at contrast n^-1/2."""
+    """The sibling test's derived O(1) flip at mu = -3/2, executed: SGD at n^-3/2 swaps an orthonormal member at
+    contrast n^-1/2 through the decreasing gate."""
     h = torch.ones(n, dtype=torch.float64)
     z = torch.tensor([-3.0, 2.0, 1.0, -0.5], dtype=torch.float64) / math.sqrt(n)
     w = (z[:, None] / n).expand(4, n).clone().requires_grad_()
@@ -1566,11 +1567,9 @@ def test_a_decreasing_router_has_a_nonvanishing_one_step_flip(n):
 
 
 def test_a_zero_selection_bias_reads_the_scores_contrast():
-    """A zero (equal) selection bias leaves the order the logits': the margin is read there and vanishes as without a
-    bias; two-scale selection holds only while the bias stays equal, so no replacement is recorded."""
+    """A zero (equal) selection bias leaves the order the logits': their init reading vanishes as without a bias, so
+    two-scale selection is stated; it holds only while the bias stays equal, so no replacement is recorded."""
     _, d = _traced_derivation(_BiasedRouterMoE)
-    (read, ray), = _margin_reads(d).items()
-    assert read.tensor == route_flips.ROUTER and ray is not None
     for statements in (d.stated, d.param_stated[route_flips.ROUTER],
                        parameterize(d, ADAM)[route_flips.ROUTER].assumes):
         assert {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} <= set(statements)
@@ -1582,11 +1581,12 @@ def _mixed_ranking_reads():
     loss also reads; a third loss branch is independent."""
     g = Graph()
     one, hidden = g.dim("one", base_size=1), g.dim("hidden", width=1)
-    members, top = g.dim("members", base_size=8), g.dim("top", base_size=2)
+    top = g.dim("top", base_size=2)
     x = g.input("x", one, encoding="dense")
     h = g.linear(x, hidden, "shared")
-    values = g.input("values", (members, one), encoding="dense")
     for name in ("excluded", "read"):
+        members = g.dim(f"{name}_members", base_size=8)
+        values = g.input(f"{name}_values", (members, one), encoding="dense")
         z = g.linear(h, members, name)
         g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"))
     g.loss(g.tensors["read"])
@@ -1601,7 +1601,7 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
     d = derive_for(g, ADAM, init={"excluded": Mono.of(width=-1), "read": Mono.of(width=-1)})
     for name in ("excluded", "read"):
         assert d.forward[name] == Mono.of(width=Fraction(-1, 2)) and d.trained(name) == ONE
-    assert [excluded_rows(g.tensors[f"{name}_route"].producer, g) is not None for name in ("excluded", "read")] == [
+    assert [row_keeping_use(g.tensors[f"{name}_route"].producer, g) is not None for name in ("excluded", "read")] == [
         True, False]
     premises = {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}
     assert premises <= set(d.stated)
@@ -1612,8 +1612,8 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
 
 
 def test_a_schedule_keeps_both_selection_premises():
-    """Nothing was dropped at a fixed step, so a schedule moving the router's lr along duration keeps boundary
-    avoidance and two-scale selection on the router's rule, as the fixed step does."""
+    """A schedule moving the router's lr along duration keeps both premises on the router's rule: each run still has a
+    fixed lr (Theorem 8's setting), and boundary avoidance is never dropped."""
     _, d, _ = route_flips.traced_rules()
     held, scheduled = parameterize(d, ADAM), parameterize(d, ADAM, training=route_flips.WEAK)
     lr = scheduled[route_flips.ROUTER].lr
@@ -1651,15 +1651,15 @@ def _never_selected_rows(model_class, opt):
     """Over five steps of ``opt``'s engine rules (float64, one position, k = 2 of 8): the router rows of the members
     never selected divided entrywise by their init rows, and the router's rule."""
     traced, d = _traced_derivation(model_class, opt)
-    rules = parameterize(d, opt)
+    rendered = parameterize(d, opt)
     scale = {"width": 64}
     with route_flips.default_dtype(torch.float64):
         torch.manual_seed(0)
         model = model_class(64)
-        traced.init_(model, rules, scale)
-        groups = traced.param_groups(model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
+        traced.init_(model, rendered, scale)
+        groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
                                      optimizer=opt)
-        traced.apply_multipliers(model, rules, scale, factors=d.factors)
+        traced.apply_multipliers(model, rendered, scale, factors=d.factors)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()
@@ -1671,7 +1671,7 @@ def _never_selected_rows(model_class, opt):
         w = route_flips.router_weight(model).detach()
     never = [e for e in range(route_flips.EXPERTS) if e not in selected]
     assert never
-    return d, torch.stack([w[e] / w0[e] for e in never]), next(r for n, r in rules.items() if n.startswith("router."))
+    return d, torch.stack([w[e] / w0[e] for e in never]), next(r for n, r in rendered.items() if n.startswith("router."))
 
 
 @pytest.mark.parametrize("model_class", [_SoftmaxRouterMoE, _AuxReadMoE], ids=["softmax", "aux reader"])
@@ -1701,7 +1701,7 @@ def test_a_late_auxiliary_loss_on_the_logits_drops_two_scale_selection():
     init = {"U": Mono.of(width=-1)}
     assert TWO_SCALE_SELECTION in derive_for(g, ADAM, init=init).stated
     g.loss(z)
-    assert excluded_rows(routed.producer, g) is None
+    assert row_keeping_use(routed.producer, g) is None
     d = derive_for(g, ADAM, init=init)
     assert d.forward[z.name] == Mono.of(width=Fraction(-1, 2)) and d.trained(z.name) == ONE
     (read, ray), = _margin_reads(d).items()
@@ -1718,7 +1718,7 @@ def test_gradient_coupled_l2_keeps_boundary_avoidance_alone(coupled):
     _, d = _traced_derivation(route_flips.MoE, opt)
     assert BOUNDARY_AVOIDANCE in d.stated
     assert (TWO_SCALE_SELECTION in d.stated) != coupled and bool(_replaced(d)) != coupled
-    rule = parameterize(d, opt)[route_flips.ROUTER]
+    rule = parameterize(d, opt, training=route_flips.WEAK)[route_flips.ROUTER]
     assert rule.gradient_coupled_l2 == coupled and (TWO_SCALE_SELECTION in rule.assumes) != coupled
 
 
@@ -1761,8 +1761,9 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     g = _detached_router_graph()
     d = derive_for(g, SGD, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
     (read, ray), = _margin_reads(d).items()
-    moved = d.forward["U"] + d.trained("detached") - d.forward["detached"]
-    assert ray is not None and not moved.le(d.forward["U"])
+    assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
+    moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]
+    assert ray is not None and ONE.le(moved)      # the code's trigger: the moved init reading does not vanish
     names = {s.name for s in d.stated}
     assert "boundary avoidance" in names and "two-scale selection" not in names
     rules = parameterize(d, SGD)

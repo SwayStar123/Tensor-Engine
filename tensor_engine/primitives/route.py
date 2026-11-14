@@ -41,8 +41,9 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision,
-                           GradientScale, JointLaw, NotDerived, Stated, Structure)
+                           FIXED_COUNT_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw, NotDerived, Stated,
+                           Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
@@ -148,7 +149,7 @@ def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, St
             if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
 
 
-def excluded_rows(op: Op, graph: Graph) -> Op | None:
+def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
     reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
     axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
@@ -377,13 +378,13 @@ class Route(Primitive):
 
     def upstream_stated(self, op, d, optimizer):
         """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
-        (`excluded_rows`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
+        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
         replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        reader = excluded_rows(op, d.graph) if rules.reselects(op) else None
+        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
-        if r is None or r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
             return ()
         t, x = reader.output.name, reader.inputs[0].name
         if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):

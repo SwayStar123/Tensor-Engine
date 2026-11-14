@@ -1174,12 +1174,14 @@ BOUNDARY_AVOIDANCE = Stated(
     "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
     "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
     "only partly from structure, the margin exponent not at all. Where `two-scale selection` is stated it would order "
-    "that tie; its p34 Theorem 8 is not formalised, so this stays stated beside it (`Derivation.decided`: failed)")
+    "that tie; its p34 Theorem 8 is not formalised, so this stays stated beside it (without a selection bias, its replacement is "
+    "recorded failed in `Derivation.decided`)")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
     "where the ranking's init margin vanishes against its trained scale, p34 Theorem 8 (an unverified gpt-pro answer) "
-    "makes the selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step: a member never "
+    "makes the selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations "
+    "through a decreasing map): a member never "
     "selected keeps its init row and coarse score 0. Checked from the graph: each member's own parameter row reads a "
     "shared input, only strictly monotone entrywise maps lead to the route, nothing else reads that chain or uses the "
     "parameter; from the derivation: the init row's reading of the input's change vanishes too; from the optimizer: no "

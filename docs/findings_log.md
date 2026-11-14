@@ -259,8 +259,9 @@ gpt-6-pro's unverified p29–p35, verdicts checked on the shipped code (task 106
   it does not close #160's diffuse-read and per-use work.
 - **C, #162 pending (p30):** trained keys can lengthen memory (Thm 10); the erasure-horizon state-cap wiring and
   decay-weight proof are pending. #220 uses P54's init memory law, not a trained-key lower bound.
-- **C, #163 pending (p34):** the default router's coarse margin is surely 0 (Thm 8, only where the graph keeps
-  unselected rows at init); graph-triggered two-scale selection is pending.
+- **C, #163 (p34):** the default router's coarse margin is surely 0 (Thm 8, only where the graph keeps unselected rows
+  at init); two-scale selection is stated beside boundary avoidance, its replacement recorded failed until Thm 8 is in
+  Lean.
 - **C, #157 shipped (p35):** no balancer establishes balanced exposure (Thms 1–2).
 - **C, #158 shipped (p32):** stream transport remains stated along executed streams; see its own entry.
 
