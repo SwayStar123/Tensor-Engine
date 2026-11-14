@@ -80,7 +80,8 @@ def limit_of(graph: Graph) -> LimitModel:
     return limit
 
 
-CASES = [("gated", "rms", False), ("gated", "l2", False), ("gated", "l2", True), ("gated_sum", "rms", False), ("gated_reshape", "rms", False),
+CASES = [("gated", "rms", False), ("gated", "l2", False), ("gated", "l2", True), ("gated_sum", "rms", False),
+         ("gated_reshape", "rms", False),
          ("delta_act", "rms", False), ("delta_linear", "rms", False), ("delta_reshape", "rms", False)]
 # the order `Orders` derives: none behind a product or a sum, the delta rule's 1 through an act, a map, a reshape
 DERIVED = {"gated": None, "gated_sum": None, "gated_reshape": None, "delta_act": 1, "delta_linear": 1,
