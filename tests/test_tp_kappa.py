@@ -116,6 +116,20 @@ def test_the_limit_kappa_bounds_the_executed_one_at_growing_width(optimizer):
         assert gaps[1] <= found.error, (group, gaps, found)
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step(optimizer):
+    """sigmoid -> LayerNorm (eps 0.3) -> readout, whose closed-form first step over-states the readout's 2.7x (Adam) /
+    7x (SGD): the limit's E[a] and kappa lie within their bounds of the executed ones at width ratio 16."""
+    g = Graph()
+    s = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "sigmoid", name="sg")
+    g.loss(g.linear(g.norm(s, "ln", gain=False, kind="layer", eps=0.3), g.dim("out"), "W"))
+    found = limit(g, optimizer, MLP_BASE, "W", REPLICAS)
+    model = _model(g, optimizer, MLP_BASE, 16.0)
+    run = executed(model, optimizer, "W", **PROBE, seeds=range(64))
+    assert abs(run.a - found.a) <= Z * math.hypot(run.a_se, found.a_se), (run, found)
+    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+
+
 def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
     """A constant factor 4 on W_h's lr rule (carried by an axis the graph does not scale) makes its step 4 times as
     long per unit constant: kappa x 4 (b ~ m^2, a ~ m); the executed model's kappa, under the true rules, is then far
