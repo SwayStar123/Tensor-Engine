@@ -585,18 +585,23 @@ def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case,
 
 def test_an_activation_marks_an_atom_at_its_declared_zero_set():
     """relu is 0 on a half-line (`Activation.zero_set`): its Gaussian mass 1/2 joins an input atom's; other
-    activations move an input atom to f(its value), a floor-0 atom to the floor f(0)^2; no activation clears per-use
-    factors (`Stat.gated` inherited)."""
+    activations move an input atom to f(its value), an atom known to sit at 0 to the floor f(0)^2 (one at an unknown
+    constant, e.g. a linear map of a shifted atom, to floor 0); no activation clears per-use factors (`Stat.gated`
+    inherited)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
     sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
     rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
                                                       [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
-             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, Atom(0.5))}
+             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, Atom(0.5, zero=True))}
     assert {(fn, atom is None): (r.atom, r.gated) for (fn, atom), r in rules.items()} == {
-        ("relu", True): (Atom(0.5), None), ("relu", False): (Atom(0.75), None), ("tanh", True): (None, None),
-        ("tanh", False): (Atom(0.5), None), ("gelu", True): (None, None), ("gelu", False): (Atom(0.5), None),
-        ("sigmoid", True): (None, None), ("sigmoid", False): (Atom(0.5, 0.25), None)}
+        ("relu", True): (Atom(0.5, zero=True), None), ("relu", False): (Atom(0.75, zero=True), None),
+        ("tanh", True): (None, None), ("tanh", False): (Atom(0.5, zero=True), None), ("gelu", True): (None, None),
+        ("gelu", False): (Atom(0.5, zero=True), None), ("sigmoid", True): (None, None),
+        ("sigmoid", False): (Atom(0.5, 0.25), None)}
+    unknown = PRIMITIVES["act"].first_step(g.act(x, "sigmoid", name="at_c").producer,
+                                           [Stat(1.0, along=Along(0.0), row_atom=Atom(0.1))], None, sc)
+    assert unknown.row_atom == Atom(0.1)
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))

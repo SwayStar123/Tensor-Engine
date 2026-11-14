@@ -342,5 +342,5 @@ def _dropped(x, kept: float) -> dict:
     as the zero row (floor 0)."""
     from ..step_constants import Atom
     held = 0.0 if x.atom is None else x.atom.mass
-    return {"atom": Atom(1.0 - kept * (1.0 - held)),
-            "row_atom": None if x.row_atom is None else Atom(x.row_atom.mass)}
+    return {"atom": Atom(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
+            "row_atom": None if x.row_atom is None else Atom(x.row_atom.mass, zero=x.row_atom.zero)}

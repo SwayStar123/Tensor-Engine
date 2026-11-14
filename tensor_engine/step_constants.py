@@ -101,15 +101,16 @@ class Coupling:
 @dataclass(frozen=True)
 class Atom:
     """An atom: an entry (`Stat.atom`) or a whole row at once (`Stat.row_atom`) sits at a constant with probability
-    ``mass``, where the rows' mean square is at least ``floor``."""
+    ``mass``, where the rows' mean square is at least ``floor``; ``zero``: that constant is known to be 0."""
     mass: float
     floor: float = 0.0
+    zero: bool = False
 
 
 
 def raised(x: "Stat", floor: float) -> dict:
     """``x``'s atoms with ``floor`` added (an independent summand or shift of that mean square)."""
-    return {k: None if a is None else replace(a, floor=a.floor + floor)
+    return {k: None if a is None else replace(a, floor=a.floor + floor, zero=False)
             for k, a in (("atom", x.atom), ("row_atom", x.row_atom))}
 
 
