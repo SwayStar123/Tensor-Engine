@@ -28,7 +28,9 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine import primitives
+from tensor_engine import primitives, torch_ops
+from tensor_engine.primitives.norm import Norm
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
@@ -46,6 +48,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
+from tests.step_constants_cases import sampling_sds
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -1073,6 +1076,71 @@ def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_
     normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(Count(wrong_count),))
     failures = off([_l2_checks(module, example, traced, axis)["forward", normalized.output.name]], L2_SIZES)
     assert failures and "underpowered" not in failures[0]
+
+
+L2_OP_ROWS = 400_000
+# (eps, clamp): eps added to the squared length with a visible share of it (t = 0.2 at n = 4), added and negligible,
+# and `F.normalize`'s clamp where it never binds
+L2_OUTPUT_FLOOR = 1e-6      # relative: float64 rounding of a unit length and eps's Jensen share (about eps E 1 / S)
+L2_CONVENTIONS = {"added": (1.0, False), "added negligible": (1e-9, False), "clamped": (1e-12, True)}
+
+
+def _l2_op_and_rule(n, eps, clamp, kind="l2"):
+    """A norm op over n entries of unit-RMS Gaussian rows, with the rule `step_constants` reads from it."""
+    graph = Graph()
+    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
+                    clamp=clamp and kind == "l2").producer
+    ctx = SimpleNamespace(numel=lambda dims: n)
+    sc = SimpleNamespace(ctx=ctx, state=lambda stated: None)
+    return op, ctx, Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)
+
+
+def _executed_l2(n, eps, clamp):
+    """Per row of the executed norm (`torch_ops.norm`): the input gradient's mean square under an independent isotropic
+    cotangent, the output's mean square and its fourth moment; each as (mean, standard error)."""
+    generator = torch.Generator().manual_seed(11)
+    x = torch.randn(L2_OP_ROWS, n, dtype=torch.float64, generator=generator, requires_grad=True)
+    u = torch.randn(L2_OP_ROWS, n, dtype=torch.float64, generator=generator)
+    y = torch_ops.norm(x, (1,), eps=eps, kind="l2", clamp=clamp)
+    y.backward(u)
+    rows = (x.grad.square().mean(-1), y.detach().square().mean(-1), y.detach().pow(4).mean(-1))
+    return [(r.mean().item(), r.std().item() / math.sqrt(L2_OP_ROWS)) for r in rows]
+
+
+def _l2_misses(n, eps, clamp):
+    """The op-level identities the rule predicts that the executed L2 norm misses beyond sampling: ms(dx) per unit of
+    ms(u) (every convention), the output's mean square and fourth moment (a negligible eps: the rule reads t at the
+    mean)."""
+    op, ctx, rule = _l2_op_and_rule(n, eps, clamp)
+    backward, output, fourth = _executed_l2(n, eps, clamp)
+    predicted = {"backward": (rule.backward(Stat(1.0))[0].rms ** 2, backward, 0.0)}
+    if eps < 1e-2:
+        rms = Norm().predict(op, [(1.0, None)], ctx)[0]
+        predicted["output ms"] = (rms ** 2, output, L2_OUTPUT_FLOOR)
+        predicted["output fourth moment"] = (rule.kurt * rms ** 4, fourth, L2_OUTPUT_FLOOR)
+    k = sampling_sds(L2_OP_ROWS, len(predicted))
+    return [name for name, (value, (mean, se), floor) in predicted.items()
+            if abs(value - mean) > k * se + floor * value]
+
+
+@pytest.mark.parametrize("convention", L2_CONVENTIONS)
+@pytest.mark.parametrize("n", [4, 8, 32])
+def test_l2_norm_first_step_rule_matches_the_executed_op(n, convention):
+    """The rule is the RMS norm's of gain n^-1/2 and eps / n (the clamp: eps = 0 where it never binds): the executed
+    backward's mean square, the output's mean square and its fourth moment (kurtosis 3 dof / (dof + 2)) per group
+    size, with eps added to the squared length or clamped."""
+    assert _l2_misses(n, *L2_CONVENTIONS[convention]) == []
+
+
+@pytest.mark.parametrize("convention", L2_CONVENTIONS)
+@pytest.mark.parametrize("n", [4, 8, 32])
+def test_l2_norm_conformance_detects_the_rms_rule_unscaled(n, convention):
+    """Control: the RMS rule on the same draws (gain not n^-1/2, eps not divided by n) is off in the backward by a
+    factor n, so the check fires."""
+    eps, clamp = L2_CONVENTIONS[convention]
+    _, _, rule = _l2_op_and_rule(n, eps, clamp, kind="rms")
+    mean, se = _executed_l2(n, eps, clamp)[0]
+    assert abs(rule.backward(Stat(1.0))[0].rms ** 2 - mean) > sampling_sds(L2_OP_ROWS, 1) * se
 
 
 def test_attention_sequence_gradients():

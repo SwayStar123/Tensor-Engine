@@ -18,7 +18,8 @@ from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.validate import measure_first_step, measure_signals_batched
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
+from tests.step_constants_cases import (assert_aligned_within, assert_gains_within, assert_group_constants_within,
+                                        hashed_seeds, norm_sds, predict, sampling_sds)
 
 BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
 BATCH, SEQ = 4, 16                  # four blocks of four positions
@@ -62,27 +63,8 @@ def predicted(optimizer, variant, shared=False):
     return predict(pool_graph(*VARIANTS[variant], shared=shared), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
 
 
-def assert_aligned(sc, ms):
-    """The loss-aligned step of all parameters (`StepConstants.function_space`: the gain over ||dL/df|| on the loss's
-    batch x T / r uses) against the measured, within the gain budget and the sampling margin."""
-    values = np.array([m.aligned["all"] for m in ms])
-    ratio = sc.function_space()["aligned"] / values.mean()
-    assert abs(ratio - 1) <= GAIN_BUDGET + sampling_sds(len(ms), 1) * values.std() / np.sqrt(len(ms)) / values.mean()
-
-
-def assert_group_constants(sc, ms):
-    """`StepConstants.group_constants` (the readout's gain over each group's) against the measured gains' ratio, within
-    twice the gain budget (a ratio of two gains) and the sampling margin."""
-    constants = sc.group_constants(GROUPS, "readout")
-
-    def gains(names):
-        values = np.array([sum(v for key, v in m.gain.items() if key[0] in names) for m in ms])
-        return values.mean(), values.std() / np.sqrt(len(ms)) / values.mean()
-    reference, reference_se = gains(GROUPS["readout"])
-    k = sampling_sds(len(ms), len(GROUPS))
-    for group, names in GROUPS.items():
-        mean, se = gains(names)
-        assert abs(constants[group] * mean / reference - 1) <= 2 * GAIN_BUDGET + k * np.hypot(se, reference_se)
+assert_aligned = functools.partial(assert_aligned_within, budget=GAIN_BUDGET)
+assert_group_constants = functools.partial(assert_group_constants_within, groups=GROUPS, budget=GAIN_BUDGET)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)

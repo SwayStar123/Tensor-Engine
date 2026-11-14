@@ -243,6 +243,29 @@ def assert_gains_within(sc, ms, keep, tol, gaps=()):
     assert not failures, failures
 
 
+def assert_aligned_within(sc, ms, budget):
+    """The loss-aligned step of all parameters (`StepConstants.function_space`: the gain over ||dL/df||, measured with
+    ``groups={"all": ...}``) within ``budget`` of the measured plus the sampling margin."""
+    values = np.array([m.aligned["all"] for m in ms])
+    ratio = sc.function_space()["aligned"] / values.mean()
+    assert abs(ratio - 1) <= budget + sampling_sds(len(ms), 1) * values.std() / np.sqrt(len(ms)) / values.mean()
+
+
+def assert_group_constants_within(sc, ms, groups, budget):
+    """`StepConstants.group_constants` (``groups``: name -> parameter names, with a "readout" group the others are over)
+    against the measured gains' ratio, within twice ``budget`` (a ratio of two gains) and the sampling margin."""
+    constants = sc.group_constants(groups, "readout")
+
+    def gains(names):
+        values = np.array([sum(v for key, v in m.gain.items() if key[0] in names) for m in ms])
+        return values.mean(), values.std() / np.sqrt(len(ms)) / values.mean()
+    reference, reference_se = gains(groups["readout"])
+    k = sampling_sds(len(ms), len(groups))
+    for group, names in groups.items():
+        mean, se = gains(names)
+        assert abs(constants[group] * mean / reference - 1) <= 2 * budget + k * np.hypot(se, reference_se)
+
+
 def check(sc, ms, names, tol, gaps=()):
     assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps)
 

@@ -450,11 +450,19 @@ class Norm(Primitive):
                                       with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
-        if kind == "l2":
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: an L2 norm")
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
+        unit = 1.0
+        if kind == "l2":
+            # x / sqrt(n m + eps) = n^-1/2 x / sqrt(m + eps / n): an RMS norm of gain n^-1/2 and eps / n, exactly (claims
+            # `l2_norm_output`, `l2_norm_backward_lower_init`, t = S / (S + eps), S = n m); the rest is that norm's rule
+            if op.attrs.get("clamp") and eps ** 2 > FIXED_EPS * n * x.rms ** 2:
+                raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a clamped L2 norm whose clamp may "
+                                       f"bind (eps^2 = {eps ** 2:g} against ||x||^2 = {n * x.rms ** 2:g}, above "
+                                       f"{FIXED_EPS:g} of it)")
+            # x / max(||x||, eps) is that map at eps = 0 where the clamp never binds
+            unit, eps = n ** -0.5, 0.0 if op.attrs.get("clamp") else eps / n
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
@@ -480,14 +488,14 @@ class Norm(Primitive):
             along = Along(0.0) if kind == "layer" and x.along.mean else x.along
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
-        gain = fixed_gain * mapped_gain
+        gain = fixed_gain * mapped_gain * unit
         over = op.attrs["over"]
         dims = frozenset(e for e in over.extents if isinstance(e, Dim))
         grouped = over.groups == 1 and len(dims) == len(over.extents)
         # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
         gaussian = x.row == GAUSSIAN_ROWS
-        fixed = kind == "rms" and grouped and isinstance(x.row, frozenset) and x.row <= dims
+        fixed = kind != "layer" and grouped and isinstance(x.row, frozenset) and x.row <= dims
         # its output's statistic t = m / (m + eps) per group, fixed while eps is negligible against ms (`FIXED_EPS`)
         settled = grouped and eps <= FIXED_EPS * ms
         # At one statistic m the backward keeps (1 - t(2-t)/n) / (m + eps) of an uncorrelated gradient's mean square,
@@ -532,7 +540,7 @@ class Norm(Primitive):
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
+            xhat = Stat(unit * math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
                         uses=x.uses, positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
