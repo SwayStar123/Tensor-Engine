@@ -1351,12 +1351,20 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "norm eps dominance beyond the sample",
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
-# The TP limit's reading of a clamped L2 norm at Theta(1) (`Norm.limit`): its particles are checked, this is the rest
+# The TP limit's reading of a clamped L2 norm (`norm._clamp_threshold`): its particles are checked, this is the rest
 CLAMPED_NORM_LAW = Stated(
     "clamped norm law",
-    "in the width limit a clamped L2 norm's Theta(1) input law puts no mass at or below the clamp beyond its particles, "
-    "nor enough near the origin to move a kept order: with a bounded density over d normalised entries the clamp moves "
-    "an order-k term by O(eps^(d - k)), so the kept orders are k < d.")
+    "in the width limit a clamped L2 norm's input law puts no mass at or below the clamp beyond its particles (each "
+    "particle's leading norm is checked above eps, a guard that depends on the sample where eps nears their smallest "
+    "norm): under a bounded density over d entries the unsampled mass moves an order-k term's mean by O(eps^(d - k)) "
+    "and its mean square by O(eps^(d - 2k)), small for eps far below the input's scale, not for eps of order one.")
+# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
+NORMALISER_TAIL = Stated(
+    "normaliser input tail",
+    "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
+    "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
+    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4; a "
+    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

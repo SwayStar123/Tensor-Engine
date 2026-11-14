@@ -23,7 +23,7 @@ from tensor_engine.provenance import built_parts
 from tensor_engine.solve import peak_sized_step
 from tests.delta_mixer_helpers import coefficients
 
-BASE = {"in": 8, "d": 16, "heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 8, "rank": 4}
+BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 4, "hv": 16, "out": 8, "rank": 4}
 STEPS = 3
 DECAY_PATH = {"f_down", "f_up", "decay"}
 W = Mono.of(width=1)
@@ -162,5 +162,6 @@ def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
     """q and k clamped at Theta(1) (`F.normalize`, `norm._clamp_threshold`): the limit runs and every row is the
     added-eps mixer's, the two maps one above the clamp."""
     rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
-    assert rows and [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows] == \
+    assert {r.kind for r in rows} == {"agree", "convention"}           # run, not refused (`norm._tail_guard`: dk > 4)
+    assert [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows] == \
         [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)]

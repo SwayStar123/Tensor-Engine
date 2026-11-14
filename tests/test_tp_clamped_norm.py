@@ -1,15 +1,18 @@
 """The TP limit of a clamped L2 norm (`F.normalize`) over a fixed head dim, heads growing (`norm._clamp_threshold`):
-exact where every particle's leading norm is above the clamp, refused where it may bind."""
+exact where every particle's leading norm is above the clamp, refused where it may bind; and of any normaliser over a
+fixed statistic (`norm._tail_guard`): refused over at most 4 entries, where its gradient's mean square or that mean
+square's particle estimate reads a divergent moment of the input's law near 0."""
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import CLAMPED_NORM_LAW
+from tensor_engine.assumptions import CLAMPED_NORM_LAW, NORMALISER_TAIL
 from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
-BASE = {"in": 16, "heads": 4, "dk": 4, "hv": 16, "out": 8}
+BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
+STATED = (CLAMPED_NORM_LAW.statement, NORMALISER_TAIL.statement)
 
 
 def heads_graph(clamp: bool = True, zero_init: bool = False) -> Graph:
@@ -29,13 +32,17 @@ def limit_model(graph: Graph, base: dict = BASE) -> LimitModel:
 
 def test_clamped_norm_limit_matches_finite_width():
     """Values and gradients (W_q's steps go through the clamped norm's backward) agree with finite width, which
-    approaches the limit; the residual law assumption is reported."""
-    tokens, targets, inputs = data(positions=4, dense=8)
-    cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-    assert_matches(cmp, 8, at_least=10, issues=(CLAMPED_NORM_LAW.statement,))
-    assert any(key[1][0] == "grad W_q" for key, *_ in cmp.errors(8))
-    assert_converges(cmp)
-    assert cmp.issues == [f"q: {CLAMPED_NORM_LAW.statement}"]
+    approaches the limit, at the data seeds the review found dk = 4 failing at; grad W_q is compared wherever its lower
+    orders have converged at ratio 8 (seeds 1, 2); the residual assumptions are reported."""
+    compared = []
+    for seed in (0, 1, 2, 4):
+        tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
+        cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
+        assert_matches(cmp, 8, at_least=10, issues=STATED)
+        assert_converges(cmp)
+        assert sorted(cmp.issues) == sorted(f"q: {s}" for s in STATED)
+        compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
+    assert set(compared) == {1, 2}
 
 
 def test_the_clamp_and_an_added_eps_have_one_limit():
@@ -66,35 +73,21 @@ def test_a_particle_at_zero_norm_refuses():
     """A zero input position zeroes every head's row there: those particles' leading norm is 0 <= eps."""
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
-    with pytest.raises(NotImplementedError, match="a particle's leading norm 0 at or below its eps 1e-12"):
+    with pytest.raises(NotImplementedError, match="a particle's leading norm 0 at or below its clamp 1e-12"):
         limit_model(heads_graph()).forward(tokens, inputs=inputs)
     inputs["x"][:, 0] = 1e-30          # nonzero, but its norm still below eps
-    with pytest.raises(NotImplementedError, match="at or below its eps"):
+    with pytest.raises(NotImplementedError, match="at or below its clamp 1e-12"):
         limit_model(heads_graph()).forward(tokens, inputs=inputs)
 
 
-def test_a_clamped_norm_over_one_entry_refuses():
-    """Over one entry the map is sign(x): its derivative's point mass at 0 is invisible to the particles."""
+@pytest.mark.parametrize("clamp", [True, False])
+@pytest.mark.parametrize("dk", [1, 2, 4])
+def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
+    """Over dk <= 4 entries (the review's counterexamples: dk = 2's gradient RMS has no limit, dk = 4's misses finite
+    width at data seeds 1, 2, 4), clamped or with eps added: the same tail."""
     tokens, _, inputs = data(positions=4, dense=8)
-    with pytest.raises(NotImplementedError, match="over one entry \\(sign\\(x\\)\\)"):
-        limit_model(heads_graph(), {**BASE, "dk": 1, "hv": 4}).forward(tokens, inputs=inputs)
-
-
-@pytest.mark.parametrize("seed", [1, 2, 4])
-def test_clamped_norm_limit_matches_finite_width_at_other_data_seeds(seed):
-    """Review counterexample: the match above holds at data seed 0 only; at these grad W_q (and W_q at seed 1) leave
-    the tolerance at ratio 8 (dk = 4: E 1/||x||^4 diverges, the gradient's RMS has a heavy tail)."""
-    tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
-    cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-    assert_matches(cmp, 8, at_least=10, issues=(CLAMPED_NORM_LAW.statement,))
-
-
-def test_a_clamped_norm_over_two_entries_refuses():
-    """Review counterexample: over dk = 2 the gradient's second moment E 1/||x||^2 diverges (log), so its RMS has no
-    limit; the guard passes it and grad W_q misses finite width by 0.18-0.56 at ratio 32 over data seeds 1-4."""
-    tokens, _, inputs = data(positions=4, dense=8)
-    with pytest.raises(NotImplementedError):
-        limit_model(heads_graph(), {**BASE, "dk": 2, "hv": 8}).forward(tokens, inputs=inputs)
+    with pytest.raises(NotImplementedError, match=f"fixed statistic of {dk} free entries: its gradient's mean square"):
+        limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk}).forward(tokens, inputs=inputs)
 
 
 def test_a_growing_clamped_norm_with_a_zero_row_refuses():
@@ -107,5 +100,5 @@ def test_a_growing_clamped_norm_with_a_zero_row_refuses():
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     tokens, _, inputs = data(positions=4, dense=8)
     inputs["x"][:, 0] = 0
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(NotImplementedError, match="leading norm 0 at or below its clamp 0 at this order"):
         limit_model(g, {"in": 16, "hidden": 16, "out": 8}).forward(tokens, inputs=inputs)

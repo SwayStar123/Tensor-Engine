@@ -51,6 +51,15 @@ def test_radial_share_is_the_executed_norms_radial_derivative(kind, clamp, eps):
         torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=1e-13 if clamp else 0)
 
 
+def test_a_clamps_radial_share_binds_at_its_threshold():
+    """At ||x|| = eps exactly the executed clamp takes its x / eps branch's derivative: share 1 there."""
+    _, _, op = _norm("l2", 5.0, clamp=True)
+    x, g = torch.tensor([[[3.0, 4.0] + [0.0] * 6]], dtype=torch.float64), _random((1, 1, 8), 1)
+    f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
+    assert float(radial_share(op, x, _eps(op))) == 1.0
+    torch.testing.assert_close((x * back(g)[0]).sum(-1, keepdim=True), (f * g).sum(-1, keepdim=True), rtol=1e-12, atol=0)
+
+
 def _orders(shape, seed, exponents):
     """A series whose orders' coefficients are independent draws."""
     return Series({Fraction(e): Term(_random(shape, seed + i), {}) for i, e in enumerate(exponents)})

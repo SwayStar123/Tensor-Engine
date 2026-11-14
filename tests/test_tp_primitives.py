@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import NORMALISER_TAIL
 
 from .cached import cache
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
@@ -677,7 +678,7 @@ def test_compressed_attention_limit():
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
     assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8)
+                                   "scores_far"}, at_least=8, issues=(NORMALISER_TAIL.statement,))
 
 
 def test_attnres_limit():
@@ -688,7 +689,7 @@ def test_attnres_limit():
     cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, base_depth={"stack": 2},
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8)
+                   at_least=8, issues=(NORMALISER_TAIL.statement,))         # its per-head qk norms
 
 
 @pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])
