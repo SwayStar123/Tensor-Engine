@@ -29,10 +29,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The demo arm (d) needs a per-group lr field in the runner.
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
-    (`NORM_STATISTIC_AT_MEAN`); later-block mHC read gates 0.62-0.67 under SGD; `grouped_block` rms over-read.
-  - Refused: a norm statistic scaled by gates reaching 0, at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a
-    feature concat of parts of unequal mean square, several signal parts' joint law along positions, a gradient
-    profile through expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
+    (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
+  - Refused: a norm statistic carrying per-use factors (mHC gates, `parallel_block`'s copied kv head) or atoms at 0 below
+    eps = E m, a fixed-size group of underived law, at most two Gaussian entries below eps = E m (exact laws: open);
+    sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a feature
+    concat of parts of unequal mean square, several signal parts' joint law along positions, a gradient profile through
+    expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** A gap table against each paper's statement,
   then every gap closed or the paper's error recorded. → `cloud_leads/136.md`, todo P0.4

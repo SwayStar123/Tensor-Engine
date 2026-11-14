@@ -139,7 +139,7 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, reaches_zero
+        from ..step_constants import StepRule, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -188,10 +188,10 @@ class Expand(Gather, Primitive):
             else:
                 radial = 1.0
             return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
-        # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares; zero-mean
-        # independent ones (an odd law of a centred Gaussian) reach 0
+        # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares, a per-use
+        # factor where they vary (`Stat.gated`)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
-                        vanishing=True if projects and reaches_zero(xs[0]) else None)
+                        gated=True if projects and varies(xs[0]) else None)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

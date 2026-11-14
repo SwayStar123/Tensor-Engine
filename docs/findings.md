@@ -11,8 +11,10 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
-states m at its mean elsewhere, stated. It refuses a statistic scaled by gates whose law reaches 0 (tanh, relu) and at
-most two Gaussian entries below eps = E m ([log](findings_log.md#2026-11-14--a-norm-statistic-scaled-by-gates-reaching-0-is-refused-not-read-at-its-mean)); [older log](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+reads m at its mean only over a growing group free of per-use factors and atoms at 0 (stated, error O(1/n)).
+It refuses a statistic carrying per-use factors (`Stat.gated`: any gates on a fixed number of streams, sigmoid and
+shifted ones included, so mHC), entries with an atom at 0 below eps = E m (dropout, relu), a fixed-size group of
+underived law, and at most two Gaussian entries below eps = E m ([log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -525,8 +527,8 @@ before they are relied on.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 - **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis and a
-  quadrature of the executed Sinkhorn (SGD 0.62–1.50, Adam 0.77–1.25 at three and four blocks); a norm whose statistic
-  varies with gates reaching 0 (tanh, relu) is refused; sigmoid-gated ones are read at the mean, stated
+  quadrature of the executed Sinkhorn (SGD 0.62–1.50, Adam 0.77–1.25 at three and four blocks); a norm of gated reads
+  or writes is refused since 2026-11-14 (`Stat.gated`), which refuses `multi_stream` and `hyper_residual` blocks
   ([log](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)).
 - **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
   constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves
@@ -598,6 +600,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale](findings_log.md#2026-11-14--κ-is-b--a-of-the-losss-quadratic-model-ratios-only-under-a-jacobian-only-rescale)
+- [One rule for a norm's statistic: per-use factors and atoms at 0 are refused](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused)
 - [A norm statistic scaled by gates reaching 0 is refused, not read at its mean](findings_log.md#2026-11-14--a-norm-statistic-scaled-by-gates-reaching-0-is-refused-not-read-at-its-mean)
 - [Pool's shared input derived: the logit map's energy is a + b · paired / energy](findings_log.md#2026-11-14--pools-shared-input-derived-the-logit-maps-energy-is-a--b--paired--energy)
 - [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)

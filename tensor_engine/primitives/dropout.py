@@ -213,7 +213,7 @@ class Dropout(Primitive):
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        root=True)   # the mask's atom at 0
+                        atom=None if q == 1 else True)   # the mask's atom at 0
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its

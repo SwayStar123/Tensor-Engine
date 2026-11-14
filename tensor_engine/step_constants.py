@@ -147,12 +147,11 @@ class Stat:
     # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
     radial: float | None = 1.0
     oblique: bool = False
-    # its rows' per-use mean square is scaled by per-use gates whose law reaches 0 (`reaches_zero`; copied along
-    # growing axes, or weighing streams): it does not concentrate and its law reaches 0
-    vanishing: bool = False
-    # its entries' law reaches 0 at positive density or with an atom: an activation with a real root of its (centred
-    # Gaussian) input
-    root: bool = False
+    # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
+    # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
+    gated: bool = False
+    # its entries have positive probability mass at exactly 0 (a dropout mask, relu of a Gaussian)
+    atom: bool = False
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -368,12 +367,17 @@ def gamma_root_var(k: float, nu: float) -> float:
     return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
 
 
-def reaches_zero(x: Stat) -> bool:
-    """Whether ``x``'s entries are per-use gates whose law reaches 0: a law with a root or an atom there (`Stat.root`;
-    a Gaussian's density at 0 survives a shift), or independent zero-mean entries of a row without a fixed statistic
-    (a centred Gaussian). Gates of another law are not tracked."""
-    free = not isinstance(x.row, frozenset)
-    return x.root or (free and x.along is not None and x.along.cov is None and x.along.mean == 0.0)
+def varies(x: Stat) -> bool:
+    """Whether ``x``'s entries vary per use: a fluctuation about their shared mean, rms^2 (1 - mean^2) > 0 (an
+    underived along or mean: read as varying)."""
+    return x.rms > 0 and (x.along is None or x.along.mean is None or x.along.mean ** 2 < 1.0)
+
+
+def sum_flags(parts: Sequence[Stat]) -> dict:
+    """`Stat.gated` and `Stat.atom` of a sum of independent tensors: gated where a nonzero part is (an added part leaves
+    the gated part's Theta(1) share of the statistic), an atom at 0 only where every nonzero part has one."""
+    live = [x for x in parts if x.rms > 0]
+    return {"gated": any(x.gated for x in live), "atom": all(x.atom for x in live)}
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:
@@ -676,8 +680,8 @@ class StepRule:
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
     along: Along | None = None
-    vanishing: bool | None = None       # its output's `Stat.vanishing` (None: any input's)
-    root: bool | None = None            # its output's `Stat.root` (None: any input's)
+    gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
+    atom: bool | None = None            # its output's `Stat.atom` (None: any input's)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1401,9 +1405,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes, along=along,
-                                vanishing=any(x.vanishing for x in xs) if rule.vanishing is None else rule.vanishing,
-                                row=rule.row,
-                                root=any(x.root for x in xs) if rule.root is None else rule.root))
+                                gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
+                                row=rule.row, atom=any(x.atom for x in xs) if rule.atom is None else rule.atom))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

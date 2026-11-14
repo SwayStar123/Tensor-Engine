@@ -581,7 +581,7 @@ class Linear(Primitive):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, scaled,
-                                     with_profile)
+                                     varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -623,8 +623,12 @@ class Linear(Primitive):
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
         gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
+        # a fixed-size summed row whose mean square varies per use scales every output's variance alike (`Stat.gated`);
+        # an atom is kept (the output row is 0 where the input row is, with positive probability at every fan-in)
+        per_use = not fixed and not any(d.size.powers for d in summed_side(op)) and varies(x)
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT)
+                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        gated=True if per_use else None)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
