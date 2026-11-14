@@ -308,6 +308,8 @@ def test_backward_attainment_of_a_growing_statistic_needs_no_count(kind):
 def test_a_declared_one_entry_group_stays_unattained_and_states_no_premise(kind, groups):
     """The negative control of the undeclared-extent premise: a known count decides, the premise is never stated."""
     graph = fixed_norm_graph(kind, 1, groups=groups)
+    if kind == "layer":
+        graph.freeze("head.weight")  # a one-entry LayerNorm is the constant 0: the head's gradient is exactly zero
     d = derive_for(graph, ADAM)
     assert classification(graph)[0] == "upper_only"
     assert FIXED_NORM_GROUP_ENTRIES not in d.stated
