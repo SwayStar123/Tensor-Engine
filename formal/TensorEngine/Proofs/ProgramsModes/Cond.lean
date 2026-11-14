@@ -68,7 +68,8 @@ theorem cond_l1 (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (�
     _ ≤ ∫ ω, |avgT mat tr σ φ K ψ n (W n ω) - c| ∂P := integral_abs_condExp_le _
     _ = _ := integral_coupling hW hlaw ((hm.sub measurable_const).abs)
 
-/-- **Conditional means a.s.** for bounded pseudo-Lipschitz ψ. -/
+/-- **Conditional means a.s.** for bounded pseudo-Lipschitz ψ, one sub-σ-algebra B for all n (TP3 [X:24] takes a
+   B_n per n; that form is not covered). -/
 theorem cond_ae (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) {ψ : (Fin K → ℝ) → ℝ}
     {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) {Cψ : ℝ} (hb : ∀ x, |ψ x| ≤ Cψ)
     (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, P.map (W n) = matsLaw M n) (hB : B ≤ mΩ) :

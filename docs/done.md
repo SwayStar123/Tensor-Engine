@@ -1,9 +1,11 @@
 # Done
 - **Master Theorem coverage (task 136, 2026-11-12).** Gap table against TP I–VI (`formalization.md` "Master Theorem
-  coverage"); closed in Lean: Gaussian initial vectors and width-dependent scalars (G1), TP2's BP-like Gaussian limit
-  (G2; TP2's literal BP-like definition is wrong both ways, tp2 9a#21), Lean's limit is Yang's Z at zero pivots (G3),
-  rank / zero stability for any vectors and Yang's asRankStab in both forms (G4), TP3's Lʳ, conditional-mean and
-  distributional modes (G6). Hard gaps as gpt-6-pro prompts P59–P66.
+  coverage"). In Lean: Gaussian initial vectors and deterministic width-dependent scalars (G1, partly), TP2's BP-like
+  master theorem with its Gaussian limit for NETSOR⊤ (G2; TP2's literal BP-like definition is wrong both ways, tp2
+  9a#21), Lean's limit is Yang's Z at zero pivots (G3, square), rank / zero stability for any vectors and Yang's
+  asRankStab in both forms (G4, square), TP3's Lʳ, conditional-mean and distributional modes for moment-free NETSOR⊤
+  (G6, partly). Refereed gpt-6-pro answers: the parameter-controlled master theorems are false (P70), G5a holds on
+  paper (P76), G7–G10 are closed on paper with corrected statements (P67–P68, P71–P74).
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
