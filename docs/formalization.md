@@ -931,7 +931,8 @@ difference, and the gaps G1–G10 that close it. Quotes are from `docs/papers/tp
 TeX was not in the checkout); "paraphrase" marks the rest. TP5 states no master theorem ("nothing is proved in this
 paper"); TP6's rigorous results (Thm 4.1, Prop C.2 assuming its fixed point, Thm C.3, App. D) are depth limits of linear
 networks, not master theorems. Corollaries (GP / NTK convergence, TP2b `thm:main`, TP3's semicircle, Marchenko–Pastur,
-free independence, Jacobian spectra) and applications (below the gaps) are outside the contract.
+free independence, Jacobian spectra) and applications (below the gaps) are outside the contract. Pnn cites the refereed
+gpt-6-pro answer to prompt Pnn (§, theorem and counterexample numbers are the answer's).
 
 Lean's programs (`Programs.GenX`): square n×n matrices N(0, 1)·σ_k/√n with σ per use (0 allowed), forward / transposed
 uses in any order, nonlinearities of earlier G-vars and (NETSOR⊤+) earlier moments; no LinComb, no initial vectors or
@@ -946,7 +947,7 @@ opposite-class pivots).
   all nonlinearities controlled. If g¹, …, g^M are all the G-vars (inputs included), then for any controlled
   ψ : ℝ^M → ℝ, as n → ∞, (1/n)Σ_α ψ(g¹_α, …, g^M_α) →a.s. E_{Z∼N(μ,Σ)} ψ(Z)". Proved for NETSOR⁻ (no LinComb,
   `thm:netsorminMasterTheorem` [L:3574]); NETSOR∘ [L:3706] by unwinding. Paraphrase: NETSOR⁺ [L:2464], NETSOR∘⁺ [L:3721]
-  and self-parametrized [L:2649] add `assm:asRankStab`, parameter-controlled φ(−; Θ) with external Θ →a.s. Θ̊ and input
+  and self-parametrized [L:2650] add `assm:asRankStab`, parameter-controlled φ(−; Θ) with external Θ →a.s. Θ̊ and input
   C-vars; VarDim [L:3771] needs no ratio limit, only min dimension → ∞.
 - **TP2 NETSOR⊤** (`thm:netsorTMasterTheoremFormal` [F:201-214]): "Fix any BP-like NETSOR⊤ program satisfying
   `assm:equalDimSampling` and with all nonlinearities polynomially bounded. If g¹, …, g^M are all the G-vars in the
@@ -981,19 +982,19 @@ opposite-class pivots).
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G5 |
-| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors by `netsor_initial_vectors` (rank hyp. on the encoding); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); JointPL / StableLipAt ⊂ parameter-controlled (G5); `assm:asRankStab` ⇒ Lean's rank hypotheses not formalised (G4) | — | PARTIAL: G1, G4, G5 |
-| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5) | 9a#5 typo; 9a#11 extension unproved | PARTIAL: G5, G9 |
-| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`), `netsor_bplike_inputs` (`IV.BPLikeV`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); as stated: input G-vars N(μ, Σ) with nonzero means, readouts zero-mean and independent of the other inputs, BP-like as a parity of the user's φ under negating readouts and transposed uses, limit Gaussian (μ, 0) + Bξ with `eqn:extendedMuSigma`'s covariance (`netsor_bplike_inputs`); witnesses outside FwdThenBwd, one in TP2's literal reading (`netsor_bplike_witness`); weaker: PL vs polynomially bounded (G5); the parity must hold as an identity on all of ℝ^(d+k), not only on reachable G-var values (TP2's semantic reading; rewrite φ first) | 9a#2 typo; 9a#21: `defn:BPlike` is wrong as written: condition 1 rejects its own backprop remark; condition 2 is ambiguous, and read at the G-var level admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0) | PARTIAL: G2, G5 |
-| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions (G2⁺); simplified ⁺ tests any vectors with parameters (G1); rank hypothesis bridge (G4) | typos | PARTIAL: G1, G2⁺, G4, G5, G9 |
-| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5); 𝒱: `netsor_initial_vectors`; Z = Yang's at zero pivots (G3) | — | PARTIAL: G3, G5 |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5a: paper-verified by P76 Thm B, Lean target `netsor_controlled_master_rate`); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G5a |
+| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | the corrected theorem: JointPL / StableLipAt in place of parameter-controlled (G5b); rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors by `netsor_initial_vectors` (rank hyp. on the encoding); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); `assm:asRankStab` ⇒ Lean's rank hypotheses not formalised (G4) | 9a#12: [L:2464] and [L:2650] are false under `assm:asRankStab` (P70 §1) | FALSE as printed; corrected form PARTIAL: G1, G4 |
+| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5a) | 9a#5 typo; 9a#11 extension unproved; 9a#13: [L:3811]'s "only requires the minimum of all dimensions to go to infinity" is false as an a.s. statement (P72 CE 18) | PARTIAL: G5a, G9 |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`), `netsor_bplike_inputs` (`IV.BPLikeV`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); as stated: input G-vars N(μ, Σ) with nonzero means, readouts zero-mean and independent of the other inputs, BP-like as a parity of the user's φ under negating readouts and transposed uses, limit Gaussian (μ, 0) + Bξ with `eqn:extendedMuSigma`'s covariance (`netsor_bplike_inputs`); witnesses outside FwdThenBwd, one in TP2's literal reading (`netsor_bplike_witness`); weaker: PL vs polynomially bounded (G5a: a special case of P76 Thm A); the parity must hold as an identity on all of ℝ^(d+k), not only on reachable G-var values (TP2's semantic reading; rewrite φ first) | 9a#2 typo; 9a#21: `defn:BPlike` is wrong as written: condition 1 rejects its own backprop remark; condition 2 is ambiguous, and read at the G-var level admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0) | PARTIAL: G2, G5a |
+| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions (G2⁺, whose target is PL ψ); simplified ⁺ tests any vectors with parameters (G1); rank hypothesis bridge (G4) | typos; 9a#22: BP-like ⁺ part 1 [F:270-294] is false (P70 §1 plus an unused zero-mean independent readout), and the remark at [F:397] is wrong | part 1 FALSE as printed; corrected (PL ψ) form PARTIAL: G1, G2⁺, G4, G9 |
+| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5a: paper-verified by P76 Thm A, Lean target `netsor_measurable_master_rate`); 𝒱: `netsor_initial_vectors`; Z = Yang's at zero pivots (G3) | — | PARTIAL: G3, G5a |
 | TP3 modes | Lʳ: `netsor_master_vardim_real_pl` (moment-free, any ratios, square included) | conditional means (incl. quadratically bounded ψ [X:50-71]), one- and multi-coordinate distribution [X:89-116] (G6); bounded discontinuous ψ, linear parameter control of ⁺ mean convergence [X:150-161] (G5); Z identification (G3) | — | PARTIAL: G3, G5, G6 |
 | TP3 rank stability | `netsor_rank_stability(_rate)` | exact at every n under `DegMomentFree` (stronger) but only for inputs of zero-pivot uses; any y, y^i (G4); stated in Yang's Z (G3) | — | PARTIAL: G3, G4 |
-| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | ψ PL vs polynomially bounded (G5); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1); G3 | — | PARTIAL: G1, G3, G4, G5 |
-| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class (G5); degree > 1 (G7, G8); G3 | 9a#3 "Fix a NETSOR⊤ program" | PARTIAL: G1, G3, G5, G7, G8 |
-| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab` (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars: deterministic, `StableLipAt` only (`netsor_initial_scalars`), with initial vectors open (G1, G7); Def 7.3 / Rem F.2 at zero pivots (G3) | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31); TP4b §4.8's integrated-program comparison is an independent route. No counterexample | PARTIAL: G1, G3, G7, G8 |
-| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class; PC form (G5); a.s. (G9); Z with moments (G3) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G5, G9 |
-| TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3 (Baranyai); a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
+| TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | the corrected theorem: ψ PL (with polynomially bounded ψ, part (1) is false); "Yang's rank stability ⇒ `RankStableI SummableRate`" argued under the product coupling, not formalised (G4); random 𝒞, continuous parameter-only moments (G1); G3 | 9a#16: part (1) [A:73-86] is false with polynomially bounded ψ (P70 §1: PL φ 1, x, 1+θ, rank stable, bounded test 𝟏{x ≠ y}) | part (1) FALSE as printed; corrected (PL ψ) form PARTIAL: G1, G3, G4 |
+| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 (G7, G8); G3 | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1, G3, G7, G8 |
+| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab`; `MomBdd` for every JointPL program (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars: deterministic, `StableLipAt` only (`netsor_initial_scalars`), with initial vectors open (G1, G7); Def 7.3 / Rem F.2 at zero pivots (G3) | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1, G3, G7, G8 |
+| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class (every degree, no rank hyp.: G9); PC form (G5b); a.s. (G9); Z with moments (G3) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G9 |
+| TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3; a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
 
 ### Gaps, in dependency order
 
@@ -1003,29 +1004,54 @@ opposite-class pivots).
   the encoding, not IV-native); deterministic scalars c n → c₀ on the `StableLipAt` route (`netsor_initial_scalars`,
   witness c_i·g). Open: initial vectors on the `StableLipAt` route and with scalars together; scalars under
   `RankStableG/I` (row-map parameters extended by the scalars); random scalars; external Θ; continuous
-  parameter-only moments. Rank-free JointPL scalars belong to G7 (TP3's necessity example uses θ = e^-n).
+  parameter-only moments (P67 R2a). Rank-free JointPL scalars belong to G7 (TP3's necessity example uses θ = e^-n).
+  Random scalars θ →a.s. θ̊ (TP4 Setup 7.2(3)): in prob. via P67 Thm 2 / §8; the a.s. target holds on the given
+  space (P68 R2, open but routine), never under every coupling (P70 §4).
 - **G2 (L)** Done for NETSOR⊤: `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
   transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
   `netsor_bplike_inputs`: TP2's statement with input G-vars N(μ, Σ) and BP-like in the user's φ (`netsor_initial_vectors`
   composed with it; transpose-free programs included); witnesses outside FwdThenBwd `netsor_bplike_witness`.
-  Open: a parity holding only on reachable G-var values. **G2⁺ (L)** open: the NETSOR⊤⁺ and VarDim BP-like forms.
+  Open: a parity holding only on reachable G-var values. **G2⁺ (L)** open: the NETSOR⊤⁺ and VarDim BP-like forms;
+  [F:270-294] part 1 is false as printed (tp2 9a#22), so the target is PL ψ.
 - **G3 (L)** Lean's Ż = Def 7.3 / Rem F.2's at zero opposite-class pivots (pseudoinverse form); moment-free square case
   from `cdc_zdot_identification`.
 - **G4 (L)** Rank stability for any vectors y, y^i (NETSOR⊤ with PL φ: `rowmap_surj` plus continuity); Yang's
   `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling.
-- **G5 (H)** Nonlinearity classes beyond PL: polynomially bounded (TP2, TP3), controlled (TP1), parameter-controlled
-  (TP1–3), discontinuous included; the piecewise theorem covers kinks without atoms. Prove, or give the counterexample
-  where a discontinuity meets an atom of Z.
+- **G5 (H)** Nonlinearity classes beyond PL; the piecewise theorem covers kinks without atoms.
+  - **G5a** Borel moment-free classes, discontinuous included: paper-verified, Lean targets. P76 Thm A: Borel
+    polynomially bounded φ, ψ, any transposes, P(dev ≥ ε) ≤ C/n², so a.s. under every coupling (TP3 [N:186-200]; TP2
+    [F:201-214] is a special case), `netsor_measurable_master_rate`. P76 Thm B: TP1's controlled class
+    (`defn:controlled` [L:479] with 0 < ε < 2), tests of G-vars, one orientation per matrix, same rate (TP1 [L:490]),
+    `netsor_controlled_master_rate`. Both rest on TP3's conditioning lemma as TP3 uses it ([P:231], [P:1738-1765]).
+    Controlled tests with transposes are refuted as an extension (P76 Prop 7.1, P69 Thm D; no paper claims it); P76
+    Prop 8.1 (a uniform L⁴ row envelope) is the sufficient replacement.
+  - **G5b** Parameter-controlled ⁺ theorems: settled, refuted (P70 §1). TP1 [L:2464], [L:2650], TP3 [A:144-159],
+    TP3 [A:73-86] part (1) with polynomially bounded ψ, and TP2 [F:270-294] part 1 are false under rank stability
+    (tp1 9a#12, tp2 9a#22, tp3 9a#16). P70's corrected PC theorem (18) is a sketch; Lean's PL forms are the corrected
+    theorems.
 - **G6 (L, after G5 for discontinuous ψ)** TP3's modes: L¹ and conditional means from a.s. by dominated convergence;
   multi-coordinate convergence in distribution (needs row exchangeability).
-- **G7 (H)** No rank stability, every degree, in probability: `JointPL φ ψ → NoRank.ZdotMom` (first missing lemma;
-  (M1)+(M2) proposed, P0.4), or TP4b's integrated-program comparison; with initial scalars. Decides TP3 NoRS / TP4 7.4.
-- **G8 (H, after G7)** a.s. at every degree, no rank hypothesis, outside `StableLipAt`: rated higher-moment closeness
-  of executed and frozen G-vars, ∀ r, avg ‖P_i − F_i‖^(2r) → 0 summably (P0.4 "Almost-sure convergence" (i)); also needed under in-probability `RankStableG`.
-- **G9 (H)** VarDim: a.s. at real ratios, no ratio limit (TP1), every degree with moment feedback (uniform moments with
-  feedback, "VarDim (task 56)").
-- **G10 (H, shares a route with G7/G8)** NE⊗OR⊤: OuterNonlin of any order r + 1, its master theorem in probability then
-  a.s., the Õ(n^-1/2) rate (P0.4 "Almost-sure convergence" (iii)); the non-Gaussian L^p form joins "L4 — universality".
+- **G7 (math closed (refereed), Lean open)** No rank stability, every degree, in probability. Math: P67 Thm 1, P71 Prop 9
+  (one class), P73 §3: sup_n E (1/n)Σ|g_i|^q < ∞ for every JointPL program. Lean route: `netsor_moment_mom_bdd_jointPL`
+  (JointPL φ ψ → `NoRank.MomBdd` directly, bypassing `ZdotMom` and (M1)+(M2); P71's clipping route reuses
+  `VardimPoincare`), then `netsor_moment_master_moments`. Tight initial scalars: P67 §7–8. Decides TP3 NoRS / TP4 7.4.
+- **G8 (math closed (refereed), Lean open; after G7)** a.s. at every degree, no rank hypothesis, outside `StableLipAt`.
+  Math: P68, P67 §10 (complete convergence for JointPL programs with deterministic or no initial scalars). Lean: the
+  Gaussian variance inequality, the distance-moment lemma and the execution-stability lemma (P68). With random scalars
+  θ →a.s. θ̊ the target is a.s. on the given space (P68 R2, open but routine; P73 E1).
+- **G9 (math closed (refereed) with corrected statements, Lean open)** VarDim. G9a (P71): uniform moments with jointly PL
+  feedback, every degree, in prob. and Lʳ at every real ratio vector, no rank hypothesis; ε-free norms in prob. at a
+  fixed ratio only (P71 Props 15–17). G9b (P72): forward-only, P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all
+  profiles; a.s. under Σ_m N(m)^-s < ∞ for some s, or under the shared-innovation coupling (P72 Prop 20); balanced boxes
+  with transposes at the same rate. TP1 [L:3811]'s a.s. remark is false (CE 18, tp1 9a#13), and unbalanced transposes
+  fail even in probability (CE 21). Lean: `vardim_forward_rate`, `vardim_as_of_summable`, P71's feedback moment bound.
+  Math still open: rank-free a.s. feedback at real ratios.
+- **G10 (math closed (refereed), Gaussian; Lean open)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
+  reuse and transposes, no rank hypothesis; in prob., a.s. on the given space under Setup 2.6.3, complete iff the
+  initial scalars converge completely ("complete under a.s. initial scalars" refuted). P74: Õ(n^-1/2) scalars and
+  dequivalence to iid ket rows when the initial scalars are Õ(n^-1/2) completely; the coupling-free rate from a.s.-only
+  initial scalars is refuted. Lean: a `Programs.Outer` language and its theorems; the non-Gaussian L^p form joins
+  "L4 — universality".
 
 ### Applications (not in the contract)
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
