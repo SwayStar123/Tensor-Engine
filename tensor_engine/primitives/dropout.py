@@ -186,7 +186,11 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
+        from ..step_constants import Atom, StepRule
+
+        def dropped(atom, kept):
+            """The mask's atom at 0 (no floor), on top of the input's per-entry mass."""
+            return Atom(1.0 - kept * (1.0 - (0.0 if atom is None or atom.row else atom.mass)))
         from ..use_kernels import Uses
         import numpy as np
 
@@ -213,7 +217,7 @@ class Dropout(Primitive):
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        atom=xs[0].atom if q == 1 else 0.0)   # the mask's atom at 0, no floor
+                        atom=xs[0].atom if q == 1 else dropped(xs[0].atom, q))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its

@@ -9,7 +9,8 @@ PR #233 break-it. Gates and atoms evaded the old guard (measured pred/meas: tanh
 sharper sigmoid gates 0.60; dropout into a head norm 0.65, with a random bias after it 0.50). The norm now reads m at its
 mean only over a growing group free of per-use factors (`Stat.gated`) and of atoms floored below E m − eps (`Stat.atom`),
 else refuses (`Norm._concentrates`). This refuses `multi_stream`, `hyper_residual`, `parallel_block` and a dense input's
-linear map into a norm; a linear map of growing fan-in clears an atom (stated bound).
+linear map into a norm; a linear map turns an atom of mass q into a row atom of mass q^fan_in, read only within the
+Jensen gap; a LayerNorm reads an atom at floor 0.
 
 ## 2026-11-14 — κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale
 

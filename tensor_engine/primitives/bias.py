@@ -261,7 +261,7 @@ class Bias(Primitive):
         return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
-                        atom=None if xs[0].atom is None else xs[0].atom + std * std)  # the init's mean square
+                        atom=None if xs[0].atom is None else xs[0].atom.raised(std * std))  # the init's mean square
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

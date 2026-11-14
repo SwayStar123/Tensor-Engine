@@ -28,7 +28,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import Stat, StepContext, step_constants
+from tensor_engine.step_constants import Atom, Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
@@ -584,18 +584,19 @@ def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case,
 
 
 def test_an_activation_marks_an_atom_at_its_declared_zero_set():
-    """relu is 0 on a half-line (`Activation.zero_set`: an atom of floor 0); tanh, gelu and sigmoid are not, and keep an
-    input atom only through f(0) = 0; no activation clears per-use factors (`Stat.gated` inherited)."""
+    """relu is 0 on a half-line (`Activation.zero_set`): its Gaussian mass 1/2 joins an input atom's; other
+    activations move an input atom to f(its value), a floor-0 atom to the floor f(0)^2; no activation clears per-use
+    factors (`Stat.gated` inherited)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
     sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
     rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
                                                       [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
-             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, 0.5)}
-    assert {key: (r.atom, r.gated) for key, r in rules.items()} == {
-        ("relu", None): (0.0, None), ("relu", 0.5): (0.0, None), ("tanh", None): (None, None),
-        ("tanh", 0.5): (0.0, None), ("gelu", None): (None, None), ("gelu", 0.5): (0.0, None),
-        ("sigmoid", None): (None, None), ("sigmoid", 0.5): (None, None)}
+             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, Atom(0.5))}
+    assert {(fn, atom is None): (r.atom, r.gated) for (fn, atom), r in rules.items()} == {
+        ("relu", True): (Atom(0.5), None), ("relu", False): (Atom(0.75), None), ("tanh", True): (None, None),
+        ("tanh", False): (Atom(0.5), None), ("gelu", True): (None, None), ("gelu", False): (Atom(0.5), None),
+        ("sigmoid", True): (None, None), ("sigmoid", False): (Atom(0.5, 0.25), None)}
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))

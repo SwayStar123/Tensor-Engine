@@ -22,7 +22,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, chi2_mean
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Atom, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
@@ -226,7 +226,7 @@ def test_a_norm_reads_its_output_gradients_radial_share(monkeypatch):
     assert beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
 
 
-def dropped_heads(p, norm=True, eps=1e-12, after=None):
+def dropped_heads(p, norm=True, eps=1e-12, after=None, kind="rms"):
     """`per_head` with dropout before the head norm: each entry has an atom at 0 (`Stat.atom`). ``after(g, q, a)``: an op
     between the dropout and the norm (``a``: the normalised input)."""
     g = Graph()
@@ -236,7 +236,7 @@ def dropped_heads(p, norm=True, eps=1e-12, after=None):
     if after is not None:
         q = after(g, q, a)
     if norm:
-        q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps)
+        q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps, kind=kind)
     g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
     return g
 
@@ -255,7 +255,7 @@ def atoms_at_mean(monkeypatch):
         self, op, [replace(x, atom=None) for x in xs], y, sc))
 
 
-ATOM_REFUSAL = r"\}: head_norm: its entries have an atom at 0"
+ATOM_REFUSAL = r"\}: head_norm: its entries have an atom \(`Stat.atom`\)"
 # ops after the dropout that raise the atom's floor short of E m - eps: a random bias (its init mean square), a small
 # shift (0.01^2), a small independent summand (its mean square)
 FLOORED = {
@@ -348,34 +348,58 @@ def test_a_growing_group_of_non_gaussian_rows_is_read_at_its_mean(optimizer):
         predicted_gain(activated_heads(False), optimizer)
 
 
-def relu_mlp(fan_in_grows=True, norm=True):
-    """x -> RMSNorm -> W -> relu -> W2 -> RMSNorm -> readout: relu's atom at 0 reaches W2's output row only where all
-    of its fan-in's entries are 0."""
+def relu_mlp(fan_in_grows=True, norm=True, p=0.0):
+    """x -> RMSNorm -> W -> relu [-> dropout p] -> W2 -> RMSNorm -> readout: the atom at 0 reaches W2's output row
+    only where all of its fan-in's entries are 0."""
     g = Graph()
     feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
     hidden = g.dim("hidden", width=1) if fan_in_grows else g.dim("narrow")
     a = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), hidden, "W"), "relu",
               name="a")
+    if p:
+        a = g.dropout(a, p, "drop")
     y = g.linear(a, d, "W2")
     g.loss(g.linear(g.norm(y, "out_norm", gain=False) if norm else y, out, "readout"))
     return g
 
 
 MLP_BASE = {**BASE, "hidden": 64, "narrow": 4}
+ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.atom`\)"
+
+
+def norm_as_identity(monkeypatch):
+    """Mutant: every norm's backward passes its gradient through unchanged."""
+    rule = Norm.first_step
+    monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: replace(rule(self, op, xs, y, sc),
+                                                                                backward=lambda g: (g,)))
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_a_linear_map_of_growing_fan_in_clears_an_atom(optimizer):
-    """W2's output row is 0 only where all its 64 relu inputs are (stated with its bound): read at its mean, W's gain
-    is within the first-step budget (measured 0.96 Adam, 0.87 SGD; without the norm 1.00, 0.94). Over a fixed fan-in of 4 the norm refuses: the row's varying mean square scales every output (`Stat.gated`,
-    checked first; the atom it also keeps: `test_floors_and_fan_ins_set_the_forward_flags`)."""
+def test_a_linear_map_of_a_wide_fan_in_bounds_its_row_atom(optimizer, monkeypatch):
+    """W2's row is at 0 with probability 2^-64, within the at-mean reading's Jensen gap: read at its mean, W's gain is
+    within budget (measured 0.96 Adam, 0.87 SGD; without the norm 1.00, 0.94: the extra SGD miss is not explained); a
+    norm read as the identity misses it."""
     g = relu_mlp()
     predicted = predict(g, optimizer, MLP_BASE, {"width": 1.0}, BATCH, SEQ)
     assert NORM_STATISTIC_AT_MEAN in predicted.stated
-    assert not beyond(predicted.params[("W", 0)].gain, measured_gains(g, optimizer, MLP_BASE),
+    measured = measured_gains(g, optimizer, MLP_BASE)
+    assert not beyond(predicted.params[("W", 0)].gain, measured, CONTROL_BUDGET[optimizer], 2)
+    norm_as_identity(monkeypatch)
+    assert beyond(predicted_gain(g, optimizer, MLP_BASE), measured, CONTROL_BUDGET[optimizer], 2)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_row_atom_is_read_only_within_the_jensen_gap(optimizer):
+    """W2's row is at 0 with probability q^fan_in after relu and dropout. Dropout 0.9 over 8 hidden units: 0.95^8 = 0.66,
+    refused (read at its mean it was 0.40 of W's measured SGD gain); dropout 0.5 over 64: 0.75^64 = 1e-8, times
+    E m / eps = 1e12 beyond the gap, refused; over 128: 1e-16 times 1e12, within it, read at its mean and in budget."""
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + " with probability 0.663"):
+        predicted_gain(relu_mlp(p=0.9), optimizer, {**MLP_BASE, "hidden": 8})
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + " with probability 1.01e-08"):
+        predicted_gain(relu_mlp(p=0.5), optimizer, MLP_BASE)
+    base, g = {**MLP_BASE, "hidden": 128}, relu_mlp(p=0.5)
+    assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base),
                       CONTROL_BUDGET[optimizer], 2)
-    with pytest.raises(UnsupportedFirstStepError, match=r"\}: out_norm: its rows' mean square carries per-use"):
-        predicted_gain(relu_mlp(fan_in_grows=False), optimizer, MLP_BASE)
 
 
 def copied_rows():
@@ -405,36 +429,60 @@ def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, 
 
 
 def test_sums_and_scalings_carry_the_flags():
-    """`sum_flags`: gated where a nonzero part is; an atom's floor adds the atom-free parts' mean squares (zero parts
-    ignored). `scaled` scales a floor by the factor squared. `varies` reads a mean ratio within rounding of 1 as fixed."""
+    """`sum_flags`: gated where a nonzero part is; an atom (any part at its own) whose floor adds the atom-free parts'
+    mean squares (zero parts ignored). `scaled` scales a floor by the factor squared. `varies` reads a mean ratio within
+    rounding of 1 as fixed."""
     from tensor_engine.along import Along
-    atom, plain, gated = Stat(1.0, atom=0.25), Stat(2.0), Stat(1.0, gated=True)
-    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": 4.25}
-    assert step_constants.sum_flags([atom, Stat(3.0, atom=0.5)]) == {"gated": False, "atom": 0.75}
-    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=0.0)]) == {"gated": True, "atom": None}
-    assert step_constants.scaled(atom, 3.0).atom == pytest.approx(2.25)
+    atom, plain, gated = Stat(1.0, atom=Atom(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
+    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": Atom(0.5, 4.25)}
+    assert step_constants.sum_flags([atom, Stat(3.0, atom=Atom(0.5, 0.5, True))]) == {"gated": False,
+                                                                                      "atom": Atom(0.75, 0.75)}
+    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=Atom(1.0))]) == {"gated": True, "atom": None}
+    assert step_constants.scaled(atom, 3.0).atom == Atom(0.5, 2.25)
     assert not step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-16)))
     assert step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-6)))
     assert step_constants.varies(Stat(1.0, along=None)) and not step_constants.varies(Stat(0.0))
 
 
-def test_floors_and_fan_ins_set_the_forward_flags():
-    """Read off the forward statistics (no norm): a dropout's atom of floor 0; a shift c raises it by c^2, a random
-    bias by its init mean square, an independent summand by its mean square; a linear map clears it over a growing
-    fan-in and keeps it (floor 0) over a fixed one; a linear map of a varying dense row over a fixed fan-in is gated."""
+def test_floors_masses_and_fan_ins_set_the_forward_atoms():
+    """Read off the forward statistics (no norm): dropout p over relu (mass 1/2) leaves mass 1 - (1 - p) / 2 at floor 0;
+    a shift c raises the floor by c^2, a random bias by its init mean square, an independent summand by its mean
+    square; a sigmoid moves a floor-0 atom to 1/4; a linear map makes it a row atom of mass q^fan_in; a linear map of a
+    varying dense row over a fixed fan-in is gated."""
     base = dropped_base(4, 8)
-    forward = {name: predict(dropped_heads(0.5, norm=False, after=FLOORED[name]), SGD, base, {"width": 1.0}, BATCH,
-                             SEQ).forward for name in FLOORED}
+    forward = {name: predict(dropped_heads(0.5, norm=False, after=after), SGD, base, {"width": 1.0}, BATCH,
+                             SEQ).forward for name, after in {**FLOORED, "sigmoid": TO_CONSTANT["sigmoid"]}.items()}
     drop = forward["offset"]["drop"][0]
-    assert drop.atom == 0.0
-    assert forward["offset"]["shift"][0].atom == pytest.approx(1e-4)
-    assert forward["bias"]["b"][0].atom == pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2)
-    assert forward["summand"]["sum"][0].atom == pytest.approx(forward["summand"]["small"][0].rms ** 2)
-    wide = predict(relu_mlp(norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
+    assert drop.atom == Atom(0.5)
+    assert forward["offset"]["shift"][0].atom == Atom(0.5, pytest.approx(1e-4))
+    assert forward["bias"]["b"][0].atom == Atom(0.5, pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2))
+    assert forward["summand"]["sum"][0].atom == Atom(0.5, pytest.approx(forward["summand"]["small"][0].rms ** 2))
+    assert forward["sigmoid"]["sg"][0].atom == Atom(0.5, 0.25)
+    wide = predict(relu_mlp(norm=False, p=0.5), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
     narrow = predict(relu_mlp(False, norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
-    assert (wide["a"][0].atom, wide["W2"][0].atom, narrow["W2"][0].atom) == (0.0, None, 0.0)
+    assert wide["a"][0].atom == Atom(0.5) and wide["drop"][0].atom == Atom(0.75)
+    assert wide["W2"][0].atom == Atom(pytest.approx(0.75 ** 64), row=True)
+    assert narrow["W2"][0].atom == Atom(0.5 ** 4, row=True)
     assert not wide["W"][0].gated and not wide["W2"][0].gated
     dense = Graph()
     x = dense.input("x", dense.dim("feats"), encoding="dense")
     dense.loss(dense.linear(dense.linear(x, dense.dim("d", width=1), "W"), dense.dim("out"), "readout"))
     assert predict(dense, SGD, BASE, {"width": 1.0}, BATCH, SEQ).forward["W"][0].gated
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("after", "floor"), [("shifted", "0.09"), ("sigmoid", "0.25")])
+def test_a_layer_norm_centres_away_an_atoms_floor(after, floor, optimizer):
+    """A dropped row shifted by 0.3 (after a 1e-3 scale) or through a sigmoid is a constant at its atom: a LayerNorm
+    centres it to m = 0 and refuses at floor 0 (it had predicted 2.5e-8 / 0.008 of W's measured SGD gain); an RMSNorm
+    reads the floor 0.3^2 / sigmoid(0)^2, here just below E m - eps."""
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + " of floor 0 below"):
+        predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after], kind="layer"), optimizer, dropped_base(4, 8))
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + f" of floor {floor} below"):
+        predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after]), optimizer, dropped_base(4, 8))
+
+
+TO_CONSTANT = {
+    "shifted": lambda g, q, a: g.offset(g.scale(q, ONE, name="s", base_factor=1e-3), "sh", value=0.3),
+    "sigmoid": lambda g, q, a: g.act(q, "sigmoid", name="sg"),
+}

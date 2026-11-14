@@ -158,7 +158,8 @@ class Expand(Gather, Primitive):
         # an input of fixed axes only, copied along growing ones: the sum over the copies is the gradient's projection
         # on the copied direction, which a gradient orthogonal to the output loses (`_projected`)
         projects = copies > 1 and not any(d.size.powers for d in op.inputs[0].dims)
-        growing = [sc.ctx.numel([d for d in t.dims if d.size.powers]) for t in (op.inputs[0], op.output)]
+        # a growing output axis the input lacks (a fixed-ratio repeat of a growing axis counts, conservatively)
+        copied = bool({d for d in op.output.dims if d.size.powers} - set(op.inputs[0].dims))
 
         def backward(g):
             # the gradient of a feature sums over its copies' gradients: independent ones add in mean square (claim
@@ -192,7 +193,7 @@ class Expand(Gather, Primitive):
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
-                        gated=True if growing[1] > growing[0] and varies(xs[0]) else None, atom=xs[0].atom)
+                        gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

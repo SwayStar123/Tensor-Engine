@@ -99,6 +99,19 @@ class Coupling:
 
 
 @dataclass(frozen=True)
+class Atom:
+    """A tensor's atom: each entry (``row``: each whole row, all its entries at once) sits at the atom with probability
+    ``mass``, where the rows' mean square is at least ``floor``."""
+    mass: float
+    floor: float = 0.0
+    row: bool = False
+
+    def raised(self, floor: float) -> "Atom":
+        """The atom with ``floor`` added (an independent summand or shift of that mean square)."""
+        return replace(self, floor=self.floor + floor)
+
+
+@dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
@@ -150,8 +163,7 @@ class Stat:
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
     gated: bool = False
-    # its entries' atom at 0 (a dropout mask, relu of a Gaussian): None, none; f, the rows' statistic is floored by f
-    atom: float | None = None
+    atom: Atom | None = None    # its entries' (or whole rows') atom: a dropout mask, relu of a Gaussian
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -226,7 +238,7 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
     correlations do not."""
-    atom = None if stat.atom is None else factor * factor * stat.atom
+    atom = None if stat.atom is None else replace(stat.atom, floor=factor * factor * stat.atom.floor)
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, atom=atom)
 
 
@@ -378,9 +390,13 @@ def varies(x: Stat) -> bool:
 
 def sum_flags(parts: Sequence[Stat]) -> dict:
     """`Stat.gated` and `Stat.atom` of a sum of independent tensors: gated where a nonzero part is; an atom where one
-    is, its floor the atoms' floors plus the atom-free parts' mean squares."""
+    is (any part at its atom), its floor the atoms' floors plus the atom-free parts' mean squares."""
     live = [x for x in parts if x.rms > 0]
-    atom = None if all(x.atom is None for x in live) else sum(x.rms ** 2 if x.atom is None else x.atom for x in live)
+    atoms = [x.atom for x in live if x.atom is not None]
+    if not atoms:
+        return {"gated": any(x.gated for x in live), "atom": None}
+    floor = sum(x.rms ** 2 if x.atom is None else x.atom.floor for x in live)
+    atom = Atom(1.0 - math.prod(1.0 - a.mass for a in atoms), floor, all(a.row for a in atoms))
     return {"gated": any(x.gated for x in live), "atom": atom}
 
 
@@ -667,9 +683,11 @@ class StepResponse:
 INHERITED = object()        # a `StepRule.atom` its output takes from its inputs (`_inherited_atom`)
 
 
-def _inherited_atom(xs: Sequence[Stat]) -> float | None:
-    """An op's output atom by default: floor 0 (none derived) where an input has an atom."""
-    return None if all(x.atom is None for x in xs) else 0.0
+def _inherited_atom(xs: Sequence[Stat]) -> Atom | None:
+    """An op's output atom by default: where an input has one, at the inputs' union mass with floor 0 (none
+    derived), of rows only where every input's is."""
+    atoms = [x.atom for x in xs if x.atom is not None]
+    return None if not atoms else Atom(1.0 - math.prod(1.0 - a.mass for a in atoms), 0.0, all(a.row for a in atoms))
 
 
 @dataclass(frozen=True)
@@ -693,7 +711,7 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
-    atom: float | None | object = INHERITED     # its output's `Stat.atom` (`INHERITED`: floor 0 where an input has one)
+    atom: Atom | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `_inherited_atom`)
     row: object = None                  # its output's row law (`Stat.row`)
 
 

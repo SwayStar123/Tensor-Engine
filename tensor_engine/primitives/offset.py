@@ -168,7 +168,7 @@ class Offset(Primitive):
             return (summand_gradient(g, cosine),)
         # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                        atom=None if x.atom is None else x.atom + c * c)
+                        atom=None if x.atom is None else x.atom.raised(c * c))
 
     def limit(self, op, model, xs, layer, name):
         import torch

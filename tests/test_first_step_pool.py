@@ -281,9 +281,9 @@ def test_the_independent_reading_fails_where_the_shared_input_is_refused(monkeyp
     read as independent (the guard bypassed), W_z's gain is off (0.83 +- 0.03 at 120 seeds: E|h|^4 fixed by the norm
     keeps F near 1.24; 240 seeds resolve it). The norm itself refuses first (h's rows carry the dense input's per-use
     energy, `Stat.gated`); its at-mean reading is kept for both reads."""
-    with pytest.raises(UnsupportedFirstStepError, match="norm.*per-use factors"):
+    with pytest.raises(UnsupportedFirstStepError, match=r"\}: t: its rows. mean square carries per-use factors"):
         predicted("sgd", "uniform", shared="norm")
-    monkeypatch.setattr(Norm, "_concentrates", lambda self, op, x, dims, eps, ms: None)
+    monkeypatch.setattr(Norm, "_concentrates", lambda self, op, x, *rest: None)
     with pytest.raises(UnsupportedFirstStepError, match="t is not a Gaussian map"):
         predicted("sgd", "uniform", shared="norm")
     monkeypatch.setattr(pool_module, "_sources", lambda t: {t})

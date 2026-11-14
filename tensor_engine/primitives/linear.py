@@ -580,8 +580,8 @@ class Linear(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, scaled,
-                                     varies, with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, Atom, GradientLaw, StepRule, dense_columns, mixed_gaussian,
+                                     scaled, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -624,13 +624,13 @@ class Linear(Primitive):
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
         gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and drawn(p) and not input_may_depend_on_weight(op))
         # a fixed-size summed row whose mean square varies per use scales every output's variance alike (`Stat.gated`);
-        # an output row is 0 only where its whole input row is: over a growing fan-in that event's bound is stated where
-        # a norm reads it (`norm.NORM_STATISTIC_AT_MEAN`), over a fixed one the atom is kept
+        # an output row is at a floor-0 atom only where its whole input row is: mass^fan_in of independent entries
         growing = any(d.size.powers for d in summed_side(op))
         per_use = not fixed and not growing and varies(x)
+        atom = None if x.atom is None else Atom(x.atom.mass if x.atom.row else x.atom.mass ** fan_in, row=True)
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=None if growing or x.atom is None else 0.0)
+                        gated=True if per_use else None, atom=atom)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
