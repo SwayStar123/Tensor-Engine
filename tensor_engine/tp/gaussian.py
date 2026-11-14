@@ -226,10 +226,11 @@ class GaussianMatrix:
         in-sample (least squares on s of n directions absorbs s / n of an unrelated input's mean square)."""
         return max(self.side_fill(transpose) for transpose in (False, True))
 
-    def side_fill(self, transpose: bool) -> float:
-        """`fill` of the bases a product with W (or W^T) reads."""
+    def side_fill(self, transpose: bool, bases=("basis", "regression")) -> float:
+        """`fill` of the ``bases`` a product with W (or W^T) reads (the conditioning basis, the Z-dot regression's)."""
         family = self.bwd if transpose else self.fwd
-        return max(b.size / b.cols.data.shape[0] for b in (family.basis, family.regression) if b is not None)
+        return max((b.size / b.cols.data.shape[0] for b in (getattr(family, k) for k in bases) if b is not None),
+                   default=0.0)
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""

@@ -232,7 +232,8 @@ class GrownMatrix:
         and `SATURATED` where the side it applies saturates."""
         out = Series()
         self.sampled = False
-        saturated = self.gauss is not None and self.gauss.side_fill(transpose) >= 1
+        # a product conditions on the basis before it, and regresses on the Z-dot basis it brings up to date first
+        saturated = self.gauss is not None and self.gauss.side_fill(transpose, ("basis",)) >= 1
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
@@ -247,6 +248,7 @@ class GrownMatrix:
             applied = u.apply(x, transpose)
             self.sampled |= not applied.prune().is_zero
             out = out + applied
+        saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
         self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 

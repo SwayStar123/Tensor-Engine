@@ -507,14 +507,14 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
 
 def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
     """At 4 particles per base unit, d_ff's 64 particles are spanned by W_up's and W_down's Gaussian bases within the
-    run (`GaussianMatrix.fill`): the rows reading their products after that are refused with `program.SATURATED`; the
-    init forward reads none and stays decided, as every row does at `MHC_VIRTUAL`."""
+    run (`GaussianMatrix.fill`): the rows reading their products from a full basis are refused with `program.SATURATED`
+    (W_down__1's fill only with its last product: it refuses none); the init forward reads none and stays decided, as
+    every row does at `MHC_VIRTUAL`."""
     from tensor_engine.tp.program import SATURATED
     _, rows = _mhc_compare(4)
     refused = [r for r in rows if r.kind == "refused" and r.quantity != "limit"]
     assert refused and all(SATURATED in r.note for r in refused)
-    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal"} == {
-        "W_up__0", "W_up__1", "W_down__0", "W_down__1"}
+    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal"} == {"W_up__0", "W_up__1", "W_down__0"}
     assert_decided([r for r in rows if r.quantity == "forward" and r.kind != "convention"])
     assert not [r for r in _mhc_compare()[1] if r.kind == "refused"]
 
@@ -899,7 +899,8 @@ def test_dropout_limit(per):
 def test_feature_softmax_limit(normalize, optimizer):
     """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
     the selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction of the routed sum after a step
-    (measured: its error halves from r = 8 to 32), so that sum is checked to shrink rather than to match."""
+    (measured: its error halves from r = 8 to 32); trained, its selection reads the router's untracked noise and is
+    refused (`select.UNTRACKED`), so the trained routed sum is not compared."""
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
@@ -911,9 +912,9 @@ def test_feature_softmax_limit(normalize, optimizer):
         assert_converges(cmp)
         return
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, refusals=(UNTRACKED,))
-    trained = [row for key, row in cmp.rows.items() if key[1][0] == "routed" and key[0] > 0]
-    errors = [[abs(row["fin"][r] / row["lim"][r] - 1) for r in cmp.ratios] for row in trained]
-    assert trained and all(large < small for small, large in errors), errors
+    # after a step the trained router's scores sample untracked means: the selection, so the routed sum, is refused
+    assert [i.split(":")[0] for i in cmp.refusals] == ["routed"]
+    assert {t for t, (name, _) in cmp.rows if name == "routed"} == {0}
 
 
 def _feature_reduce_graph(act):
