@@ -419,6 +419,7 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
+        self.values = {}                # the previous pass's arrays are released before this one's are built
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
@@ -713,7 +714,7 @@ class LimitModel:
 
     # ----- loss, backward, update ----------------------------------------------------------------
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
-                 loss_grads: dict[str, torch.Tensor] | None = None) -> None:
+                 loss_grads: dict[str, torch.Tensor] | None = None, release: bool = False) -> None:
         """Seed every loss input and differentiate the tape once. Explicit ``loss_grads`` (fixed cotangents per loss
         input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over
         its classes against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise
@@ -723,7 +724,8 @@ class LimitModel:
         `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
         loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
         distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
-        its distinct ones."""
+        its distinct ones. ``release``: the activations' gradients are dropped as consumed (`Tape.backward`); the
+        parameters' stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
@@ -776,7 +778,7 @@ class LimitModel:
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
         if len(counts) > 1:
             raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
-        self.tape.backward(seeds)
+        self.tape.backward(seeds, release)
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:

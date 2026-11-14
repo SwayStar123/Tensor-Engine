@@ -23,8 +23,10 @@ are carried (`FirstStep.stated`); what it could not determine refuses.
 """
 from __future__ import annotations
 
+import ctypes
+import gc
 import math
-from copy import deepcopy
+import sys
 from dataclasses import dataclass, replace
 
 import torch
@@ -145,6 +147,8 @@ class _Line:
 
     def __init__(self, limit: LimitModel, before: dict, probe_batch, zero: list):
         self.limit, self.probe, self.zero = limit, probe_batch, zero
+        limit.tape.clear()
+        limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
 
@@ -194,7 +198,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
     init = [x.clone().requires_grad_() for x in _logits(limit)]
     loss = mean_loss(limit.graph, init, targets, tokens.shape[0])
     grad = torch.autograd.grad(loss, init)
-    limit.backward(targets)
+    limit.backward(targets, release=True)
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
@@ -202,14 +206,13 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
 
 
 def _pilot(line: _Line, f0: torch.Tensor) -> float:
-    """The step h (`MOVE`), read on a copy of the run at c = 1 and then at its first estimate; refused
-    where the step does not move the logits at leading order."""
-    pilot = deepcopy(line)
-    moved = _flat(pilot.forward(1.0))
+    """The step h (`MOVE`), read on the run itself at c = 1 and then at its first estimate (the later forwards are
+    conditioned on these, one sample path); refused where the step does not move the logits at leading order."""
+    moved = _flat(line.forward(1.0))
     if _rms(moved - f0) <= ZERO_TOL * _rms(moved):
         raise _Refused("its first step does not move the logits at leading order (a -> 0 in the limit)")
     step = MOVE / _rms(moved - f0)
-    return step * MOVE / _rms(_flat(pilot.forward(step)) - f0)
+    return step * MOVE / _rms(_flat(line.forward(step)) - f0)
 
 
 def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
@@ -228,6 +231,17 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, ste
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
     return _Replica(loss, grad.pow(2).sum().item(), tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses,
                     logits)
+
+
+def _run(model, rules: dict, optimizer, betas, virtual: int, seed: int, probe_batch, step: float | None) -> _Replica:
+    """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
+    line, f0, loss, grad = _stepped(model, rules, optimizer, betas, virtual, seed, probe_batch)
+    replica = _replica(line, f0, loss, grad, _pilot(line, f0) if step is None else step)
+    del line
+    gc.collect()
+    if sys.platform == "linux":     # glibc keeps the freed arrays: without this a group's runs pile up in the process
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    return replica
 
 
 def _differences(runs: list[_Replica], i: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -268,9 +282,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         runs, step = [], None
         for r in range(seed + offset, seed + offset + replicas):
             batch_r = probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator().manual_seed(r))
-            line, f0, loss, grad = _stepped(model, rules, optimizer, betas, v, r, batch_r)
-            step = _pilot(line, f0) if step is None else step
-            runs.append(_replica(line, f0, loss, grad, step))
+            runs.append(_run(model, rules, optimizer, betas, v, r, batch_r, step))
+            step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, *_), (runs, kappa, se, a, b, step_error) = estimates
     error = Z * se + abs(k_v - kappa) + abs(step_error)

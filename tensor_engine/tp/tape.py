@@ -25,7 +25,7 @@ from fractions import Fraction
 import torch
 
 from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
-                     derivation_origin, par_mul, product_origin,
+                     derivation_origin, par_mul, product_origin, sum_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
@@ -426,10 +426,16 @@ class Tape:
         self.entries = []
         self.dropped = set()
 
-    def backward(self, seeds: list[tuple[Node, Series]]) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False) -> None:
+        """Differentiate once from ``seeds``: each entry is dropped once pulled (with its operands' arrays). ``release``:
+        and its output's gradient, so only leaves (parameters, inputs) keep one."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
-        for entry in reversed(self.entries):
+        self._propagate(release)
+
+    def _propagate(self, release: bool) -> None:
+        while self.entries:
+            entry = self.entries.pop()
             g = entry.out.cotangent()
             if g is None or g.is_zero:
                 continue
@@ -441,6 +447,32 @@ class Tape:
             for node, pull in zip(entry.inputs, pulls):
                 if node is not None and pull is not None:
                     node.accept(pull)
+            if release:
+                entry.out.clear()
+
+    def checkpoint(self, fn, inputs: list[Node]) -> Node:
+        """``fn(*inputs)``, a deterministic composition of this tape's operations, run without recording: its
+        intermediate arrays are not kept. Its backward re-runs it recorded on copies of the inputs and differentiates
+        that, passing each input's cotangent back as the inner pass accumulated it."""
+        if not self.recording:
+            return fn(*inputs)
+        self.recording = False
+        try:
+            out = fn(*inputs)
+        finally:
+            self.recording = True
+
+        def vjp(node: Node):
+            outer, self.entries = self.entries, []
+            try:
+                copies = [Node(x.value, x.axes, x.shape, x.name, x.mask) for x in inputs]
+                again = fn(*copies)
+                again.grad, again.cov, again.rad, again.over = node.grad, node.cov, node.rad, node.over
+                self._propagate(release=True)
+            finally:
+                self.entries = outer
+            return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over) for c in copies]
+        return self.record(out, inputs, vjp, exact=True)
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -540,20 +572,30 @@ class Tape:
         return Node(x.value, x.axes, x.shape, name, x.mask)
 
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
-        """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
-        every part, so every order is the parts' orders placed side by side)."""
-        total = sum(x.shape[dim] for x in xs)
-        out, start = None, 0
-        for x in xs:
-            def place(a, start=start, n=x.shape[dim]):
-                before, after = list(a.shape), list(a.shape)
-                before[dim], after[dim] = start, total - start - n
-                return torch.cat([a.new_zeros(before), a, a.new_zeros(after)], dim)
-            part = self.linear_map(x, place, axes)
-            out = part if out is None else self.add(out, part)
-            start += x.shape[dim]
-        out.name = name
-        return out
+        """Concatenation along array dimension ``dim``: every order and (parity, dependencies) part is the parts' arrays
+        side by side (zeros where an input lacks it)."""
+        shape = list(xs[0].shape)
+        shape[dim] = sum(x.shape[dim] for x in xs)
+        out = Series()
+        for e in sorted({e for x in xs for e in x.value.terms}, reverse=True):
+            keyed: dict = {}
+            origins = []
+            for i, x in enumerate(xs):
+                if e in x.value.terms:
+                    origins.append(x.value.terms[e].origin)
+                    for c, p, d in x.value.terms[e].parts():
+                        self.layout.keeps_derived_axes(p, axes, name)
+                        keyed.setdefault((Parity.of(p), Families.of(d)), {})[i] = c
+            parts = [(torch.cat([cs[i] if i in cs else x.zeros(self.dtype) for i, x in enumerate(xs)], dim), p, d)
+                     for (p, d), cs in keyed.items()]
+            out.add_parts(e, parts, sum_origin(*origins))
+        node = Node(out.prune(), axes, tuple(shape), name)
+        starts = list(itertools.accumulate((x.shape[dim] for x in xs), initial=0))
+
+        def vjp(g: Series):
+            return [self._summed_map(g, lambda c, i=i, x=x: c.narrow(dim, starts[i], x.shape[dim]), (), x.name)
+                    for i, x in enumerate(xs)]
+        return self.record(node, xs, vjp)
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
                  weighted: int | None = None) -> Node:
@@ -575,18 +617,19 @@ class Tape:
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
             """The gradient of operand i from the cotangent g (the other operand's value: ``other``, default its own)."""
             inp, other = operands[i], operands[1 - i].value if other is None else other
+            squares = any(self.layout.grows(d) for d in _broadcast_dims(node.axes, inp.axes))   # else `_add_sum` ignores them
             out = Series()
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
                     def at(u, c):
                         return fn(u, c) if i == 0 else fn(c, u)
                     back = _linear_vjp(lambda u: at(u, co), inp.zeros(self.dtype))
-                    back2 = _linear_vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
+                    back2 = _linear_vjp(lambda u: at(u, co * co), inp.zeros(self.dtype)) if squares else None
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
                             self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
-                                               back2(cg * cg)[0], dg | do, origin)
+                                               back2(cg * cg)[0] if squares else None, dg | do, origin)
             return out.prune()
 
         if weighted is None:
