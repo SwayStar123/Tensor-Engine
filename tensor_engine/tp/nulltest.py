@@ -20,18 +20,15 @@ number of entries a run will test is not known when the first is, so the tests a
 k holds up to B_k = FIRST_BUDGET GROWTH^k entries and is run at level ALPHA / 2^(k+1), so each of its entries is tested
 at z_k with 2 exp(-z_k^2 / 2) = ALPHA / (2^(k+1) B_k); by the union bound the false alarms of epoch k have probability at
 most ALPHA / 2^(k+1) and those of the run at most ALPHA, whatever the number of epochs it reaches (`Resolution`).
-This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. The
-calculator also tests general nonlinear/training-dependent integrands whose zero mean does not establish those
-conditions; there the threshold is a resolution heuristic, not a certified false-alarm bound. In particular, a
-centered Bernoulli variable with unequal probabilities is zero mean but not sign symmetric.
+The bound needs independent, sign-symmetric null terms; for other integrands (a centred unequal Bernoulli is zero mean
+but not symmetric) the threshold is a resolution heuristic, not a certified level.
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
-A second test reads whole rows (`compare`'s ``robust``) using `particle_t`. Its level requires Student's law for
-the seed means and a bounded O(1 / N^2) remainder, which two particle counts cannot identify. No particle count
-establishes these conditions for arbitrary graphs: `compare` retains the statistic but leaves its calls unresolved
-(`particle_noise_uncalibrated`). Boundary measurements are recorded in findings_log 2026-11-11.
+A second test reads whole rows (`compare`'s ``robust``, `particle_t`). Its level needs Student's law for the seed means
+and a bounded O(1 / N^2) remainder, which two particle counts cannot identify: its calls stay unresolved
+(`PARTICLE_UNCALIBRATED`; findings_log 2026-11-11).
 """
 from __future__ import annotations
 
@@ -59,10 +56,9 @@ def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
     squares) over independent seeds at N and N / ``lam`` particles, the two sides' counts free (-infinity for a
     negative D the seeds agree on exactly). With E q(N) = theta + w / N + u / N^2 + ... (theta the limit's mean square,
     0 for a residue), E D = (lam - 1)(theta - w / N) + (lam + 1 - 2 lam^2) u / N^2: the null, a resolved term, is
-    theta >= w / N (a positive u makes the test anti-conservative, its t shifted by (lam + 1 - 2 lam^2) u / N^2 over
-    D's standard error, which falls like 1 / N; u is not identifiable from the two counts: at the boundary E D is that
-    term). The fewer-particle side carries most of D's
-    variance and costs about 1 / lam of a full run, so it takes more seeds (`compare.FEWER_SEEDS`)."""
+    theta >= w / N; a positive u, not identifiable from two counts, makes the test anti-conservative. The fewer-particle
+    side carries most of D's variance at about 1 / lam of a full run's cost, so it takes more seeds
+    (`compare.FEWER_SEEDS`)."""
     if min(len(full), len(fewer)) < 2:
         raise ValueError("the particle-noise test needs at least two seeds per particle count")
     sides = [[scale * c * c for c in side] for scale, side in ((lam + 1, full), (2, fewer))]

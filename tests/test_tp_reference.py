@@ -15,8 +15,8 @@ from tensor_engine import onset
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
-from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
-                                           transformer)
+from tensor_engine.model_zoo.models import (attention_block, copy_sum, dropout_mlp, mlp, parallel_block,
+                                           readout_into_stack, transformer)
 from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, init_forward,
                                  orders)
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
@@ -556,35 +556,42 @@ def test_reading_the_derivations_own_assumptions_reproduces_its_orders():
         assert again.stated == ahead.stated
 
 
-def test_merge_refusals_keeps_each_refusal_once_and_states_a_saturation():
-    from tensor_engine.tp.compare import _merge_refusals
-    from tensor_engine.tp.program import Trace
-    main, other = Trace(refusals=["shared"]), Trace(refusals=["shared", "tied"], saturated=1, saturation="grows")
-    _merge_refusals(main, other, "replica")
-    _merge_refusals(main, other, "replica")
-    assert main.refusals == ["shared", "tied", "replica: LIMIT SATURATES: grows"]
+def _kinds(rows, quantities=None) -> dict:
+    return {(r.quantity, r.name, r.step): r.kind for r in rows
+            if r.quantity != "limit" and (quantities is None or r.quantity in quantities)}
 
 
 @pytest.mark.parametrize("path", ["replica", "noisy limit", "saturated noisy limit"])
-def test_a_refusal_of_a_replica_or_the_noisy_limit_refuses_every_row(monkeypatch, path):
-    """The main run is clean, so every row is decided unless the refusal planted in the replica run (`robust`) or the
-    mask-drawing limit (`noise`) reaches `Trace.refusals` through `compare._merge_refusals`: without the merge the
-    rows below are "agree" and the asserts fail."""
+def test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it(monkeypatch, path):
+    """A replica (`robust`) refusing every row of its own leaves the main rows as they were (it only untests rows of
+    the particle-noise diagnostic); a refusal of the mask-drawing limit (`noise`) refuses its noise rows only, and a
+    saturated one gives none and says so; every other row keeps its clean kind."""
     import tensor_engine.tp.compare as module
     kwargs = {**CHEAP, "robust": 2 if path == "replica" else 0, "noise": path != "replica"}
-    build, base, base_depth = GRAPHS["mlp"]
-    d = derive_for(build(), SGD)
+    if path == "replica":
+        build, base, base_depth = GRAPHS["mlp"]
+        d = derive_for(build(), SGD)
+    else:       # noise rows need random ops
+        d, base, base_depth = derive_for(dropout_mlp(p=0.2), SGD), {"in": 8, "hidden": 16, "out": 4}, None
     clean = reference_rows(d, base, base_depth, **kwargs)
     assert_decided(clean)
+    others = {"forward", "delta", "grad", "update"}
     if path == "replica":
         real = module.limit_rows
 
         def planted(*args, **kw):
-            model, trace, rows = real(*args, **kw)
-            if "seed" in kw:
-                trace.refusals.append("planted replica refusal")
-            return model, trace, rows
+            model, trace, rows, reads = real(*args, **kw)
+            return model, trace, rows, ({row[:3]: frozenset({"planted"}) for row in rows} if "seed" in kw else reads)
         monkeypatch.setattr(module, "limit_rows", planted)
+    elif path == "noisy limit":
+        real = module.LimitModel.noise
+
+        def planted(self, *args, **kw):
+            out = real(self, *args, **kw)
+            self.refuse("planted noisy refusal")
+            self.noise_refused = {key: frozenset({"planted noisy refusal"}) for key in out}
+            return out
+        monkeypatch.setattr(module.LimitModel, "noise", planted)
     else:
         real, calls = module.LimitModel.train, []
 
@@ -592,32 +599,42 @@ def test_a_refusal_of_a_replica_or_the_noisy_limit_refuses_every_row(monkeypatch
             trace = real(self, *args, **kw)
             calls.append(trace)
             if len(calls) % 2 == 0:      # the second limit of `limit_rows` is the mask-drawing one
-                if path == "noisy limit":
-                    trace.refusals.append("planted noisy refusal")
-                else:
-                    trace.saturated, trace.saturation = 1, "planted"
+                trace.saturated, trace.saturation = 1, "planted"
             return trace
         monkeypatch.setattr(module.LimitModel, "train", planted)
     rows = reference_rows(d, base, base_depth, **kwargs)
-    assert {r.kind for r in rows} <= {"refused", "real"} and not [r for r in rows if r.kind == "agree"]
-    assert any("planted" in r.verdict for r in rows if r.name == "refusal")
+    assert _kinds(rows, others) == _kinds(clean, others)
+    stated = [r.verdict for r in rows if r.name == "refusal"]
+    if path == "replica":
+        assert _kinds(rows) == _kinds(clean) and stated == []
+    elif path == "noisy limit":
+        noise = _kinds(rows, {"noise"})
+        assert noise and set(noise.values()) == {"refused"} and noise.keys() == _kinds(clean, {"noise"}).keys()
+        assert stated == ["open (limit refused): mask-drawing limit: planted noisy refusal"]
+    else:
+        assert _kinds(clean, {"noise"}) and _kinds(rows, {"noise"}) == {}
+        assert stated == ["open (limit refused): mask-drawing limit: no noise rows: LIMIT SATURATES: planted"]
 
 
-def test_saturation_is_a_real_row(monkeypatch):
-    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated."""
+@pytest.mark.parametrize("refused", [False, True])
+def test_saturation_is_a_real_row_unless_its_input_is_refused(monkeypatch, refused):
+    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated: real, or refused when the
+    saturating input reads a refusal (`Trace.saturation_refused`)."""
     import tensor_engine.tp.compare as module
     real = module.limit_rows
 
     def saturating(*args, **kwargs):
-        model, trace, rows = real(*args, **kwargs)
-        trace.saturated = 1
-        trace.saturation = "planted growth"
-        return model, trace, rows
+        model, trace, _, _ = real(*args, **kwargs)
+        trace.saturated, trace.saturation = 1, "planted growth"
+        trace.saturation_refused = frozenset({"planted refusal"} if refused else ())
+        return model, trace, module.tp_orders(trace, 1), module.row_refusals(trace, {}, 1)
     monkeypatch.setattr(module, "limit_rows", saturating)
     build, base, base_depth = GRAPHS["mlp"]
     rows = reference_rows(derive_for(build(), SGD), base, base_depth, **CHEAP)
-    assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
-    assert [r.verdict for r in rows if r.name == "saturation"] == ["LIMIT SATURATES: planted growth"]
+    (row,) = [r for r in rows if r.name == "saturation"]
+    assert row.kind == ("refused" if refused else "real")
+    assert row.verdict == ("open (limit refused): " if refused else "") + "LIMIT SATURATES: planted growth"
+    assert [r.name for r in rows if r.quantity == "limit" and r.kind not in ("agree", "refused", "real")] == []
 
 
 @pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),

@@ -17,9 +17,8 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
 from .cached import cache
-from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
+from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
-from tensor_engine.tp.program import SHARED_SLICES
 from tensor_engine.tp.select import UNTRACKED
 from .tp_models import lerp_offset, shared_kv_attention
 
@@ -403,8 +402,7 @@ def test_sink_softmax_limit():
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
-    assert_matches(cmp, 32, at_least=6, refusals=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.refusals] == ["W_out__0"]        # its 64 slices share a source
+    assert_matches(cmp, 32, at_least=6)
     assert_converges(cmp)
 
 
@@ -443,9 +441,7 @@ def test_hyper_residual_limit():
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
-    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
-                   refusals=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.refusals] == ["W_res__0", "W_res__1"]        # 64 slices each share a source
+    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -480,8 +476,11 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     assert first < 1e-3 * second
 
 
+MHC_VIRTUAL = 32       # particles per base unit of the mHC comparisons: none of its Gaussian bases saturates (at 4: below)
+
+
 @cache
-def _mhc_compare():
+def _mhc_compare(virtual: int = MHC_VIRTUAL):
     """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
     them."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -494,7 +493,7 @@ def _mhc_compare():
         graph, derivation, parameterize(derivation, ADAM), ADAM,
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=4, sample=64, seed=0, base_eps=None,
+        virtual=virtual, sample=64, seed=0, base_eps=None,
     )
     return derivation, rows
 
@@ -504,6 +503,20 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
     fresh = _mhc_compare.__wrapped__()
     assert parameterize(cached[0], ADAM) == parameterize(fresh[0], ADAM)      # graphs compare by identity
     assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
+
+
+def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
+    """At 4 particles per base unit, d_ff's 64 particles are spanned by W_up's and W_down's Gaussian bases within the
+    run (`GaussianMatrix.fill`): the rows reading their products after that are refused with `program.SATURATED`; the
+    init forward reads none and stays decided, as every row does at `MHC_VIRTUAL`."""
+    from tensor_engine.tp.program import SATURATED
+    _, rows = _mhc_compare(4)
+    refused = [r for r in rows if r.kind == "refused" and r.quantity != "limit"]
+    assert refused and all(SATURATED in r.note for r in refused)
+    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal"} == {
+        "W_up__0", "W_up__1", "W_down__0", "W_down__1"}
+    assert_decided([r for r in rows if r.quantity == "forward" and r.kind != "convention"])
+    assert not [r for r in _mhc_compare()[1] if r.kind == "refused"]
 
 
 def test_ready_copy_deviation_orders_are_reported():
@@ -577,7 +590,7 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
         graph, derivation, parameterize(derivation, ADAM), ADAM,
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=4, sample=64, seed=0, base_eps=None,
+        virtual=MHC_VIRTUAL, sample=64, seed=0, base_eps=None,
     )
 
     assert derivation.params["W_pre"].mu is None
@@ -644,7 +657,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
 
 
 def test_residual_gate_transient_disagreements_are_reported():
-    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's."""
+    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's
+    (at step 1 r^-1/2 at 16 and 32 particles; the saturated 4-particle run read r^-1)."""
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import scalar_exp
 
@@ -660,7 +674,7 @@ def test_residual_gate_transient_disagreements_are_reported():
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
     assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
             gate_rows[("S_res", 1)].verdict) == (
-                Fraction(0), Fraction(-1), "TP smaller; the engine predicts r^0 at this step")
+                Fraction(0), Fraction(-1, 2), "TP smaller; the engine predicts r^0 at this step")
 
 
 def test_expand_over_growing_heads_limit():
@@ -713,10 +727,13 @@ def test_compressed_attention_limit():
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
-    assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8, refusals=(SHARED_SLICES, UNTRACKED))
-    # W_out's 64 slices share a source; the top-k's selector reads the trained indexer, whose noise is not tracked
-    assert [i.split(":")[0] for i in cmp.refusals] == ["W_out__0", "far"]
+    # the top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise is
+    # not tracked: the selection and every value reading it (all of step 1: the loss reads it) are refused, not compared
+    assert [i.split(":")[0] for i in cmp.refusals] == ["far", "far"]
+    assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
+    assert {t for t, _ in cmp.rows} == {0}
+    assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
+                   refusals=(UNTRACKED,))
 
 
 def test_attnres_limit():

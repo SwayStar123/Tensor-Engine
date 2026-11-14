@@ -186,8 +186,8 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert (below.verdict, below.tp, below.kind) == ("TP smaller", half, "real") and below.note.startswith("seeds disagree")
     assert judged["fewer"].verdict == "agree" and judged["fewer"].note == (
         "particle-noise test: untested, a fewer-particle replica leads at a larger order")
-    assert judged["lacking"].verdict == "agree" and judged["lacking"].note.endswith("a replica lacks the row")
-    assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row")
+    assert judged["lacking"].verdict == "agree" and judged["lacking"].note.endswith("a replica lacks the row or refuses it")
+    assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row or refuses it")
     assert judged["outside"].verdict.startswith("TP LARGER: seeds disagree") and not judged["outside"].note
     with pytest.raises(ValueError, match="without an order"):
         particle_noise(own, rows, 0, seeds, {("delta", "zero", 1)})

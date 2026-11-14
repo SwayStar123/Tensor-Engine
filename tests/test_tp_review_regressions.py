@@ -714,7 +714,8 @@ def test_initialization_cancellation_preserves_later_subwindow_updates(order):
     output = graph.gain(graph.add(a, small, "sum"), "gain", ())
     graph.loss(output)
     derivation = derive_for(graph, SGD)
-    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"classes": 2}, momentum=0.0)
+    # plain SGD: its heavy-ball momentum is betas[0] (`calculus.Identity.momentum_filter`), as the finite loop below
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"classes": 2}, betas=(0.0, 0.99))
     hyper = model.hyper["gain"]
     model.hyper["gain"] = dataclasses.replace(hyper, lr=Scalar(1.0), mult=Scalar(1.0))
     parameter = model.params["gain__0"]

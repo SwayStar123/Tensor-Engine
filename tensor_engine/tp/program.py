@@ -69,10 +69,8 @@ from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
 
-SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
-SHARED_SLICES = "slices along fixed axes share one parity source"      # the refusal `LimitModel._slices` records
 
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
@@ -159,10 +157,13 @@ class Trace:
     updates: list = field(default_factory=list)
     fluctuations: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)     # stated approximations the run rests on (`LimitModel.issue`)
-    refusals: list = field(default_factory=list)   # what the limit could not determine: no row of the run is decided
+    refusals: list = field(default_factory=list)   # what the limit could not determine (`Tape.refuse`)
+    refused: dict = field(default_factory=dict)    # ("value" / "grad", t, key) or ("update", t, param key): the refusals
+                                                   # it reads, where any (`Node.refused`)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     saturation: str = ""                           # why (`Saturated`)
+    saturation_refused: frozenset = frozenset()    # the refusals the saturating input reads
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
@@ -188,6 +189,9 @@ class GrownMatrix:
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
+        self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (``refused``, a saturated side)
+        self.refused: frozenset[str] = frozenset()    # the refusals its updates read
+        self.pair_refused: frozenset[str] = frozenset()   # those this step's gradient factors read
         # the parities that can zero a moment over the input side and over the output side, its vectors also varying
         # along the growing dims ``columns`` (`Layout.along`)
         self.along = (lambda parity: layout.along(parity, in_dims, columns),
@@ -213,7 +217,8 @@ class GrownMatrix:
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
         r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
         r^((p_in - p_out) / 2) (p: a side's number of growing dims). ``sampled`` records whether a Z-dot regression or
-        an update (sampled moments both) contributed."""
+        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates' and `SATURATED` where
+        the side it applies saturates."""
         out = Series()
         self.sampled = False
         if self.gauss is not None:
@@ -230,16 +235,21 @@ class GrownMatrix:
             applied = u.apply(x, transpose)
             self.sampled |= not applied.prune().is_zero
             out = out + applied
+        saturated = self.gauss is not None and self.gauss.side_fill(transpose) >= 1
+        self.read = self.refused | {f"{self.key}: {SATURATED}"} if saturated else self.refused
         return out.prune()
 
     def discard(self) -> None:
         """Forget this step's gradient factors (a frozen weight is never updated)."""
         self.pairs = []
+        self.pair_refused = frozenset()
 
     def step(self, t: int) -> list:
         """Apply update t (1-based) from the gradient factors recorded since the last step."""
         self.history.append(self.pairs)
         self.pairs = []
+        self.refused |= self.pair_refused
+        self.pair_refused = frozenset()
         added = self.rule.grown_step(self, t)
         self.updates.extend(added)
         self.step_updates.append(added)
@@ -265,6 +275,10 @@ class GroupedMatrix:
     def discard(self) -> None:
         for m in self.members:
             m.discard()
+
+    @property
+    def refused(self) -> frozenset[str]:
+        return frozenset().union(*(m.refused for m in self.members))
 
     def step(self, t: int) -> list:
         return [u for m in self.members for u in m.step(t)]
@@ -344,7 +358,6 @@ class LimitModel:
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
-        self.init_refusals: list[str] = []     # what the init's parity bookkeeping could not represent (`_slices`)
         self.state: dict[str, dict] = {}
         for op in graph.ops:
             if op.param is None:
@@ -355,15 +368,15 @@ class LimitModel:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.refuse)
+        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.issues: list = []                 # `Trace.issues`
-        self.refusals: list = list(self.init_refusals)     # `Trace.refusals`
         self._fluct_step = 0
         self.init_values: dict = {}
         self.init_batch: dict = {}              # the init pass's inputs (`_on_init_batch`)
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
         self.moves: dict[str, Series] = {}      # unpruned: initialization may cancel the leading updates
+        self.noise_refused: dict = {}           # the last `noise`'s refusals per tensor
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
@@ -437,15 +450,10 @@ class LimitModel:
         init (`Layout.along`), as (key, mask of its entries), if it has a growing axis: a moment over the growing axes
         between different slices (a router's or a readout's rows, two tokens' embedding rows) is then exactly zero.
         Assumes the init law is invariant under flipping one slice, as every engine law is (iid symmetric entries, or
-        orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not. Above ``SLICES``
-        slices they share the init's source, recorded as a refusal."""
+        orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not."""
         fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
         count = math.prod(shape[k] for k in fixed)
         if len(fixed) == len(axes) or count == 1:
-            return []
-        if count > SLICES:
-            self.init_refusals.append(f"{key}: its {count} {SHARED_SLICES} (more than SLICES = {SLICES}): their "
-                                      "cross-slice moments are sampled means")
             return []
         index = torch.zeros((), dtype=torch.long)
         for k in fixed:
@@ -486,6 +494,7 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
+        self.tape.pending.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
@@ -667,7 +676,10 @@ class LimitModel:
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:
-            raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}") from None
+            refused = frozenset().union(e.refused, self.tape.pending, *(x.refused for x in xs))
+            raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}", refused) from None
+        out.refused |= self.tape.pending        # an op's refusals raised after its last record
+        self.tape.pending.clear()
         expected_axes = self.act_axes(op.output)
         if op.output.physical_layout is not None and out.axes != expected_axes:
             raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP axis order for output {op.output.name!r} is "
@@ -698,9 +710,13 @@ class LimitModel:
             self.issues.append(message)
 
     def refuse(self, message: str) -> None:
-        """Record something the limit could not determine (`Trace.refusals`), once: `compare` decides no row of it."""
-        if message not in self.refusals:
-            self.refusals.append(message)
+        """Record something the limit could not determine (`Tape.refuse`): `compare` decides no row reading it."""
+        self.tape.refuse(message)
+
+    @property
+    def refusals(self) -> list[str]:
+        """`Trace.refusals` (`Tape.refusals`)."""
+        return self.tape.refusals
 
     def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
         """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
@@ -758,6 +774,7 @@ class LimitModel:
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
+        self._read(w)
         node = Node(value, axes, out_shape, name)
         node.set_noise(self._grown_noise(x, w.sampled, name))
         x_lead = cols.leading()
@@ -765,9 +782,16 @@ class LimitModel:
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
             w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
+            w.pair_refused |= node.grad_refused | x.refused
             back = w.act(g_cols, not transpose)
+            self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
-        return self.tape.record(node, [x], vjp)
+        return self.tape.record(node, [x], vjp, reads=False)
+
+    def _read(self, w: GrownMatrix) -> None:
+        """The value or gradient being computed reads what ``w``'s last `GrownMatrix.act` read."""
+        for why in sorted(w.read):
+            self.refuse(why)
 
     def _grown_stack(self, w: GroupedMatrix, x: Node, axes, name, batched: bool) -> Node:
         """y[g] = W[g] x (or x[g]) for the members of a stack: member g's columns are the positions' vectors of its
@@ -791,6 +815,7 @@ class LimitModel:
             x_leads.append(cols.leading())
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
+            self._read(member)
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
         node.set_noise(self._grown_noise(x, sampled, name))
 
@@ -799,11 +824,13 @@ class LimitModel:
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
                 member.pairs.append((g_cols, x_leads[g]))
+                member.pair_refused |= node.grad_refused | x.refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
+                self._read(member)
             return [back]
-        return self.tape.record(node, [x], vjp)
+        return self.tape.record(node, [x], vjp, reads=False)
 
     # ----- loss, backward, update ----------------------------------------------------------------
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
@@ -845,6 +872,7 @@ class LimitModel:
                 fn = self._cross_entropy_seed(t, node, base, targets, weights, counts)
             seeds.append((node, series_smooth(fn, [node.value], [None], like=[base], all_orders=True,
                                               name=f"{t.name} loss gradient")))
+            node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
@@ -934,6 +962,7 @@ class LimitModel:
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
         g = node.cotangent() or Series()
+        node.refused |= node.grad_refused       # its value and state read its gradients from now on
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         moves = Series(self.moves.get(key, Series()).terms)
@@ -952,11 +981,13 @@ class LimitModel:
         (random ops draw anew; Gaussian matrices are conditioned on everything applied so far, which is the law of a fixed
         matrix applied to a new vector), their difference over sqrt 2 as a series per (tensor, layer). The orders of the
         result are the noise's, to be compared with `Derivation.noise`. ``step``: the update count the parameters are at
-        (0 at init; call after `train` with its ``steps``)."""
-        first = {k: v.value for k, v in self.forward(tokens, step=step, inputs=inputs).items()}
-        second = {k: v.value for k, v in self.forward(tokens, step=step, inputs=inputs).items()}
+        (0 at init; call after `train` with its ``steps``); ``noise_refused``: the refusals each reads."""
+        first = dict(self.forward(tokens, step=step, inputs=inputs))
+        second = dict(self.forward(tokens, step=step, inputs=inputs))
         self.tape.clear()
-        return {k: (first[k] - second[k]).scale(2 ** -0.5) for k in first}
+        self.noise_refused = {k: first[k].refused | second[k].refused for k in first
+                              if first[k].refused | second[k].refused}
+        return {k: (first[k].value - second[k].value).scale(2 ** -0.5) for k in first}
 
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
@@ -964,22 +995,25 @@ class LimitModel:
         trace = Trace()
         take_unreached()
         self.fluctuations = trace.fluctuations
-        self.issues, self.refusals = trace.issues, trace.refusals
-        trace.refusals.extend(self.init_refusals)
+        self.issues, self.tape.refusals = trace.issues, trace.refusals
         for t in range(steps + 1):
             self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:
                 values = self.forward(tokens, step=t, inputs=inputs)
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop
-                trace.saturated, trace.saturation = t, f"step {t}: {e}"
+                trace.saturated, trace.saturation, trace.saturation_refused = t, f"step {t}: {e}", e.refused
                 break
             trace.values.append({k: v.value for k, v in values.items()})
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
+            trace.refused.update({("value", t, k): v.refused for k, v in values.items() if v.refused})
             if t == steps:
                 break
             self.backward(targets, loss_grads=loss_grads)
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
+            trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items()
+                                  if v.grad_refused and v.cotangent() is not None})
             trace.updates.append(self.step(t + 1))
+            trace.refused.update({("update", t + 1, k): p.refused for k, p in self.params.items() if p.refused})
             for v in values.values():
                 v.clear()
         self.tape.clear()
@@ -989,9 +1023,6 @@ class LimitModel:
         matrices = [m for p in self.params.values()
                     for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
-        for m in matrices:
-            if m.gauss is not None and m.gauss.fill >= 1:
-                trace.refusals.append(f"{m.key}: {SATURATED}")
         trace.zdot_raw_moment_standard_errors = {
             m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices
             if m.gauss is not None and m.gauss.zdot_raw_moment_standard_errors}

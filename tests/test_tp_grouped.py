@@ -3,7 +3,6 @@ execution, with Muon's per-member spectra (`tests/test_tp_primitives.py` has the
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, derive_for
-from tensor_engine.tp.program import SHARED_SLICES
 from tensor_engine.tp.select import UNTRACKED
 
 from .tp_checks import (assert_converges, assert_engine_polar, assert_matches, assert_muon_spectra, data, flat_failures,
@@ -81,5 +80,4 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           derivation=d)
     _check_muon(optimizer, record, d, {1: {"member", "dense"}, 2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
-    assert_matches(cmp, 32, at_least=4, refusals=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.refusals] == ["W_block__0"]       # its 64 slices share a source
+    assert_matches(cmp, 32, at_least=4)

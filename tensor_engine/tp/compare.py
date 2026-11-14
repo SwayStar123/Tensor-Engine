@@ -12,7 +12,7 @@ deviations; the limit gives the leading order of its width series. Kinds (`Row.k
 * open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean the run's sums did
   not tell from zero, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
   `_bound_rows`: a too-small init there shows only in later rows), crossover (a row recorded past a crossover the run
-  did not hold, `_past_crossovers`), refused (every row of a run the limit could not determine, `_refused`).
+  did not hold, `_past_crossovers`), refused (a row reading what the limit could not determine, `_refused`).
 
 Passes in order: `verdicts`, conventions, `_first_steps`, `_bound_rows`, `_past_crossovers`, `_nondegeneracy`,
 `_refused`.
@@ -283,8 +283,9 @@ def particle_noise(rows, run, seed: int, seeds: int, family: set) -> ParticleNoi
     only, so a family chosen on this run's rows does not bias it. A seed's coefficient at the row's order is 0 where
     its leading order is smaller, and the row is tested by `nulltest.particle_dominated` at ALPHA over the family. Any
     row a full-count replica leads at a larger order is unresolved (`larger`: the limit has one order per row, so in
-    some seed a term at that order is particle error or was missed). A replica that lacks a family row, or a
-    fewer-particle one leading it higher (its coefficient at the row's order is unknown), leaves it untested.
+    some seed a term at that order is particle error or was missed). A replica that lacks a family row (or refuses it:
+    ``run`` leaves it out), or a fewer-particle one leading it higher (its coefficient at the row's order is unknown),
+    leaves it untested.
     Flags have no established calibration and remain unresolved in `verdicts`."""
     runs = [{row[:3]: row[3:] for row in run(replica_seed(seed, k), 1 if k <= seeds else FEWER)}
             for k in range(1, (1 + FEWER_SEEDS) * seeds + 1)]
@@ -302,7 +303,7 @@ def particle_noise(rows, run, seed: int, seeds: int, family: set) -> ParticleNoi
         if key not in family:
             continue
         if any(key not in other for other in runs):
-            out.untested[key] = "a replica lacks the row"
+            out.untested[key] = "a replica lacks the row or refuses it"
         elif any(other[key][0] is not None and other[key][0] > e for other in fewer_runs):
             out.untested[key] = "a fewer-particle replica leads at a larger order"
         elif not higher:
@@ -563,28 +564,47 @@ def check_robust(robust, counts: dict | None = None) -> None:
 
 
 def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
-               **limit_kwargs) -> tuple[LimitModel, Trace, list]:
-    """The mean-field limit, its trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second,
-    mask-drawing limit if ``noise`` (and the run did not saturate); that limit's refusals and saturation are the
-    run's refusals (`Trace.refusals`), and a saturated one gives no noise rows."""
+               **limit_kwargs) -> tuple[LimitModel, Trace, list, dict]:
+    """The mean-field limit, its trace, its `tp_orders` rows and the refusals each reads (`row_refusals`), with the
+    fresh-mask `noise_rows` of a second, mask-drawing limit if ``noise`` (and the run did not saturate). That limit's
+    refusals are the noise rows'; a saturated one gives no noise rows, a refusal of the run's that says so."""
     model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                        **{**limit_kwargs, "training": False})
     trace = model.train(tokens, targets, steps, inputs)
     rows = tp_orders(trace, len(trace.values) - 1)
+    noise_refused = {}
     if noise and trace.saturated is None:
         noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                            **{**limit_kwargs, "training": True})
         noisy_trace = noisy.train(tokens, targets, steps, inputs)
-        _merge_refusals(trace, noisy_trace, "mask-drawing limit")
         if noisy_trace.saturated is None:
             rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
-    return model, trace, rows
+            noise_refused = noisy.noise_refused
+        else:
+            noisy.refuse(f"no noise rows: LIMIT SATURATES: {noisy_trace.saturation}")
+        trace.refusals.extend(f"mask-drawing limit: {why}" for why in noisy.refusals)
+    return model, trace, rows, row_refusals(trace, noise_refused, steps)
 
 
-def _merge_refusals(trace: Trace, other: Trace, which: str) -> None:
-    """``other``'s refusals and saturation, a run the rows of ``trace`` also read, as refusals of ``trace``."""
-    found = [*other.refusals, *([f"{which}: LIMIT SATURATES: {other.saturation}"] if other.saturated is not None else [])]
-    trace.refusals.extend(why for why in found if why not in trace.refusals)
+def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
+    """{(quantity, name, step): the refusals the row reads (`Trace.refused`)}: a forward (or deviation) row its values
+    at that step, a change those before and after it, a gradient or update row its own, a noise row ``noise``'s (by
+    (tensor, layer)), the saturation row its saturating input's; over the layers."""
+    out: dict = {}
+
+    def add(key, why):
+        out[key] = out.get(key, frozenset()) | why
+    for (what, t, key), why in trace.refused.items():
+        if what == "value":
+            for quantity, step in (("forward", t), ("delta", t), ("delta", t + 1)):
+                add((quantity, key[0], step), why)
+        else:
+            add((what, key[0] if what == "grad" else key.rsplit("__", 1)[0], t), why)
+    for (name, _), why in noise.items():
+        add(("noise", name, steps), why)
+    if trace.saturation_refused:
+        add(("limit", "saturation", trace.saturated), trace.saturation_refused)
+    return out
 
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
@@ -608,7 +628,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                                                                       for name, why in mismatched.items()))
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
-    model, trace, rows = limit_rows(*limit, **data, **limit_kwargs)
+    model, trace, rows, reads = limit_rows(*limit, **data, **limit_kwargs)
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
     later = [row for row in rows if row not in at_init]
     ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
@@ -631,11 +651,10 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         counts = {"virtual": model.layout.virtual, "sample": model.sample}
         check_robust(robust, counts)
 
-        def run(seed: int, fewer: int) -> list:
+        def run(seed: int, fewer: int) -> list:       # a replica's refusals leave its rows untested, nothing else
             sizes = {k: n // fewer for k, n in counts.items()}
-            _, replica, rows = limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})
-            _merge_refusals(trace, replica, f"replica seed {seed} at 1/{fewer} of the particles")
-            return rows
+            _, _, replica_rows, replica_reads = limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})
+            return [row for row in replica_rows if row[:3] not in replica_reads]
         family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
                   if r.kind != "convention" and r.verdict.startswith(("TP LARGER", "TP larger"))}
         flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
@@ -685,20 +704,22 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
             out.append(Row("Z-dot raw moment SEM", matrix, 0, None, None, float(flat[index]), "agree",
                            f"{record.direction} application {record.application}, regression term {term}, "
                            f"output column {column}; pre-whitening cross-product mean only"))
-    out = _refused(out, trace.refusals)
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.saturation,
                        kind="real"))
-    return out
+    return _refused(out, reads, trace.refusals)
 
 
-def _refused(rows: list[Row], refusals: list[str]) -> list[Row]:
-    """Kind "refused" (open) for every row of a run the limit could not determine (`Trace.refusals`): its rows read
-    values the refusals leave unrepresented, so none is a verdict. One row per refusal states it."""
-    if not refusals:
-        return rows
+def _refused(rows: list[Row], reads: dict, refusals: list[str]) -> list[Row]:
+    """Kind "refused" (open) for each row reading what the limit could not determine (``reads``, `row_refusals`): no
+    verdict; the others stand. One row per refusal states it."""
     for r in rows:
-        r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+        name = r.name.rsplit("@", 1)[0] if r.quantity == "deviation" else r.name
+        quantity = "forward" if r.quantity in ("forward*", "deviation") else r.quantity
+        why = reads.get((quantity, name, r.step))
+        if why:
+            r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+            _add_note(r, "reads: " + "; ".join(sorted(why)))
     return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"open (limit refused): {why}", kind="refused")
                    for why in refusals]
 

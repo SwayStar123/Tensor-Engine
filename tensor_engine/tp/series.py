@@ -351,31 +351,19 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
              collapse=None, nonzero=None, dropped=None, unrepresented=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
-    ``moment``: fn sums over width-growing dims (an inner product), and ``moment(parity)`` is (coefficient, power of r,
-    CLT) turning a pair's particle sum into the true sum (`tape.Layout.sum_of`). A pair whose integrand is odd under a
-    source varying along the summed dims (CLT) vanishes exactly in the LLN limit; so does one whose coefficient is 0 (odd
-    only under sources summed out before), whose CLT is not represented: ``unrepresented()`` is called if it is nonzero.
+    ``moment``: fn sums over width-growing dims, ``moment(parity)`` the (coefficient, power of r, CLT) of a pair's
+    particle sum (`tape.Layout.sum_of`). A CLT pair vanishes in the LLN limit; with ``fluctuations`` it is kept as its
+    CLT-order particle contraction (``nonzero(sum, sum of squares)`` masks roundoff of an exact zero), else dropped
+    (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented:
+    ``unrepresented(order)`` gets its CLT's order if it is nonzero.
 
-    ``fluctuations``, only with ``moment``: such a pair is then not dropped but kept as its CLT-order particle
-    contraction, without the entries ``nonzero(sum, sum of squares)`` reads as roundoff of an exact zero; ``dropped()``
-    is called when a nonzero one is dropped.
-    Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
-    readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance. This Monte Carlo
-    covariance converges under the fresh-readout theorem's assumptions as the particle count grows; its finite-sample
-    randomness can give an unconditional Gaussian mixture. Parity alone does not establish a CLT for a general sum.
-
-    Per output coordinate it is a *global* variable (a function of all the particles it sums over): a later law of large
-    numbers over other coordinates sees it as a constant factor, so its parity there is even (``collapse``, default
-    ``{}``; a growing output keeps the sources fresh along its own axes, `tape.Layout.collapsed`): a coordinate-wise
-    moment sum_j G h_j = G sum_j h_j is zero exactly when sum_j h_j is, whatever source G depends on (each coordinate j
-    moves G by O(n^-1/2), negligible in the LLN). This assumes the later integrand odd under its source flip for every
-    value of the global (p33 Lemma 2, eq. (5)); being a scalar, or held fixed, does not give it. Mixed parity (the
-    earlier choice) sampled every such moment, a Monte Carlo residue of N^-1/2 that a growth factor r then amplified;
-    odd would zero e.g. sum_i sign(g_i u) g_i = sign(u) sum_i |g_i| (the sign of u enters through a nonlinear function
-    of the *product* g_i u, whose own parity the smooth rule makes mixed in g's sources). Only odd pairs get a
-    fluctuation: for any other pair it is a relative r^-1/2 correction to a nonzero LLN term (not represented, see the
-    module docstring). It is the leading behaviour of the product, for a fixed-dimension output (a LoRA's rank, a head's
-    logits) and coordinatewise for a growing one."""
+    The contraction is one sample shared by every use, so cross-input correlations are kept; for a fresh Gaussian
+    readout it is conditionally Gaussian with the empirical Gram as covariance (converging with the particles; finite
+    samples can give a Gaussian mixture). Per output coordinate it is a global variable: a later LLN over other
+    coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
+    output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
+    for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
+    r^-1/2 correction to a nonzero LLN term (not represented)."""
     out = Series()
     shift = Fraction(shift)
     collapse = collapse or (lambda parity: {})
@@ -396,7 +384,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     coef, power, clt = moment(parity)
                     if coef == 0:
                         if unrepresented is not None and bool(fn(ca, cb).any()):
-                            unrepresented()
+                            unrepresented(ea + eb + shift + power)
                         continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
@@ -416,7 +404,12 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
 
 
 class Saturated(RuntimeError):
-    """A bounded nonlinearity (or softmax) received an input that grows with width."""
+    """A bounded nonlinearity (or softmax) received an input that grows with width; ``refused``: the refusals that
+    input reads (`tape.Node.refused`)."""
+
+    def __init__(self, message: str, refused: frozenset = frozenset()):
+        super().__init__(message)
+        self.refused = refused
 
 
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:

@@ -141,13 +141,17 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     ``virtual`` particles per base unit) and at the widths ``ratios`` (``finite_seeds`` each); ``other``: ratios of the
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
-    ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``)."""
+    ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
+    limit seed refuses (`Trace.refused`) is not compared; every seed's issues and refusals are kept."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
                          sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
               for s in range(limit_seeds)]
-    out = Comparison(issues=traces[0].issues, refusals=traces[0].refusals, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
+    out = Comparison(issues=list(dict.fromkeys(i for tr in traces for i in tr.issues)),
+                     refusals=list(dict.fromkeys(i for tr in traces for i in tr.refusals)), ratios=tuple(ratios),
+                     seeds=(limit_seeds, finite_seeds))
+    refused = {(what, t, key) for tr in traces for what, t, key in tr.refused}      # undetermined: not compared
     for r in ratios:
         fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
                                     targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,
@@ -155,7 +159,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 for s in range(finite_seeds)]
         for t in range(steps + 1):
             for key in fins[0]["values"][t]:
-                if key not in traces[0].values[t]:
+                if key not in traces[0].values[t] or ("value", t, key) in refused:
                     continue
                 series = [tr.values[t][key] for tr in traces]
                 masks = [tr.masks[t].get(key) for tr in traces]
@@ -168,7 +172,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                     not s.is_zero for s in series)
         for t in range(steps if gradients else 0):
             for key in fins[0]["grads"][t]:
-                if key not in traces[0].grads[t]:
+                if key not in traces[0].grads[t] or ("grad", t, key) in refused:
                     continue
                 series = [tr.grads[t][key] for tr in traces]
                 lims = [visible_rms(series_at(s, r)) if not s.is_zero else (0.0, 0) for s in series]

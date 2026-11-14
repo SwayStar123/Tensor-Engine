@@ -3,16 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-14 — A refused limit decided rows: refusals were written where `compare` never read them
+## 2026-11-14 — A refused limit decided rows; refusals are now scoped to the rows reading them
 
-PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `SHARED_SLICES`, `UNTRACKED` and `SATURATED` went to
-`Trace.issues`, which no verdict read, so a refused trace still gave "agree" rows (a shared pair's score read zero
-against a CLT variance of 2). They are now `Trace.refusals`, and `compare` marks every row of such a run "refused" (open:
-`OPEN_KINDS`) with one row per refusal (`test_a_refused_limit_decides_no_row`). A smooth or bilinear (outside its
-`moment`) that drops a growing dim a source varies along, and a rename or slice that does, is refused
-(`Layout.keeps_unmapped_axes`) instead of reading the source as summed out. The
-boundary-level test of the particle-noise null is removed: its measured level (11 of 120 at 128 per unit) failed its own
-bound with probability about 0.25 and the level is not established (entry below). Not run locally; awaits a cloud run.
+PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `UNTRACKED` and `SATURATED` went to
+`Trace.issues`, which no verdict read, so a refused trace still gave "agree" rows. Refusals now taint the value or
+gradient being computed (`Tape.refuse`, `Node.refused`), flow through the tape, gradients and updates
+(`Trace.refused`), and `compare` marks open ("refused") exactly the rows reading one (`test_a_refusal_opens_only_the_rows_reading_it`);
+the first cut refused every row of the run. An unrepresented CLT below the window its series keeps is no refusal (the
+SGD LoRA stack's sits at r^-2 under a lead of r^-1/2). Saturation (`GaussianMatrix.side_fill`) refuses the products
+of the saturated side only; a replica's refusals only untest its rows. A random init's fixed-axis slices get one parity
+source each at any count (the law is invariant under flipping one slice; the former cap of 16 was bookkeeping). The
+mHC comparisons ran at 4 particles per unit, where W_up / W_down saturate; at 16 and 32 the residual gate's step-1
+gradient is r^-1/2, not the r^-1 the saturated run read. A drop that is no sum is refused
+(`Layout.keeps_unmapped_axes`); an expand repeating a growing axis into another maps its sources (a segment).
 
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 

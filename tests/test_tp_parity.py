@@ -17,6 +17,7 @@ from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
 from tensor_engine.tp.series import Families, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
+from tests.tp_checks import assert_decided
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -575,22 +576,26 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
 
 
 @pytest.mark.parametrize("shared", [False, True])
-def test_a_refused_limit_decides_no_row(shared):
+def test_a_refusal_opens_only_the_rows_reading_it(shared):
     """The shared-matrix pair's CLT is refused (`tape.UNREPRESENTED`, an exactly zero reading against a true variance
-    of 2): `compare` then marks every row open ("refused") and states the refusal, where the independent-matrix
-    control keeps its decided rows."""
+    of 2): at ``score`` (no row reads it: it has no claim) and, after the step, at the head. `compare` marks open
+    ("refused") the one row reading the latter, the head's change, and states both; every other row is decided, as in
+    the independent-matrix control, which refuses none."""
     from tensor_engine.tp.compare import OPEN_KINDS, compare
     from tensor_engine.tp.tape import UNREPRESENTED
     g, der, rules, sgd = _shared_pair(shared)
     labels = torch.zeros(1, 1, dtype=torch.long)
     rows = compare(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, labels, labels, 1, base_lr=0.02, virtual=64,
                    sample=16, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
-    refused = [r for r in rows if r.kind == "refused"]
+    refused = {(r.quantity, r.name, r.step) for r in rows if r.kind == "refused" and r.quantity != "limit"}
     assert "refused" in OPEN_KINDS
     if shared:
-        assert len(refused) == len(rows) and any(UNREPRESENTED in r.verdict for r in rows)
+        assert refused == {("delta", "head", 1)}
+        assert [r.verdict.split(":")[1] for r in rows if r.name == "refusal"] == [" score@0", " head@0"]
+        assert all(UNREPRESENTED in r.verdict for r in rows if r.name == "refusal")
     else:
-        assert refused == []
+        assert refused == set()
+    assert_decided([r for r in rows if (r.quantity, r.name, r.step) not in refused and r.quantity != "limit"])
 
 
 def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
@@ -647,9 +652,10 @@ def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
         model.tape.linear_map(u, lambda c: c.clone(), (*u.axes[:2], e), "renamed")
 
 
-def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
+@pytest.mark.parametrize("rows", [4, 64])
+def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
-    (`LimitModel._slices`), so token 1's features are odd under row 1's flip and every update's features (token 0's) are
+    (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's features are odd under row 1's flip and every update's features (token 0's) are
     even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
     keep only their r^-1/2 fresh-readout term (with one source per embedding the head update's moment sampled a mean of
     order V^-1/2 at r^0)."""
@@ -663,26 +669,12 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
     der = derive_for(g, SGD)
     rules = parameterize(der, SGD)
     for seed in range(3):
-        model = LimitModel(g, der, rules, SGD, {"vocab": 4, "d": 1, "classes": 2}, base_lr=0.5, virtual=64, seed=seed)
+        model = LimitModel(g, der, rules, SGD, {"vocab": rows, "d": 1, "classes": 2}, base_lr=0.5, virtual=64,
+                           seed=seed)
         model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
         logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)].value
         assert set(logits.terms) == {Fraction(-1, 2)}
-
-
-def test_slices_beyond_the_cap_share_the_inits_source_and_say_so():
-    """An embedding of SLICES + 1 rows keeps one parity source for its rows (`LimitModel._slices`), recorded as an
-    issue naming it and its row count; at SLICES rows it has one per row and no issue."""
-    from tensor_engine import SGD, derive_for, parameterize
-    from tensor_engine.tp.program import SHARED_SLICES, SLICES, LimitModel
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), vocab, "head"))
-    der = derive_for(g, SGD)
-    for rows in (SLICES, SLICES + 1):
-        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1}, virtual=8)
-        trace = model.train(torch.tensor([[0]]), torch.tensor([[1]]), 0)
-        shared = [i for i in trace.refusals if i.startswith(f"E__0: its {rows} {SHARED_SLICES}")]
-        assert (len(shared), "E__0[0]" in model.layout.sources) == ((0, True) if rows == SLICES else (1, False))
+        assert f"E__0[{rows - 1}]" in model.layout.sources
 
 
 def _moe_trace():
@@ -722,7 +714,7 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     der = derive_for(g, SGD)
     overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     orthogonal = torch.eye(4, dtype=torch.float64)[None]
-    expected = f"kept: {UNTRACKED} " + ("p@0" if via == "softmax" else "s@0: sampled_contraction_covariance")
+    expected = f"kept: {UNTRACKED} s@0: sampled_contraction_covariance"     # the root, through every map
     cases = {"overlapping, 64 particles": (overlapping, 64),
              "overlapping, 16384 particles": (overlapping, 16384),
              "orthogonal, 64 particles": (orthogonal, 64)}
@@ -746,8 +738,9 @@ def test_a_selection_tied_in_every_kept_order_is_refused():
     assert any(TIED in i for i in model.refusals), model.refusals
 
 
-def test_an_untracked_selector_yields_only_refused_rows():
-    """`compare` on a run whose selection reads sampled scores (`select.UNTRACKED`) decides no row."""
+def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
+    """`compare` on a run whose selection reads sampled scores (`select.UNTRACKED`): the selection's forward, every
+    gradient (the loss reads it), hence every update and change, are refused; the forward rows before it are decided."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.compare import compare
     from tensor_engine.tp.select import UNTRACKED
@@ -757,8 +750,13 @@ def test_an_untracked_selector_yields_only_refused_rows():
     tokens = torch.zeros(1, 4, dtype=torch.long)
     rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tokens, tokens, 1, base_lr=0.02,
                    virtual=64, sample=16, inputs={"x": x})
-    assert rows and {r.kind for r in rows} == {"refused"}
-    assert any(UNTRACKED in r.verdict for r in rows)
+    refused = {(r.quantity, r.name, r.step) for r in rows if r.kind == "refused" and r.quantity != "limit"}
+    decided = {(r.quantity, r.name, r.step) for r in rows if r.kind != "refused"}
+    assert {key for key in refused if key[0] == "forward"} == {("forward", "kept", 0)}
+    assert {"grad", "update", "delta"} <= {q for q, _, _ in refused} and not {"grad", "update", "delta"} & {
+        q for q, _, _ in decided}
+    assert {("forward", name, 0) for name in ("W", "s")} <= decided
+    assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
 
 
 @pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
@@ -780,7 +778,7 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
     trace = model.train(tokens, tokens, 1, inputs={"x": x})
     assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
-    model.refusals = []
+    model.refusals.clear()
     model.forward(tokens, step=1, inputs={"x": x})
     assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.refusals] == [True]
 

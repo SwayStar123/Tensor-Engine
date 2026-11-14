@@ -84,6 +84,9 @@ def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
                            inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
     original, repeated, result = (values[(name, 0)] for name in ("W", "copies", "Q"))
     assert isinstance(original.noise(), Exact) and isinstance(repeated.noise(), Exact)
+    # a repeat is no drop: W's source now varies along e (a view), not read as summed out
+    keys = {k for t in repeated.value.terms.values() for _, p, _ in t.parts() for k in p}
+    assert keys and {model.layout.dims(k) for k in keys} == {frozenset({"e"})}
     lead = original.value.lead
     torch.testing.assert_close(repeated.value.coef(lead), original.value.coef(lead).repeat_interleave(16, -1))
     torch.testing.assert_close(result.value.coef(2 * lead), original.value.coef(lead).square().mean(-1, keepdim=True))
