@@ -160,7 +160,7 @@ class Mul(Primitive):
         from dataclasses import replace
 
         from ..along import elementwise_size, product
-        from ..step_constants import StepRule, product_stat
+        from ..step_constants import StepRule, least_vanishing, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -180,7 +180,7 @@ class Mul(Primitive):
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=product(a.along, b.along, size),
-                        vanishing=min((c for c in (a.vanishing, b.vanishing) if c), default=0))
+                        vanishing=least_vanishing((a.vanishing, b.vanishing)))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

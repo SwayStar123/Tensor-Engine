@@ -412,9 +412,11 @@ class HyperResidual(Primitive):
             d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
             d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
             return d_stream, d_mixing, d_write, d_branch
+        # the sum's statistic reaches 0 only where both parts' do (`Add.first_step`)
+        vanishing = mixed.vanishing + written.vanishing if mixed.vanishing and written.vanishing else 0
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
                         uses=mix_uses(sc, parts), structured=True,
-                        along=summed(along_parts, n))
+                        along=summed(along_parts, n), vanishing=vanishing)
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

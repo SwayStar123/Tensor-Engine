@@ -38,12 +38,13 @@ def concentrated(monkeypatch):
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
     monkeypatch.setattr(norm_module, "already_removed", lambda g, tensor, dims: frozenset())
+    monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
 
 
-def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS):
-    """The rule's ms(dx) / ms(u) for unit-RMS input entries and eps = 0."""
+def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
+    """The rule's ms(dx) / ms(u) for unit-RMS input entries."""
     graph = Graph()
-    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=0.0).producer
+    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
     return Norm().first_step(op, [Stat(1.0, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
@@ -95,29 +96,37 @@ def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
             assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
 
 
-def test_an_infinite_inverse_moment_is_refused():
-    """Two Gaussian entries without eps: m ~ chi^2_2 / 2 is exponential, E 1/m diverges."""
-    with pytest.raises(FirstStepRefused, match="infinite under the chi"):
-        backward_factor("rms", 2, [])
+@pytest.mark.parametrize("eps", [0.0, 1e-12, 0.5])
+@pytest.mark.parametrize("n", [1, 2])
+def test_an_inverse_moment_finite_only_through_eps_is_refused(n, eps):
+    """At most two Gaussian entries: m ~ chi^2_n / n has E 1/m infinite, finite only through eps < E m."""
+    with pytest.raises(FirstStepRefused, match="Gaussian entries.*infinite without eps"):
+        backward_factor("rms", n, [], eps=eps)
 
 
-def per_head(norm, twice=False):
+def test_an_eps_at_least_the_mean_square_bounds_the_inverse_moment():
+    """eps >= E m: 1/(m + eps) lies within 2x of its at-mean value at every use; the chi^2 average is read."""
+    assert backward_factor("rms", 2, [], eps=1.0) == pytest.approx(chi2_mean(
+        lambda m: (1 - (m / (m + 1)) * (2 - m / (m + 1)) / 2) / (m + 1), 1.0, 2, 1.0))
+
+
+def per_head(norm, twice=False, eps=1e-12):
     """x -> RMSNorm -> W (heads x head) -> [RMSNorm over each head [twice]] -> merged -> readout. The input norm fixes
     W's input statistic, so W's outputs are i.i.d. Gaussian rows (as a Q / K projection after the block's norm)."""
     g = Graph()
     feats, heads, head, d, out = g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1), g.dim("out")
     q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W")
     if norm:
-        q = g.norm(q, "head_norm", over=(head,), gain=False)
+        q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps)
     if twice:
         q = g.norm(q, "again", over=(head,), gain=False)
     g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
     return g
 
 
-def measured_gains(g, optimizer):
+def measured_gains(g, optimizer, base=BASE):
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
-    return np.array([measure_first_step(g, optimizer, BASE, {}, batch=BATCH, seq=SEQ, seed=s,
+    return np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
                                         derivation=derivation).gain[("W", 0)]
                      for s in hashed_seeds(SEEDS, SEED_BLOCK)])
 
@@ -143,8 +152,16 @@ def beyond(predicted, values, budget, comparisons):
     return abs(predicted / values.mean() - 1) > budget + k * values.std() / np.sqrt(SEEDS) / values.mean()
 
 
-def predicted_gain(g, optimizer):
-    return predict(g, optimizer, BASE, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain
+def predicted_gain(g, optimizer, base=BASE):
+    return predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain
+
+
+@pytest.mark.parametrize("head", [1, 2])
+def test_at_most_two_entries_under_a_dominant_eps_are_averaged(head):
+    """eps = 10 >= E m over one or two Gaussian entries: the chi^2 average of 1/(m + eps) predicts Adam's gain on W
+    (at eps 1e-12 the norm refuses, `test_an_inverse_moment_finite_only_through_eps_is_refused`)."""
+    g, base = per_head(True, eps=10.0), {**BASE, "head": head, "d": BASE["heads"] * head}
+    assert not beyond(predicted_gain(g, ADAM, base), measured_gains(g, ADAM, base), GAIN_BUDGET, 2)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -174,6 +191,27 @@ def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):
     part, so the first passes all of it. SGD reads the signal's mean square; the projection applied twice reads it
     (7/8) lower, 14% in the gain."""
     g = per_head(True, twice=True)
+    measured = measured_gains(g, SGD)
+    assert not beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
+    projected_twice(monkeypatch)
+    assert beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
+
+
+def norm_into_damped_norm():
+    """x -> RMSNorm -> W (head) -> RMSNorm -> RMSNorm of eps 1e-2 of its fixed statistic 1 -> readout: the second
+    norm's input gradient keeps (1 - t)^2 = 1e-4 of its radial share (`Stat.radial`), short of `FIXED_EPS`."""
+    g = Graph()
+    feats, head, out = g.dim("feats"), g.dim("head", width=1), g.dim("out")
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (head,), "W")
+    q = g.norm(g.norm(q, "first", gain=False), "damped", gain=False, eps=1e-2)
+    g.loss(g.linear(q, out, "readout"))
+    return g
+
+
+def test_a_norm_reads_its_output_gradients_radial_share(monkeypatch):
+    """The first norm removes only the radial share its signal still has (1e-4, not 1): SGD's gain on W; reading the
+    share as 1 (an independent signal) removes 1/8 of its mean square more."""
+    g = norm_into_damped_norm()
     measured = measured_gains(g, SGD)
     assert not beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
     projected_twice(monkeypatch)

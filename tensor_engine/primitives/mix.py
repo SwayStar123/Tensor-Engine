@@ -72,7 +72,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
     from ..along import Along, fluctuation, of_second
-    from ..step_constants import Stat, product_stat, scaled
+    from ..step_constants import Stat, least_vanishing, product_stat, scaled, zero_mean_gates
     from ..use_kernels import Uses
     from .base import UnsupportedFirstStepError
     mw, mx = w.along.mean, x.along.mean
@@ -91,10 +91,12 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     def correlation(a, b):
         return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
     single = over == 1 and targets == 1
+    # zero-mean independent weights make each target's mean square a quadratic form of rank rank(x2) in its weights
+    vanishing = [targets * np.linalg.matrix_rank(x2) if zero_mean_gates(w) else 0, x.vanishing]
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
-               along=replace(along, mean=math.copysign(along.mean, scale)))
+               along=replace(along, mean=math.copysign(along.mean, scale)), vanishing=least_vanishing(vanishing))
 
     def backward(g):
         if g.along is None:
@@ -432,7 +434,7 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, scaled
+        from ..step_constants import StepRule, least_vanishing, product_stat, scaled, zero_mean_gates
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
@@ -451,7 +453,7 @@ class Mix(Primitive):
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along)
+                            structured=True, along=out.along, vanishing=out.vanishing)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
@@ -467,7 +469,7 @@ class Mix(Primitive):
         # dx_ir = s w_i g_r
         return StepRule(lambda g: (scaled(product_stat(sc, g, x, rest), abs(s)), scaled(product_stat(sc, g, w), abs(s))),
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-                        uses=out)
+                        uses=out, vanishing=least_vanishing((n if zero_mean_gates(w) else 0, x.vanishing)))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

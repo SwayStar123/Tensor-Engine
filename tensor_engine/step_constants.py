@@ -140,7 +140,7 @@ class Stat:
     radial: float | None = 1.0
     oblique: bool = False
     # its per-use mean square scales with a sum of this many squares of per-use gates whose law reaches 0 (zero-mean
-    # independent gates copied along growing axes); 0: none known
+    # independent gates copied along growing axes, or weighing streams); 0: none known
     vanishing: int = 0
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
@@ -352,6 +352,17 @@ def gamma_root_var(k: float, nu: float) -> float:
         return chi_mean(k)
     shape = k / nu
     return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
+
+
+def zero_mean_gates(x: Stat) -> bool:
+    """Whether ``x``'s entries are independent and zero-mean along its fixed axes (an odd law of a centred Gaussian):
+    per-use gates whose law reaches 0."""
+    return x.along is not None and x.along.cov is None and x.along.mean == 0.0
+
+
+def least_vanishing(counts) -> int:
+    """`Stat.vanishing` of a product of factors of these counts: the fewest squares whose law reaches 0 (0: none)."""
+    return min((c for c in counts if c), default=0)
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:

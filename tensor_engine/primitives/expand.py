@@ -140,7 +140,7 @@ class Expand(Gather, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import INDEPENDENT, Along, structured
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, zero_mean_gates
         from .base import UnsupportedFirstStepError
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
@@ -192,8 +192,7 @@ class Expand(Gather, Primitive):
             return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
         # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares; zero-mean
         # independent ones (an odd law of a centred Gaussian) reach 0
-        gates = projects and xs[0].along is not None and xs[0].along.cov is None and xs[0].along.mean == 0.0
-        vanishing = size if gates else xs[0].vanishing
+        vanishing = size if projects and zero_mean_gates(xs[0]) else xs[0].vanishing
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
                         vanishing=vanishing)
 

@@ -33,11 +33,14 @@ NORM_PROFILE_FLOOR = Stated(
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
     "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. "
-    "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), "
-    "its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); "
-    "where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not "
-    "O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the "
-    "radial part at those uses is not carried (measured ~1e-6 of the gain)")
+    "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: where m concentrates (a sum over a growing "
+    "count of independent squares) the gap is O(1/n), the limit's reading; at a small count n it is not small and is "
+    "set jointly with the factors upstream that share each entry's draw (rows of silu of Gaussian rows over n = 8: "
+    "E[f'(z)^2 / m] is 1.72x E f'^2 / E m, m's own law alone gives 2.29x; W_k 0.60 SGD, 0.87 Adam of measured); where "
+    "a fixed count of per-use gates bounded away from 0 scales m (sigmoid gates' writes, mixed streams) it does not "
+    "concentrate: exact where the gates' scale cancels (their own gradient orthogonal), else first order in m's per-use "
+    "spread, the gap second order in it and in its correlation with the gates' backward factors (sigmoid-gated writes "
+    "over four streams: W_post 0.89 SGD, 0.95 Adam of measured); gates whose law reaches 0 are refused (`Stat.vanishing`)")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -443,8 +446,6 @@ class Norm(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
         from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
@@ -495,10 +496,18 @@ class Norm(Primitive):
         # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
         # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
 
-        if 1 <= x.vanishing <= 2:
-            raise UnsupportedFirstStepError(self.kind, op, f"its statistic scales with a sum of {x.vanishing} squares "
-                                            "of gates whose law reaches 0 (chi^2-like, <= 2 degrees of freedom): its "
-                                            "inverse moment E 1/m is infinite")
+        # at most two Gaussian entries: E 1/m is infinite without eps, so uses where m nears 0 decide the step, unless
+        # eps >= E m bounds 1/(m + eps) by 2/(E m + eps), within 2x of its at-mean value at every use
+        if gaussian and dof <= 2 and eps < ms:
+            raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
+                                            "E 1/m infinite without eps, finite only through eps < E m: rare uses "
+                                            "where m nears 0 set the step's moments, whose law is not derived")
+        if x.vanishing:
+            raise UnsupportedFirstStepError(self.kind, op, f"its statistic scales with a sum of {x.vanishing} square(s) "
+                                            "of zero-mean per-use gates (`Stat.vanishing`): it does not concentrate and "
+                                            "its law reaches 0 (E 1/m infinite without eps at <= 2), so its inverse "
+                                            "moments jointly with the gates' own backward factors, which share the "
+                                            "per-use draw, set the step; that joint law is not derived")
 
         def expected(f):
             if gaussian:
@@ -513,7 +522,7 @@ class Norm(Primitive):
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
             else:
                 done = already_removed(g, op.output.name, dims)
-                radial_part = 0.0 if "radial" in done else 1.0
+                radial_part = 0.0 if "radial" in done else self._radial_share(op, g, whole)
                 centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
                 kept = expected(lambda t: 1 - centre - radial_part * t * (2 - t) / n)
                 directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
@@ -539,6 +548,14 @@ class Norm(Primitive):
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, along=along)
+
+    def _radial_share(self, op, g, whole):
+        """g's share along the normalised rows (`Stat.radial`): read for a statistic over the whole tensor; per group
+        only an independent gradient's (1) is the group's."""
+        if g.radial == 1.0 or (whole and g.radial is not None):
+            return g.radial
+        raise UnsupportedFirstStepError(self.kind, op, "a gradient whose share along each group's normalised rows is "
+                                        "not derived (`Stat.radial`: none, or the whole tensor's read per group)")
 
     def _profile_floor(self, op, g, kind, expected, n):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]

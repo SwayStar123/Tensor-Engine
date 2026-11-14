@@ -92,7 +92,7 @@ def _shifted_read(shift, values="sigmoid"):
 def _written(whole, gate_fn="sigmoid", streams="n"):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
-    statistic varies per use with the gates (tanh: by a factor of two in its expected inverse)."""
+    statistic varies per use with the gates."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
@@ -133,8 +133,7 @@ def _nested_sum(shift):
 
 def _zero_mean_read(gate_fn=None):
     """Copies read by zero-mean gates (a linear of their norm, bare or through tanh), normalised: the read's per-use
-    mean square is S^2 |v|^2 with S the gates' sum; the norm reads it at its mean, and the eps share of its radial part
-    where S reaches 0 is not carried (both stated)."""
+    mean square is S^2 |v|^2 with S the gates' sum, one square whose law reaches 0."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     gate = g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre")
@@ -486,7 +485,6 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
 @pytest.mark.parametrize(("case", "name"), [("shifted_read", "sgd"), ("shifted_read", "adam"),
                                             ("shifted_read_negative", "adam"), ("shifted_read_tanh", "adam"),
                                             ("written_whole", "sgd"), ("written_whole", "adam"),
-                                            ("lin_read", "sgd"), ("lin_read", "adam"),
                                             ("relu_read", "sgd"), ("relu_read", "adam"),
                                             ("mixed_biased_written", "sgd"), ("mixed_biased_written", "adam")])
 def test_summands_and_factors_carry_a_normalisation_orthogonality(case, name):
@@ -531,32 +529,29 @@ def test_a_share_not_derived_is_refused_where_read(case, match):
             _predict(case, name)
 
 
-GATED_STATISTIC = ("the normalisation reads its statistic at its mean (NORM_STATISTIC_AT_MEAN): at a fixed count of "
-                   "gates its expected inverse is about twice that (docs/findings_log.md, 2026-11-12, mHC first steps)")
+def _at_mean(monkeypatch):
+    """Mutant: the normalisation reads a statistic scaled by zero-mean gates at its mean (the rule before the refusal)."""
+    norm = PRIMITIVES["norm"]
+    rule = type(norm).first_step
+    monkeypatch.setattr(type(norm), "first_step", lambda self, op, xs, y, sc: rule(
+        self, op, [dataclasses.replace(x, vanishing=0) for x in xs], y, sc))
 
 
-RESIDUE = ("a gate sum reaching 0 leaves the normalisation's eps a radial part at those uses, which its mean statistic "
-           "does not carry (NORM_STATISTIC_AT_MEAN; docs/findings_log.md, 2026-11-12, mHC first steps)")
-
-
-@pytest.mark.xfail(strict=True, reason=RESIDUE)
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_a_read_by_gates_reaching_zero_leaves_an_eps_residue(name):
-    """tanh gates read copies, normalised: the gates' gradient, zero where the share holds, measures 4e-7 (SGD) and
-    1.6e-3 (Adam) from the uses where the gate sum nears 0."""
-    assert _misses("tanh_read", name, _predict("tanh_read", name)) == []
-
-
-@pytest.mark.xfail(strict=True, reason=GATED_STATISTIC)
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_a_statistic_varying_with_few_gates_is_read_at_its_mean(name):
-    """Pins the stated gap: tanh gates times a branch over four streams, normalised over streams and features."""
-    assert _misses("written_tanh", name, _predict("written_tanh", name)) == []
-
-
-def test_a_statistic_over_two_vanishing_gates_is_refused():
-    """tanh gates over two streams scale the normalisation's statistic by C_1^2 + C_2^2, whose law reaches 0 like a
-    chi^2 of two degrees: E 1/m is infinite (the at-mean reading measured W_post 0.16 SGD, 0.49 Adam)."""
+@pytest.mark.parametrize(("case", "squares"), [("written_tanh", 4), ("written_tanh_two", 2), ("tanh_read", 1),
+                                               ("lin_read", 1)])
+def test_a_statistic_scaled_by_zero_mean_gates_is_refused(case, squares):
+    """Gates times a branch over n streams (n squares), or the gates' sum reading copies (one square): the statistic
+    does not concentrate and its law reaches 0, so the at-mean reading is not the limit and the joint law is refused."""
     for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match="norm.*sum of 2 squares of gates.*infinite"):
-            _predict("written_tanh_two", name)
+        with pytest.raises(UnsupportedFirstStepError, match=f"norm.*sum of {squares} square.*joint law is not derived"):
+            _predict(case, name)
+
+
+@pytest.mark.parametrize("case", ["written_tanh", "tanh_read"])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, monkeypatch):
+    """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47
+    (SGD) and 0.74 (Adam) of measured; a tanh-gated read of copies predicts no gate gradient where the uses whose gate
+    sum nears 0 leave one (the eps residue)."""
+    _at_mean(monkeypatch)
+    assert _misses(case, name, _predict(case, name)) != []
