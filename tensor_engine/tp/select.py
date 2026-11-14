@@ -7,7 +7,8 @@ scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation b
 the next order kept in the series. This is the limit of the executed selection for any series that carries every order
 that matters, each exactly. Three approximations remain, stated where they bite:
 * an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
-  that can change the ranking: unknown covariance is reported by `selector_noise`; no numeric error law is certified;
+  that can change the ranking: a selector whose noise is not tracked is refused by `refuse_untracked`; no numeric error
+  law is certified;
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
   the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);
@@ -19,33 +20,25 @@ from __future__ import annotations
 import torch
 
 from .series import ROUNDING, Series
-from .tape import Exact, Unknown
+from .tape import Unknown
 
-NOISY_GAP = "selector_noise_law_unproved: no certified error law for the selection's deciding coefficients"
 UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
 
 
-def selector_noise(node, issue, name: str) -> Exact | None:
-    """A selector's noise for `topk_mask`, or None (untested) where it is not tracked, recorded by ``issue``."""
+def refuse_untracked(node, refuse, name: str) -> None:
+    """Record (``refuse``) a selector whose noise is not tracked: no ranking of it is decided."""
     noise = node.noise()
     if isinstance(noise, Unknown):
-        issue(f"{name}: {UNTRACKED} {noise.where}")
-        return None
-    return noise
+        refuse(f"{name}: {UNTRACKED} {noise.where}")
 
 
-def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None,
-              noise: Exact | Unknown | None = None):
-    """(mask, ties, unresolved): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
+def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None):
+    """(mask, ties): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
     ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (to `ROUNDING` of the larger) in
     every kept order, or whose sort was decided by rounding (an order where they tie but differ exactly, above the
-    first they differ in);
-    ``unresolved``: rows with a selected/excluded pair decided by coefficients of unknown uncertainty.
-    ``noise`` is Exact, Unknown, or None (untested); no numeric error law is certified."""
+    first they differ in)."""
     n = shape[dim]
-    if noise is not None and not isinstance(noise, (Exact, Unknown)):
-        raise TypeError("noise_state_unsupported: expected Exact or Unknown")
     orders = sorted(value.terms, reverse=True)
     keys = [value.terms[e].coef.expand(shape).movedim(dim, -1) for e in orders]
     if not keys:
@@ -58,17 +51,12 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         index = index.gather(-1, order)
     k = min(k, n)
     chosen = torch.zeros_like(ok).scatter(-1, index[..., :k], True) & ok
-    ties = unresolved = 0
+    ties = 0
     if 0 < k < n:
         _, _, decided = _compare(keys[1:], index[..., k - 1:k], index[..., k:k + 1])
         both = ok.gather(-1, index[..., k - 1:k]) & ok.gather(-1, index[..., k:k + 1])
         ties = int((~decided & both[..., None]).sum())
-        if isinstance(noise, Unknown):
-            selected, excluded = index[..., :k], index[..., k:]
-            _, _, decided = _compare(keys[1:], selected, excluded)
-            tested = ok.gather(-1, selected)[..., :, None] & ok.gather(-1, excluded)[..., None, :] & decided
-            unresolved = int(tested.flatten(-2).any(-1).sum())
-    return chosen.movedim(-1, dim), ties, unresolved
+    return chosen.movedim(-1, dim), ties
 
 
 def _compare(keys: list, a: torch.Tensor, b: torch.Tensor):

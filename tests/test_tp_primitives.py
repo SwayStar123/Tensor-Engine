@@ -871,7 +871,7 @@ def test_dropout_limit(per):
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
             tokens, targets, 2, {"x": x})
-        assert [i.split(": ", 1)[1] for i in saturated.issues] == [SATURATED]
+        assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------

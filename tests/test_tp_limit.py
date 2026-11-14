@@ -802,7 +802,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     assert growing and all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
                        training=False).train(tokens, TARGETS, 2, {"x": x})
-    assert trace.issues[-1] == "step 1: act h1 (layer 0): input grows like r^1/2"
+    assert trace.saturation == "step 1: act h1 (layer 0): input grows like r^1/2"
 
 
 def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():

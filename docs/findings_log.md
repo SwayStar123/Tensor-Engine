@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — A refused limit decided rows: refusals were written where `compare` never read them
+
+PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `SHARED_SLICES`, `UNTRACKED` and `SATURATED` went to
+`Trace.issues`, which no verdict read, so a refused trace still gave "agree" rows (a shared pair's score read zero
+against a CLT variance of 2). They are now `Trace.refusals`, and `compare` marks every row of such a run "refused" (open:
+`OPEN_KINDS`) with one row per refusal (`test_a_refused_limit_decides_no_row`). A map that renames or slices away dims a
+source varies along is refused (`Layout.keeps_unmapped_axes`) instead of reading the source as summed out. The
+boundary-level test of the particle-noise null is removed: its measured level (11 of 120 at 128 per unit) failed its own
+bound with probability about 0.25 and the level is not established (entry below). Not run locally; awaits a cloud run.
+
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 
 PR #173 source review found that pruning cumulative updates before adding initialization could delete the entire
@@ -20,8 +30,8 @@ expand's repetitions within one growing axis were counted as independent samples
 were judged with the independent, sign-symmetric null threshold. The tape now refuses product errors without
 joint moments (`bilinear_noise_product_unproved`) and LLN contraction errors without a coordinate covariance
 certificate (`sampled_contraction_covariance`). This includes ordinary independent LLN contractions: the tape
-does not encode their certificate. Selectors leave every nonzero error at or above a deciding order unresolved
-(`selector_noise_law_unproved`), whatever the gap. Exact deciding orders above all noise remain usable.
+does not encode their certificate. A selector whose noise is not tracked is refused whatever the gap
+(`select.UNTRACKED`; the per-pair `selector_noise_law_unproved` count was never reachable and is removed).
 Deterministic regressions are in `tests/test_tp_selector_uncertainty.py`; no tests or measurements ran locally.
 
 ## 2026-11-12 — Particle-noise flags have no established calibration boundary

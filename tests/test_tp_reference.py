@@ -562,12 +562,13 @@ def test_saturation_is_a_real_row(monkeypatch):
     def saturating(*args, **kwargs):
         model, trace, rows = real(*args, **kwargs)
         trace.saturated = 1
-        trace.issues.append("planted growth")
+        trace.saturation = "planted growth"
         return model, trace, rows
     monkeypatch.setattr(module, "limit_rows", saturating)
     build, base, base_depth = GRAPHS["mlp"]
     rows = reference_rows(derive_for(build(), SGD), base, base_depth, **CHEAP)
     assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
+    assert [r.verdict for r in rows if r.name == "saturation"] == ["LIMIT SATURATES: planted growth"]
 
 
 @pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),

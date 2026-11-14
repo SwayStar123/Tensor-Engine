@@ -186,7 +186,8 @@ class Layout:
         bits of every derived key, the bits of the sources summed out before). Summed out: varying along growing dims
         that are neither summed nor kept, so the summands depend on it only through earlier sums over its entries (as
         W u depends on u; a selected coordinate is re-keyed, `Tape.linear_map`). The limit's moments are deterministic functions of such a source's moments, and a flip of it
-        is a symmetry of their law, so a part odd under it has an exactly zero LLN limit (`sum_of`)."""
+        is a symmetry of their law, so a part odd under it has an exactly zero LLN limit (`sum_of`). Only a sum drops a
+        source's dims from its value's axes: a map that does it unmapped is refused (`keeps_unmapped_axes`)."""
         masks = self._along_masks.get((names, kept))
         if masks is None:
             varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in (*self.derived.items(),
@@ -209,6 +210,18 @@ class Layout:
         lost = sorted(k for k in parity if k.removesuffix(OWN) in self.derived and not self.dims(k) <= names)
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
+
+    def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], gained: frozenset[str], name: str) -> None:
+        """Raise if a map onto other growing dims (``gained``: a slice, a rename) loses dims ``lost`` that a source in
+        ``value`` varies along: its keys are not mapped, and `_masks` would read it as summed out, which only a sum does."""
+        if not (lost and gained):
+            return
+        for term in value.terms.values():
+            for _, parity, _ in term.parts():
+                hit = sorted(k for k in Parity.of(parity) if (self.dims(k.removesuffix(OWN)) or frozenset()) & lost)
+                if hit:
+                    raise NotImplementedError(f"{name}: the map onto other growing dims {sorted(gained)} loses "
+                                              f"{sorted(lost)} that the sources {hit} vary along: they are not mapped")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
@@ -481,22 +494,22 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 class Tape:
     def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None,
-                 issue=None):
+                 refuse=None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
-        self.issues: list[str] = []         # what the tape could not represent, unless ``issue`` records it
-        self.issue = issue or self._issue
+        self.refusals: list[str] = []       # what the tape could not represent, unless ``refuse`` records it
+        self.refuse = refuse or self._refuse
 
-    def _issue(self, message: str) -> None:
-        if message not in self.issues:
-            self.issues.append(message)
+    def _refuse(self, message: str) -> None:
+        if message not in self.refusals:
+            self.refusals.append(message)
 
     def unrepresented(self, name: str) -> None:
         """Record that a nonzero part of the sum ``name`` was odd only under sources summed out before (`Layout.sum_of`)."""
-        self.issue(f"{name}: {UNREPRESENTED}")
+        self.refuse(f"{name}: {UNREPRESENTED}")
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False) -> Node:
         if self.recording:
@@ -587,10 +600,12 @@ class Tape:
         maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
         none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
         rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
-        growing dims (a slice, a rename) is not mapped."""
+        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`)."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
+        self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - moved,
+                                        names(axes) - names(x.axes) - names(sums) - moved, name)
         dropped = names(x.axes) - names(axes) - moved
         if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
             segments = (*segments, (dropped, frozenset()))

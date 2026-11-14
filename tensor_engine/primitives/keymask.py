@@ -232,7 +232,7 @@ class Keymask(Primitive):
         passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
         top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
         entries, held fixed over the pass; the selector gets no gradient (its input is not recorded)."""
-        from ..tp.select import NOISY_GAP, selector_noise, topk_mask
+        from ..tp.select import refuse_untracked, topk_mask
         scores = xs[0]
         mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
         if isinstance(count, Dim):
@@ -242,13 +242,11 @@ class Keymask(Primitive):
         if mode == "topk":
             selector = xs[1]
             allowed = None if selector.mask is None else ~selector.mask
-            chosen, ties, unresolved = topk_mask(selector.value, count, 2, selector.shape, allowed,
-                                                 selector_noise(selector, model.issue, op.output.name))
+            refuse_untracked(selector, model.refuse, op.output.name)
+            chosen, ties = topk_mask(selector.value, count, 2, selector.shape, allowed)
             if ties:
                 model.issue(f"{op.output.name}: the selection ties (to rounding) where it decides at {ties} rows "
                             "(broken by key position or rounding)")
-            if unresolved:
-                model.issue(f"{op.output.name}: {NOISY_GAP} at {unresolved} rows")
             keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))
         else:
             keep = visible(mode, scores.shape[1], scores.shape[2], count, block).reshape(

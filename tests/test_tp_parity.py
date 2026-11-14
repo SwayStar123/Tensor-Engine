@@ -203,7 +203,7 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,))
     total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
     torch.testing.assert_close(total.value.coef(1), w[0])
-    assert tape.issues == []
+    assert tape.refusals == []
 
 
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
@@ -568,10 +568,45 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
         model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
         score = model.forward(torch.zeros(1, 1, dtype=torch.long),
                               inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
-        refused = [i for i in model.issues if i == f"score@0: {UNREPRESENTED}"]
+        refused = [i for i in model.refusals if i == f"score@0: {UNREPRESENTED}"]
         assert (score.is_zero, bool(refused)) == (shared, shared)
         if not shared:
             assert set(score.terms) == {clt}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_refused_limit_decides_no_row(shared):
+    """The shared-matrix pair's CLT is refused (`tape.UNREPRESENTED`, an exactly zero reading against a true variance
+    of 2): `compare` then marks every row open ("refused") and states the refusal, where the independent-matrix
+    control keeps its decided rows."""
+    from tensor_engine.tp.compare import OPEN_KINDS, compare
+    from tensor_engine.tp.tape import UNREPRESENTED
+    g, der, rules, sgd = _shared_pair(shared)
+    labels = torch.zeros(1, 1, dtype=torch.long)
+    rows = compare(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, labels, labels, 1, base_lr=0.02, virtual=64,
+                   sample=16, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    refused = [r for r in rows if r.kind == "refused"]
+    assert "refused" in OPEN_KINDS
+    if shared:
+        assert len(refused) == len(rows) and any(UNREPRESENTED in r.verdict for r in rows)
+    else:
+        assert refused == []
+
+
+def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
+    """A rename of a dim a source varies along leaves the source's key on axes it no longer has, which `_masks` would
+    read as summed out; only a sum drops a source's dims (a fused projection's slice is such a map)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(NotImplementedError, match="loses"):
+        model.tape.linear_map(u, lambda c: c.clone(), (*u.axes[:2], e), "renamed")
 
 
 def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
@@ -608,7 +643,7 @@ def test_slices_beyond_the_cap_share_the_inits_source_and_say_so():
     for rows in (SLICES, SLICES + 1):
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1}, virtual=8)
         trace = model.train(torch.tensor([[0]]), torch.tensor([[1]]), 0)
-        shared = [i for i in trace.issues if i.startswith(f"E__0: its {rows} {SHARED_SLICES}")]
+        shared = [i for i in trace.refusals if i.startswith(f"E__0: its {rows} {SHARED_SLICES}")]
         assert (len(shared), "E__0[0]" in model.layout.sources) == ((0, True) if rows == SLICES else (1, False))
 
 
@@ -656,7 +691,7 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     for case, (x, virtual) in cases.items():
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
         model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
-        assert [i.startswith(expected) for i in model.issues] == [True], (case, model.issues)
+        assert [i.startswith(expected) for i in model.refusals] == [True], (case, model.refusals)
 
 
 @pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
@@ -678,9 +713,9 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
     trace = model.train(tokens, tokens, 1, inputs={"x": x})
     assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
-    model.issues = []
+    model.refusals = []
     model.forward(tokens, step=1, inputs={"x": x})
-    assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.issues] == [True]
+    assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.refusals] == [True]
 
 
 @pytest.mark.parametrize("uncertain", [False, True])
@@ -744,7 +779,7 @@ def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
     """h_de = u_d: mean_de h^2 is mean_d u^2, with sd sqrt(2/V), rather than O(1/V)."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
-    from tensor_engine.tp.select import selector_noise
+    from tensor_engine.tp.select import refuse_untracked
     from tensor_engine.tp.tape import Unknown
     graph = Graph()
     scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
@@ -765,34 +800,29 @@ def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
     noise = q.noise()
     assert isinstance(noise, Unknown)
     assert "sampled_contraction_covariance" in noise.where
-    issues = []
-    assert selector_noise(q, issues.append, "Q") is None
-    assert len(issues) == 1 and "sampled_contraction_covariance" in issues[0]
+    refused = []
+    refuse_untracked(q, refused.append, "Q")
+    assert len(refused) == 1 and "sampled_contraction_covariance" in refused[0]
 
 
-@pytest.mark.parametrize("k,values", [(1, [2.2, -2.2]), (2, [100.0, 10.0, 0.0])])
-def test_unknown_scores_cannot_certify_any_selected_excluded_pair(k, values):
-    from tensor_engine.tp.select import topk_mask
-    value = Series.of(torch.tensor([values], dtype=torch.float64))
-    assert topk_mask(value, k, -1, (1, len(values)), noise=Unknown("covariance_unproved"))[1:] == (0, 1)
-
-
-def test_a_noisy_tie_above_the_deciding_order_is_unresolved():
+def test_a_noisy_tie_above_the_deciding_order_is_refused():
     """sin(q +- r^-1/2) of one sampled mean q copied into two scores: order 0 ties (sin q), the deciding order -1/2 is
     +-cos q, whose sign the unknown coefficient q decides (cos 1.5 > 0 > cos 1.7). The unknown state survives the map."""
-    from tensor_engine.tp.select import topk_mask
+    from tensor_engine.tp.select import refuse_untracked
     half = Fraction(-1, 2)
     tape = Tape(Layout(Graph(), {}, 1))
     q = Node(Series.of(torch.full((1, 2), 1.5, dtype=torch.float64)) + Series.of(
         torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "q")
     q.set_noise(lambda: Unknown("sampled_contraction_covariance"))
     y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin")
-    assert topk_mask(y.value, 1, -1, (1, 2), noise=y.noise())[1:] == (0, 1)
+    refused = []
+    refuse_untracked(y, refused.append, "y")
+    assert len(refused) == 1
 
 
 def test_cancelled_common_coefficients_keep_unknown_uncertainty_in_selection():
     """sin(q + r^-1/2 [1,-1]) - sin(q): a noisy q can reverse the remaining cos(q) gap."""
-    from tensor_engine.tp.select import topk_mask
+    from tensor_engine.tp.select import refuse_untracked, topk_mask
     from tensor_engine.tp.series import Scalar
     half = Fraction(-1, 2)
     tape = Tape(Layout(Graph(), {}, 1))
@@ -809,10 +839,12 @@ def test_cancelled_common_coefficients_keep_unknown_uncertainty_in_selection():
 
     sampled, true = scores(1.5, 0.2), scores(1.7, 0.0)
     assert Fraction(0) not in sampled.value.terms and isinstance(sampled.noise(), Unknown)
-    picked, ties, unresolved = topk_mask(sampled.value, 1, -1, (1, 2), noise=sampled.noise())
-    true_picked, true_ties, true_unresolved = topk_mask(true.value, 1, -1, (1, 2), noise=true.noise())
-    assert picked.tolist() == [[True, False]] and (ties, unresolved) == (0, 1)
-    assert true_picked.tolist() == [[False, True]] and (true_ties, true_unresolved) == (0, 0)
+    refused, quiet = [], []
+    refuse_untracked(sampled, refused.append, "sampled")
+    refuse_untracked(true, quiet.append, "true")
+    assert len(refused) == 1 and quiet == []
+    assert topk_mask(sampled.value, 1, -1, (1, 2))[0].tolist() == [[True, False]]
+    assert topk_mask(true.value, 1, -1, (1, 2))[0].tolist() == [[False, True]]
 
 
 def test_entries_equal_up_to_rounding_tie_in_a_selection():
@@ -820,7 +852,7 @@ def test_entries_equal_up_to_rounding_tie_in_a_selection():
     gap is not read as a decided one."""
     from tensor_engine.tp.select import topk_mask
     value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
-    assert topk_mask(value, 1, -1, (1, 3), noise=exact())[1:] == (1, 0)
+    assert topk_mask(value, 1, -1, (1, 3))[1] == 1
 
 
 def test_a_selection_its_rounding_decides_is_a_tie():
@@ -829,8 +861,8 @@ def test_a_selection_its_rounding_decides_is_a_tie():
     from tensor_engine.tp.select import topk_mask
     value = Series({Fraction(0): Term(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64), {}),
                     Fraction(-1, 2): Term(torch.tensor([[0.2, 0.1, 0.0]], dtype=torch.float64), {})})
-    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 3), noise=exact())
-    assert chosen.tolist() == [[False, True, False]] and (ties, unresolved) == (1, 0)
+    chosen, ties = topk_mask(value, 1, -1, (1, 3))
+    assert chosen.tolist() == [[False, True, False]] and ties == 1
 
 
 def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():

@@ -102,7 +102,7 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
 class Comparison:
     """limit RMS and finite RMS per width, per (step, tensor key)."""
     rows: dict = field(default_factory=dict)       # (t, key) -> {"lim": {r: rms}, "n": entries, "fin": {r: rms}, "ok": ...}
-    issues: list = field(default_factory=list)
+    issues: list = field(default_factory=list)     # the run's issues and refusals
     ratios: tuple = ()
     seeds: tuple = (1, 1)
 
@@ -138,7 +138,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
                          sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
               for s in range(limit_seeds)]
-    out = Comparison(issues=traces[0].issues, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
+    out = Comparison(issues=[*traces[0].issues, *traces[0].refusals], ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
     for r in ratios:
         fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
                                     targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,

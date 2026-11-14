@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.select import NOISY_GAP, selector_noise, topk_mask
+from tensor_engine.tp.select import refuse_untracked, topk_mask
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 
@@ -21,7 +21,7 @@ def _reported_unknown(node, reason):
     assert isinstance(error, Unknown)
     assert reason in error.where
     issues = []
-    assert selector_noise(node, issues.append, "scores") is None
+    refuse_untracked(node, issues.append, "scores")
     assert len(issues) == 1 and reason in issues[0]
 
 
@@ -67,7 +67,7 @@ def test_dropout_cancellation_and_squaring_report_unproved_selection_noise(monke
     _reported_unknown(scores, "sampled_contraction_covariance")
     assert topk_mask(scores.value, 1, -1, scores.shape)[0].flatten().tolist() == [False, True]
     truth = Series.of(torch.tensor([[(1 / 32) ** 2, 1 / 2048]], dtype=torch.float64))
-    assert topk_mask(truth, 1, -1, (1, 2), noise=exact())[0].tolist() == [[True, False]]
+    assert topk_mask(truth, 1, -1, (1, 2))[0].tolist() == [[True, False]]
 
 
 def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
@@ -118,11 +118,15 @@ def test_asymmetric_dropout_means_have_no_certified_selector_error(monkeypatch, 
 
 
 @pytest.mark.parametrize("gap", [0.9, 100.0])
-def test_a_selector_cannot_certify_a_gap_with_unknown_uncertainty(gap):
-    value = Series.of(torch.tensor([[-gap, 0.0]], dtype=torch.float64))
-    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 2), noise=Unknown("error_law_unproved"))
-    assert chosen.tolist() == [[False, True]] and (ties, unresolved) == (0, 1)
-    assert NOISY_GAP.startswith("selector_noise_law_unproved:")
+def test_a_selector_with_untracked_noise_is_refused_whatever_the_gap(gap):
+    node = Node(Series.of(torch.tensor([[-gap, 0.0]], dtype=torch.float64)), ("B", "F"), (1, 2), "s")
+    node.set_noise(lambda: Unknown("error_law_unproved"))
+    refused, quiet = [], []
+    refuse_untracked(node, refused.append, "scores")
+    assert len(refused) == 1 and "error_law_unproved" in refused[0]
+    node.set_noise(exact)
+    refuse_untracked(node, quiet.append, "scores")
+    assert quiet == []
 
 
 def test_numeric_noise_states_are_refused_without_a_certified_producer():
@@ -130,8 +134,6 @@ def test_numeric_noise_states_are_refused_without_a_certified_producer():
     node.set_noise(lambda: Series.of(torch.tensor(0.125)))
     with pytest.raises(TypeError, match="noise_state_unsupported"):
         node.noise()
-    with pytest.raises(TypeError, match="noise_state_unsupported"):
-        topk_mask(Series.of(torch.tensor([[1.0, 0.0]])), 1, -1, (1, 2), noise=Series())
 
 
 def test_a_parity_proved_zero_mean_contract_needs_no_sampled_lln_error():

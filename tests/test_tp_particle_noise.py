@@ -1,6 +1,6 @@
 """The particle-noise test of the Tensor Programs limit (`tp.compare.particle_noise`, `tp.nulltest`): its power on a
-known residue (the dropout logits' fresh-mask noise), its false alarms and the t test's level (its level on the shipped
-path: `test_tp_particle_level`)."""
+known residue (the dropout logits' fresh-mask noise) and its false alarms. Its level at the null's boundary is
+anti-conservative and not established (findings 2026-11-11, 2026-11-12), so no test asserts one."""
 from fractions import Fraction
 
 import pytest
@@ -41,8 +41,7 @@ def test_the_particle_noise_test_fires_on_the_dropout_residue():
     the only row read larger than the engine's order, so its family is that row (threshold t_15 at ALPHA). Measured on
     held-out draws (inputs and seeds 200-259): called in 56 of 60 (mean t -3.94, sd 1.16). The bound is the count a
     detector of that power falls below with probability at most 0.01; one at the null's boundary reaches it with
-    probability below 1e-4 at the 99.9% Clopper-Pearson upper limit of the level (14 of 120 on one draw; the level
-    test's 10 of 60 is a separate draw). The unbounded remainder leaves all calls "unresolved" (`nulltest`);
+    probability below 1e-4 at the 99.9% Clopper-Pearson upper limit of the level (14 of 120 on one draw). The unbounded remainder leaves all calls "unresolved" (`nulltest`);
     detector firings are still counted."""
     from scipy.stats import beta, binom
     draws, power, level = 16, 56 / 60, beta.ppf(0.999, 14 + 1, 120 - 14)
@@ -108,8 +107,7 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
     the adapters' changes are real terms whose law is random over seeds (A x's kept CLT fluctuation, `tp.program`),
     which the old single-pair 1.4x cutoff called noise. They agree with the engine, so `compare` does not test them;
     here every row with an order is a family (`particle_noise`), each row at the one-row threshold, stricter than
-    the family's. They lie far inside the null (theta >> w / N), so no run of disjoint seeds calls any row noise; the
-    level at the null's boundary is measured on a dropout row (`test_tp_particle_level`)."""
+    the family's. They lie far inside the null (theta >> w / N), so no run of disjoint seeds flags any row."""
     from tensor_engine import Assumptions
     from experiments.tp_engine_check import LR, data
     from tensor_engine.tp.compare import FEWER_SEEDS, limit_rows, particle_noise

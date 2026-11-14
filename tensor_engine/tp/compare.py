@@ -12,9 +12,10 @@ deviations; the limit gives the leading order of its width series. Kinds (`Row.k
 * open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean the run's sums did
   not tell from zero, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
   `_bound_rows`: a too-small init there shows only in later rows), crossover (a row recorded past a crossover the run
-  did not hold, `_past_crossovers`).
+  did not hold, `_past_crossovers`), refused (every row of a run the limit could not determine, `_refused`).
 
-Passes in order: `verdicts`, conventions, `_first_steps`, `_bound_rows`, `_past_crossovers`, `_nondegeneracy`.
+Passes in order: `verdicts`, conventions, `_first_steps`, `_bound_rows`, `_past_crossovers`, `_nondegeneracy`,
+`_refused`.
 """
 from __future__ import annotations
 
@@ -404,7 +405,7 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated if s.name != TRAINED_ALIGNMENT.name)
 
 
-OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
+OPEN_KINDS = ("nondegeneracy", "bound", "crossover", "refused")     # rows neither agreement nor a disagreement (module docstring)
 
 
 def init_bounds(derivation) -> frozenset[str]:
@@ -572,7 +573,8 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
     if noise and trace.saturated is None:
         noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                            **{**limit_kwargs, "training": True})
-        noisy.train(tokens, targets, steps, inputs)
+        refusals = noisy.train(tokens, targets, steps, inputs).refusals
+        trace.refusals.extend(r for r in refusals if r not in trace.refusals)
         rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
     return model, trace, rows
 
@@ -674,9 +676,20 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                            f"{record.direction} application {record.application}, regression term {term}, "
                            f"output column {column}; pre-whitening cross-product mean only"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
-        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1],
+        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.saturation,
                        kind="real"))
-    return out
+    return _refused(out, trace.refusals)
+
+
+def _refused(rows: list[Row], refusals: list[str]) -> list[Row]:
+    """Kind "refused" (open) for every row of a run the limit could not determine (`Trace.refusals`): its rows read
+    values the refusals leave unrepresented, so none is a verdict. One row per refusal states it."""
+    if not refusals:
+        return rows
+    for r in rows:
+        r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+    return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"open (limit refused): {why}", kind="refused")
+                   for why in refusals]
 
 
 def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:

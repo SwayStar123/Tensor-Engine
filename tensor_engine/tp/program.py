@@ -72,7 +72,7 @@ from .updates import Hyper, take_unreached
 SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
-SHARED_SLICES = "slices along fixed axes share one parity source"      # the issue `LimitModel._slices` records
+SHARED_SLICES = "slices along fixed axes share one parity source"      # the refusal `LimitModel._slices` records
 
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
@@ -158,9 +158,11 @@ class Trace:
     grads: list = field(default_factory=list)
     updates: list = field(default_factory=list)
     fluctuations: dict = field(default_factory=dict)
-    issues: list = field(default_factory=list)
+    issues: list = field(default_factory=list)     # stated approximations the run rests on (`LimitModel.issue`)
+    refusals: list = field(default_factory=list)   # what the limit could not determine: no row of the run is decided
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
+    saturation: str = ""                           # why (`Saturated`)
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
@@ -342,7 +344,7 @@ class LimitModel:
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
-        self.init_issues: list[str] = []       # what the init's parity bookkeeping could not represent (`_slices`)
+        self.init_refusals: list[str] = []     # what the init's parity bookkeeping could not represent (`_slices`)
         self.state: dict[str, dict] = {}
         for op in graph.ops:
             if op.param is None:
@@ -353,9 +355,10 @@ class LimitModel:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.issue)
+        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.refuse)
         self.fluctuations: dict = {}
-        self.issues: list = list(self.init_issues)     # what the limit could not determine (`Trace.issues`)
+        self.issues: list = []                 # `Trace.issues`
+        self.refusals: list = list(self.init_refusals)     # `Trace.refusals`
         self._fluct_step = 0
         self.init_values: dict = {}
         self.init_batch: dict = {}              # the init pass's inputs (`_on_init_batch`)
@@ -441,7 +444,7 @@ class LimitModel:
         if len(fixed) == len(axes) or count == 1:
             return []
         if count > SLICES:
-            self.init_issues.append(f"{key}: its {count} {SHARED_SLICES} (more than SLICES = {SLICES}): their "
+            self.init_refusals.append(f"{key}: its {count} {SHARED_SLICES} (more than SLICES = {SLICES}): their "
                                     "cross-slice moments are sampled means")
             return []
         index = torch.zeros((), dtype=torch.long)
@@ -690,9 +693,14 @@ class LimitModel:
             self.fluctuations[out.name] = carried
 
     def issue(self, message: str) -> None:
-        """Record something the limit could not determine (`Trace.issues`), once."""
+        """Record an approximation the limit rests on (`Trace.issues`), once."""
         if message not in self.issues:
             self.issues.append(message)
+
+    def refuse(self, message: str) -> None:
+        """Record something the limit could not determine (`Trace.refusals`), once: `compare` decides no row of it."""
+        if message not in self.refusals:
+            self.refusals.append(message)
 
     def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
         """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
@@ -801,7 +809,8 @@ class LimitModel:
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
-        its full logits series (`series.smooth`), so the logits' fluctuations reach the backward. Explicit
+        its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
+        window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises NotImplementedError. Explicit
         ``loss_grads`` (fixed cotangents per loss input, the same at every step) replace the cross-entropy seed;
         otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
         fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
@@ -825,8 +834,8 @@ class LimitModel:
                 grad = loss_grads[t.name].to(self.dtype)
                 if grad.shape != base.shape:
                     raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
-                par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-                seeds.append((node, Series.of(grad, 0, par_generic(par))))
+                parities = [p for term in node.value.terms.values() for _, p, _ in term.parts()]
+                seeds.append((node, Series.of(grad, 0, par_generic(*parities))))      # a caller's gradient: any logit source
                 continue
             if "K" in node.axes:
                 batch, positions = self._loss_rows(node)
@@ -955,15 +964,14 @@ class LimitModel:
         trace = Trace()
         take_unreached()
         self.fluctuations = trace.fluctuations
-        self.issues = trace.issues
-        trace.issues.extend(self.init_issues)
+        self.issues, self.refusals = trace.issues, trace.refusals
+        trace.refusals.extend(self.init_refusals)
         for t in range(steps + 1):
             self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:
                 values = self.forward(tokens, step=t, inputs=inputs)
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop
-                trace.issues.append(f"step {t}: {e}")
-                trace.saturated = t
+                trace.saturated, trace.saturation = t, f"step {t}: {e}"
                 break
             trace.values.append({k: v.value for k, v in values.items()})
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
@@ -983,7 +991,7 @@ class LimitModel:
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
         for m in matrices:
             if m.gauss is not None and m.gauss.fill >= 1:
-                trace.issues.append(f"{m.key}: {SATURATED}")
+                trace.refusals.append(f"{m.key}: {SATURATED}")
         trace.zdot_raw_moment_standard_errors = {
             m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices
             if m.gauss is not None and m.gauss.zdot_raw_moment_standard_errors}
