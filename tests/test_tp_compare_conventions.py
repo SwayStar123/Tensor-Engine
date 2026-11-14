@@ -14,6 +14,8 @@ from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.onset import REFUSED_RECURRENCE, init_forward, untrained
 from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
+from tests.tp_checks import assert_decided
+
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -86,6 +88,7 @@ def test_forward_downstream_of_a_zero_init_bias_is_judged_at_init(optimizer):
     assert {kind for (quantity, name, _), kind in rows.items() if quantity == "forward" and name != "x"} == {"agree"}
     # step 1's W_out update reads the forward at init (`onset.orders`), b_h1 still zero: nothing real
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
@@ -143,6 +146,7 @@ def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
     rows = kinds(reference(d, base))
     assert ("forward", "zeroed", 0) not in rows     # both exactly zero
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, planted={"W": Fraction(1, 2)}))
     assert planted[("forward", "W", 0)] == "real"
 
@@ -160,6 +164,7 @@ def test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees(optimizer
     rows = kinds(reference(d, base, lr=lr))
     assert not any(quantity == "update" and name == "b_k" for quantity, name, _ in rows)
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, lr=lr, planted={"W_v": Fraction(1, 2)}))
     assert planted[("forward", "W_v", 0)] == "real"
 
@@ -190,6 +195,7 @@ def test_an_update_before_its_width_onset_is_onset(name, late):
     rows = kinds(reference(d, base, base_depth=base_depth, lr=0.5))
     assert rows[("update", late, 1)] == "onset"
     assert [key for key, kind in rows.items() if kind == "real"] == []
+    assert_decided(rows)
     planted = kinds(reference(d, base, base_depth=base_depth, lr=0.5, planted={late: Fraction(-1, 2)}))
     assert planted[("forward", late, 0)] == "real"      # a zero-init block output below the stream bounds nothing
 

@@ -1,4 +1,5 @@
-"""Regression checks for repeated parameters and unsupported rare dropout limits."""
+"""Regression checks for parameter updates and unsupported TP readings."""
+import dataclasses
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ def _downstream_matrix_input(value):
     width = graph.dim("width", width=1)
     layout = Layout(graph, {"width": 2}, 1)
     frozen = Hyper(None, None, None, Scalar(1.0))
-    matrix = GrownMatrix("later", layout, (width,), (width,), Scalar(1.0), frozen,
+    matrix = GrownMatrix("later", layout, (width,), (width,), (), Scalar(1.0), frozen,
                          torch.Generator().manual_seed(9), torch.float64, 4)
     return matrix.act(value, False), matrix
 
@@ -50,7 +51,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"d": 3}, base_lr=0.1, virtual=8, sample=16)
     parameter = model.params["gain__0"]
-    parameter.value = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+    parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
     x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
     values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
     torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
@@ -585,3 +586,167 @@ def test_depth_tied_stack_finite_width_converges_to_limit():
         fin = math.sqrt(sum(rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite) / 3)
         # Measured finite/limit ratios: 0.947-1.083 over 8 seed offsets.
         assert abs(fin / lim - 1) < 0.10, (key, fin, lim)
+
+
+def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():
+    """eps r^(1/64) above a gradient r^0 of coefficient 1, eps = 1e-8: the step is m / eps = 1e8 at r^-1/64, and the
+    crossover (sqrt(v) / eps)^64 = 1e512 exceeds the float range: recorded as unreached (inf), not an OverflowError."""
+    from tensor_engine.tp.updates import AdamRunning, take_unreached
+    take_unreached()
+    step = AdamRunning((0.9, 0.99), Scalar(1e-8, Fraction(1, 64)), window=Fraction(0)).push(
+        torch.ones(1, dtype=torch.float64), Fraction(0))
+    torch.testing.assert_close(step[Fraction(-1, 64)], torch.full((1,), 1e8, dtype=torch.float64))
+    assert take_unreached() == [float("inf")]
+
+
+def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_next():
+    """Two rows with opposite leading output factors and one input: sum_rows D X^T cancels exactly at r^0, so the
+    update's factors are the r^-1/2 ones (`updates.leading_common`), never the cancelled pair. Rows cancelling in every
+    order kept (each factor holds orders down to its lead - `WINDOW`, so lower product orders are incomplete) are
+    refused, not read as no gradient; exactly zero factors are none."""
+    from tensor_engine.tp.updates import leading_common
+    gen = torch.Generator().manual_seed(0)
+    d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
+    half = Fraction(-1, 2)
+    pairs = [(Series.of(d0) + Series.of(d1, half), Series.of(x0)), (Series.of(-d0), Series.of(x0))]
+    ds, xs, order = leading_common(pairs)[:3]
+    assert order == half
+    torch.testing.assert_close(ds @ xs.T, d1 @ x0.T)
+    d = Series.of(d0) + Series.of(d1, half) + Series.of(x0, Fraction(-1))
+    x = Series.of(x0) + Series.of(d1, half)
+    for rows in ([(Series.of(d0), Series.of(x0)), (Series.of(-d0), Series.of(x0))], [(d, x), (d.scale(-1.0), x)]):
+        with pytest.raises(NotImplementedError, match="below the kept window"):
+            leading_common(rows)
+    assert leading_common([(Series(), Series.of(x0))]) is None
+    assert leading_common([(Series.of(torch.zeros(8, 1, dtype=torch.float64)), Series.of(x0))]) is None
+
+
+def test_a_near_cancellation_is_refused_even_when_its_crossover_is_beyond_reach():
+    """A fixed nonzero imbalance eventually dominates every lower width order."""
+    from tensor_engine.tp.updates import leading_common
+    gen = torch.Generator().manual_seed(0)
+    d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
+    small = [(Series.of(d0) + Series.of(1e-5 * d1, Fraction(-1)), Series.of(x0)), (Series.of(-d0), Series.of(x0))]
+    assert leading_common(small)[2] == Fraction(-1)     # exact cancellation, however small the next order
+    imbalanced = [(Series.of((0.5 + 1e-12) * d0) + Series.of(d1, Fraction(-1, 2)), Series.of(x0)),
+                  (Series.of(-(0.5 - 1e-12) * d0), Series.of(x0))]
+    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+        leading_common(imbalanced)
+
+
+def test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss():
+    graph = Graph()
+    vocab, d, classes = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("classes")
+    h = graph.linear(graph.input("tok", vocab), d, "E")
+    graph.loss(graph.linear(graph.linear(h, d, "W"), classes, "head"))
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"vocab": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    model.forward(torch.zeros(2, 1, dtype=torch.long))
+    model.backward(torch.tensor([[0], [1]]),
+                   weights=torch.tensor([[0.5 + 1e-12], [0.5 - 1e-12]], dtype=torch.float64))
+    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+        model.step(1)
+
+
+def test_disjoint_outer_product_columns_skip_an_exactly_zero_order():
+    """The leading D and X have disjoint support; the next order is a nonzero gradient."""
+    from tensor_engine.tp.updates import leading_common
+    d0 = torch.tensor([[1.0, 0.0], [-1.0, 0.0]], dtype=torch.float64)
+    x = torch.tensor([[0.0, 2.0], [0.0, -3.0]], dtype=torch.float64)
+    d1 = torch.tensor([[0.0, 0.25], [0.0, -0.25]], dtype=torch.float64)
+    half = Fraction(-1, 2)
+    ds, xs, order = leading_common([(Series.of(d0) + Series.of(d1, half), Series.of(x))])[:3]
+    assert order == half
+    torch.testing.assert_close(ds @ xs.T, d1 @ x.T)
+    assert leading_common([(Series.of(d0), Series.of(x))]) is None
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_disjoint_example_support_has_a_finite_fluctuation_driven_step(optimizer):
+    graph = Graph()
+    fixed, d, classes = graph.dim("in"), graph.dim("d", width=1), graph.dim("classes")
+    h = graph.linear(graph.input("x", fixed, encoding="dense"), d, "first")
+    graph.loss(graph.linear(graph.linear(h, d, "middle"), classes, "head"))
+    derivation = derive_for(graph, optimizer)
+    model = LimitModel(graph, derivation, parameterize(derivation, optimizer), optimizer,
+                       {"in": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    trace = model.train(torch.zeros(2, 1, dtype=torch.long),
+                        torch.tensor([[[1.0, 0.0]], [[0.5, 0.5]]], dtype=torch.float64), 1,
+                        inputs={"x": torch.tensor([[[0.0, 0.0]], [[1.0, -1.0]]], dtype=torch.float64)})
+    step = trace.values[1][("head", 0)] - trace.values[0][("head", 0)]
+    assert not step.is_zero
+    assert all(bool(torch.isfinite(t.coef).all()) for t in step.terms.values())
+
+
+def test_parameter_maps_dropping_growing_storage_axes_refuse_unproved_coordinate_provenance():
+    graph = Graph()
+    d, fixed, out = graph.dim("d", width=1), graph.dim("in"), graph.dim("out")
+    y = graph.linear(graph.input("x", fixed, encoding="dense"), out, "W")
+    y.producer.attrs["parameter_map"] = ParameterMap(
+        1.0, 1.0, lambda w: w[0], storage_shape=(d, out, fixed), axes=(1, 2))
+    graph.loss(y)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"d": 1, "in": 2, "out": 2}, virtual=16)
+    with pytest.raises(NotImplementedError, match="parameter_map_coordinate_provenance"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 2, dtype=torch.float64)})
+
+
+def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
+    """eps = 1e-12 r^(1/32) over a gradient [1, 0] at r^0: the damped expansion's terms (m / eps) (sqrt(v) / eps)^j reach
+    1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""
+    from tensor_engine.tp.updates import AdamRunning, take_unreached
+    with pytest.raises(NotImplementedError, match="beyond the float range"):
+        AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
+                                                                      Fraction(0))
+    take_unreached()
+
+
+@pytest.mark.parametrize("order", [Fraction(-3, 2), Fraction(-3)])
+def test_initialization_cancellation_preserves_later_subwindow_updates(order):
+    """w * (a + r^order b), w0=1: the first SGD step cancels init, the next leaves -r^order."""
+    graph = Graph()
+    classes = graph.dim("classes")
+    a = graph.input("a", classes, encoding="dense")
+    b = graph.input("b", classes, encoding="dense")
+    small = graph.scale(b, Mono.of(width=order), "small")
+    output = graph.gain(graph.add(a, small, "sum"), "gain", ())
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    # plain SGD: its heavy-ball momentum is betas[0] (`calculus.Identity.momentum_filter`), as the finite loop below
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"classes": 2}, betas=(0.0, 0.99))
+    hyper = model.hyper["gain"]
+    model.hyper["gain"] = dataclasses.replace(hyper, lr=Scalar(1.0), mult=Scalar(1.0))
+    parameter = model.params["gain__0"]
+    assert set(parameter.value.terms) == {Fraction(0)}
+    torch.testing.assert_close(parameter.value.coef(0), torch.ones_like(parameter.value.coef(0)))
+    tokens = torch.zeros(1, 1, dtype=torch.long)
+    one = torch.ones(1, 1, 2, dtype=torch.float64)
+    zero = torch.zeros_like(one)
+    cotangent = {"gain": one / 2}
+    for step, inputs in enumerate(({"a": one, "b": zero}, {"a": zero, "b": one}), 1):
+        model.forward(tokens, inputs=inputs)
+        model.backward(tokens, loss_grads=cotangent)
+        model.step(step)
+        if step == 1:
+            assert parameter.value.is_zero
+    assert set(parameter.value.terms) == {order}
+    torch.testing.assert_close(parameter.value.coef(order), -torch.ones_like(parameter.value.coef(order)))
+    # The accumulator retains both orders: adding via Series.__add__ would discard the second.
+    assert set(model.moves["gain__0"].terms) == {Fraction(0), order}
+    for ratio in (2, 16):
+        finite = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                            Shape({"classes": 2}, {"width": ratio}, {})).double()
+        stored = finite.params["gain__0"]
+        mult = finite.multiplier("gain")
+        with torch.no_grad():
+            stored.fill_(1 / mult)
+        for inputs in ({"a": one, "b": zero}, {"a": zero, "b": one}):
+            finite.zero_grad()
+            logits, _ = finite(tokens, inputs=inputs)
+            (logits[0] * cotangent["gain"]).sum().backward()
+            with torch.no_grad():
+                stored.sub_(stored.grad / mult ** 2)
+        expected = parameter.value.coef(order) * ratio ** float(order)
+        torch.testing.assert_close(stored.detach() * mult, expected)

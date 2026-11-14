@@ -28,7 +28,7 @@ from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, 
                      derivation_origin, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
-from .updates import REACH, UNREACHED
+from .updates import REACH, UNREACHED, crossover
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
 from ..provenance import OWN, Parity, source_mask
@@ -37,7 +37,34 @@ from ..provenance import OWN, Parity, source_mask
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 VIEW = "#"            # a source carried onto other dims by a regroup (`Layout.regrouped`)
 FOLDS = 1 << 16       # parities `Layout._folded` keeps folded (a fold is a function of the parity)
+UNREPRESENTED = ("a sum odd only under random inits summed out before (as x . y for x = W u, y = W v with one W) has an "
+                 "exactly zero LLN limit, and its CLT fluctuation, correlated across coordinates by the shared draws, is not "
+                 "represented")
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """Noise not tracked (`Node.noise`): ``where`` names the value that does not carry it."""
+    where: str
+
+
+@dataclass(frozen=True)
+class Exact:
+    """No sampled LLN coefficient entered this value."""
+
+
+def exact() -> Exact:
+    return Exact()
+
+
+def noises(nodes) -> Exact | Unknown:
+    """Keep the first unproved uncertainty; exact operands introduce none."""
+    for x in nodes:
+        n = x.noise()
+        if isinstance(n, Unknown):
+            return n
+    return exact()
 
 
 def check_regroups(graph: Graph, base: dict) -> None:
@@ -135,41 +162,66 @@ class Layout:
         keyed = self.derived.get(name) or self.views.get(name)
         return name if keyed is None else keyed[0]
 
-    def along(self, parity: dict, dims) -> Parity:
-        """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
-        along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
-        weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
-        odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
-        draws. A regroup maps the dims of the keys it carries (`regrouped`); dims are per index space (`spaces.split`).
-        (Unregistered keys are kept.)"""
-        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+    def along(self, parity: dict, dims, kept) -> Parity:
+        """The part of ``parity`` that can zero a sum over the particles of ``dims`` whose summands also vary along the
+        growing axes ``kept``: the sources varying along a summed dim and those summed out before (`_masks`); unregistered
+        keys are kept. A source varying only along ``kept``, or of fixed size, is one draw shared by every particle: its
+        flip zeroes only the mean over draws, not the sum."""
+        names = self._names(dims)
         folded = self._folded(parity)      # first: folding can register a view `_masks` must see
-        drop, derived = self._masks(names)
-        kept = folded.without(drop)
-        if (kept.odd | kept.mixed) & derived:
-            self._reject_shared_draws(kept, names)
-        return kept
+        drop, derived, summed_out = self._masks(names, self._names(kept))
+        out = folded.without(drop)
+        if (out.odd | out.mixed) & derived:
+            self._reject_shared_draws(out.without(summed_out), names)
+        return out
 
-    def _masks(self, names: frozenset[str]) -> tuple[int, int]:
-        """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
-        masks = self._along_masks.get(names)
+    def _names(self, dims) -> frozenset[str]:
+        return frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+
+    def _masks(self, names: frozenset[str], kept: frozenset[str]) -> tuple[int, int, int]:
+        """(the bits `along` drops for a sum over ``names`` with summands varying along ``kept``, the bits of every derived
+        key, the bits of the sources summed out before). Summed out: varying along growing dims neither summed nor kept,
+        so read only through earlier sums over its entries (W u of u), whose law its flip preserves: a part odd under it
+        has an exactly zero LLN limit (`sum_of`). Only a sum drops a source's dims (`keeps_unmapped_axes`)."""
+        masks = self._along_masks.get((names, kept))
         if masks is None:
             varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in (*self.derived.items(),
                                                                                   *self.views.items())))
-            drop = source_mask(k for source, varies in varying if not varies & names for k in (source, source + OWN))
-            masks = self._along_masks[names] = (drop, source_mask(k for d in self.derived for k in (d, d + OWN)))
+            summed_out = source_mask(k for source, varies in varying if varies and not varies & (names | kept)
+                                     for k in (source, source + OWN))
+            drop = source_mask(k for source, varies in varying if not varies & names
+                               for k in (source, source + OWN)) & ~summed_out
+            derived = source_mask(k for d in self.derived for k in (d, d + OWN))
+            masks = self._along_masks[names, kept] = (drop, derived, summed_out)
         return masks
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
         """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name; a
         regroup maps them first, `regrouped`). Base sources are not checked."""
         parity = Parity.of(parity)
-        if not (parity.odd | parity.mixed) & self._masks(frozenset())[1]:
+        if not (parity.odd | parity.mixed) & self._masks(frozenset(), frozenset())[1]:
             return
         names = {d.name for d in axes if isinstance(d, Dim)}
         lost = sorted(k for k in parity if k.removesuffix(OWN) in self.derived and not self.dims(k) <= names)
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
+
+    def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], name: str) -> None:
+        """Raise if an op loses the growing dims ``lost`` that a source in ``value`` varies along without summing them:
+        its keys are not mapped, and `_masks` would read it as summed out, which only a sum does.
+        Dims are matched by name, as everywhere in the layout (`along`, `_masks`: a name is one `Dim`, and a map that keeps
+        the dim keeps its name). An unregistered key raises."""
+        if not lost:
+            return
+        for term in value.terms.values():
+            for _, parity, _ in term.parts():
+                for k in Parity.of(parity):
+                    if self.dims(k.removesuffix(OWN)) is None:
+                        raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
+                hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
+                if hit:
+                    raise NotImplementedError(f"{name}: the op loses {sorted(lost)} without summing them, and the "
+                                              f"sources {hit} vary along them: they are not mapped")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
@@ -212,7 +264,7 @@ class Layout:
         """The key of ``source`` carried onto ``dims`` (``S#a#b``; ``source`` itself on its own dims)."""
         if dims == self.sources[source]:
             return source
-        key = VIEW.join((source, *sorted(dims)))
+        key = VIEW.join((source, *sorted(dims))) if dims else source + VIEW
         if key not in self.views:
             self.views[key] = source, dims
             self._view_bits |= source_mask((key, key + OWN))
@@ -251,7 +303,7 @@ class Layout:
 
     def _derive(self, source: str, dims: frozenset[str]) -> str:
         """The key of ``source`` restricted to ``dims`` (``S@a@b``), registered so `along` masks it by bits."""
-        key = DERIVED.join((source, *sorted(dims)))
+        key = DERIVED.join((source, *sorted(dims))) if dims else source + DERIVED
         if key not in self.derived:
             self.derived[key] = source, dims
             self._along_masks = {}
@@ -286,28 +338,34 @@ class Layout:
                 power += 1
         return coef, power
 
-    def sum_of(self, parity: dict, dims) -> tuple[float, Fraction, bool]:
-        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity into the
-        true sum: along the growing dims one of its odd sources (`along`) varies along, independent sign-symmetric draws,
-        a CLT sum (sqrt(base / V), r^1/2: its LLN limit is exactly zero); along the others a law of large numbers
-        (base / V, r^1). An odd source of unknown dims splits only a sum over one growing dim."""
+    def sum_of(self, parity: dict, dims, kept) -> tuple[float, Fraction, bool]:
+        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity (summands
+        also varying along the growing axes ``kept``) into the true sum: a CLT (sqrt(base / V), r^1/2) along the dims an
+        odd source (`along`) varies along, a law of large numbers (base / V, r^1) along the others. A part odd only under
+        sources summed out before (`_masks`) has coefficient 0 and its CLT's power: that CLT is not the particle sum (for
+        x = W u, y = W v with one W, d^-1/2 x . y has variance 2, its particle sum 1). An odd source of unknown dims splits
+        only a sum over one growing dim."""
         growing = [d for d in dims if isinstance(d, Dim) and self.grows(d)]
-        kept = Parity.of(self.along(parity, growing))
+        names = self._names(growing)
         varying: set = set()
-        for key in kept:
-            if kept[key] != -1:
-                continue
+        summed_out = False
+        for key in Parity.of(self.along(parity, growing, kept)).odd_keys():
             source_dims = self.dims(key)
             if source_dims is None and len(growing) > 1:
                 raise NotImplementedError(f"odd source {key} of unknown dims in a sum over "
                                           f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
-            varying |= {d.name for d in growing} if source_dims is None else source_dims
+            if source_dims is None or source_dims & names:
+                varying |= names if source_dims is None else source_dims
+            else:
+                summed_out = True
         coef, power = 1.0, Fraction(0)
         for d in growing:
             ratio = self.base[d.name] / self.vsize(d)
             clt = d.name in varying
             coef *= math.sqrt(ratio) if clt else ratio
             power += sum_power(1, zero_mean=clt)
+        if growing and summed_out and not varying:      # the power of the unrepresented CLT
+            coef, power = 0.0, sum_power(len(growing), zero_mean=True)
         return coef, power, bool(varying)
 
     def particles(self, dims) -> int:
@@ -322,8 +380,10 @@ class Layout:
 
 
 class Node:
-    """A tape value with its series, physical layout, mask, and accumulated cotangent."""
-    __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask")
+    """A tape value with its series, physical layout, mask, accumulated cotangent, noise (`noise`), and the refusals
+    its value and its cotangent read (`Tape.refuse`)."""
+    __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask", "_noise_of", "_noise",
+                 "refused", "grad_refused", "missing")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
         axes, shape = tuple(axes), tuple(shape)
@@ -331,10 +391,37 @@ class Node:
             label = f"{name}: " if name else ""
             raise ValueError(f"{label}TP physical rank {len(shape)} does not match axes {axes}")
         self.value, self.axes, self.shape, self.name, self.mask = value, axes, shape, name, mask
+        self.refused: frozenset[str] = frozenset()
+
+        def unset():
+            raise RuntimeError(f"{name}: no noise state (its producer never called `Node.set_noise`)")
+        self.set_noise(unset)
         self.clear()
+
+    @classmethod
+    def leaf(cls, value: Series, axes: tuple, shape: tuple, name: str = "") -> "Node":
+        """A value that samples no mean (an input, a constant, a parameter at init, a drawn mask): exact noise."""
+        node = cls(value, axes, shape, name)
+        node.set_noise(exact)
+        return node
+
+    def set_noise(self, fn) -> None:
+        """``fn()`` gives `noise` (a leaf's: `exact`); every producer sets it."""
+        self._noise_of, self._noise = fn, None
+
+    def noise(self) -> Exact | Unknown:
+        """Exact or an unproved sampled coefficient, cached once per node."""
+        if self._noise is None:
+            result = self._noise_of()
+            if not isinstance(result, (Exact, Unknown)):
+                raise TypeError("noise_state_unsupported: expected Exact or Unknown")
+            self._noise = result
+        return self._noise
 
     def clear(self) -> None:
         self.grad: Series | None = None
+        self.grad_refused: frozenset[str] = frozenset()
+        self.missing: list = []     # (order, refusal) of unrepresented CLTs in its cotangent (`Tape._settle`)
         self.cov: Series | None = None
         self.rad: list = []
         self.over: tuple | None = None
@@ -385,6 +472,9 @@ class _Entry:
     inputs: list
     vjp: object
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
+    reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
+                                # other operand's for each input)
+    closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
 
 
 def _scale(g: Series) -> float:
@@ -410,37 +500,105 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None):
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True,
+                 resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
+        self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
+        self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
+        self.pulling = False                # inside a VJP: a sum's window check waits for the whole cotangent
+        self.deferred: list = []            # (input name, orders) of a VJP's unrepresented CLTs (`_unrepresented`)
 
-    def record(self, out: Node, inputs: list, vjp, exact: bool = False) -> Node:
+    def refuse(self, message: str) -> None:
+        """Record something the limit could not determine: the value being computed (`record`) or the gradient being
+        pulled (`backward`) reads it, and so does everything computed from them (`Node.refused`)."""
+        if message not in self.refusals:
+            self.refusals.append(message)
+        self.pending.add(message)
+
+    def _unrepresented(self, name: str, orders, value: Series, partial: bool = False) -> None:
+        """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
+        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below it
+        every term is dropped anyway). A ``partial`` value (one consumer's part of a cotangent) is checked against the
+        whole cotangent (`_settle`)."""
+        orders = [order for order in orders if order is not None]
+        if partial and self.pulling:
+            if orders:
+                self.deferred.append((name, orders))
+        elif any(value.is_zero or order >= value.lead - WINDOW for order in orders):
+            self.refuse(f"{name}: {UNREPRESENTED}")
+
+    def _settle(self, node: Node) -> None:
+        """Refuse ``node``'s cotangent if an unrepresented CLT pulled into it (`_unrepresented`) is inside its window."""
+        g = node.cotangent()
+        for order, message in node.missing:
+            if g is None or g.is_zero or order >= g.lead - WINDOW:
+                if message not in self.refusals:
+                    self.refusals.append(message)
+                node.grad_refused |= {message}
+        node.missing = []
+
+    def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
+               closes: frozenset = frozenset()) -> Node:
+        """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own)."""
+        out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
+        self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes))
         return out
 
     def clear(self) -> None:
         self.entries = []
         self.dropped = set()
+        self.pending.clear()
 
     def backward(self, seeds: list[tuple[Node, Series]]) -> None:
+        """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
+        back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
+        and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
+        A node's unrepresented CLTs are checked once its cotangent is whole (`_settle`)."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
+        touched = []
         for entry in reversed(self.entries):
+            self._settle(entry.out)
             g = entry.out.cotangent()
-            if g is None or g.is_zero:
+            self.pending.clear()
+            pulls = [None] * len(entry.inputs)
+            if g is not None and not g.is_zero:
+                self.pulling = True
+                try:
+                    if entry.exact:
+                        pulls = entry.vjp(entry.out)
+                    else:
+                        reference = _scale(g)
+                        pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+                finally:
+                    self.pulling = False
+            elif not entry.out.grad_refused:
                 continue
-            if entry.exact:
-                pulls = entry.vjp(entry.out)
-            else:
-                reference = _scale(g)
-                pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
-            for node, pull in zip(entry.inputs, pulls):
-                if node is not None and pull is not None:
+            read = entry.out.grad_refused.union(entry.closes, self.pending)
+            self.pending.clear()
+            for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
+                if node is None:
+                    continue
+                if pull is not None:
                     node.accept(pull)
+                values = [x.refused for j, x in enumerate(entry.inputs)
+                          if entry.reads is True or entry.reads == "others" and j != i]
+                node.grad_refused = node.grad_refused.union(read, *values)
+            for name, orders in self.deferred:      # to the input the sum was pulled into (by name; else every one)
+                into = [x for x in entry.inputs if x is not None and x.name == name] or [
+                    x for x in entry.inputs if x is not None]
+                for x in into:
+                    x.missing += [(order, f"{name}: {UNREPRESENTED}") for order in orders]
+                    touched.append(x)
+            self.deferred = []
+        for node in touched:        # nodes no entry produced (leaves): their cotangents are whole now
+            self._settle(node)
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -452,26 +610,29 @@ class Tape:
         return g
 
     def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
-        return self._summed(gs, _broadcast_dims(out.axes, inp.axes))
+        return self._summed(gs, _broadcast_dims(out.axes, inp.axes), inp.axes)
 
-    def _summed(self, gs: Series, dims) -> Series:
+    def _summed(self, gs: Series, dims, kept) -> Series:
         """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates
         (`_add_sum`, without a null test)."""
-        return self._summed_map(gs, None, dims)
+        return self._summed_map(gs, None, dims, kept)
 
-    def _summed_map(self, g: Series, mapfn, dims, name: str = "", collapse=None, fluctuations: bool = True,
+    def _summed_map(self, g: Series, mapfn, dims, kept, name: str = "", collapse=None, fluctuations: bool = True,
                     kind: str = "tensor") -> Series:
         """``g`` summed by the linear map ``mapfn`` over the particles of ``dims`` (None: already summed), as the
         true sum (`_add_sum`): ``mapfn`` of the squared entries (which a map with 0/1 entries sums) gives each part its
         null test.
         ``collapse``: the parity of a CLT part (`Layout.collapsed`; default none); without ``fluctuations`` it is
         dropped (its LLN limit is exactly zero). ``kind``: its null tests' family (`Resolution.resolved`)."""
-        out = Series()
+        out, missing = Series(), []
         for e, t in g.terms.items():
             for c, p, d in t.parts():
                 total, second = (c, None) if mapfn is None else (mapfn(c), mapfn(c * c))
-                self._add_sum(out, e, total, p, dims, second, name, d, t.origin, collapse, fluctuations, kind)
-        return out.prune()
+                missing.append(self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse,
+                                             fluctuations, kind))
+        out.prune()
+        self._unrepresented(name, missing, out, partial=True)
+        return out
 
     # ----- primitives -----------------------------------------------------------------------
     def add(self, a: Node, b: Node, name: str = "") -> Node:
@@ -482,38 +643,56 @@ class Tape:
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
+        node.set_noise(lambda: noises((a, b)))
 
         def vjp(g: Series):
-            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
-                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes), b.name)]
-        return self.record(node, [a, b], vjp)
+            return [self._summed_map(g, lambda c: self._unbroadcast(c, x.shape), _broadcast_dims(node.axes, x.axes), x.axes,
+                                     x.name) for x in (a, b)]
+        return self.record(node, [a, b], vjp, reads=False)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
         node = Node(x.value.times(s), x.axes, x.shape, name)
+        node.set_noise(x.noise)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
             plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
             if out.cov is None:
                 return [Pull(plain)]
             return [Pull(plain, out.cov.times(s), out.rad, out.over)]
-        return self.record(node, [x], vjp, exact=True)
+        return self.record(node, [x], vjp, exact=True, reads=False)
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
+                   data: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`)."""
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
+        none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
+        rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
+        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
+        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
+        their refusals and the op's own so far."""
+        closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
         shape = tuple(fn(x.zeros(self.dtype)).shape)
+        names = self.layout._names
+        moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
+        dropped = names(x.axes) - names(axes) - moved
+        if names(axes) - names(x.axes) - names(sums) - moved:
+            self.layout.keeps_unmapped_axes(x.value, dropped, name)
+        if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
+            segments = (*segments, (dropped, frozenset()))
         out = self._regrouped(x.value.map(fn), segments)
         for t in out.terms.values():
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
         node = Node(out, axes, shape, name)
+        node.set_noise(x.noise)
+        node.refused = closes
         inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name)]
-        return self.record(node, [x], vjp)
+            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.axes, x.name)]
+        return self.record(node, [x], vjp, reads=False, closes=closes)
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:
         if not segments:
@@ -525,19 +704,34 @@ class Tape:
 
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
-        (`_summed_map`, its CLT parts collapsed onto ``axes``). Its gradient copies g along the summed dims."""
-        value = self._summed_map(x.value, fn, over, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
+        (`_summed_map`, its CLT parts collapsed onto ``axes``).
+        Its gradient copies g along the summed dims."""
+        value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
+        if any(isinstance(d, Dim) and self.layout.grows(d) for d in over):    # a sum over growing dims samples means
+            node.set_noise(lambda: Unknown(name))
+        else:
+            node.set_noise(x.noise)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
-        return self.record(node, [x], vjp)
+        return self.record(node, [x], vjp, reads=False)
 
     def detach(self, x: Node, name: str = "") -> Node:
         """The same value with no gradient flowing back through it (the executor's ``detach``)."""
-        return Node(x.value, x.axes, x.shape, name, x.mask)
+        node = Node(x.value, x.axes, x.shape, name, x.mask)
+        node.set_noise(x.noise)
+        node.refused = x.refused
+        return node
+
+    def _keeps_axes(self, xs, axes: tuple, name: str, summed=()) -> None:
+        """Refuse an op onto ``axes`` that loses growing dims a source of an input varies along other than by ``summed``
+        (`Layout.keeps_unmapped_axes`): a drop that is no sum, whatever it gains."""
+        names = self.layout._names
+        for x in xs:
+            self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - names(summed), name)
 
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
         """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
@@ -562,20 +756,23 @@ class Tape:
         particle contraction (per output coordinate, `series.bilinear`) is kept at CLT order instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
-        terms = self.layout.particles(moment)
+        terms, missing = self.layout.particles(moment), []
+        self._keeps_axes((a, b), axes, name, moment)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
-                                moment=(lambda p: self.layout.sum_of(p, moment)) if moment else None,
+                                moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
                                 nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
-                                dropped=lambda: self.dropped.add(name))
+                                dropped=lambda: self.dropped.add(name), unrepresented=missing.append)
+        self._unrepresented(name, missing, value)
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
+        node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
         operands = (a, b)
 
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
             """The gradient of operand i from the cotangent g (the other operand's value: ``other``, default its own)."""
             inp, other = operands[i], operands[1 - i].value if other is None else other
-            out = Series()
+            out, missing = Series(), []
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
                     def at(u, c):
@@ -585,18 +782,43 @@ class Tape:
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
-                            self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
-                                               back2(cg * cg)[0], dg | do, origin)
-            return out.prune()
+                            missing.append(self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
+                                                              back2(cg * cg)[0], dg | do, origin))
+            out.prune()
+            self._unrepresented(inp.name, missing, out, partial=True)
+            return out
 
         if weighted is None:
-            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)])
+            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others")
 
         def vjp(out: Node):
             g = out.cotangent()
             exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
         return self.record(node, [a, b], vjp, exact=True)
+
+    def _bilinear_noise(self, a: Node, b: Node, moment: tuple, axes: tuple, name: str) -> Exact | Unknown:
+        n = noises((a, b))
+        if isinstance(n, Unknown):
+            return n
+        sampled = self._sampled(a.value, b.value, moment, axes) if moment else exact()
+        return Unknown(f"{name}: {sampled.where}") if isinstance(sampled, Unknown) else sampled
+
+    def _sampled(self, a: Series, b: Series, moment: tuple, axes: tuple) -> Exact | Unknown:
+        """Parity-proved CLT terms sample no LLN coefficient. Other contractions need a covariance certificate:
+        axis counts and sign parity cannot identify repeated coordinates, even within a single growing axis.
+        An empty sampled operand carries no proof of an exactly zero population coefficient."""
+        unproved = Unknown("sampled_contraction_covariance: independent coordinate samples are not certified")
+        if a.is_zero or b.is_zero:
+            return unproved
+        for ta in a.terms.values():
+            for tb in b.terms.values():
+                for _, pa, _ in ta.parts():
+                    for _, pb, _ in tb.parts():
+                        coef, _, clt = self.layout.sum_of(par_mul(pa, pb), moment, axes)
+                        if not clt and coef != 0:
+                            return unproved
+        return exact()
 
     def _weighted(self, fn, out: Node, operands: tuple, k: int, pull) -> Pull | None:
         """The gradient of the weights w (operand k) of out = sum_c w_c v_c when out carries a covered part G with its
@@ -645,30 +867,34 @@ class Tape:
             moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1],
                                    roles=["linear", None])
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
-            radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
+            radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.axes, w.name)
             rest = sum((series for series, _ in terms), Series())
             terms.append((_diagnose_radial(radial, rest), None))
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
                       par_other: dict, second: torch.Tensor | None = None, dependencies=Families(),
-                      origin: Origin = Origin.ALGEBRAIC) -> None:
+                      origin: Origin = Origin.ALGEBRAIC) -> Fraction | None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
-        self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), second,
-                      inp.name, dependencies, origin)
+        return self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes),
+                             inp.axes, second, inp.name, dependencies, origin)
 
-    def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
+    def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, kept, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
-                 fluctuations: bool = True, kind: str = "tensor") -> None:
+                 fluctuations: bool = True, kind: str = "tensor") -> Fraction | None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
         (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
         programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
-        zero (`_split_null`). Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate
-        (`series.bilinear`)."""
-        coef, shift, clt = self.layout.sum_of(parity, summed)
+        zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented:
+        the order of that CLT is returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts
+        use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
+        coef, shift, clt = self.layout.sum_of(parity, summed, kept)
         if shift == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)
+        elif coef == 0:
+            if bool(array.any()):
+                return exponent + shift
         elif clt:
             self._add_clt(out, exponent + shift, array, second, coef, parity, name, self.layout.particles(summed),
                           dependencies, collapse, fluctuations)
@@ -721,6 +947,7 @@ class Tape:
                active: list[bool] | None = None) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
         ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
+        self._keeps_axes(inputs, axes, name)
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
         if odd:
@@ -731,6 +958,7 @@ class Tape:
                               all_orders=radial is not None, name=name, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
+        node.set_noise(lambda: noises(inputs))
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and inputs[0].value.lead == 0:
@@ -789,15 +1017,19 @@ class Tape:
             rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
             if rho.is_zero:
                 return rho
-            moment, dims = Series(), [out.axes[i] for i in over]
+            moment, dims, missing = Series(), [out.axes[i] for i in over], []
+            kept = [a for i, a in enumerate(out.axes) if i not in over]
             for ef, tf in out.value.terms.items():
                 for cf, pf, df in tf.parts():
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((ef, out.value, tf), (eg, g, tg))
-                            self._add_sum(moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims,
-                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin)
-            return series_bilinear(lambda r, m: r * m, rho, moment.prune())
+                            missing.append(self._add_sum(
+                                moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims, kept,
+                                (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin))
+            moment.prune()
+            self._unrepresented(x.name, missing, moment)
+            return series_bilinear(lambda r, m: r * m, rho, moment)
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 
 
@@ -807,9 +1039,9 @@ def _diagnose_radial(radial: Series, rest: Series) -> Series:
         return radial
     if rest.is_zero or radial.lead <= rest.lead:
         return radial
-    crossover = _leading_crossover(radial, rest)
-    if crossover > REACH:
-        UNREACHED.append(crossover)
+    reach = _leading_crossover(radial, rest)
+    if reach > REACH:
+        UNREACHED.append(reach)
     return radial
 
 
@@ -848,7 +1080,7 @@ def _leading_crossover(radial: Series, rest: Series) -> float:
     if bool((radial_support & ~rest_support).any()):
         return 0.0
 
-    crossover = math.inf
+    first = math.inf
     for radial_exponent, (radial_mask, radial_coefficient) in radial_leads.items():
         for rest_exponent, (rest_mask, rest_coefficient) in rest_leads.items():
             mask = radial_mask & rest_mask
@@ -858,9 +1090,8 @@ def _leading_crossover(radial: Series, rest: Series) -> float:
                 return 0.0
             ratio = float((rest_coefficient[mask].abs().double()
                            / radial_coefficient[mask].abs().double()).min())
-            value = ratio ** (1 / float(radial_exponent - rest_exponent))
-            crossover = min(crossover, value)
-    return crossover
+            first = min(first, crossover(ratio, 1 / float(radial_exponent - rest_exponent)))
+    return first
 
 
 def _ratio(r: torch.Tensor, s: torch.Tensor) -> torch.Tensor:

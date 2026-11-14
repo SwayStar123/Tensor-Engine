@@ -27,6 +27,9 @@ theorem trained_reader_transcript_identity_holds : trained_reader_transcript_ide
   ⟨@ReadoutL2.reveal_out_one, @ReadoutL2.reveal_norm, @ReadoutL2.reveal_none,
     fun hc hd ηu ηv ξ => ReadoutL2.reveal_step_clt hc hd ηu ηv ξ⟩
 
+theorem shared_matrix_readout_second_moment_identity_holds : shared_matrix_readout_second_moment_identity :=
+  fun hm hn => ⟨ReadoutL2.shared_second_moment hm hn, ReadoutL2.fresh_second_moment hm hn⟩
+
 theorem netsor_first_layer_joint_clt_identity_holds : netsor_first_layer_joint_clt_identity :=
   fun x ψ hψ => CLT.netsor_first_layer_joint_clt x hψ
 
