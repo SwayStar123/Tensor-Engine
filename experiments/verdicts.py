@@ -47,6 +47,11 @@ def curvature_bound(table, level):
     return estimate, estimate - t_isf(level, seeds - 1) * statistics.stdev(draws) / math.sqrt(seeds)
 
 
+class NoOptimum(ValueError):
+    """The data show no optimum (no interior minimum, or every compared run at a point diverged): a gate's FAIL, not
+    an error."""
+
+
 class Pending(ValueError):
     """Runs a derived quantity needs are not all in yet (any other ValueError: the data leave it undetermined);
     ``missing`` lists them."""
@@ -220,12 +225,12 @@ def interpolant_minimum(grid, curve):
 
 def interpolant_optimum(grid, curve):
     """The argmin of the `exact_pieces` interpolant through ``curve`` on ``grid`` (the argmin itself for a curve cubic over
-    the grid); ValueError unless it is interior (below both grid ends)."""
+    the grid); `NoOptimum` unless it is interior (below both grid ends)."""
     if len(grid) < 3:
-        raise ValueError(f"the seed-mean curve has {len(grid)} finite point(s): no interior minimum")
+        raise NoOptimum(f"the seed-mean curve has {len(grid)} finite point(s): no interior minimum")
     x, y = interpolant_minimum(grid, curve)
     if y >= min(curve[0], curve[-1]):
-        raise ValueError("the seed-mean curve's interpolant has no interior minimum")
+        raise NoOptimum("the seed-mean curve's interpolant has no interior minimum")
     return x
 
 
@@ -394,16 +399,16 @@ def finite_mean(table):
     table = np.asarray(table, dtype=float)
     finite = np.isfinite(table)
     if not finite.any(axis=0).all():
-        raise ValueError("every compared run diverged at some grid point: no seed-mean curve")
+        raise NoOptimum("every compared run diverged at some grid point: no seed-mean curve")
     return np.where(finite, table, 0.0).sum(axis=0) / finite.sum(axis=0)
 
 
 def point_optimum(grid, table):
-    """`interpolant_optimum` of the `finite_mean` curve: ValueError (no interior minimum) on a width with every loss finite,
-    None on a width with a missing loss, whose biased mean decides nothing."""
+    """`interpolant_optimum` of the `finite_mean` curve: `NoOptimum` on a width with every loss finite, None on a width
+    with a missing loss, whose biased mean decides nothing."""
     try:
         return interpolant_optimum(grid, finite_mean(table))
-    except ValueError:
+    except NoOptimum:
         if np.isfinite(table).all():
             raise
         return None

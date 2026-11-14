@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import statistics
 from pathlib import Path
@@ -13,42 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
-from experiments.demos import arm_d, plan, predictions
-from experiments.release import analyze as release_analyze
-
-
-def curve(rows, variant, arm, width, seeds=None):
-    """Gate 2.1's input at one width (as `collect._seed_curves`): seed 1's finite block and the compared seeds' losses
-    there (``seeds``, default the cell's `plan.compared`), a diverged run's inf a missing value; `verdicts.Pending`
-    while a run is absent, `plan.Diverged` where every seed-1 run diverged."""
-    lrs = plan.block(rows, variant, arm, width)
-    found = plan.losses(rows, variant, arm, width)
-    seeds = plan.compared(rows, variant, arm) if seeds is None else seeds
-    if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
-        raise verdicts.Pending(f"{variant} {arm} d{width} lacks runs (lr, seed) {missing}", missing)
-    return lrs, [[found[lr, seed] for lr in lrs] for seed in seeds]
-
-
-def _mirrored(curves):
-    """The curves on the negated lr axis: an optimum rising along the axis reads as one falling."""
-    return [([-x for x in reversed(grid)], [row[::-1] for row in table]) for grid, table in curves]
-
-
-def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
-    """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "fixed"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), anything else no test (verdict None)."""
-    try:
-        found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
-    except ValueError as error:    # the data's failure, as `collect._arm21` reads it (no interior minimum, ...)
-        return "FAIL", None, str(error)
-    sign = -1 if expected == "rises" else 1
-    slope = None if found["slope"] is None else sign * found["slope"]
-    bounds = sorted(sign * bound for bound in found["bounds"])
-    key = {"fixed": "fixed", "none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
-    return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
-
-
-CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
+from experiments.demos import arm_d, plan
 
 
 def _gated(arm, verdict):
@@ -56,58 +20,16 @@ def _gated(arm, verdict):
     return verdict if arm in plan.GATED or verdict == "undetermined" else f"descriptive ({verdict or 'no test'})"
 
 
-def expected_drift(data, variant, arm):
-    """The cell's predicted drift (``data``: predictions.json): the Engine's "fixed", a baseline's direction."""
-    return "fixed" if arm == "engine" else data["variants"][variant]["drift"][arm]["width"]["direction"]
-
-
-def share_levels(share):
-    """Gate 2.1's level split (verdicts.DRIFT_LEVELS) at ``share`` of it."""
-    return {key: value * share for key, value in verdicts.DRIFT_LEVELS.items()}
-
-
-def look_levels(n):
-    """`share_levels` at look ``n``'s share (`plan.SPENDING`)."""
-    return share_levels(plan.SPENDING[plan.LOOKS.index(n)])
-
-
-def _width_gate(rows, variant, arm, expected, seeds, levels):
-    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
-    whose optimum lies beyond its extended grid (`plan.BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
-    run of a grid diverged: undetermined. ``tested``: whether the verdict came from the test (more seeds can move it)."""
-    try:
-        curves = [curve(rows, variant, arm, width, seeds) for width in plan.WIDTHS]
-    except plan.Diverged as undetermined:
-        return "undetermined", None, str(undetermined), False
-    except plan.BeyondGrid as beyond:
-        if beyond.width == plan.PROXY:
-            return "undetermined", None, str(beyond), False
-        return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
-    verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in plan.WIDTHS], plan.TAU, expected, levels)
-    return verdict, slope, bounds, verdict is not None
-
-
-def stops(rows, variant, arm, n):
-    """Whether a gated cell stops at look ``n``: its gate passes at the look's share (`look_levels`), or its verdict
-    is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the look is absent."""
-    data = json.loads(predictions.JSON.read_text(encoding="utf-8"))
-    verdict, _, _, tested = _width_gate(rows, variant, arm, expected_drift(data, variant, arm), plan.COMPARED[:n],
-                                        look_levels(n))
-    return verdict == "PASS" or not tested
-
-
-def width_verdicts(rows, data):
-    """Per variant and arm: the optimum's drift over WIDTHS against its prediction (the Engine: fixed), `_width_gate`
-    on the cell's compared seeds: a gated arm's at its look's level share (group-sequential, `plan.look`), μP's (3
-    seeds) at the whole level and descriptive (`plan.GATED`)."""
+def width_verdicts(rows):
+    """Per variant and arm: the optimum's drift over WIDTHS against its prediction, `plan.width_gate` on the cell's
+    compared seeds: a gated arm's at its stopping look's level share (`plan.look`), μP's (3 seeds) at the whole level and
+    descriptive (`plan.GATED`)."""
     out = {}
     for variant, arm in plan.cells():
-        expected = expected_drift(data, variant, arm)
         seeds = plan.compared(rows, variant, arm)
-        levels = look_levels(len(seeds)) if arm in plan.GATED else verdicts.DRIFT_LEVELS
-        verdict, slope, bounds, _ = _width_gate(rows, variant, arm, expected, seeds, levels)
-        out[variant, arm] = (expected, _gated(arm, verdict), slope, bounds)
+        levels = plan.look_levels(len(seeds)) if arm in plan.GATED else verdicts.DRIFT_LEVELS
+        verdict, slope, bounds, _ = plan.width_gate(rows, variant, arm, seeds, levels)
+        out[variant, arm] = (plan.expected_drift(variant, arm), _gated(arm, verdict), slope, bounds)
     return out
 
 
@@ -206,7 +128,7 @@ def arm_d_verdicts(rows):
             continue
         if planned["missing"]:
             raise verdicts.Pending(f"arm (d) {name} lacks {len(planned['missing'])} runs", planned["missing"])
-        found = {row["name"]: release_analyze.measured_loss(row, plan.LOSS) for row in rows}
+        found = {row["name"]: plan.loss(row) for row in rows if row["stage"] == "armd"}
         runs = planned["runs"]
         records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
                        "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
@@ -216,31 +138,48 @@ def arm_d_verdicts(rows):
     return out
 
 
-def report(root):
-    rows = plan.finished(root)
-    data = json.loads(predictions.JSON.read_text(encoding="utf-8"))
-    lines = ["| variant | arm | seeds | predicted | verdict | slope | bounds |", "|---|---|---|---|---|---|---|"]
-    for (variant, arm), (expected, verdict, slope, bounds) in width_verdicts(rows, data).items():
-        lines.append(f"| {variant} | {arm} | {len(plan.compared(rows, variant, arm))} | {expected} | "
-                     f"{verdict or 'no test'} | {slope} | {bounds} |")
-    lines += ["", "| architecture | baseline | width | Engine zero-shot from dense − baseline tuned | diverged | Δ | "
-              "verdict |", "|---|---|---|---|---|---|---|"]
-    lines += [f"| {variant} | {arm} | d{width} | {found.get('interval', found.get('why'))} | {found.get('diverged')} | "
-              f"{found.get('margin')} | {found['verdict'] or 'undetermined'} |"
-              for (variant, arm, width), found in headline(rows).items()]
-    lines += ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |", "|---|---|---|"]
-    for name, found in cross_costs(rows).items():
-        costs = ", ".join(f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in found.get("costs", {}).items())
-        lines.append(f"| {name} | {found.get('shift', found.get('why'))} | {costs} |")
+def _section(lines, build):
+    """``lines`` plus ``build()``'s, or the section's pending note (`verdicts.Pending`: runs it waits for)."""
     try:
-        found = arm_d_verdicts(rows)
+        return lines + build()
     except verdicts.Pending as wait:
-        return "\n".join([*lines, "", f"Arm (d): pending ({wait})"])
-    lines += ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | log₂(c_B,h / c*_B,h) |",
-              "|---|---|---|---|---|---|---|---|"]
-    for name, result in found.items():
-        cells = [result.get(key, result.get("why")) for key in ("verdict", "secondary", "I_b", "D - S", "D - H", "D1")]
-        lines.append(f"| {name} | " + " | ".join(map(str, cells)) + f" | {result.get('signature', '')} |")
+        return lines + [f"pending ({wait})"]
+
+
+def _width_lines(rows):
+    return [f"| {variant} | {arm} | {len(plan.compared(rows, variant, arm))} | {expected} | {verdict or 'no test'} | "
+            f"{slope} | {bounds} |" for (variant, arm), (expected, verdict, slope, bounds) in width_verdicts(rows).items()]
+
+
+def _headline_lines(rows):
+    return [f"| {variant} | {arm} | d{width} | {found.get('interval', found.get('why'))} | {found.get('diverged')} | "
+            f"{found.get('margin')} | {found['verdict'] or 'undetermined'} |"
+            for (variant, arm, width), found in headline(rows).items()]
+
+
+def _cost_lines(rows):
+    return [f"| {name} | {found.get('shift', found.get('why'))} | " + ", ".join(
+        f"d{w} {cost} ({diverged} diverged)" for w, (cost, diverged) in found.get("costs", {}).items()) + " |"
+        for name, found in cross_costs(rows).items()]
+
+
+def _arm_d_lines(rows):
+    return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
+                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1"))
+            + f" | {result.get('signature', '')} |" for name, result in arm_d_verdicts(rows).items()]
+
+
+def report(root):
+    """Every section's table; a section waiting for runs prints what it waits for."""
+    rows = plan.finished(root)
+    lines = _section(["| variant | arm | seeds | predicted | verdict | slope | bounds |",
+                      "|---|---|---|---|---|---|---|"], lambda: _width_lines(rows))
+    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from dense − baseline tuned | "
+                              "diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"], lambda: _headline_lines(rows))
+    lines = _section(lines + ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |",
+                              "|---|---|---|"], lambda: _cost_lines(rows))
+    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | "
+                              "log₂(c_B,h / c*_B,h) |", "|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
     return "\n".join(lines)
 
 

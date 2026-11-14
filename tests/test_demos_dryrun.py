@@ -253,7 +253,7 @@ def test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_
     found = analyze.headline(rows)
     assert found["dense", "sp", width]["verdict"] == "superior"
     assert found.keys() == {(plan.SOURCE, "sp", w) for w in plan.WIDTHS[1:]}
-    verdict = analyze.width_verdicts(rows, predicting("none"))["dense", "engine"][1]
+    verdict = _verdicts(predicting, rows, "none")["dense", "engine"][1]
     assert verdict == ("FAIL" if undetermined == "beyond" else "undetermined")    # fixed optimum vs beyond; diverged
 
 
@@ -320,15 +320,22 @@ def one_variant(monkeypatch):
 
 @pytest.fixture
 def predicting(tmp_path, monkeypatch):
-    """Sets dense SP's predicted width drift to ``direction``: the data `analyze.width_verdicts` takes and the
-    predictions.json `analyze.stops` reads (so each look stops on the same prediction)."""
+    """Registers dense SP's predicted width drift ``direction`` (the Engine's "none"; SP's "none" until set): a
+    predictions.json `plan` reads."""
+    path = tmp_path / "predictions.json"
+    monkeypatch.setattr(plan, "PREDICTIONS", path)
+
     def write(direction):
-        data = {"variants": {plan.SOURCE: {"drift": {"sp": {"width": {"direction": direction}}}}}}
-        path = tmp_path / "predictions.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        monkeypatch.setattr(predictions, "JSON", path)
-        return data
+        drift = {arm: {"width": {"direction": d}} for arm, d in (("engine", "none"), ("sp", direction))}
+        path.write_text(json.dumps({"variants": {plan.SOURCE: {"drift": drift}}}), encoding="utf-8")
+    write("none")
     return write
+
+
+def _verdicts(predicting, rows, direction):
+    """`analyze.width_verdicts` with dense SP's predicted drift ``direction``."""
+    predicting(direction)
+    return analyze.width_verdicts(rows)
 
 
 def _new(phase, rows, arm):
@@ -341,8 +348,8 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
     """Both cells stop at the first look: the Engine's gate passes there, SP's every seed-1 run diverged (no test)."""
     rows = _curves("dense", "engine", _fixed(-9.0))
     rows += [{**row, plan.LOSS: math.inf} for row in _curves("dense", "sp", _fixed(-9.0))]
-    found = analyze.width_verdicts(rows, predicting("falls"))
-    assert found["dense", "engine"][:2] == ("fixed", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
+    found = _verdicts(predicting, rows, "falls")
+    assert found["dense", "engine"][:2] == ("none", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
     assert found["dense", "sp"][:2] == ("falls", "undetermined")
     assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 
@@ -354,15 +361,15 @@ def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or
     curves = lambda slope: [row for arm in ("engine", "sp")
                             for row in _curves("dense", arm, _drifting(slope), seeds=plan.COMPARED)]
     rows = curves(0.25)
-    found = analyze.width_verdicts(rows, predicting("rises"))
-    assert found["dense", "engine"][:2] == ("fixed", "FAIL")
+    found = _verdicts(predicting, rows, "rises")
+    assert found["dense", "engine"][:2] == ("none", "FAIL")
     assert found["dense", "engine"][2] == pytest.approx(0.25, abs=0.01)
     assert found["dense", "sp"][:2] == ("rises", "PASS") and found["dense", "sp"][2] == pytest.approx(0.25, abs=0.01)
     assert plan.look(rows, "dense", "engine") == plan.LOOKS[-1] and plan.look(rows, "dense", "sp") == plan.LOOKS[0]
     rows = curves(-0.25)
-    found = analyze.width_verdicts(rows, predicting("falls"))
+    found = _verdicts(predicting, rows, "falls")
     assert found["dense", "engine"][1] == "FAIL" and found["dense", "sp"][:2] == ("falls", "PASS")
-    found = analyze.width_verdicts(rows, predicting("rises"))
+    found = _verdicts(predicting, rows, "rises")
     assert found["dense", "sp"][:2] == ("rises", "FAIL") and plan.look(rows, "dense", "sp") == plan.LOOKS[-1]
 
 
@@ -373,9 +380,9 @@ def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_l
     predicting("none")
     assert "W2" in plan.EXTENDING
     rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _drifting(plan.TAU))
-    assert analyze.stops(rows, "dense", "engine", plan.LOOKS[0])
+    assert plan.stops(rows, "dense", "engine", plan.LOOKS[0])
     assert plan.compared(rows, "dense", "engine") == FIRST and _new("W2", rows, "engine") == set()
-    assert not analyze.stops(rows, "dense", "sp", plan.LOOKS[0])
+    assert not plan.stops(rows, "dense", "sp", plan.LOOKS[0])
     for n, later in zip(plan.LOOKS, plan.LOOKS[1:]):
         assert plan.look(rows, "dense", "sp") == later and _new("W2", rows, "sp") == set(plan.COMPARED[n:later])
         rows = [row for row in rows if row["arm"] != "sp"]
@@ -394,7 +401,7 @@ def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predictin
     width = plan.WIDTHS[2]
     rows = [row for row in rows if (row["arm"], row["width"], row["log2_lr"], row["seed"]) != ("sp", width, -9.0, 12)]
     with pytest.raises(verdicts.Pending) as wait:
-        analyze.stops(rows, "dense", "sp", plan.LOOKS[1])
+        plan.stops(rows, "dense", "sp", plan.LOOKS[1])
     assert wait.value.missing == [(-9.0, 12)]
     assert plan.look(rows, "dense", "sp") == plan.LOOKS[1]
     assert _new("W2", rows, "sp") == {12}
@@ -403,42 +410,146 @@ def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predictin
 def test_a_width_beyond_its_extended_grid_stops_the_cell_at_the_first_look(one_variant, predicting):
     """SP's fixed optimum fails its predicted fall at look 8, so the cell continues; with seed 1 falling below the
     d2048 grid through every extension, the width decides without the test and the cell stops at look 8."""
-    data = predicting("falls")
+    predicting("falls")
     rows = _curves("dense", "sp", _fixed(-9.0))
-    assert not analyze.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.look(rows, "dense", "sp") == plan.LOOKS[1]
+    assert not plan.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.look(rows, "dense", "sp") == plan.LOOKS[1]
     width = plan.WIDTHS[-1]
     grid = sweep.half_grid(-9.0, plan.POINTS["width"])
     rows = [row for row in rows if row["width"] != width]
     rows += [{**plan.config("dense", "sp", width, lr, 1), plan.LOSS: 3 + lr}
              for lr in [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]]
     rows += _curves("dense", "engine", _fixed(-9.0))
-    gate = analyze._width_gate(rows, "dense", "sp", "falls", FIRST, analyze.look_levels(plan.LOOKS[0]))
+    gate = plan.width_gate(rows, "dense", "sp", FIRST, plan.look_levels(plan.LOOKS[0]))
     assert gate[0] == "beyond grid, consistent" and gate[3] is False
-    assert analyze.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.compared(rows, "dense", "sp") == FIRST
+    assert plan.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.compared(rows, "dense", "sp") == FIRST
     assert _new("W2", rows, "sp") == set()
-    assert analyze.width_verdicts(rows, data)["dense", "sp"][1] == "beyond grid, consistent"
+    assert analyze.width_verdicts(rows)["dense", "sp"][1] == "beyond grid, consistent"
 
 
 def test_width_verdicts_read_the_stopping_looks_share_of_the_level(one_variant, predicting):
     """At noise 0.016 the Engine's fixed optimum passes on the first look's seeds at the whole level but not at that
     look's 1/20 share: the cell continues (its verdict waits for the second look's seeds), passes at the second look's
     share, and its verdict is that look's test, whose bounds are wider than the whole level's on the same seeds."""
-    data = predicting("none")
+    predicting("none")
     sp = _curves("dense", "sp", _fixed(-9.0))
     rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016) + sp
-    gate = lambda seeds, levels: analyze._width_gate(rows, "dense", "engine", "fixed", seeds, levels)
+    gate = lambda seeds, levels: plan.width_gate(rows, "dense", "engine", seeds, levels)
     assert gate(FIRST, verdicts.DRIFT_LEVELS)[0] == "PASS"
-    assert gate(FIRST, analyze.look_levels(plan.LOOKS[0]))[0] == "FAIL"
+    assert gate(FIRST, plan.look_levels(plan.LOOKS[0]))[0] == "FAIL"
     assert plan.look(rows, "dense", "engine") == plan.LOOKS[1]
     with pytest.raises(verdicts.Pending):
-        analyze.width_verdicts(rows, data)
+        analyze.width_verdicts(rows)
     rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016, seeds=plan.COMPARED) + sp
     second = plan.COMPARED[:plan.LOOKS[1]]
     assert plan.compared(rows, "dense", "engine") == second
-    at_look = gate(second, analyze.look_levels(plan.LOOKS[1]))
+    at_look = gate(second, plan.look_levels(plan.LOOKS[1]))
     whole = gate(second, verdicts.DRIFT_LEVELS)
-    assert analyze.width_verdicts(rows, data)["dense", "engine"] == ("fixed", "PASS", at_look[1], at_look[2])
+    assert analyze.width_verdicts(rows)["dense", "engine"] == ("none", "PASS", at_look[1], at_look[2])
     assert at_look[2][0] < whole[2][0] and whole[2][1] < at_look[2][1]
+
+
+def _gate_input(broken=None):
+    """Gate 2.1's input on dense's 7-point block at every width: (lr + 9)² / 4 + 3 on the first look's seeds, noise sd
+    1e-4; width ``broken``'s losses monotone in lr (all finite: no interior minimum)."""
+    grid = sweep.half_grid(-9.0, plan.POINTS["width"])
+    rng = random.Random(0)
+    return [(grid, [[(3 - lr if k == broken else (lr + 9) ** 2 / 4 + 3) + rng.gauss(0, 1e-4) for lr in grid]
+                    for _ in FIRST]) for k in range(len(plan.WIDTHS))]
+
+
+def test_drift_test_fails_a_width_without_an_interior_minimum():
+    """`verdicts.NoOptimum` (a width's complete seed-mean curve monotone) is the gate's FAIL for every prediction; the
+    same curves with that width bracketed pass "none"."""
+    axis = [math.log2(width) for width in plan.WIDTHS]
+    assert plan.drift_test(_gate_input(), axis, plan.TAU, "none")[0] == "PASS"
+    for expected in ("none", "falls", "rises"):
+        verdict, slope, why = plan.drift_test(_gate_input(broken=2), axis, plan.TAU, expected)
+        assert (verdict, slope) == ("FAIL", None) and "no interior minimum" in why, expected
+
+
+def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, predicting, monkeypatch):
+    """`drift_test` reads `verdicts.NoOptimum` from the gate as FAIL; any other error (a bug) leaves `drift_test`,
+    `plan.stops`, `plan.look` and the width verdicts, never read as a FAIL."""
+    predicting("none")
+    rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0))
+    axis = [math.log2(width) for width in plan.WIDTHS]
+    assert plan.stops(rows, "dense", "engine", plan.LOOKS[0])
+
+    def raising(error):
+        def optimum_drift(*args, **kwargs):
+            raise error
+        return optimum_drift
+
+    monkeypatch.setattr(verdicts, "optimum_drift", raising(verdicts.NoOptimum("no optimum here")))
+    assert plan.drift_test(_gate_input(), axis, plan.TAU, "none") == ("FAIL", None, "no optimum here")
+    assert not plan.stops(rows, "dense", "engine", plan.LOOKS[0])
+    monkeypatch.setattr(verdicts, "optimum_drift", raising(ValueError("bug")))
+    for call in (lambda: plan.drift_test(_gate_input(), axis, plan.TAU, "none"),
+                 lambda: plan.stops(rows, "dense", "engine", plan.LOOKS[0]), lambda: plan.look(rows, "dense", "engine"),
+                 lambda: analyze.width_verdicts(rows)):
+        with pytest.raises(ValueError, match="^bug$") as error:
+            call()
+        assert type(error.value) is ValueError
+
+
+def test_a_finished_run_without_its_loss_is_an_error_and_a_diverged_one_reads_inf():
+    """`plan.loss`: a diverged run (not finished, no LOSS) is inf; a finished one without LOSS raises, also through
+    `plan.losses` (a new rows list rebuilds the index)."""
+    c = plan.config("dense", "engine", plan.WIDTHS[1], -9.0, 1)
+    assert plan.loss({**c, "finished": True, plan.LOSS: 3.0}) == 3.0
+    assert plan.loss({**c, "finished": False}) == math.inf
+    with pytest.raises(ValueError, match=f"finished without its {plan.LOSS}"):
+        plan.loss({**c, "finished": True})
+    rows = _curves("dense", "engine", _fixed(-9.0))
+    assert plan.losses(rows, "dense", "engine", plan.WIDTHS[1])[-9.0, 1] < 4
+    diverged = [{**row, "finished": False, plan.LOSS: None} if row["name"] == c["name"] else row for row in rows]
+    assert plan.losses(diverged, "dense", "engine", plan.WIDTHS[1])[-9.0, 1] == math.inf
+    lost = [{**row, "finished": True, plan.LOSS: None} if row["name"] == c["name"] else row for row in rows]
+    with pytest.raises(ValueError, match=f"{c['name']} finished without"):
+        plan.losses(lost, "dense", "engine", plan.WIDTHS[1])
+
+
+def test_arm_d_reads_a_finished_run_without_its_loss_as_an_error_and_a_diverged_one_as_inf(monkeypatch):
+    """Arm (d)'s first scan run on dense finished without LOSS: `plan.arm_d_plan` and `analyze.arm_d_verdicts` raise
+    (neither an undetermined cell nor a divergence); diverged instead, it is a finished point of the scan (not
+    missing)."""
+    pair = _export(scale=2.0)
+    monkeypatch.setattr(arm_d, "inputs", lambda: {"gdn": pair})
+    rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2} for variant in ("dense", "gdn")
+            for lr in plan.registered([], variant, "engine", plan.PROXY)]
+    first = plan.arm_d_config("dense", -9.0, {pair["stepped"]["dense"][0]: plan.ARM_D_SCAN[0]}, 1)
+    lost = rows + [{**first, "finished": True}]
+    for call in (lambda: plan.arm_d_plan(lost, pair), lambda: analyze.arm_d_verdicts(lost)):
+        with pytest.raises(ValueError, match="finished without") as error:
+            call()
+        assert type(error.value) is ValueError
+    missing = plan.arm_d_plan(rows + [{**first, "finished": False}], pair)["missing"]
+    assert missing and first["name"] not in {c["name"] for c in missing}
+    assert first["name"] in {c["name"] for c in plan.arm_d_plan(rows, pair)["missing"]}
+
+
+def test_report_prints_each_section_and_pending_for_those_waiting(one_variant, predicting, monkeypatch):
+    """dense's Engine and SP curves in, nothing of gdn: the width and headline sections print their rows, the
+    cross-architecture cost and arm (d) sections their pending runs; one SP run missing makes the first two pending
+    too."""
+    predicting("none")
+    monkeypatch.setattr(arm_d, "inputs", lambda: {"gdn": _export(scale=2.0)})
+    full = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0))
+    gap = [row for row in full if (row["arm"], row["width"], row["log2_lr"], row["seed"]) != ("sp", 512, -9.0, 2)]
+    for rows, waiting in ((full, ("cost", "arm d")), (gap, ("width", "headline", "cost", "arm d"))):
+        monkeypatch.setattr(plan, "finished", lambda root: rows)
+        sections = dict(zip(("width", "headline", "cost", "arm d"),
+                            (part.split("\n")[2:] for part in analyze.report("unused").split("\n\n"))))
+        builders = {"width": analyze.width_verdicts, "headline": analyze.headline, "cost": analyze.cross_costs,
+                    "arm d": analyze.arm_d_verdicts}
+        for name, build in builders.items():
+            if name in waiting:
+                with pytest.raises(verdicts.Pending) as wait:
+                    build(rows)
+                assert sections[name] == [f"pending ({wait.value})"], name
+            else:
+                assert len(sections[name]) == len(build(rows)) and not sections[name][0].startswith("pending"), name
+    assert sections["width"] == ["pending (dense sp d512 lacks runs (lr, seed) [(-9.0, 2)])"]
 
 
 def _seed_one(rows, width, lrs, slope):
@@ -463,8 +574,8 @@ def test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid(one_v
     with pytest.raises(plan.BeyondGrid, match="below"):
         plan.extension(rows, "dense", "sp", plan.WIDTHS[-1])
     assert plan.phase_configs("Wx", rows) == ([], [])
-    assert analyze.width_verdicts(rows, predicting("falls"))["dense", "sp"][1] == "beyond grid, consistent"
-    assert analyze.width_verdicts(rows, predicting("rises"))["dense", "sp"][1] == "FAIL"
+    assert _verdicts(predicting, rows, "falls")["dense", "sp"][1] == "beyond grid, consistent"
+    assert _verdicts(predicting, rows, "rises")["dense", "sp"][1] == "FAIL"
     bracketed = _seed_one(base, plan.WIDTHS[-1], [*widths[plan.WIDTHS[-1]], low - 1], slope=1.0)
     bracketed += [{**plan.config("dense", "sp", plan.WIDTHS[-1], low - 0.5, 1), plan.LOSS: -100.0}]    # interior best
     assert plan.extension(bracketed, "dense", "sp", plan.WIDTHS[-1]) == []
@@ -480,7 +591,7 @@ def test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined(o
     lrs = [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]
     rows += [{**plan.config("dense", "sp", plan.PROXY, lr, 1), plan.LOSS: 3 + lr} for lr in lrs]
     for direction in ("falls", "rises"):
-        assert analyze.width_verdicts(rows, predicting(direction))["dense", "sp"][1] == "undetermined"
+        assert _verdicts(predicting, rows, direction)["dense", "sp"][1] == "undetermined"
     configs, notes = plan.phase_configs("W1", rows)
     assert {c["arm"] for c in configs} == {"engine"} and any("dense sp" in note for note in notes)
 
@@ -714,28 +825,65 @@ def test_a_failed_upload_of_any_kind_leaves_the_worker_running(tmp_path, monkeyp
     assert all((tmp_path / "runs" / name / "final.json").exists() for name in ("a", "b"))
 
 
-def _fake_rule(**changed):
-    return SimpleNamespace(**{c: "1" for c in COEFFICIENTS} | changed)
+def _rule(lr="1"):
+    return {c: "1" for c in COEFFICIENTS} | {"lr": lr}
 
 
-def test_a_parameter_is_shared_only_within_one_mixer_kind_and_diffs_where_a_monomial_differs():
-    """dense's blocks 0-3 are attention; gdn's 0-2 delta mixers, its 3 attention: `blocks.0.mixer.wq.weight` is two
-    different modules (only_A and only_B), `blocks.3.mixer.wq.weight` one (its lr monomial differs: in the diff), the
-    embedding and an identical MLP weight are shared and equal (absent from the diff); a mixer-less name is its own."""
-    assert predictions._module("dense", "blocks.1.mixer.wq.weight") == ("blocks.1.mixer.wq.weight", "attention")
-    assert predictions._module("gdn", "blocks.1.mixer.wq.weight") == ("blocks.1.mixer.wq.weight", "gdn")
-    assert predictions._module("gdn", "blocks.3.mixer.wq.weight") == ("blocks.3.mixer.wq.weight", "attention")
-    assert predictions._module("gdn", "blocks.0.mlp.w1.weight") == ("blocks.0.mlp.w1.weight", None)
-    dense = {"tok.weight": _fake_rule(), "blocks.0.mlp.w1.weight": _fake_rule(),
-             "blocks.0.mixer.wq.weight": _fake_rule(), "blocks.3.mixer.wq.weight": _fake_rule(lr="d^-1")}
-    gdn = {"tok.weight": _fake_rule(), "blocks.0.mlp.w1.weight": _fake_rule(),
-           "blocks.0.mixer.wq.weight": _fake_rule(lr="d^-1"), "blocks.0.mixer.wdecay.weight": _fake_rule(),
-           "blocks.3.mixer.wq.weight": _fake_rule(lr="d^-2", eps="d^-1")}
+def test_pair_diffs_rules_by_structural_role_and_never_reads_names():
+    """Groups are compared by role key only: "mlp" (one name per side, different names) is one shared role, equal, so
+    not in the diff; "attn" (two groups on A, one on B) differs in lr and is listed with each side's distinct rules; A's
+    "wq" and B's "wq" share a name but not a role, so each is a role only its side has; a refused side has no diff."""
+    dense = {"blocks.0.mlp.w1.weight": ("mlp", _rule()), "blocks.0.mixer.wo.weight": ("attn", _rule()),
+             "blocks.1.mixer.wo.weight": ("attn", _rule()), "blocks.0.mixer.wq.weight": ("query", _rule())}
+    gdn = {"blocks.0.ffn.up.weight": ("mlp", _rule()), "blocks.3.mixer.wo.weight": ("attn", _rule("d^-1")),
+           "blocks.0.mixer.wq.weight": ("delta query", _rule("d^-1"))}
     found = predictions._pair("dense", "gdn", {"dense": dense, "gdn": gdn})
-    assert found == {"A": "dense", "B": "gdn", "shared": 3, "only_A": ["blocks.0.mixer.wq.weight"],
-                     "only_B": ["blocks.0.mixer.wdecay.weight", "blocks.0.mixer.wq.weight"],
-                     "rule_diff": {"blocks.3.mixer.wq.weight": {"lr": ["d^-1", "d^-2"], "eps": ["1", "d^-1"]}}}
+    assert found == {
+        "A": "dense", "B": "gdn",
+        "shared": [{"A": ["blocks.0.mlp.w1.weight"], "B": ["blocks.0.ffn.up.weight"]},
+                   {"A": ["blocks.0.mixer.wo.weight", "blocks.1.mixer.wo.weight"], "B": ["blocks.3.mixer.wo.weight"]}],
+        "rule_diff": [{"A": {"groups": ["blocks.0.mixer.wo.weight", "blocks.1.mixer.wo.weight"], "rules": [_rule()]},
+                       "B": {"groups": ["blocks.3.mixer.wo.weight"], "rules": [_rule("d^-1")]}}],
+        "only_A": [{"groups": ["blocks.0.mixer.wq.weight"], "rules": [_rule()]}],
+        "only_B": [{"groups": ["blocks.0.mixer.wq.weight"], "rules": [_rule("d^-1")]}]}
+    split = {**dense, "blocks.1.mixer.wo.weight": ("attn", _rule("d^-2"))}    # one role, two rules on A
+    assert predictions._pair("dense", "gdn", {"dense": split, "gdn": gdn})["rule_diff"][0]["A"]["rules"] == [
+        _rule(), _rule("d^-2")]
+    renamed = predictions._pair("dense", "gdn", {"dense": dense, "gdn": {f"p{i}": entry for i, entry in
+                                                                          enumerate(gdn.values())}})
+    assert [role["B"] for role in renamed["shared"]] == [["p0"], ["p1"]]    # names carry nothing
+    assert renamed["only_A"] == found["only_A"] and renamed["only_B"] == [{"groups": ["p2"], "rules": [_rule("d^-1")]}]
     assert predictions._pair("dense", "gdn", {"dense": dense, "gdn": None}) == {"refused": ["gdn"]}
+
+
+@pytest.mark.slow
+def test_pair_at_depth_eight_matches_every_attention_block_by_role():
+    """dense and gdn traced at depth 8 (two gdn patterns): dense's eight attention blocks and gdn's two (blocks 3 and
+    7) share one role per projection, nothing of dense is a role only it has, and gdn's delta-rule projections are
+    roles only gdn has."""
+    groups = {variant: predictions._variant(tiny(variant, depth=8))[1] for variant in ("dense", "gdn")}
+    found = predictions._pair("dense", "gdn", groups)
+    assert found["only_A"] == []
+    wq = [role for role in found["shared"] if "blocks.0.mixer.wq.weight" in role["A"]]
+    assert wq == [{"A": [f"blocks.{i}.mixer.wq.weight" for i in range(8)],
+                   "B": ["blocks.3.mixer.wq.weight", "blocks.7.mixer.wq.weight"]}]
+    delta = [entry["groups"] for entry in found["only_B"] if "blocks.0.mixer.wq.weight" in entry["groups"]]
+    assert delta == [[f"blocks.{i}.mixer.wq.weight" for i in (0, 1, 2, 4, 5, 6)]]
+
+
+def test_architecture_part_renders_one_line_per_pair_naming_its_blockers():
+    """A pair that fires and one whose A side refuses: one line each, the blockers (`arm_d.blockers`) and the run count
+    and GPU-hours of `plan.arm_d_cost`."""
+    pairs = {"fires": _export(scale=2.0), "refused": _export(scale=2.0, dense="engine derivation issues")}
+    costs = plan.arm_d_cost(pairs)
+    lines = architecture_part.render({"pairs": pairs}).split("\n")
+    assert lines == [architecture_part.BEGIN, "",
+                     f"- **dense → gdn**: fires. Runs {sum(costs['fires']['runs'].values())}, "
+                     f"{costs['fires']['gpu_hours']:.1f} GPU-h before extensions.",
+                     f"- **dense → gdn**: cannot fire: dense's engine arm refuses: engine derivation issues. Runs "
+                     f"{sum(costs['refused']['runs'].values())}, {costs['refused']['gpu_hours']:.1f} GPU-h before "
+                     "extensions.",
+                     "", architecture_part.END]
 
 
 @pytest.mark.slow

@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-13 — Gate 2.1's seeds: O'Brien–Fleming looks beat a blinded pilot; shape-reading estimators fail the double well
+## 2026-11-13 — Gate 2.1's seeds: weighted-Bonferroni looks beat a blinded pilot; shape-reading estimators fail the double well
 
 Task 131 (`experiments/demos/seed_design.py`, the demos' width design, the release's calibration laws, noise × f). At
 f = 1 the fixed gate needs 35–47 seeds. A per-seed interpolant-optimum t needs 15–31 but passes 0.74 of the double well's
@@ -11,8 +11,10 @@ f = 1 the fixed gate needs 35–47 seeds. A per-seed interpolant-optimum t needs
 always passes the double well at ±τ (the vertex's shape bias). Blinded re-estimation from P's three seeds keeps the
 level by construction (compared seeds disjoint from the pilot) but its count cannot see what drives the divergence laws
 (22–42 seeds at any noise, the sign tests) or the double well: power 0.55 / 0.65 / 0.08 at f = 0.5. Looks at 8 / 16 / 24
-/ 40 seeds with level shares 1 / 3 / 6 / 10 twentieths spend 16 seeds at f = 0.5 with power 0.90–1.00 on every law, 36.5
-at f = 1 with 0.94 on the cubic; level ≤ 0.05 by the union bound. Registered (PROTOCOL "Seeds").
+/ 40 seeds with level shares 1 / 3 / 6 / 10 twentieths (a weighted Bonferroni; 300 draws through the shipped `plan.look`)
+spend 16–29 seeds at f = 0.5 with power 0.89–1.00, 35–39 at f = 1 with 0.78–0.93, 0.02–0.09 below the fixed 40's;
+equal shares lose 0.04–0.09 more. Level ≤ 0.05 by the union bound; 0 null passes in ≤ 600 draws per law. Registered
+(PROTOCOL "Seeds").
 
 ## 2026-11-12 — The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it
 

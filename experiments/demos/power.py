@@ -1,7 +1,7 @@
-"""Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Statistics"): the release's calibration laws
-through `plan`'s runs and `analyze.drift_test`, for the width drift (`plan.WIDTHS`, `plan.TAU`).
+"""Gate 2.1's size and power at the demos' width design (PROTOCOL.md, "Seeds"): the release's calibration laws through
+the shipped path, `plan`'s runs, `plan.width_gate` and, for the looks, `plan.look`.
 
-    python -m experiments.demos.power [--designs width] [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
+    python -m experiments.demos.power [--reps 200] [--seed 7] [--counts 16 40] [--laws cubic ...]
 """
 from __future__ import annotations
 
@@ -13,59 +13,69 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import coupled_optimum, verdicts
-from experiments.demos import analyze, plan
+from experiments.demos import plan
 
 LAWS = ("cubic", "edge", "quartic", "mnar", "diverge")
-VARIANT = plan.SOURCE    # the width design's runs carry one variant's shape so `plan` reads them as one cell
-EXPECTED = {"engine": "fixed", "sp": "falls"}    # `coupled_optimum.gate_rates`' tests, by arm
+VARIANT = plan.SOURCE    # the runs carry one variant's shape so `plan` reads them as one cell
 EXTENSION = 2 * plan.EXTENSION_ROUNDS    # the most points `plan.extension` adds past an edge
 
 
-def gate(levels=verdicts.DRIFT_LEVELS):
-    """Gate 2.1 at ``levels`` (`analyze.drift_test`) as a `decider` test: (curves, axis, tau, expected) -> passed."""
-    return lambda curves, axis, tau, expected: analyze.drift_test(curves, axis, tau, expected, levels)[0] == "PASS"
+def runs(law, n, arm, loss):
+    """(rows, blocks) of one cell on ``law`` (``loss(k, log2 lr, seed)``, inf where diverged; width k = law.widths[k]):
+    seed 1 on each width's registered grid (in order: the wider grids centre on the proxy optimum) plus
+    `plan.extension` until it adds none, then `plan.COMPARED`[:n] on each `plan.block` (None where it has none:
+    beyond its extended grid or every seed-1 run diverged)."""
+    if len(law.widths) != len(plan.WIDTHS):
+        raise ValueError(f"{len(law.widths)} curves for the plan's {len(plan.WIDTHS)} widths")
+    rows = []
 
+    def run(k, lrs, seeds):
+        for seed in seeds:
+            for lr in lrs:
+                value = loss(k, lr, seed)
+                rows.append({"stage": "W", **plan.VARIANTS[VARIANT], "arm": arm, "width": plan.WIDTHS[k],
+                             "log2_lr": lr, "seed": seed, plan.LOSS: float(value) if math.isfinite(value) else None})
 
-def decider(cells, tau, beyond_decides, test=gate()):
-    """``decide`` of a `coupled_optimum.GateDesign` whose curve k is ``cells[k]`` = (variant, width), read along the
-    law's log₂ widths: `analyze.drift_test` at ``tau`` (as `analyze.width_verdicts`) on `plan`'s runs, seed 1 on each
-    cell's registered grid (in order: the wider grids centre on the proxy optimum) plus `plan.extension` until it adds
-    none, compared seeds 2..n + 1 on `plan.block`, read by `analyze.curve`. A `plan.BeyondGrid` passes where
-    ``beyond_decides`` and its side is the expected drift's (`analyze.CONSISTENT`, as `width_verdicts`), else fails;
-    its blocks are then the
-    law's whole offsets, so the truth is the law's own argmin."""
-    def decide(law, n, arm, loss):
-        if len(law.widths) != len(cells):
-            raise ValueError(f"{len(law.widths)} curves for the design's {len(cells)} cells")
+    blocks = []
+    for k, width in enumerate(plan.WIDTHS):
         try:
-            return _decide(law, n, arm, loss)
-        except plan.BeyondGrid as beyond:
-            passed = beyond_decides and analyze.CONSISTENT.get(EXPECTED[arm]) == beyond.side
-            return passed, [list(centre(arm) + law.offsets)] * len(cells), None
-
-    def _decide(law, n, arm, loss):
-        rows = []
-
-        def run(k, lrs, seeds):
-            variant, width = cells[k]
-            for seed in seeds:
-                for lr in lrs:
-                    value = loss(k, lr, seed)
-                    rows.append({"stage": "W", **plan.VARIANTS[variant], "arm": arm, "width": width, "log2_lr": lr,
-                                 "seed": seed, plan.LOSS: float(value) if math.isfinite(value) else None})
-
-        for k, (variant, width) in enumerate(cells):
-            run(k, plan.registered(rows, variant, arm, width), [1])
-            while beyond := plan.extension(rows, variant, arm, width):
+            run(k, plan.registered(rows, VARIANT, arm, width), [1])
+            while beyond := plan.extension(rows, VARIANT, arm, width):
                 run(k, beyond, [1])
-        compared = tuple(range(2, n + 2))
-        blocks = [plan.block(rows, variant, arm, width) for variant, width in cells]
-        for k, block in enumerate(blocks):
-            run(k, block, compared)
-        curves = [analyze.curve(rows, variant, arm, width, compared) for variant, width in cells]
-        passed = test(curves, np.log2(law.widths), tau, EXPECTED[arm])
-        return passed, blocks, curves if passed else None
-    return decide
+            blocks.append(plan.block(rows, VARIANT, arm, width))
+        except (plan.BeyondGrid, plan.Diverged):
+            blocks.append(None)
+    for k, block in enumerate(blocks):
+        if block is not None:
+            run(k, block, plan.COMPARED[:n])
+    return rows, blocks
+
+
+def fixed(law, n, arm, loss):
+    """(passed, blocks: None at a width without one, rows, tested) of the shipped gate at n compared seeds and the
+    whole level (`plan.width_gate`) on `runs`."""
+    rows, blocks = runs(law, n, arm, loss)
+    verdict, _, _, tested = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], verdicts.DRIFT_LEVELS)
+    return verdict in ("PASS", "beyond grid, consistent"), blocks, rows, tested
+
+
+def decide(law, n, arm, loss):
+    """`coupled_optimum.GateDesign.decide` of `fixed`: (passed, blocks, the curves `verdicts.optimum_drift` reads where
+    passed by test). A width without a block (decided without the test) gets the law's whole offsets, so
+    `coupled_optimum.gate_rates` can read a truth; `seed_design` leaves such draws out of the size."""
+    passed, blocks, rows, tested = fixed(law, n, arm, loss)
+    curves = ([plan.gate_curve(rows, VARIANT, arm, width, plan.COMPARED[:n]) for width in plan.WIDTHS]
+              if passed and tested else None)
+    return passed, [list(centre(arm) + law.offsets) if b is None else b for b in blocks], curves
+
+
+def sequential(law, arm, loss):
+    """(passed, the compared seeds spent, blocks: None at a width without one) of the shipped looks (`plan.look`, its
+    verdict at the stopping look's `plan.look_levels`) on `runs` at every look's seeds."""
+    rows, blocks = runs(law, plan.LOOKS[-1], arm, loss)
+    n = plan.look(rows, VARIANT, arm)
+    verdict = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], plan.look_levels(n))[0]
+    return verdict in ("PASS", "beyond grid, consistent"), n, blocks
 
 
 def centre(arm):
@@ -73,25 +83,17 @@ def centre(arm):
     return float(np.mean(plan.registered([], VARIANT, arm, plan.PROXY)))
 
 
-def design(axis, cells, tau, reach, beyond_decides, test=gate()):
-    """The `coupled_optimum.GateDesign` of ``cells`` (`decider` with ``test``) at 2^``axis`` (the law's widths), offsets
-    out to ``reach`` steps."""
-    grid = np.asarray(plan.registered([], VARIANT, "engine", plan.PROXY)) - centre("engine")
-    return coupled_optimum.GateDesign(tau, tuple(axis), grid, verdicts.STEP * np.arange(-reach, reach + 1), centre,
-                                      decider(cells, tau, beyond_decides, test))
-
-
 PROXY_REACH = plan.POINTS["proxy"] // 2 + EXTENSION    # the proxy grid's half and its extensions
 REACH = PROXY_REACH + plan.POINTS["width"] // 2 + EXTENSION    # then a width grid's and its
-CELLS = [(VARIANT, width) for width in plan.WIDTHS]
-DESIGNS = {"width": design(plan.WIDTHS, CELLS, plan.TAU, REACH, True)}
+DESIGN = coupled_optimum.GateDesign(
+    plan.TAU, plan.WIDTHS, np.asarray(plan.registered([], VARIANT, "engine", plan.PROXY)) - centre("engine"),
+    verdicts.STEP * np.arange(-REACH, REACH + 1), centre, decide)
 
 
-def table(name, laws, reps, seed, counts):
-    """Per law under ``DESIGNS[name]``: `law_count`'s seeds for verdicts.POWER, then `calibration_rows` at ``counts``
-    compared seeds."""
-    found = coupled_optimum.calibration_counts(laws, reps, seed=seed, design=DESIGNS[name])
-    rows = coupled_optimum.calibration_rows(laws, counts, reps, seed=seed, design=DESIGNS[name])
+def table(laws, reps, seed, counts):
+    """Per law: `law_count`'s seeds for verdicts.POWER, then `calibration_rows` at ``counts`` compared seeds."""
+    found = coupled_optimum.calibration_counts(laws, reps, seed=seed, design=DESIGN)
+    rows = coupled_optimum.calibration_rows(laws, counts, reps, seed=seed, design=DESIGN)
     lines = [f"| law | seeds for {verdicts.POWER} power [band] " + coupled_optimum.CALIBRATION_HEADER[len("| law "):],
              "|---" * coupled_optimum.CALIBRATION_HEADER.count("|") + "|"]
     for law, row in zip(laws, rows):
@@ -103,17 +105,14 @@ def table(name, laws, reps, seed, counts):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--designs", nargs="+", choices=DESIGNS, default=list(DESIGNS))
     parser.add_argument("--reps", type=int, default=200)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--counts", type=int, nargs="+", default=[16, 40])
     parser.add_argument("--laws", nargs="+", choices=LAWS, default=LAWS)
     args = parser.parse_args(argv)
-    for name in args.designs:
-        found = DESIGNS[name]
-        print(f"{name}: τ = {found.tau:.4g}, curves at log₂ {np.log2(found.widths).tolist()}, {args.reps} draws, seed "
-              f"{args.seed}; compared seeds {' / '.join(map(str, args.counts))} where a cell lists several\n")
-        print(table(name, args.laws, args.reps, args.seed, args.counts) + "\n")
+    print(f"τ = {DESIGN.tau:.4g}, curves at log₂ {np.log2(DESIGN.widths).tolist()}, {args.reps} draws, seed "
+          f"{args.seed}; compared seeds {' / '.join(map(str, args.counts))} where a cell lists several\n")
+    print(table(args.laws, args.reps, args.seed, args.counts) + "\n")
     return 0
 
 

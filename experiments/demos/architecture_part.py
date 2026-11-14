@@ -113,52 +113,16 @@ def generate(configure=proxy):
 
 
 def render(data):
-    """PROTOCOL.md's generated block: per pair its blockers (`arm_d.blockers` at `plan.ARM_D_SEEDS`), the conversion's
-    moves, and the table, undetermined κ as footnotes; arm (d)'s cost (`plan.arm_d_cost`)."""
-    seeds = len(plan.ARM_D_SEEDS)
+    """PROTOCOL.md's generated block: one line per pair, its blockers (`arm_d.blockers` at `plan.ARM_D_SEEDS`) and arm
+    (d)'s cost (`plan.arm_d_cost`); the groups, matches and κ: `arm_d_inputs.json`."""
     costs = plan.arm_d_cost(data["pairs"])
     lines = [BEGIN, ""]
     for name, pair in data["pairs"].items():
-        notes: list[str] = []
-
-        def kappa(entry):
-            if entry["why"] is None:
-                return f"{entry['kappa']:.{DIGITS}g}"
-            if entry["why"] not in notes:
-                notes.append(entry["why"])
-            return f"undetermined [{notes.index(entry['why']) + 1}]"
-
-        blocked = arm_d.blockers(pair, seeds)
-        try:
-            moved = arm_d.moves(pair)
-        except ValueError:    # e_h/e_g ≠ 1 without α̂, or several matches: a blocker says which
-            moved = {}
-        lines += [f"### {name}: {pair['A']} (A) → {pair['B']} (B)", "",
-                  f"- {'Cannot fire: ' + '; '.join(blocked) if blocked else 'Fires'}."]
-        if moved:
-            lines.append(f"- Power at {seeds} seeds, r = {arm_d.FAVOURABLE_R}: {arm_d.power(pair, seeds):.3g}.")
+        blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
         cost = costs[name]
-        lines += [f"- Runs {', '.join(f'{n} on {v}' for v, n in cost['runs'].items())}: {cost['gpu_hours']:.1f} GPU-h, "
-                  f"wall-clock {cost['wall_hours']:.1f} h on {plan.ARM_D_GPUS} GPUs, before extensions.", "",
-                  "| B group | A match | agreement | κ_A | κ_B | κ_A/κ_B | e_h/e_g | share | gates | moved (octaves) | "
-                  "U, or differences |", "|---|---|---|---|---|---|---|---|---|---|---|"]
-        skipped = arm_d.unconverted(pair)
-        for h, group in pair["groups"].items():
-            ms = group["matches"]
-            ratio = ", ".join(f"{m['kappa'] / group['kappa']:.5g}" for m in ms
-                              if m["why"] is None and group["why"] is None)
-            cells = [f"`{h}`", ", ".join(m["name"] for m in ms) or "—", group["agreement"] or "—",
-                     ", ".join(kappa(m) for m in ms) or "—", kappa(group), ratio or "—",
-                     ", ".join(f"{m['exposure']:g}" for m in ms) or "—", group["share"], ", ".join(group["gates"]),
-                     f"{moved[h]:.4g}" if h in moved else "—",
-                     ": ".join(skipped[h]) if h in skipped else ("not stepped" if h not in pair["stepped"][pair["B"]]
-                                        else "; ".join(group["differences"]))]
-            lines.append("| " + " | ".join(cells) + " |")
-        lines += [""] + [f"- Unmatched A group `{source}`: {why}" for source, why in pair["unmatched_sources"].items()]
-        lines += [f"- {difference}" for difference in pair["differences"]]
-        lines += [f"- Stated: {', '.join(pair['stated'])}"]
-        lines += [f"- [{i}] {reason}" for i, reason in enumerate(notes, 1)] + [""]
-    return "\n".join([*lines, END])
+        lines.append(f"- **{pair['A']} → {pair['B']}**: {'cannot fire: ' + '; '.join(blocked) if blocked else 'fires'}. "
+                     f"Runs {sum(cost['runs'].values())}, {cost['gpu_hours']:.1f} GPU-h before extensions.")
+    return "\n".join([*lines, "", END])
 
 
 def outputs(data):

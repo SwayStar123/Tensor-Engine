@@ -15,6 +15,7 @@ from dataclasses import asdict
 import hashlib
 import json
 from fractions import Fraction
+from functools import cache
 import math
 from pathlib import Path
 import sys
@@ -42,7 +43,7 @@ POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 EXTENSION_ROUNDS = 3                   # at most 3 two-point extensions beyond an edge optimum (Px, Wx), then BeyondGrid
 PROXY_SEEDS = (1, 2, 3)                # P's seeds (seeds 2-3 are W2's, run early)
 LOOKS = (8, 16, 24, 40)                # gate 2.1's group-sequential looks, in compared seeds (Engine, SP)
-SPENDING = tuple(Fraction(k, 20) for k in (1, 3, 6, 10))    # each look's share of the gate's level (O'Brien-Fleming-like)
+SPENDING = tuple(Fraction(k, 20) for k in (1, 3, 6, 10))    # each look's share of the level: a weighted Bonferroni
 COMPARED_SEEDS = LOOKS[-1]
 MUP_SEEDS = 3                          # μP's compared seeds: descriptive, not gated
 GATED = ("engine", "sp")
@@ -75,33 +76,19 @@ class BeyondGrid(ValueError):
         self.side, self.width = side, width
 
 
-def look(rows, variant, arm):
-    """The cell's look (LOOKS): the first whose runs are not all in or whose gate stops the cell
-    (`analyze.stops`), else the last."""
-    from experiments.demos import analyze    # analyze reads the plan
-    for n in LOOKS[:-1]:
-        try:
-            if analyze.stops(rows, variant, arm, n):
-                return n
-        except verdicts.Pending:
-            return n
-    return LOOKS[-1]
+def registered_predictions():
+    """predictions.json, parsed once per content."""
+    return _parsed(PREDICTIONS.read_bytes())
 
 
-def fixed_seeds(arm):
-    """The compared seeds every comparison but the width gate reads (the headline, Δ, the cross-architecture cost): the
-    first look's, or μP's; fixed before any data, so no gate's stopping decision selects them."""
-    return COMPARED[:MUP_SEEDS if arm == "mup" else LOOKS[0]]
-
-
-def compared(rows, variant, arm):
-    """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's up to its current `look`."""
-    return COMPARED[:MUP_SEEDS if arm == "mup" else look(rows, variant, arm)]
+@cache
+def _parsed(content):
+    return json.loads(content)
 
 
 def refused():
     """{variant: why} of the variants the registered predictions mark refused (the engine cannot derive them)."""
-    variants = json.loads(PREDICTIONS.read_text(encoding="utf-8"))["variants"]
+    variants = registered_predictions()["variants"]
     return {variant: dump["refused"] for variant, dump in variants.items() if "refused" in dump}
 
 
@@ -155,13 +142,32 @@ def finished(root):
     return sweep._results(Path(root) / "runs")
 
 
-def losses(rows, variant, arm, width):
-    """{(log2 lr, seed): its LOSS, inf where it diverged} of a curve's grid runs; ValueError for a finished run without
+def loss(row):
+    """The run's LOSS, inf where it diverged: the one reader every verdict uses; ValueError for a finished run without
     its LOSS (never read as a divergence)."""
-    if bad := [row["name"] for row in rows if row.get("finished") and row.get(LOSS) is None]:
-        raise ValueError(f"finished runs without their {LOSS}: {bad}")
-    return {(row["log2_lr"], row["seed"]): analyze.measured_loss(row, LOSS) for row in rows
-            if row["stage"] == "W" and (variant_of(row), row["arm"], row["width"]) == (variant, run_arm(arm, width), width)}
+    if row.get("finished") and row.get(LOSS) is None:
+        raise ValueError(f"{row['name']} finished without its {LOSS}")
+    return analyze.measured_loss(row, LOSS)
+
+
+_INDEX = [None, 0, {}]    # the rows last indexed, their count, {(variant, arm, width): {(log2 lr, seed): loss}}
+
+
+def _curves_of(rows):
+    """``rows``' W runs by curve (`loss`); the index of the rows last read, rebuilt when another list or a longer one
+    comes (rows are append-only)."""
+    if _INDEX[0] is not rows or _INDEX[1] != len(rows):
+        index = {}
+        for row in rows:
+            if row["stage"] == "W":
+                index.setdefault((variant_of(row), row["arm"], row["width"]), {})[row["log2_lr"], row["seed"]] = loss(row)
+        _INDEX[:] = [rows, len(rows), index]
+    return _INDEX[2]
+
+
+def losses(rows, variant, arm, width):
+    """{(log2 lr, seed): its `loss`} of a curve's grid runs."""
+    return dict(_curves_of(rows).get((variant, run_arm(arm, width), width), {}))
 
 
 def registered(rows, variant, arm, width):
@@ -222,6 +228,102 @@ def proxy_optimum(rows, variant, arm):
 def block(rows, variant, arm, width):
     """Seed 1's finite block around its best point (`sweep.finite_block`): the lrs the compared seeds run."""
     return sweep.finite_block(*curve(rows, variant, arm, width))
+
+
+def gate_curve(rows, variant, arm, width, seeds):
+    """Gate 2.1's input at one width (as `collect._seed_curves`): seed 1's finite block and ``seeds``' losses there, a
+    diverged run's inf a missing value; `verdicts.Pending` while a run is absent, `Diverged` where every seed-1 run
+    diverged."""
+    lrs = block(rows, variant, arm, width)
+    found = losses(rows, variant, arm, width)
+    if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant} {arm} d{width} lacks runs (lr, seed) {missing}", missing)
+    return lrs, [[found[lr, seed] for lr in lrs] for seed in seeds]
+
+
+def _mirrored(curves):
+    """The curves on the negated lr axis: an optimum rising along the axis reads as one falling."""
+    return [([-x for x in reversed(grid)], [row[::-1] for row in table]) for grid, table in curves]
+
+
+def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
+    """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "fixed"
+    and "none" (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
+    (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    try:
+        found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
+    except verdicts.NoOptimum as failure:
+        return "FAIL", None, str(failure)
+    sign = -1 if expected == "rises" else 1
+    slope = None if found["slope"] is None else sign * found["slope"]
+    bounds = sorted(sign * bound for bound in found["bounds"])
+    key = {"fixed": "fixed", "none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
+    return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
+
+
+CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
+
+
+def expected_drift(variant, arm):
+    """The cell's predicted width drift (`predictions.drift`, the Engine's against itself: "none")."""
+    return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
+
+
+def share_levels(share):
+    """Gate 2.1's level split (verdicts.DRIFT_LEVELS) at ``share`` of it."""
+    return {key: value * share for key, value in verdicts.DRIFT_LEVELS.items()}
+
+
+def look_levels(n):
+    """`share_levels` at look ``n``'s share (SPENDING)."""
+    return share_levels(SPENDING[LOOKS.index(n)])
+
+
+def width_gate(rows, variant, arm, seeds, levels):
+    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
+    whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
+    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
+    run of a grid diverged: undetermined. ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    expected = expected_drift(variant, arm)
+    try:
+        curves = [gate_curve(rows, variant, arm, width, seeds) for width in WIDTHS]
+    except Diverged as undetermined:
+        return "undetermined", None, str(undetermined), False
+    except BeyondGrid as beyond:
+        if beyond.width == PROXY:
+            return "undetermined", None, str(beyond), False
+        return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
+    verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
+    return verdict, slope, bounds, verdict is not None
+
+
+def stops(rows, variant, arm, n):
+    """Whether a gated cell stops at look ``n``: its gate passes at the look's share (`look_levels`), or its verdict
+    is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the look is absent."""
+    verdict, _, _, tested = width_gate(rows, variant, arm, COMPARED[:n], look_levels(n))
+    return verdict == "PASS" or not tested
+
+
+def look(rows, variant, arm):
+    """The cell's look (LOOKS): the first whose runs are not all in or at which it `stops`, else the last."""
+    for n in LOOKS[:-1]:
+        try:
+            if stops(rows, variant, arm, n):
+                return n
+        except verdicts.Pending:
+            return n
+    return LOOKS[-1]
+
+
+def fixed_seeds(arm):
+    """The compared seeds every comparison but the width gate reads (the headline, Δ, the cross-architecture cost): the
+    first look's, or μP's; fixed before any data, so no gate's stopping decision selects them."""
+    return COMPARED[:MUP_SEEDS if arm == "mup" else LOOKS[0]]
+
+
+def compared(rows, variant, arm):
+    """The cell's compared seeds: μP's MUP_SEEDS; a gated arm's up to its current `look`."""
+    return COMPARED[:MUP_SEEDS if arm == "mup" else look(rows, variant, arm)]
 
 
 def cells():
@@ -334,7 +436,7 @@ def arm_d_plan(rows, pair):
     first), "conversion": {converted group: log2 c_B,h}, "optima": B's {group: log2 c*_B,h}}. Each variant's scan
     starts at its Engine proxy optimum; b, d0 and d1's grid run at A's, U at its b value."""
     a, b = pair["A"], pair["B"]
-    found = {row["name"]: analyze.measured_loss(row, LOSS) for row in rows if row["stage"] == "armd"}
+    found = {row["name"]: loss(row) for row in rows if row["stage"] == "armd"}
     centres = {variant: proxy_optimum(rows, variant, "engine") for variant in (a, b)}
     fitted, missing = {}, []
     for variant in (a, b):
