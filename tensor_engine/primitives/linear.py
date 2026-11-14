@@ -5,9 +5,9 @@ import math
 from dataclasses import replace
 from functools import reduce
 
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -22,7 +22,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, stored_std, weight_gradient, weight_std)
+                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -167,6 +167,18 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def gradient_support(self, op):
+        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
+        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
+            return None
+        if is_lookup_input(op.inputs[0]):
+            return "columns" if not self.param_transposed(op) else None
+        return "full"
+
+    def gradient_outer_product(self, op):
+        return self.gradient_support(op) in ("full", "columns")
+
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)
         if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
@@ -204,16 +216,12 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
+        forward = () if _selects(op) else (VANISHING_Z_DOT,)
         undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
         return self.assumes + forward + undrawn + update + rows
 
-    def decided(self, op, assumptions=None):
-        if (provenance.zero_at_init(op.param) or not drawn(op.param) or _selects(op)
-                or input_may_depend_on_weight(op)):
-            return ()
-        return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
-                        f"{op.output.name} (weight {op.param.name}): independent of its input at init"),)
+    def certificates(self, op):
+        return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -348,6 +356,7 @@ class Linear(Primitive):
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
+        # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
         if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:
@@ -607,14 +616,6 @@ class Linear(Primitive):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
-
-
-def input_may_depend_on_weight(op) -> bool:
-    """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
-    data), or another use of it lies upstream of the input, through streams too (tied, recurrent, a stream written with
-    it, or a depth-tied block's earlier layers: `roles.refresh_weight_reads`; unmarked: may). Otherwise W is independent
-    of x, so the CLT reading of W x at init is exact at every width (`VANISHING_Z_DOT`)."""
-    return bool(op.param.pretrained) or op.attrs.get("input_reads_weight", True)
 
 
 def _selects(op) -> bool:

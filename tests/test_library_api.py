@@ -1,11 +1,13 @@
 """Public library surface and README workflow regressions."""
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from tools.package_check import readme_blocks
 
-README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_public_api_is_deliberate():
@@ -67,3 +69,9 @@ def test_readme_library_python_blocks_run():
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
         namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))
+
+
+def test_readme_quotes_the_formalization_maps_claim_share():
+    text = (ROOT / "docs" / "formalization_map.md").read_text(encoding="utf-8")
+    read, total = re.search(r"claim-count share: \d+%\*\* \((\d+) of (\d+) claims\)", text).groups()
+    assert f"{read} of {total} claims are read by the engine's rules" in " ".join(README.split())

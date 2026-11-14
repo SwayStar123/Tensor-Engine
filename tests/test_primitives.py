@@ -160,17 +160,19 @@ Z_DOT_CASES = {
 @pytest.mark.parametrize("case", Z_DOT_CASES)
 def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
     """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
-    layers of its block); elsewhere W is drawn independently of x (the CLT reading itself is measured by
-    tests/test_conformance.py `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
-    from tensor_engine import ADAM, derive_for
+    layers of its block); elsewhere W is drawn independently of x (`measurable.independent_of_weight`; the CLT
+    reading itself is measured by tests/test_conformance.py
+    `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
+    from tensor_engine import ADAM, derive_for, measurable
     build, expected = Z_DOT_CASES[case]
     graph = build()
-    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
+    d = derive_for(graph, ADAM)
+    facts = measurable.analyse(graph)
     stated = {op.output.name for op in graph.ops
-              if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
+              if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
     assert stated == expected(graph)
     assert (VANISHING_Z_DOT in d.stated) == bool(stated)
-    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and measurable.decided(op, facts)}
     assert not decided & stated      # a use states it or records it derived, never both
     assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
 

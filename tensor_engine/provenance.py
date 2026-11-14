@@ -177,13 +177,29 @@ def zero_mean(name: str, out) -> bool:
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
+def mean_sources(t: Tensor, out) -> list[str]:
+    """The random sources ``t`` reads if no flip of them makes its entries odd (they may share a nonzero mean), else
+    none. A graph input's entries are uncorrelated as stated (`INDEPENDENT_DATA`)."""
+    random = sorted(out.lineage[t.name].keys() - out.inputs)
+    return random if random and not zero_mean(t.name, out) else []
+
+
 def correlated_along(t: Tensor, axis: int, out) -> bool:
     """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
-    one source entry at several coordinates along it, or no flip of a random source makes them odd (they may share a
-    nonzero mean). A graph input's entries are uncorrelated as stated (`INDEPENDENT_DATA`)."""
-    read = out.lineage[t.name]
-    return bool(lineage.repeated_along(read, axis, t.dims[axis].base_size)
-                or read.keys() - out.inputs and not zero_mean(t.name, out))
+    one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
+    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
+
+
+def copies_along(operands, dims, out) -> frozenset:
+    """The sources every operand that reads them reads only as copies along one of feature ``dims``
+    (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
+    renames them."""
+    reads = [out.lineage[t.name] for t in operands]
+    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
+              for t, read in zip(operands, reads)]
+    names = frozenset(name for name in frozenset().union(*copied)
+                      if all(name in c or name not in read for c, read in zip(copied, reads)))
+    return names | {APART + name for name in names}
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -776,11 +792,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             t = op.inputs[i]
             repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
                               | prov.undetermined)
-            random = sorted(lineages[t.name].keys() - inputs)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
                        f"{_names(repeated)} at more than one coordinate along it", repeated)
-            elif random and not zero_mean(t.name, prov):
+            elif random := mean_sources(t, prov):
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
                        f"{_names(random)} makes them odd: they may share a nonzero mean", random)
             elif inputs & lineages[t.name].keys():

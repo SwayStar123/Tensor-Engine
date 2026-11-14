@@ -19,8 +19,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
+                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
+                   suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -216,6 +217,9 @@ class Norm(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
 
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
+
     def carried(self, op):
         return op.inputs
 
@@ -229,7 +233,8 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs.get("norm_kind", "rms") == "layer"
+                                   else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
@@ -328,6 +333,9 @@ class Norm(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
+
+    def odd_slots(self, op):
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     def constants(self, op, step):
         import torch

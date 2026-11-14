@@ -59,7 +59,7 @@ class Case:
 
 
 def named_cases() -> tuple[Case, ...]:
-    """The pro answers' optimizer claims (`git show origin/pro-answers:pro_answers/p9.txt`, p11.txt), the fixed and
+    """The pro answers' optimizer claims (the external derivations P9 and P11), the fixed and
     hybrid memory classes, and the TrainingScale input-reading gap (`Quadratic.training`)."""
     sgd, adam, lion, muon = (OPTIMIZERS[n] for n in ("sgd", "adam", "lion", "muon"))
     steps = SCALE_UP * FUZZ_STEPS
