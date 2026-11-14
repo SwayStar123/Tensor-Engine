@@ -22,7 +22,6 @@ import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.ProgramsAS.Scalar
 import TensorEngine.Proofs.ProgramsAS.StableCor
 import TensorEngine.Proofs.ProgramsAS.Witness
-import TensorEngine.Proofs.ProgramsAS.Yang
 import TensorEngine.Proofs.ProgramsAS.YangWitness
 
 namespace TensorEngine
