@@ -158,3 +158,21 @@ def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
     found = first_steps(_model(g, SGD, MLP_BASE), SGD, **PROBE, replicas=2)
     assert found == dict.fromkeys(("W_in", "W_out"), Undetermined(
         "the limit does not run this model: op scan prefix has no limit rule"))
+
+
+def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and_one_downstream_is_not():
+    """The delta rule's output vanishes with order 1 (`Primitive.vanishing_order`): its per-head RMS norm's backward
+    reads E ||o||^-2, eps-dominated, which the particles do not sample. The projections upstream are refused with it;
+    the readout, whose gradient does not cross it, is not refused for it."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+    found = first_steps(_model(g, ADAM, base), ADAM, **PROBE, replicas=2, virtual=8)
+    for name in ("W_in", "W_q", "W_k", "W_v"):
+        assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
+                                             "o vanishes with order 1 (delta_rule)"), name
+    assert "flows back" not in getattr(found["W_out"], "reason", ""), found["W_out"]
