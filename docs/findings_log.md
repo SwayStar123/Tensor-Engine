@@ -15,6 +15,14 @@ Task 134 lead. κ = E[b]/E[a] is computed in the width limit (`tp.kappa`), super
   RMS norm's backward reads E‖o‖⁻² (ε-dominated) and the particles' estimate of it: the mechanism of the first
   step's up-to-14× under-prediction. Every group whose gradient crosses it is refused; the order is derived along
   the producers (break-it: 8 hidden low-order inputs), refused where underived.
+- Attention (one pre-norm layer, heads growing): the limit runs it exactly (no refusal), but at V = 64 → 128 its
+  particle bias keeps every q/k/v/o bound at or above κ. SGD point estimates vs executed at width 256: W_v 0.194 vs
+  0.245 ± 0.031, W_o 0.192 vs 0.233 ± 0.025, W_q 0.034 vs 0.063 ± 0.034. The closed form's softmax weights need no
+  gate under μP: the output's row mean square concentrates over inits (CV 0.43 → 0.06 at width ratio 64) with heads
+  or head_dim growing.
+- Tiny dense vs 3:1 GDN (depth 4, V = 16, 16 replicas, Zipf data): κ_dense / κ_gdn for the head 1.04 [0.47, 2.49],
+  the last block's W_2 1.11 [0.25, 10.2] and W_o 1.78 [0.26, 13.3]; the final norm's gain is refused on both sides;
+  every group upstream of a delta layer is refused.
 
 ## 2026-11-14 — One rule for a norm's statistic: per-use factors and atoms at 0 are refused
 
