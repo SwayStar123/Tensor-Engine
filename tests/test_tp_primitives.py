@@ -722,7 +722,9 @@ def test_delta_rule_limit():
 
 def test_compressed_attention_limit():
     """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
-    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together)."""
+    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads
+    sampled contractions from init on, so only its refusal is checked there: the compressed branch past the selection
+    and every trained value (step 1) are not compared with execution."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}

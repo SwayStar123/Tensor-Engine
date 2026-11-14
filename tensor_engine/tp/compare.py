@@ -586,8 +586,15 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
     return model, trace, rows, row_refusals(trace, noise_refused, steps)
 
 
+def read_key(quantity: str, name: str, step: int) -> tuple:
+    """A row's key in `row_refusals`: an init-fluctuation forward or a copy deviation reads its tensor's values."""
+    if quantity == "deviation":
+        return "forward", name.rsplit("@", 1)[0], step
+    return ("forward" if quantity == "forward*" else quantity), name, step
+
+
 def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
-    """{(quantity, name, step): the refusals the row reads (`Trace.refused`)}: a forward (or deviation) row its values
+    """{`read_key`: the refusals the row reads (`Trace.refused`)}: a forward (or deviation) row its values
     at that step, a change those before and after it, a gradient or update row its own, a noise row ``noise``'s (by
     (tensor, layer)), the saturation row its saturating input's; over the layers."""
     out: dict = {}
@@ -654,7 +661,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         def run(seed: int, fewer: int) -> list:       # a replica's refusals leave its rows untested, nothing else
             sizes = {k: n // fewer for k, n in counts.items()}
             _, _, replica_rows, replica_reads = limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})
-            return [row for row in replica_rows if row[:3] not in replica_reads]
+            return [row for row in replica_rows if not replica_reads.get(read_key(*row[:3]))]
         family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
                   if r.kind != "convention" and r.verdict.startswith(("TP LARGER", "TP larger"))}
         flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
@@ -714,9 +721,7 @@ def _refused(rows: list[Row], reads: dict, refusals: list[str]) -> list[Row]:
     """Kind "refused" (open) for each row reading what the limit could not determine (``reads``, `row_refusals`): no
     verdict; the others stand. One row per refusal states it."""
     for r in rows:
-        name = r.name.rsplit("@", 1)[0] if r.quantity == "deviation" else r.name
-        quantity = "forward" if r.quantity in ("forward*", "deviation") else r.quantity
-        why = reads.get((quantity, name, r.step))
+        why = reads.get(read_key(r.quantity, r.name, r.step))
         if why:
             r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
             _add_note(r, "reads: " + "; ".join(sorted(why)))

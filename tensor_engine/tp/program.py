@@ -39,6 +39,7 @@ Scope and approximations (each one says where a mismatch with finite width could
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -101,6 +102,15 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform
+
+
+def _takes(transform: Transform | None, setting: str) -> bool:
+    """Whether `with_settings` would set ``setting`` on ``transform`` or a transform it wraps."""
+    if transform is None:
+        return False
+    inner = (getattr(transform, f.name) for f in dataclasses.fields(transform))
+    return setting in {f.name for f in dataclasses.fields(transform)} or any(
+        _takes(t, setting) for t in inner if isinstance(t, Transform))
 
 
 def mark_init(value: Series, init: Series | None) -> Series:
@@ -191,7 +201,7 @@ class GrownMatrix:
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
         self.refused: frozenset[str] = frozenset()    # the refusals its updates read
-        self.applied: frozenset[str] = frozenset()    # those of every vector applied so far: products condition on them
+        self.applied: frozenset[str] = frozenset()    # those of every vector its Gaussian saw: products condition on them
         self.uses: list = []                      # this step's (output node, input node)
         # the parities that can zero a moment over the input side and over the output side, its vectors also varying
         # along the growing dims ``columns`` (`Layout.along`)
@@ -222,6 +232,7 @@ class GrownMatrix:
         and `SATURATED` where the side it applies saturates."""
         out = Series()
         self.sampled = False
+        saturated = self.gauss is not None and self.gauss.side_fill(transpose) >= 1
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
@@ -236,7 +247,6 @@ class GrownMatrix:
             applied = u.apply(x, transpose)
             self.sampled |= not applied.prune().is_zero
             out = out + applied
-        saturated = self.gauss is not None and self.gauss.side_fill(transpose) >= 1
         self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
@@ -351,6 +361,9 @@ class LimitModel:
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
                                          to_scalar(r.multiplier, self.ratios), betas)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
+        if momentum is not None and not any(_takes(h.transform, "momentum") for h in self.hyper.values()):
+            raise ValueError(f"momentum={momentum}: no trained parameter's transform takes it (SGD's heavy ball runs "
+                             "betas[0])")
         # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
         # are 1 there because the limit applies them as series scalars (their exponents in r)
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
@@ -496,7 +509,6 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
-        self.tape.pending.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
@@ -636,12 +648,13 @@ class LimitModel:
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
-        """The single checked path for fixed maps, including maps of internal tape nodes."""
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
+                  data: tuple = ()) -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes (``data``: `Tape.linear_map`)."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -775,7 +788,8 @@ class LimitModel:
         m = math.prod(prefix_shape)
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
-        w.applied |= x.refused
+        if w.gauss is not None:
+            w.applied |= x.refused
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         self._read(w)
         node = Node(value, axes, out_shape, name)
@@ -786,7 +800,8 @@ class LimitModel:
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
             w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
-            w.applied |= node.grad_refused
+            if w.gauss is not None:
+                w.applied |= node.grad_refused
             back = w.act(g_cols, not transpose)
             self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
@@ -817,7 +832,8 @@ class LimitModel:
         for g, member in enumerate(w.members):
             cols = x.value.map(lambda c, g=g: columns(c, g))
             x_leads.append(cols.leading())
-            member.applied |= x.refused
+            if member.gauss is not None:
+                member.applied |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
             self._read(member)
@@ -831,7 +847,8 @@ class LimitModel:
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
                 member.pairs.append((g_cols, x_leads[g]))
-                member.applied |= node.grad_refused
+                if member.gauss is not None:
+                    member.applied |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))

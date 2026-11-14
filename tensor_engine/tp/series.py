@@ -42,8 +42,9 @@ import torch
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
-# merges into mixed parity where they differ (conservative). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses
-# what one source per init gives; an init holds its slices apart (`program.with_init`).
+# merges into mixed parity where they differ (conservative: a moment it no longer proves zero is sampled and null-tested,
+# `tape.Tape._split_null`). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses what one
+# source per init gives; an init holds its slices apart (`program.with_init`).
 MAX_PARTS = 6
 ENUMERATED_DEGREE = 8  # Explicit mixed-direction combinations are manageable through this degree.
 DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many evaluations in the degree.
@@ -145,8 +146,9 @@ def _lost(a: tuple, b: tuple, shared: dict) -> int:
 
 def _merge_uniform(comps: list, bound: int) -> list:
     """``comps`` (coef, parity, families, weight) with, while more than one part too many, the weakest parts of the
-    largest uniform group merged at once: parts equal but in the keys odd in them only (a random init's slices), where
-    every pair loses only those keys (`_lost`), so the greedy merge is O(K^3) to the same end. Conservative as any merge."""
+    largest uniform group merged into one: parts equal but in the keys odd in them only (a random init's slices), so a
+    merge loses only those keys (`_lost`). The greedy pair merge would pair them first instead (O(K^3) over K slices);
+    both are conservative, this one costs O(K) per round."""
     while len(comps) > bound + 1:
         counts: dict = {}
         for _, p, _, _ in comps:
@@ -163,7 +165,8 @@ def _merge_uniform(comps: list, bound: int) -> list:
         c, p, d = comps[take[0]][:3]
         for i in take[1:]:
             c, p, d = c + comps[i][0], par_merge(p, comps[i][1]), d | comps[i][2]
-        comps = [(c, p, d, float(c.detach().abs().max()))] + [cp for i, cp in enumerate(comps) if i not in set(take)]
+        taken = set(take)
+        comps = [(c, p, d, float(c.detach().abs().max()))] + [cp for i, cp in enumerate(comps) if i not in taken]
     return comps
 
 

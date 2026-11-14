@@ -577,12 +577,20 @@ def test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading
     assert_decided(clean)
     others = {"forward", "delta", "grad", "update"}
     if path == "replica":
-        real = module.limit_rows
+        real, real_noise, replicas = module.limit_rows, module.particle_noise, []
 
-        def planted(*args, **kw):
+        def planted(*args, **kw):       # a replica refusing every row, an init-fluctuation one among them
             model, trace, rows, reads = real(*args, **kw)
-            return model, trace, rows, ({row[:3]: frozenset({"planted"}) for row in rows} if "seed" in kw else reads)
+            if "seed" not in kw:
+                return model, trace, rows, reads
+            rows = [*rows, ("forward*", "planted", 0, Fraction(0), 1.0)]
+            return model, trace, rows, {module.read_key(*row[:3]): frozenset({"planted"}) for row in rows}
+
+        def noise(rows, run, *args):
+            replicas.append(run(module.replica_seed(0, 1), 1))
+            return real_noise(rows, run, *args)
         monkeypatch.setattr(module, "limit_rows", planted)
+        monkeypatch.setattr(module, "particle_noise", noise)
     elif path == "noisy limit":
         real = module.LimitModel.noise
 
@@ -605,8 +613,8 @@ def test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading
     rows = reference_rows(d, base, base_depth, **kwargs)
     assert _kinds(rows, others) == _kinds(clean, others)
     stated = [r.verdict for r in rows if r.name == "refusal"]
-    if path == "replica":
-        assert _kinds(rows) == _kinds(clean) and stated == []
+    if path == "replica":       # the particle-noise test sees none of its rows: they are untested, not judged
+        assert replicas == [[]] and _kinds(rows) == _kinds(clean) and stated == []
     elif path == "noisy limit":
         noise = _kinds(rows, {"noise"})
         assert noise and set(noise.values()) == {"refused"} and noise.keys() == _kinds(clean, {"noise"}).keys()

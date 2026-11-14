@@ -383,7 +383,7 @@ class Node:
     """A tape value with its series, physical layout, mask, accumulated cotangent, noise (`noise`), and the refusals
     its value and its cotangent read (`Tape.refuse`)."""
     __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask", "_noise_of", "_noise",
-                 "refused", "grad_refused")
+                 "refused", "grad_refused", "missing")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
         axes, shape = tuple(axes), tuple(shape)
@@ -421,6 +421,7 @@ class Node:
     def clear(self) -> None:
         self.grad: Series | None = None
         self.grad_refused: frozenset[str] = frozenset()
+        self.missing: list = []     # (order, refusal) of unrepresented CLTs in its cotangent (`Tape._settle`)
         self.cov: Series | None = None
         self.rad: list = []
         self.over: tuple | None = None
@@ -473,7 +474,7 @@ class _Entry:
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
     reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
                                 # other operand's for each input)
-    own: frozenset = frozenset()    # the refusals the op itself raised
+    closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
 
 
 def _scale(g: Series) -> float:
@@ -499,7 +500,8 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None):
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True,
+                 resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
@@ -507,6 +509,8 @@ class Tape:
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
+        self.pulling = False                # inside a VJP: a sum's window check waits for the whole cotangent
+        self.deferred: list = []            # (input name, orders) of a VJP's unrepresented CLTs (`_unrepresented`)
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
@@ -515,45 +519,66 @@ class Tape:
             self.refusals.append(message)
         self.pending.add(message)
 
-    def _unrepresented(self, name: str, orders, value: Series) -> None:
+    def _unrepresented(self, name: str, orders, value: Series, partial: bool = False) -> None:
         """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
-        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below it every term is
-        dropped anyway)."""
-        if any(order is not None and (value.is_zero or order >= value.lead - WINDOW) for order in orders):
+        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below it
+        every term is dropped anyway). A ``partial`` value (one consumer's part of a cotangent) is checked against the
+        whole cotangent (`_settle`)."""
+        orders = [order for order in orders if order is not None]
+        if partial and self.pulling:
+            if orders:
+                self.deferred.append((name, orders))
+        elif any(value.is_zero or order >= value.lead - WINDOW for order in orders):
             self.refuse(f"{name}: {UNREPRESENTED}")
 
-    def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True) -> Node:
+    def _settle(self, node: Node) -> None:
+        """Refuse ``node``'s cotangent if an unrepresented CLT pulled into it (`_unrepresented`) is inside its window."""
+        g = node.cotangent()
+        for order, message in node.missing:
+            if g is None or g.is_zero or order >= g.lead - WINDOW:
+                if message not in self.refusals:
+                    self.refusals.append(message)
+                node.grad_refused |= {message}
+        node.missing = []
+
+    def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
+               closes: frozenset = frozenset()) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own)."""
-        own = frozenset(self.pending)
+        out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
-        out.refused = out.refused.union(own, *(x.refused for x in inputs))
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, own))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes))
         return out
 
     def clear(self) -> None:
         self.entries = []
         self.dropped = set()
+        self.pending.clear()
 
     def backward(self, seeds: list[tuple[Node, Series]]) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
-        back: an input's cotangent reads its consumer's, the op's own refusals and those raised while pulling, and the
-        inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on."""
+        back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
+        and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
+        A node's unrepresented CLTs are checked once its cotangent is whole (`_settle`)."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
+        touched = []
         for entry in reversed(self.entries):
+            self._settle(entry.out)
             g = entry.out.cotangent()
             self.pending.clear()
             pulls = [None] * len(entry.inputs)
             if g is not None and not g.is_zero:
+                self.pulling = True
                 if entry.exact:
                     pulls = entry.vjp(entry.out)
                 else:
                     reference = _scale(g)
                     pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+                self.pulling = False
             elif not entry.out.grad_refused:
                 continue
-            read = entry.out.grad_refused.union(entry.own, self.pending)
+            read = entry.out.grad_refused.union(entry.closes, self.pending)
             self.pending.clear()
             for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
                 if node is None:
@@ -563,6 +588,15 @@ class Tape:
                 values = [x.refused for j, x in enumerate(entry.inputs)
                           if entry.reads is True or entry.reads == "others" and j != i]
                 node.grad_refused = node.grad_refused.union(read, *values)
+            for name, orders in self.deferred:      # to the input the sum was pulled into (by name; else every one)
+                into = [x for x in entry.inputs if x is not None and x.name == name] or [
+                    x for x in entry.inputs if x is not None]
+                for x in into:
+                    x.missing += [(order, f"{name}: {UNREPRESENTED}") for order in orders]
+                    touched.append(x)
+            self.deferred = []
+        for node in touched:        # nodes no entry produced (leaves): their cotangents are whole now
+            self._settle(node)
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -595,7 +629,7 @@ class Tape:
                 missing.append(self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse,
                                              fluctuations, kind))
         out.prune()
-        self._unrepresented(name, missing, out)
+        self._unrepresented(name, missing, out, partial=True)
         return out
 
     # ----- primitives -----------------------------------------------------------------------
@@ -625,14 +659,17 @@ class Tape:
             return [Pull(plain, out.cov.times(s), out.rad, out.over)]
         return self.record(node, [x], vjp, exact=True, reads=False)
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
+                   data: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
         maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
         none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
         rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
         growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
-        the selection above."""
+        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its gradient reads their
+        refusals and the op's own so far."""
+        closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
@@ -652,7 +689,7 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.axes, x.name)]
-        return self.record(node, [x], vjp, reads=False)
+        return self.record(node, [x], vjp, reads=False, closes=closes)
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:
         if not segments:
@@ -745,7 +782,7 @@ class Tape:
                             missing.append(self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
                                                               back2(cg * cg)[0], dg | do, origin))
             out.prune()
-            self._unrepresented(inp.name, missing, out)
+            self._unrepresented(inp.name, missing, out, partial=True)
             return out
 
         if weighted is None:
@@ -837,8 +874,8 @@ class Tape:
                       origin: Origin = Origin.ALGEBRAIC) -> Fraction | None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
-        return self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), inp.axes, second,
-                      inp.name, dependencies, origin)
+        return self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes),
+                             inp.axes, second, inp.name, dependencies, origin)
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, kept, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
@@ -847,8 +884,8 @@ class Tape:
         (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
         programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
         zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented:
-        the order of that CLT is returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts use the empirical Gram as a Monte Carlo
-        covariance estimate (`series.bilinear`)."""
+        the order of that CLT is returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts
+        use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, shift, clt = self.layout.sum_of(parity, summed, kept)
         if shift == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)

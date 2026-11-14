@@ -253,7 +253,7 @@ class Keymask(Primitive):
         if scores.mask is not None:
             keep = keep & ~scores.mask
         axes = ("B", "P", "K") + tuple(op.output.dims)
-        out = model.fixed_map(scores, lambda a: a * keep, axes, name)
+        out = model.fixed_map(scores, lambda a: a * keep, axes, name, data=xs)
         out.mask = ~keep.expand(out.shape)
         return out
 

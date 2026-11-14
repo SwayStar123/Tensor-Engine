@@ -16,6 +16,11 @@ source each at any count (the law is invariant under flipping one slice; the for
 mHC comparisons ran at 4 particles per unit, where W_up / W_down saturate; at 16 and 32 the residual gate's step-1
 gradient is r^-1/2, not the r^-1 the saturated run read. A drop that is no sum is refused
 (`Layout.keeps_unmapped_axes`); an expand repeating a growing axis into another maps its sources (a segment).
+A gradient's unrepresented CLT is checked against its whole cotangent (`Tape._settle`); a product of a matrix reads every
+vector its Gaussian conditioned on; a selection's gradient reads its scores (`Tape.linear_map`'s ``data``). Slices past
+`MAX_PARTS` in one order merge to mixed parity, so their cross-slice moments are sampled and null-tested, as any merge's;
+the bookkeeping holds one part per slice, memory slices x the init (1.7 GB at 1024; a real vocabulary is out of reach).
+`LimitModel(momentum=...)` that no transform takes (SGD: betas[0]) is refused instead of ignored.
 
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 

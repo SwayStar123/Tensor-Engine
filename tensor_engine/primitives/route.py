@@ -539,7 +539,7 @@ class Route(Primitive):
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
             model.refuse(f"{op.output.name}: {TIED} at {ties} positions")
-        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)
+        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, data=(scores,))
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:

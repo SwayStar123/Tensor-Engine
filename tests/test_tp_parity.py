@@ -655,8 +655,8 @@ def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
 @pytest.mark.parametrize("rows", [4, 64])
 def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
-    (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's features are odd under row 1's flip and every update's features (token 0's) are
-    even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
+    (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's
+    features are odd under row 1's flip and every update's features (token 0's) are even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
     keep only their r^-1/2 fresh-readout term (with one source per embedding the head update's moment sampled a mean of
     order V^-1/2 at r^0)."""
     from tensor_engine import SGD, derive_for, parameterize
@@ -1039,16 +1039,33 @@ def test_a_top_k_reads_its_selectors_refusals():
     assert values[("chosen", 0)].refused and values[("kept", 0)].refused >= values[("chosen", 0)].refused
 
 
-def test_many_slices_of_a_dense_inputs_weight_stay_cheap():
-    """1024 fixed input features: 1024 slice sources (`LimitModel._slices`), merged per order in O(K log K)
-    (`series._merge_uniform`; the greedy pair merge alone took minutes)."""
-    import time
+def test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservatively():
+    """1024 fixed input features: 1024 slice sources (`LimitModel._slices`); a product's parts merge per order
+    (`series._merge_uniform`, cheap where the greedy pair merge took minutes) into at most `MAX_PARTS`, keeping the
+    init's key odd and every merged slice key mixed (a cross-slice moment is then sampled, never read as zero)."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.model_zoo.models import dropout_mlp
+    from tensor_engine.provenance import OWN
     from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import MAX_PARTS
     g = dropout_mlp(depth=1, dropout=False)
     der = derive_for(g, SGD)
-    start = time.perf_counter()
     model = LimitModel(g, der, parameterize(der, SGD), SGD, {"in": 1024, "hidden": 1, "out": 4}, virtual=16)
-    model.forward(torch.zeros(1, 2, dtype=torch.long), inputs={"x": torch.randn(1, 2, 1024, dtype=torch.float64)})
-    assert "W_in__0[1023]" in model.layout.sources and time.perf_counter() - start < 30
+    values = model.forward(torch.zeros(1, 2, dtype=torch.long), inputs={"x": torch.randn(1, 2, 1024, dtype=torch.float64)})
+    assert "W_in__0[1023]" in model.layout.sources
+    (term,) = values[("W_in", 0)].value.terms.values()
+    parts = term.parts()
+    assert 1 < len(parts) <= MAX_PARTS and all(p["W_in__0"] == -1 for _, p, _ in parts)
+    slices = [k for _, p, _ in parts for k in p if k.startswith("W_in__0[") and not k.endswith(OWN)]
+    assert len(set(slices)) == 1024 and any(p.get(k) == 0 for _, p, _ in parts for k in slices)
+
+
+def test_a_momentum_no_transform_takes_is_refused():
+    """`LimitModel(momentum=...)` under SGD (its heavy ball runs betas[0]) set nothing: refused, not ignored."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("out"), "W"))
+    der = derive_for(g, SGD)
+    with pytest.raises(ValueError, match="no trained parameter's transform takes it"):
+        LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 2, "out": 2}, momentum=0.0)

@@ -22,8 +22,8 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
 TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JOINT_READOUT_CLT, covers step 0): "
                        "claim-backed only for phi = id, one SGD step, Gaussian init "
                        "(claims.TRAINED_READER_TRANSCRIPT); iid rows with differentiable responses, Adam, shared-matrix "
-                       "pairs and step counts growing with width have no claim: the limit carries the Adam cases "
-                       "pathwise, checked against execution only")
+                       "pairs and step counts growing with width have no claim (p33's answers, unverified): the limit "
+                       "carries the Adam cases pathwise, checked against execution only")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (

@@ -154,8 +154,8 @@ class Expand(Gather, Primitive):
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
         # features (shared key heads copied to every query head, whether a new axis or a repeat of a fixed kv dim) is
         # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
-        # odd under a source (`Tape._summed`). A growing axis repeating another growing one carries its entries: their sources vary along
-        # it (a segment, as a regroup's, `Layout.regrouped`), not a drop
+        # odd under a source (`Tape._summed`). A growing axis repeating another growing one carries its entries: their
+        # sources vary along it (a segment, as a regroup's, `Layout.regrouped`), not a drop
         dims_in, grows = op.inputs[0].dims, model.layout.grows
         pairs = list(zip(op.output.dims, op.attrs["sources"]))
         copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(dims_in[src])))
