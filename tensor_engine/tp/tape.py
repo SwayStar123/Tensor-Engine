@@ -570,12 +570,14 @@ class Tape:
             pulls = [None] * len(entry.inputs)
             if g is not None and not g.is_zero:
                 self.pulling = True
-                if entry.exact:
-                    pulls = entry.vjp(entry.out)
-                else:
-                    reference = _scale(g)
-                    pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
-                self.pulling = False
+                try:
+                    if entry.exact:
+                        pulls = entry.vjp(entry.out)
+                    else:
+                        reference = _scale(g)
+                        pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+                finally:
+                    self.pulling = False
             elif not entry.out.grad_refused:
                 continue
             read = entry.out.grad_refused.union(entry.closes, self.pending)
@@ -667,8 +669,8 @@ class Tape:
         none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
         rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
         growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
-        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its gradient reads their
-        refusals and the op's own so far."""
+        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
+        their refusals and the op's own so far."""
         closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
@@ -684,6 +686,7 @@ class Tape:
                 self.layout.keeps_derived_axes(parity, axes, name)
         node = Node(out, axes, shape, name)
         node.set_noise(x.noise)
+        node.refused = closes
         inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):

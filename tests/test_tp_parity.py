@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine.graph import Graph
 from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
-from tensor_engine.tp.series import Families, Series, Term, bilinear, par_merge
+from tensor_engine.tp.series import Families, Scalar, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tests.tp_checks import assert_decided
@@ -656,9 +656,9 @@ def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
 def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
     """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
     (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's
-    features are odd under row 1's flip and every update's features (token 0's) are even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
-    keep only their r^-1/2 fresh-readout term (with one source per embedding the head update's moment sampled a mean of
-    order V^-1/2 at r^0)."""
+    features are odd under row 1's flip and every update's features (token 0's) are even under it: each moment between
+    them, through W or summed out before the head, is exactly zero, and the logits keep only their r^-1/2 fresh-readout
+    term (with one source per embedding the head update's moment sampled a mean of order V^-1/2 at r^0)."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
     g = Graph()
@@ -1069,3 +1069,32 @@ def test_a_momentum_no_transform_takes_is_refused():
     der = derive_for(g, SGD)
     with pytest.raises(ValueError, match="no trained parameter's transform takes it"):
         LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 2, "out": 2}, momentum=0.0)
+
+
+def test_a_gradients_unrepresented_clt_is_judged_against_the_whole_cotangent():
+    """`Tape._settle`: a deferred CLT order inside the accumulated cotangent's window refuses it, one below does not,
+    and against an exactly zero cotangent it always does."""
+    tape = Tape(Layout(Graph(), {}, 1))
+    for grad, order, refused in ((Series.of(torch.ones(2)), Fraction(-2), False),
+                                 (Series.of(torch.ones(2)), Fraction(-1), True),
+                                 (None, Fraction(-5), True)):
+        node = Node(Series(), ("F",), (2,), "x")
+        node.grad, node.missing = grad, [(order, "x: unrepresented")]
+        tape._settle(node)
+        assert bool(node.grad_refused) == refused and node.missing == []
+
+
+def test_a_maps_gradient_reads_the_data_it_was_built_from_and_not_the_forwards_own_refusals():
+    """A fixed map built from data (a selection's mask, `Tape.linear_map`'s ``data``) passes the data's refusals to its
+    input's gradient; a refusal raised by the forward alone (a scale here) reaches the value, not the gradient."""
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(2, dtype=torch.float64)), ("F",), (2,), "x")
+    scores = Node.leaf(Series.of(torch.tensor([1.0, 0.0], dtype=torch.float64)), ("F",), (2,), "scores")
+    scores.refused = frozenset({"scores refused"})
+    keep = scores.value.coef(0) > 0
+    masked = tape.linear_map(x, lambda a: a * keep, ("F",), "masked", data=(scores,))
+    tape.refuse("forward only")
+    out = tape.scale(masked, Scalar(2.0), "out")
+    assert out.refused == {"scores refused", "forward only"}
+    tape.backward([(out, Series.of(torch.ones(2, dtype=torch.float64)))])
+    assert x.grad_refused == {"scores refused"}
