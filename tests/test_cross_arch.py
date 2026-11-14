@@ -411,7 +411,8 @@ def test_layers_with_different_first_steps_do_not_pair_in_graph_order(target_ord
         pair = [f"{stem}0", f"{stem}1"]
         assert part.groups[pair[0]].kappa != part.groups[pair[1]].kappa
         assert part.groups[pair[0]].unmatched == (
-            "ambiguous at its exact key (the sources differ in first_step; the targets differ in first_step): "
+            "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not "
+            "shown equivalent in first_step): "
             f"sources {pair} <-> targets {pair}")
 
 
@@ -658,10 +659,30 @@ def test_kappa_ratio_is_given_under_a_jacobian_only_rescale_and_refused_elsewher
                              seq_len=1)
     for name in ("W_in", "W"):
         (match,) = part.groups[name].matches
-        assert match.ratio == Undetermined(
-            "alignment not derived equal (3 source ops, 4 target ops beside inert multipliers): kappa = aligned / cosine^2 needs ||Delta f||, "
-            "whose rms omits use correlations (exact ||Delta f|| is open), so the ratio is given only under a "
-            "Jacobian-only rescale")
+        assert match.ratio.reason.startswith(
+            "alignment not derived equal (3 source ops, 4 target ops beside inert multipliers): kappa = aligned")
+
+
+def _two_inputs(order: str) -> Graph:
+    """Dense inputs a and b of one type, declared in ``order``, each read by its own map into one sum."""
+    g = Graph()
+    d, out = g.dim("d"), g.dim("out")
+    xs = {name: g.input(name, d, encoding="dense") for name in order}
+    g.loss(g.add(g.linear(xs["a"], out, "W_a"), g.linear(xs["b"], out, "W_b"), "sum"))
+    return g
+
+
+def test_inputs_declared_in_swapped_order_certify_no_rescale():
+    """Inputs pair by name, not position: a and b swapped in declaration order is another function of the data."""
+    base = {"d": 8, "out": 8}
+    same = architecture_part(_model(_two_inputs("ab"), base), _model(_two_inputs("ab"), base), ADAM,
+                             betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    swapped = architecture_part(_model(_two_inputs("ab"), base), _model(_two_inputs("ba"), base), ADAM,
+                                betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    for name in ("W_a", "W_b"):
+        assert [m.ratio for m in same.groups[name].matches] == [1.0]
+        for match in swapped.groups[name].matches:
+            assert match.ratio.reason.startswith("alignment not derived equal (the inputs differ)")
 
 
 def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everything_else():
@@ -675,3 +696,19 @@ def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everyt
     assert part.groups["W_h"].matches[0].name == "W_h" and isinstance(part.groups["W_h"].matches[0].kappa, float)
     assert part.groups["W_h"].matches[0].ratio.reason.startswith("alignment not derived equal (")
     assert part.groups["embed"].unmatched == "no candidate"     # tied to the readout: another role
+
+
+def test_units_without_determined_first_steps_do_not_pair_in_graph_order(monkeypatch):
+    """A refusing model's layers are alike by structure, but undetermined first steps show no equivalence: ambiguous."""
+    def refusing(*args, **kwargs):
+        raise FirstStepRefused("refused for the test")
+    monkeypatch.setattr("tensor_engine.cross_arch.step_constants", refusing)
+    source = _model(_gated_blocks(["mixer", "glu"], 2), {"vocab": 64, "d": 32, "ff": 32})
+    part = architecture_part(source, source, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
+    for stem in ("mx_a", "mx_g", "mx_o", "w1_", "w3_", "w2_"):
+        pair = [f"{stem}0", f"{stem}1"]
+        assert isinstance(part.groups[pair[0]].kappa, Undetermined)
+        assert part.groups[pair[0]].unmatched == (
+            "ambiguous at its exact key (the sources are not shown equivalent in first_step; the targets are not "
+            "shown equivalent in first_step): "
+            f"sources {pair} <-> targets {pair}")

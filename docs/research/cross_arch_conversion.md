@@ -58,8 +58,10 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   correlations, so within the model above $\kappa=$ curvature / gain is a lower bound and equal cosines are never
   derived. `architecture_part` gives $\kappa_g/\kappa_h$ only where structure certifies Theorem S's premise: the two
   models are one function at init up to fixed multipliers on tensors exactly zero there (behind a zero-initialised
-  parameter), which scale only those parameters' Jacobians, so the ratio is exact ($s^{-(1+d)}$, or 1). Everywhere
-  else it is undetermined: exact $\|\Delta f\|$ is open (`KAPPA_AT_INIT`).
+  parameter), which scale only those parameters' Jacobians, so the ratio is $s^{-(1+d)}$ (or 1), as exact as the
+  transform's degree $d$ and the engine's $\epsilon$ handling ($\epsilon$ not binding). Everywhere else it is
+  undetermined: exact $\|\Delta f\|$ is open (`KAPPA_AT_INIT`). The reported cosine can exceed 1 (its rms is a
+  lower bound).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s

@@ -51,7 +51,8 @@ class SourceMatch:
 @dataclass(frozen=True)
 class GroupPart:
     """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`, b / a of the loss's quadratic model along its
-    first step per unit base constant; ``cosine``: that step's alignment with -dL/df, a diagnostic. Conserving
+    first step per unit base constant; ``cosine``: that step's alignment with -dL/df, a diagnostic (it can exceed 1:
+    its rms is a lower bound). Conserving
     kappa c, c = ``share`` x the sum of the matches' ``ratio`` x c_g; ``share`` is None without matches. ``factors``:
     the target chain it is a factor of; ``agreement``: `AGREEMENTS`."""
     name: str
@@ -239,28 +240,29 @@ def _components(edges: set) -> list[tuple[set, set]]:
 
 
 def _same(x, y) -> bool:
-    """Two compared fields agree: equal, floats to rounding (an undetermined value: the same reason)."""
+    """Two compared fields agree: equal, floats to rounding; an undetermined value agrees with nothing."""
     if isinstance(x, tuple) and isinstance(y, tuple):
         return len(x) == len(y) and all(_same(a, b) for a, b in zip(x, y))
     if isinstance(x, float) and isinstance(y, float):
         return math.isclose(x, y, rel_tol=1e-9)
-    return x == y
+    return not isinstance(x, Undetermined) and x == y
 
 
 UNIT_FIELDS = ("geometry", "step", "paths", "group", "forward", "stepping", "first_step")
 
 
 def _unlike(units: list[_Unit]) -> str | None:
-    """The first field (`UNIT_FIELDS`) in which units of one side differ (a composite's None fields not compared)."""
-    return next((f for f in UNIT_FIELDS for u in units[1:] if getattr(u, f) is not None
+    """The first field (`UNIT_FIELDS`) in which units of one side are not shown equivalent: they differ, or it is
+    undetermined (a composite's None fields not compared)."""
+    return next((f for f in UNIT_FIELDS for u in units if getattr(u, f) is not None
                  and getattr(units[0], f) is not None and not _same(getattr(u, f), getattr(units[0], f))), None)
 
 
 def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:
     """A level's candidate pairs split by component: one candidate each, or (equal counts, every pair a candidate)
-    units equivalent within each side in everything (`_unlike`), paired in graph order (``left``, ``right``: units in
-    that order), since every pairing then hands the conversion the same numbers; the others returned as ambiguous
-    (lefts, rights, why)."""
+    units equivalent within each side in everything, first steps determined (`_unlike`), paired in graph order
+    (``left``, ``right``: units in that order), since every pairing then hands the conversion the same numbers; the
+    others returned as ambiguous (lefts, rights, why)."""
     pairs, ambiguous = [], []
     for lefts, rights in _components(edges):
         ordered = (sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index))
@@ -270,7 +272,7 @@ def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:
         complete = len(lefts) == len(rights) and all((a, b) in edges for a in lefts for b in rights)
         unlike = [(side, _unlike([units[n] for n in names]))
                   for side, units, names in (("sources", left, ordered[0]), ("targets", right, ordered[1]))]
-        unlike = [f"the {side} differ in {f}" for side, f in unlike if f]
+        unlike = [f"the {side} are not shown equivalent in {f}" for side, f in unlike if f]
         if complete and not unlike:
             pairs += zip(*ordered)
         else:
@@ -440,15 +442,17 @@ def _rescale_map(source, target) -> dict[str, str] | str:
     """Source -> target parameter names under which the two models are one function at init up to inert multipliers
     (`_inert`): equal shapes and inputs, an op bijection keeping kinds, attributes, declarations, wiring and the loss,
     equal rule coefficients. Each group's first step is then its image's with the Jacobian scaled by the inert factors
-    on its paths: Theorem S's Jacobian-only rescale, its kappa ratio exact (s^(1+d)). Else why not."""
+    on its paths: Theorem S's Jacobian-only rescale, its kappa ratio s^(1+d), as exact as the transform's degree d
+    and the engine's eps handling (eps not binding). Inputs pair in declaration order by name and type. Else why
+    not."""
     if source.shape != target.shape:
         return "the shapes differ"
     a_ops, b_ops = ([op for op in graph.ops if not _inert(op)] for graph in (source.graph, target.graph))
     a_in, b_in = ([t for t in graph.tensors.values() if t.producer is None] for graph in (source.graph, target.graph))
     if len(a_ops) != len(b_ops):
         return f"{len(a_ops)} source ops, {len(b_ops)} target ops beside inert multipliers"
-    if len(a_in) != len(b_in) or any((x.dims, x.encoding, x.origin) != (y.dims, y.encoding, y.origin)
-                                     for x, y in zip(a_in, b_in)):
+    if len(a_in) != len(b_in) or any((x.name, x.dims, x.encoding, x.origin) != (y.name, y.dims, y.encoding,
+                                                                         y.origin) for x, y in zip(a_in, b_in)):
         return "the inputs differ"
     image = {id(x): y for x, y in zip(a_in, b_in)}
     names: dict[str, str] = {}
@@ -478,8 +482,8 @@ def _rescale_map(source, target) -> dict[str, str] | str:
 
 
 def _kappa_ratio(source: tuple, target: tuple, refused: str | None) -> float | Undetermined:
-    """kappa_g / kappa_h (`KAPPA_AT_INIT`) where `_rescale_map` certifies the match a Jacobian-only rescale (exact,
-    s^(1+d)); else undetermined with ``refused``, why it is not."""
+    """kappa_g / kappa_h (`KAPPA_AT_INIT`) where `_rescale_map` certifies the match a Jacobian-only rescale (s^(1+d),
+    `_rescale_map`); else undetermined with ``refused``, why it is not."""
     if refused:
         return Undetermined(f"alignment not derived equal ({refused}): kappa = aligned / cosine^2 needs ||Delta f||, "
                             "whose rms omits use correlations (exact ||Delta f|| is open), so the ratio is given only "
