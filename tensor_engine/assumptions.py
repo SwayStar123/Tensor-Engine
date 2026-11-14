@@ -563,8 +563,9 @@ KAPPA_AT_INIT = Stated(
     "full second derivative (Gauss-Newton term plus dL/df . f''), E over the init law and the probe batch. Exact in "
     "the width limit at fixed batch, positions, depth and vocabulary (`tp.kappa`: Tensor Programs, use correlations "
     "included), computed by Monte Carlo over the limit's law: replicas give a standard error, carried into every ratio "
-    "kappa_g / kappa_h; the particles' O(1/V) bias is checked at V and 2V; the step's h^2 term is extrapolated away and "
-    "reported. Approximations: the limit stands for the finite width; and Theorem S's premise, that kappa at init "
+    "kappa_g / kappa_h, with an error bound: 3 standard errors plus the particles' O(1/V) bias (kappa at V minus at 2V) "
+    "plus the step's h^2 term (extrapolated away, its size kept); the approximations the limit rests on are stated "
+    "beside it. Approximations: the limit stands for the finite width; and Theorem S's premise, that kappa at init "
     "predicts the ratio of the post-training optimal constants, holds while each group keeps its init alignment (not "
     "kappa at a trained checkpoint).",
 )

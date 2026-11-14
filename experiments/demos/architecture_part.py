@@ -70,10 +70,11 @@ def refusal(cfg):
     return None
 
 
-def _kappa(value):
-    if isinstance(value, Undetermined):
-        return {"kappa": None, "why": value.reason}
-    return {"kappa": float(f"{value:.{DIGITS}g}"), "why": None}
+def _kappa(first_step):
+    """A first step's κ with its error bound (`tp.kappa.FirstStep`), or why it is undetermined."""
+    if isinstance(first_step, Undetermined):
+        return {"kappa": None, "error": None, "why": first_step.reason}
+    return {"kappa": float(f"{first_step.kappa:.{DIGITS}g}"), "error": float(f"{first_step.error:.2g}"), "why": None}
 
 
 def _exposure(model, group):
@@ -88,10 +89,10 @@ def export(name, configure=proxy):
     a, b = plan.PAIRS[name]
     groups = {}
     for group in part.groups.values():
-        matches = [{"name": m.name, **_kappa(m.kappa),
+        matches = [{"name": m.name, **_kappa(m.first_step),
                     "exposure": float(_exposure(target, group.name) / _exposure(source, m.name))}
                    for m in group.matches]
-        groups[group.name] = {**_kappa(group.kappa), "matches": matches, "share": str(group.share),
+        groups[group.name] = {**_kappa(group.first_step), "matches": matches, "share": str(group.share),
                               "factors": list(group.factors), "agreement": group.agreement,
                               "unmatched": group.unmatched, "shares": list(group.shares), "gates": list(group.gates),
                               "differences": list(group.differences)}
