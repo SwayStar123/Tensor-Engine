@@ -138,8 +138,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             if "buffer" not in op.attrs:
                 continue
-            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
+            for layer in range(self.copies(op)):
                 key = op.attrs["buffer"], layer
                 if key not in self._fixed_buffer_names:
                     storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
@@ -404,12 +403,15 @@ class GraphModel(torch.nn.Module):
         for op in self.graph.ops:
             if op.param is None:
                 continue
-            copies = self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
+            for layer in range(self.copies(op)):
                 key = self._key(op, layer)
                 if key not in params:
                     params[key] = self._init(op)
         return params
+
+    def copies(self, op: Op) -> int:
+        """How many layers run ``op``: its stream's block count, else 1."""
+        return self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
 
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
