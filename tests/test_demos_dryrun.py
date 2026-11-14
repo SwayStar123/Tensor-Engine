@@ -23,12 +23,10 @@ from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM
-from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.step_constants import step_constants
+from tensor_engine.tp.kappa import FirstStep
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 FIRST = plan.COMPARED[:plan.LOOKS[0]]    # the first look's compared seeds
@@ -74,9 +72,8 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
-# what the first-step constants of each variant whose engine arm runs refuse today, verbatim (the first refusal in graph
-# order; arm (d)'s blocker on every pair)
-KAPPA_REFUSALS = dict.fromkeys(("gdn", "kda"), "first-step coefficients of normalize: an L2 norm")
+# what the frozen export (arm_d_inputs.json, before kappa came from the TP limit) records as every hybrid group's blocker
+FROZEN_REFUSAL = "first-step constants refused: first-step coefficients of normalize: an L2 norm"
 
 
 def _paired(variant):
@@ -86,9 +83,10 @@ def _paired(variant):
 
 @lru_cache(maxsize=None)
 def _pair_part(name):
-    return architecture_part.pair_part(name, _paired)
+    return architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", list(plan.PAIRS))
 def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures(name):
     """Every B group once, matched (to its namesake when A has one, else to A-only groups) or unmatched with why (dense's
@@ -115,19 +113,13 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_uni
                 "ambiguous at its exact key (the sources are not shown equivalent in first_step")
     taken = {m.name for group in part.groups.values() for m in group.matches}
     assert taken | part.unmatched_sources.keys() == source.keys() and not taken & part.unmatched_sources.keys()
-    kappas = {a: {m.name: m.kappa for group in part.groups.values() for m in group.matches},
-              b: {group.name: group.kappa for group in part.groups.values()}}
+    steps = [m.first_step for group in part.groups.values() for m in group.matches]
+    steps += [group.first_step for group in part.groups.values()]
     for variant, cfg in cfgs.items():
         assert architecture_part.refusal(cfg) is None, variant
-        try:
-            step_constants(models[variant], ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq)
-        except FirstStepRefused as step_refused:
-            assert str(step_refused) == KAPPA_REFUSALS.get(variant), variant
-            assert set(kappas[variant].values()) == {Undetermined(f"first-step constants refused: {step_refused}")}
-            continue
-        assert variant not in KAPPA_REFUSALS
-        assert all(isinstance(kappa, float) and math.isfinite(kappa) and kappa > 0
-                   for kappa in kappas[variant].values()), variant
+    for step in steps:
+        assert (isinstance(step, Undetermined) and step.reason
+                or isinstance(step, FirstStep) and 0 < step.error < step.kappa < math.inf), step
     for variant, model in models.items():
         for group, rule in model.rules.items():
             exposure = rule.exposure.constant * Fraction(rule.exposure.scale.value(model.shape.ratios))
@@ -1132,13 +1124,12 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
 @pytest.mark.parametrize("name", list(plan.PAIRS))
 def test_every_hybrid_pair_is_held_back_by_the_delta_mixers_first_step(name):
     """The frozen export holds arm (d) back on each dense → hybrid pair: both engine arms run, but B's first-step
-    constants refuse (KAPPA_REFUSALS, live in
-    `test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures`), so no group converts
-    and phase D notes the pair with no runs. When that test fails, its blocker cleared: regenerate the export
-    (`python -m experiments.demos.architecture_part --write`) and update this."""
+    constants refused (`FROZEN_REFUSAL`), so no group converts and phase D notes the pair with no runs. kappa now comes
+    from the TP limit (`tp.kappa`); the export is regenerated with frozen predictions when arm (d) re-registers
+    (PROTOCOL.md, 2026-11-14), on a box with the proxy's memory."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
-    route = f"first-step constants refused: {KAPPA_REFUSALS[pair['B']]}"
+    route = FROZEN_REFUSAL
     assert {group["why"] for group in pair["groups"].values()} == {route}
     assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ undetermined"} == {route}
     assert arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0)) == {}

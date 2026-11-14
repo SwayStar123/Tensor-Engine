@@ -46,19 +46,19 @@ def proxy(variant):
     return predictions.proxy_config(variant, seq=predictions.TRACE_SEQ)
 
 
-def _parts(name, configure):
+def _parts(name, configure, **limit):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
     if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
         raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
     models = [graph_model(cfg) for cfg in configs]
-    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=b.batch_seqs, seq_len=b.seq)
+    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=b.batch_seqs, seq_len=b.seq, **limit)
     return configs, models, part
 
 
-def pair_part(name, configure=proxy):
+def pair_part(name, configure=proxy, **limit):
     """The pair's `ArchitecturePart` from A to B at their configs (``configure``: variant -> its engine RunConfig),
-    read at the first step of B's run."""
-    return _parts(name, configure)[2]
+    read at the first step of B's run; ``limit``: `architecture_part`'s replicas and virtual width."""
+    return _parts(name, configure, **limit)[2]
 
 
 def refusal(cfg):
