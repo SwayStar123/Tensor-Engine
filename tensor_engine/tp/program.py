@@ -438,14 +438,14 @@ class LimitModel:
         between different slices (a router's or a readout's rows, two tokens' embedding rows) is then exactly zero.
         Assumes the init law is invariant under flipping one slice, as every engine law is (iid symmetric entries, or
         orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not. Above ``SLICES``
-        slices they share the init's source, recorded as an issue."""
+        slices they share the init's source, recorded as a refusal."""
         fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
         count = math.prod(shape[k] for k in fixed)
         if len(fixed) == len(axes) or count == 1:
             return []
         if count > SLICES:
             self.init_refusals.append(f"{key}: its {count} {SHARED_SLICES} (more than SLICES = {SLICES}): their "
-                                    "cross-slice moments are sampled means")
+                                      "cross-slice moments are sampled means")
             return []
         index = torch.zeros((), dtype=torch.long)
         for k in fixed:

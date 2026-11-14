@@ -675,10 +675,11 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
             out.append(Row("Z-dot raw moment SEM", matrix, 0, None, None, float(flat[index]), "agree",
                            f"{record.direction} application {record.application}, regression term {term}, "
                            f"output column {column}; pre-whitening cross-product mean only"))
+    out = _refused(out, trace.refusals)
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.saturation,
                        kind="real"))
-    return _refused(out, trace.refusals)
+    return out
 
 
 def _refused(rows: list[Row], refusals: list[str]) -> list[Row]:

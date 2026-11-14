@@ -94,6 +94,8 @@ def trace_orders(d, opt, opt_name, steps, pre_steps, seed, fewer: int = 1) -> li
     trace = model.train(tokens, targets, steps)
     if trace.saturated is not None:      # `LimitModel.train` stops there and reports it
         raise Saturated(trace.saturation)
+    if trace.refusals:
+        raise RuntimeError(f"the limit refused: {trace.refusals}")
     return tp_orders(trace, steps)
 
 
