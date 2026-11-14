@@ -543,8 +543,10 @@ ASSUMPTION_DISPOSITIONS = {
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
-                           "refuted in general: task 95 measured the tie on a vanishing ray with N - k >= 2 on p25's "
-                           "model, and #177's reviews found guarded graphs keeping the cutoff"),
+                           "refuted in general: task 95 measured the tie on the engine's own router (task 86's "
+                           "addendum), on p25's vanishing ray with N - k >= 2; #177's reviews found graphs keeping "
+                           "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
+                           "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
     "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                 "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
@@ -806,7 +808,10 @@ RESEARCH_AREA_REASONS = {
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
-    "SpreadAttention": "deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them",
+    "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "
+                        "only the aggregate/key-count reading; derivative noncancellation is a consequence of "
+                        "`spread attention`; score comparison and concentration transfer limit bounds, "
+                        "no rule computes from them"),
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",

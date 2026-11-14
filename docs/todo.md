@@ -383,26 +383,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
   still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
 
-- **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
-  own items. gpt-6-pro prompts: P52-P58.
+- **Moonshots 4 opens (task 106, 2026-11-11).** P52–P58 are answered; formalisation and engine obligations remain.
+  The p29 diffuse read and p34 route flips have their own items; pending fixes: #160/#162/#173/#163.
   - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
-    cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
-    position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
-    trained averaged-loss read: P53.
-  - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
-    bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
-    aligned count: P54.
-  - p31 / p32: trained transport along executed streams: P55.
+    cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: #160 (C). #220 uses
+    P52 in `UNCORRELATED_SCORES` and P53 in `TRAINED_MEMORY`; per-primitive Gram carrying and the diffuse trained
+    averaged-loss classification remain open.
+  - p30: #220's `EFFECTIVE_MEMORY` uses P54's i.i.d. centred isotropic-key law; reading energy as a count remains a
+    convention. Biased/trained keys and unequal per-channel decay still need laws; the state cap bounds energy,
+    not the aligned sum. The decay horizon is invariant to its claim at a fixed gap.
+  - p31 / p32: trained transport along executed streams remains stated; reconcile and formalise P55's answer.
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
-    noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
-    joint CLT is open beyond the second moment; the particle-level null reads 11 of 120 (≈0.09) at 128 per unit against
-    nominal 0.05; at 64 per unit the loss seed's series moved it from 10 to 14 of 120 on one draw
-    (`tests/test_tp_particle_level.py` at cl-moon-4-p33 b2cbd8acc6c7).
+    noise bound uses sup|φ'| (conservative). P56 is answered; the shared-matrix refusal and moment proof are pending
+    in #173, and the joint CLT remains open. Master's particle-level null measured 6/120 at nominal 0.05
+    (64 particles per unit, `tests/test_tp_particle_level.py`); #173's 10→14/120 at 64 and 11/120 at 128 are branch
+    measurements, not master's level. Recalibrate after the pending loss-seed change.
   - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
-    frozen-program convergence stay stated; the router input's positive trained RMS: P58.
-  - p35: exposure: P57.
-  - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare
-    modules (redundant external imports; seen by the p30 and p33 runs).
+    frozen-program convergence stay stated. P58 is answered; certify the router input's positive trained RMS.
+  - p35: P57 is answered; conditional balanced exposure remains stated, with no shipped balancer establishing it.
 
 ## Verification (Lean)
 
