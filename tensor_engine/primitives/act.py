@@ -415,11 +415,25 @@ class Act(Primitive):
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         # an odd activation of a centred Gaussian has mean zero exactly
         mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
+        # f(0) != 0 keeps a gated statistic away from 0 (`Stat.vanishing`), f(0) = 0 keeps its law reaching 0; a real
+        # root of f is reached by the centred Gaussian input the rule reads (`Stat.root`)
+        values = _on_line(fn)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
+                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean),
+                        vanishing=None if values[len(values) // 2] == 0.0 else False,
+                        root=bool(values.min() <= 0.0 <= values.max()))
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+
+
+@functools.lru_cache(maxsize=None)
+def _on_line(fn: str) -> np.ndarray:
+    """The registry activation ``fn`` on a symmetric grid of [-40, 40] through 0 (its middle entry)."""
+    import torch
+
+    from ..torch_ops import act
+    return act(torch.arange(-4000, 4001, dtype=torch.float64) / 100, fn).numpy()
 
 
 _UNDERIVED = object()

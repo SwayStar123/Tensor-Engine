@@ -32,15 +32,9 @@ NORM_PROFILE_FLOOR = Stated(
     "product of Gaussians at one use) are read with the gradient's own shape law")
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
-    "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. "
-    "Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: where m concentrates (a sum over a growing "
-    "count of independent squares) the gap is O(1/n), the limit's reading; at a small count n it is not small and is "
-    "set jointly with the factors upstream that share each entry's draw (rows of silu of Gaussian rows over n = 8: "
-    "E[f'(z)^2 / m] is 1.72x E f'^2 / E m, m's own law alone gives 2.29x; W_k 0.60 SGD, 0.87 Adam of measured); where "
-    "a fixed count of per-use gates bounded away from 0 scales m (sigmoid gates' writes, mixed streams) it does not "
-    "concentrate: exact where the gates' scale cancels (their own gradient orthogonal), else first order in m's per-use "
-    "spread, the gap second order in it and in its correlation with the gates' backward factors (sigmoid-gated writes "
-    "over four streams: W_post 0.89 SGD, 0.95 Adam of measured); gates whose law reaches 0 are refused (`Stat.vanishing`)")
+    "a normalisation's backward reads 1/(m + eps) at the statistic's mean over rows neither i.i.d. Gaussian of one "
+    "variance nor of a fixed statistic: the width limit where m concentrates; at a small count, or scaled by per-use "
+    "gates bounded away from 0, the gap is set jointly with the backward factors sharing each draw, not derived")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -55,6 +49,12 @@ def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
     if g.removed is None or g.removed[0] != tensor or not g.removed[1] <= dims:
         return frozenset()
     return g.removed[2]
+
+
+def inverse_bounded(dof: float, eps: float, ms: float) -> bool:
+    """Whether E 1/(m + eps) over chi^2_dof rows of mean ``ms`` is set by typical uses: finite without eps (dof > 2),
+    or eps >= ms, which bounds 1/(m + eps) within 2x of its at-mean value at every use."""
+    return dof > 2 or eps >= ms
 
 
 def _per_statistic(op, t, reduce):
@@ -496,16 +496,13 @@ class Norm(Primitive):
         # (1 + t(2-t))/n, claim `layer_norm_backward_lower_init`), averaged over m's law: chi^2_dof over Gaussian rows
         # (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a fixed statistic, else m at its mean (stated)
 
-        # at most two Gaussian entries: E 1/m is infinite without eps, so uses where m nears 0 decide the step, unless
-        # eps >= E m bounds 1/(m + eps) by 2/(E m + eps), within 2x of its at-mean value at every use
-        if gaussian and dof <= 2 and eps < ms:
+        if gaussian and not inverse_bounded(dof, eps, ms):
             raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
                                             "E 1/m infinite without eps, finite only through eps < E m: rare uses "
                                             "where m nears 0 set the step's moments, whose law is not derived")
         if x.vanishing:
-            raise UnsupportedFirstStepError(self.kind, op, f"its statistic scales with a sum of {x.vanishing} square(s) "
-                                            "of zero-mean per-use gates (`Stat.vanishing`): it does not concentrate and "
-                                            "its law reaches 0 (E 1/m infinite without eps at <= 2), so its inverse "
+            raise UnsupportedFirstStepError(self.kind, op, "its statistic is scaled by per-use gates whose law "
+                                            "reaches 0 (`Stat.vanishing`): it does not concentrate, so its inverse "
                                             "moments jointly with the gates' own backward factors, which share the "
                                             "per-use draw, set the step; that joint law is not derived")
 
@@ -550,8 +547,7 @@ class Norm(Primitive):
                         row=dims if settled else None, structured=True, along=along)
 
     def _radial_share(self, op, g, whole):
-        """g's share along the normalised rows (`Stat.radial`): read for a statistic over the whole tensor; per group
-        only an independent gradient's (1) is the group's."""
+        """g's share along the normalised rows (`Stat.radial`, the whole tensor's)."""
         if g.radial == 1.0 or (whole and g.radial is not None):
             return g.radial
         raise UnsupportedFirstStepError(self.kind, op, "a gradient whose share along each group's normalised rows is "

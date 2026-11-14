@@ -139,9 +139,12 @@ class Stat:
     # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
     radial: float | None = 1.0
     oblique: bool = False
-    # its per-use mean square scales with a sum of this many squares of per-use gates whose law reaches 0 (zero-mean
-    # independent gates copied along growing axes, or weighing streams); 0: none known
-    vanishing: int = 0
+    # its rows' per-use mean square is scaled by per-use gates whose law reaches 0 (`reaches_zero`; copied along
+    # growing axes, or weighing streams): it does not concentrate and its law reaches 0
+    vanishing: bool = False
+    # its entries' law reaches 0 at positive density or with an atom: an activation with a real root of its (centred
+    # Gaussian) input
+    root: bool = False
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -354,15 +357,10 @@ def gamma_root_var(k: float, nu: float) -> float:
     return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
 
 
-def zero_mean_gates(x: Stat) -> bool:
-    """Whether ``x``'s entries are independent and zero-mean along its fixed axes (an odd law of a centred Gaussian):
-    per-use gates whose law reaches 0."""
-    return x.along is not None and x.along.cov is None and x.along.mean == 0.0
-
-
-def least_vanishing(counts) -> int:
-    """`Stat.vanishing` of a product of factors of these counts: the fewest squares whose law reaches 0 (0: none)."""
-    return min((c for c in counts if c), default=0)
+def reaches_zero(x: Stat) -> bool:
+    """Whether ``x``'s entries are per-use gates whose law reaches 0: an activation with a real root (`Stat.root`), or
+    independent zero-mean entries (an odd law of a centred Gaussian). Gates of another law are not tracked."""
+    return x.root or (x.along is not None and x.along.cov is None and x.along.mean == 0.0)
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:
@@ -665,7 +663,8 @@ class StepRule:
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
     along: Along | None = None
-    vanishing: int = 0                  # its output's (`Stat.vanishing`)
+    vanishing: bool | None = None       # its output's `Stat.vanishing` (None: any input's)
+    root: bool = False                  # its output's `Stat.root`
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1382,8 +1381,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
             along = replace(along, mean=-along.mean)
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                                positions=positions, score_classes=classes, along=along, vanishing=rule.vanishing,
-                                row=rule.row))
+                                positions=positions, score_classes=classes, along=along,
+                                vanishing=any(x.vanishing for x in xs) if rule.vanishing is None else rule.vanishing,
+                                row=rule.row, root=rule.root))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — A norm statistic scaled by gates reaching 0 is refused, not read at its mean
+
+PR #233 review. A row law of m alone does not fix the at-mean reading: the backward factors share each use's draw
+(silu rows, n = 8: E[f'(z)^2 / m] = 1.72x E f'^2 / E m; m's own law 2.29x). Gates whose law reaches 0 (zero-mean, an
+activation with a real root: tanh, biased tanh, relu) scaling a norm's statistic are refused, through any op that keeps
+the law reaching 0 (`Stat.vanishing` defaults to any input's). At their mean they had read (pred/meas): tanh writes
+W_post 0.47 SGD / 0.74 Adam, relu writes 0.37 / 0.80, a relu after a tanh write 0.41 / 0.71. Kept at the mean,
+stated: sigmoid-gated writes (W_post 0.89 SGD, 0.95 Adam), an offset or an independent summand (0.83–1.10). At most two
+Gaussian entries refuse below eps = E m. A whole norm reads its output gradient's radial share (norm into a damped
+norm: 0.98; read as 1: 0.86).
+
 ## 2026-11-12 — mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature
 
 Task 134. `Stat.along` carries a tensor's mean and covariance over its fixed-size axes (copies, mixed streams, a gate's

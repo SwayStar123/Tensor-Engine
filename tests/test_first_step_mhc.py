@@ -29,6 +29,7 @@ from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
 from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
+from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.step_constants_cases import hashed_seeds
@@ -89,18 +90,29 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole, gate_fn="sigmoid", streams="n"):
+def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
-    statistic varies per use with the gates."""
+    statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), gate_fn, name="C")
+    gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias), gate_fn, name="C")
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
                   "write")
-    g.loss(g.linear(g.norm(write, "ny", gain=False, over=(n, d) if whole else (d,)), vocab, "head"))
+    if through is not None:
+        write = through(g, write, e)
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims if whole else (d,)), vocab, "head"))
     return g
+
+
+THROUGH = {
+    "relu": lambda g, w, e: g.act(w, "relu", name="post"),
+    "dropout": lambda g, w, e: g.dropout(w, 0.1, "drop"),
+    "concat": lambda g, w, e: g.concat([w, w], (w.dims[0], g.dim("joined", width=1)), "cat"),
+    "add": lambda g, w, e: g.add(g.linear(g.input("ids", g.dims["vocab"]), w.dims, "E_s"), w, "sum"),
+    "offset": lambda g, w, e: g.offset(w, "shift", value=1.0),
+}
 
 
 def _read_through(fn):
@@ -175,6 +187,9 @@ CASES = {
     "written_per_stream": (lambda: _written(False), BASE, {}),
     "written_tanh": (lambda: _written(True, "tanh"), BASE, {}),
     "written_tanh_two": (lambda: _written(True, "tanh", "two"), {**BASE, "two": 2}, {}),
+    **{f"written_tanh_{op}": (lambda op=op: _written(True, "tanh", through=THROUGH[op]), BASE, {}) for op in THROUGH},
+    "written_relu": (lambda: _written(True, "relu"), BASE, {}),
+    "written_tanh_biased": (lambda: _written(True, "tanh", random_bias=True), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
     "lin_read": (lambda: _zero_mean_read(), BASE, {}),
     "tanh_read": (lambda: _zero_mean_read("tanh"), BASE, {}),
@@ -195,25 +210,25 @@ def _model(case, optimizer):
                       Shape(base, _ratios_of({"width": 1}), depth)), derivation
 
 
-def _predict(case, name):
+def _predict(case, name, batch=BATCH, seq=SEQ):
     model, _ = _model(case, OPTIMIZERS[name])
-    return step_constants(model, OPTIMIZERS[name], batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    return step_constants(model, OPTIMIZERS[name], batch=batch, seq_len=seq, betas=DEFAULT_BETAS)
 
 
 @functools.lru_cache(maxsize=None)
-def _measured(case, name):
+def _measured(case, name, batch=BATCH, seq=SEQ):
     optimizer = OPTIMIZERS[name]
     model, derivation = _model(case, optimizer)
     _, base, depth = CASES[case]
-    runs = [measure_first_step(model.graph, optimizer, base, {"width": 1}, batch=BATCH, seq=SEQ, seed=seed,
+    runs = [measure_first_step(model.graph, optimizer, base, {"width": 1}, batch=batch, seq=seq, seed=seed,
                                derivation=derivation, base_depth=depth)
             for seed in hashed_seeds(SEEDS, SEED_BLOCK)]
     return {key: np.array([run.gain[key] for run in runs]) for key in runs[0].gain}
 
 
-def _misses(case, name, predicted, params=None):
+def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one."""
-    measured = _measured(case, name)
+    measured = _measured(case, name, batch, seq)
     total = sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():
@@ -439,7 +454,7 @@ def test_rules_near_the_streams_match_the_executed_step(case, name):
     assert _misses(case, name, _predict(case, name)) == []
 
 
-@pytest.mark.parametrize("case", ["gqa_growing", "offset_act", "parallel_block"])
+@pytest.mark.parametrize("case", ["offset_act", "parallel_block"])
 def test_graphs_without_correlated_streams_keep_their_muon_constants(monkeypatch, case):
     """Without copies along a fixed axis the along changes nothing for Muon: the constants equal those with the law
     guard switched off, and nothing is refused."""
@@ -530,28 +545,58 @@ def test_a_share_not_derived_is_refused_where_read(case, match):
 
 
 def _at_mean(monkeypatch):
-    """Mutant: the normalisation reads a statistic scaled by zero-mean gates at its mean (the rule before the refusal)."""
+    """Mutant: the normalisation reads a statistic scaled by gates reaching 0 at its mean (the rule before the
+    refusal)."""
     norm = PRIMITIVES["norm"]
     rule = type(norm).first_step
     monkeypatch.setattr(type(norm), "first_step", lambda self, op, xs, y, sc: rule(
-        self, op, [dataclasses.replace(x, vanishing=0) for x in xs], y, sc))
+        self, op, [dataclasses.replace(x, vanishing=False) for x in xs], y, sc))
 
 
-@pytest.mark.parametrize(("case", "squares"), [("written_tanh", 4), ("written_tanh_two", 2), ("tanh_read", 1),
-                                               ("lin_read", 1)])
-def test_a_statistic_scaled_by_zero_mean_gates_is_refused(case, squares):
-    """Gates times a branch over n streams (n squares), or the gates' sum reading copies (one square): the statistic
-    does not concentrate and its law reaches 0, so the at-mean reading is not the limit and the joint law is refused."""
+GATED = ["written_tanh", "written_tanh_two", "tanh_read", "lin_read", "written_relu", "written_tanh_biased",
+         *(f"written_tanh_{op}" for op in ("relu", "dropout", "concat")), "gqa_growing"]
+
+
+@pytest.mark.parametrize("case", GATED)
+def test_a_statistic_scaled_by_gates_reaching_zero_is_refused(case):
+    """Gates whose law reaches 0 (zero-mean, biased tanh, relu) times a branch over the streams, their sum reading
+    copies, or copies of a fixed-size value read through relu, reaching the norm directly or through a map that keeps
+    the law reaching 0 (relu, dropout, a concat of gated parts): the statistic does not concentrate, so the at-mean
+    reading is not the limit and the joint law is refused."""
     for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match=f"norm.*sum of {squares} square.*joint law is not derived"):
+        with pytest.raises(UnsupportedFirstStepError, match="norm.*gates.*joint law is not derived"):
             _predict(case, name)
 
 
-@pytest.mark.parametrize("case", ["written_tanh", "tanh_read"])
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, monkeypatch):
+@pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
+    *((case, name, None, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu")
+      for name in ("sgd", "adam")),
+    ("written_relu", "adam", None, BATCH, SEQ), *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam"))])
+def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
+                                                                           monkeypatch):
     """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47
-    (SGD) and 0.74 (Adam) of measured; a tanh-gated read of copies predicts no gate gradient where the uses whose gate
-    sum nears 0 leave one (the eps residue)."""
+    (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
+    whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). Relu gates under SGD: W_post 0.37, but
+    the measured gain's standard error (25%, rare uses where every gate is 0) hides it at 48 seeds."""
     _at_mean(monkeypatch)
-    assert _misses(case, name, _predict(case, name)) != []
+    assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
+
+
+@pytest.mark.parametrize("case", ["written_tanh_offset", "written_tanh_add"])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_a_shift_or_an_ungated_summand_keeps_the_statistic_away_from_zero(case, name):
+    """A nonzero offset of the gated write, or an independent embedding added to it, bounds the statistic below: the
+    gates no longer reach the norm's statistic (`Stat.vanishing` dropped) and the at-mean reading matches the step."""
+    assert _misses(case, name, _predict(case, name)) == []
+
+
+def test_an_activation_keeps_a_gated_statistic_reaching_zero_only_through_its_zero():
+    """f(0) = 0 (relu, tanh) carries `Stat.vanishing`, f(0) != 0 (sigmoid) drops it; a real root of f marks its
+    output as gates reaching 0 (`Stat.root`)."""
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1))
+    sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
+    rules = {fn: PRIMITIVES["act"].first_step(g.act(x, fn, name=fn).producer, [Stat(1.0, along=Along(0.0))], None, sc)
+             for fn in ("relu", "tanh", "sigmoid")}
+    assert {fn: (r.vanishing, r.root) for fn, r in rules.items()} == {
+        "relu": (None, True), "tanh": (None, True), "sigmoid": (False, False)}

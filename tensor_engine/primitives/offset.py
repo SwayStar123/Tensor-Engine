@@ -166,7 +166,9 @@ class Offset(Primitive):
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is
             return (summand_gradient(g, cosine),)
-        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms)
+        # a nonzero shift keeps the statistic away from 0 (`Stat.vanishing`)
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
+                        vanishing=None if c == 0 else False)
 
     def limit(self, op, model, xs, layer, name):
         import torch

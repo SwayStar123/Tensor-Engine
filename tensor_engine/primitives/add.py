@@ -147,9 +147,8 @@ class Add(Primitive):
 
         def backward(g):                                    # claims.ADD_BACKWARD
             return tuple(summand_gradient(g, cosine) for cosine in cosines)
-        vanishing = sum(x.vanishing for x in xs) if all(x.vanishing for x in xs) else 0
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
-                        vanishing=vanishing)
+                        vanishing=all(x.vanishing for x in xs))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

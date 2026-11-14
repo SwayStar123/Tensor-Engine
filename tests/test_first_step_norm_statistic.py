@@ -96,18 +96,12 @@ def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
             assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
 
 
-@pytest.mark.parametrize("eps", [0.0, 1e-12, 0.5])
+@pytest.mark.parametrize("eps", [0.0, 1e-12])
 @pytest.mark.parametrize("n", [1, 2])
 def test_an_inverse_moment_finite_only_through_eps_is_refused(n, eps):
     """At most two Gaussian entries: m ~ chi^2_n / n has E 1/m infinite, finite only through eps < E m."""
     with pytest.raises(FirstStepRefused, match="Gaussian entries.*infinite without eps"):
         backward_factor("rms", n, [], eps=eps)
-
-
-def test_an_eps_at_least_the_mean_square_bounds_the_inverse_moment():
-    """eps >= E m: 1/(m + eps) lies within 2x of its at-mean value at every use; the chi^2 average is read."""
-    assert backward_factor("rms", 2, [], eps=1.0) == pytest.approx(chi2_mean(
-        lambda m: (1 - (m / (m + 1)) * (2 - m / (m + 1)) / 2) / (m + 1), 1.0, 2, 1.0))
 
 
 def per_head(norm, twice=False, eps=1e-12):
@@ -156,12 +150,18 @@ def predicted_gain(g, optimizer, base=BASE):
     return predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 @pytest.mark.parametrize("head", [1, 2])
-def test_at_most_two_entries_under_a_dominant_eps_are_averaged(head):
-    """eps = 10 >= E m over one or two Gaussian entries: the chi^2 average of 1/(m + eps) predicts Adam's gain on W
-    (at eps 1e-12 the norm refuses, `test_an_inverse_moment_finite_only_through_eps_is_refused`)."""
-    g, base = per_head(True, eps=10.0), {**BASE, "head": head, "d": BASE["heads"] * head}
-    assert not beyond(predicted_gain(g, ADAM, base), measured_gains(g, ADAM, base), GAIN_BUDGET, 2)
+def test_at_most_two_entries_at_the_eps_boundary_are_averaged(head, optimizer, monkeypatch):
+    """eps = E m (the boundary of `inverse_bounded`) over one or two Gaussian entries: the chi^2 average of
+    1/(m + eps) predicts W's gain; at eps 1e-12, past the guard, it misses."""
+    base = {**BASE, "head": head, "d": BASE["heads"] * head}
+    ms = predict(per_head(False), optimizer, base, {"width": 1.0}, BATCH, SEQ).forward["W"][0].rms ** 2
+    g = per_head(True, eps=ms)
+    assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
+    g = per_head(True)
+    monkeypatch.setattr(norm_module, "inverse_bounded", lambda dof, eps, ms: True)
+    assert beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])

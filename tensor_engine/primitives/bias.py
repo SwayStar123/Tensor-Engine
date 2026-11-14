@@ -252,7 +252,7 @@ class Bias(Primitive):
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            structured=True, along=xs[0].along, vanishing=xs[0].vanishing)
+                            structured=True, along=xs[0].along)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
@@ -261,7 +261,7 @@ class Bias(Primitive):
         cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
         return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
-                        structured=True, along=_random_bias_along(op, xs[0], std, ctx))
+                        structured=True, along=_random_bias_along(op, xs[0], std, ctx), vanishing=False)
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
