@@ -713,7 +713,7 @@ class LimitModel:
         (batch, queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`),
         the cross-entropy over its visible keys against a uniformly random visible key per row; the loss is their sum
         divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
-        `validate._mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
+        `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
         loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
         distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
         its distinct ones."""

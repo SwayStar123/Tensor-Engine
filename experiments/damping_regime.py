@@ -19,7 +19,7 @@ from tensor_engine.step_damping import damping
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _mean_loss
+from tensor_engine.validate import mean_loss
 from experiments._context import default_dtype
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.tp_models import attention_graph
@@ -118,7 +118,7 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
         if init is None:
             init = {t: [x.detach().clone() for x in rec[t]] for t in tensors}
         opt_t.zero_grad()
-        _mean_loss(case.graph, logits, targets, targets.shape[0]).backward()
+        mean_loss(case.graph, logits, targets, targets.shape[0]).backward()
         before = {key: q.detach().clone() for key, q in model.params.items()}
         opt_t.step()
         for p, ks in keys.items():

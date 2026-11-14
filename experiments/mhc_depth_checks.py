@@ -22,7 +22,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import mix_streams
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from tensor_engine.validate import _draw_inputs, _model_and_inputs, _ratios, _record_pass
+from tensor_engine.validate import draw_inputs, _model_and_inputs, _ratios, _record_pass
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 L0, BATCH, SEQ, ETA, ITERS = 4, 2, 4, 1e-4, 20
@@ -78,7 +78,7 @@ def init_forward(eps, L, seed, fixed, width=1):
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, shape).double()
     with torch.no_grad():
-        _, rec = model(None, record=True, inputs=_draw_inputs(model, BATCH, SEQ))
+        _, rec = model(None, record=True, inputs=draw_inputs(model, BATCH, SEQ))
     return model, rec
 
 

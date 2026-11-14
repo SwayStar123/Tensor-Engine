@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
-from experiments.models.llama import Llama
+from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, layer_mixers
 from tensor_engine import (
     ADAM,
     Assumptions,
@@ -28,6 +28,7 @@ from tensor_engine import (
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -42,20 +43,18 @@ def _dims(cfg):
     return Dims(**cfg.dims)
 
 
-def construct(cfg, *, sparse_moe=None, indexer_loss=False):
+def construct(cfg, *, fast=True, indexer_loss=False):
+    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan) in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
-        return Llama(
-            cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm
-        )
-    sparse = True if sparse_moe is None else sparse_moe
+        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers, fast)
     return DeepSeekV41(
         cfg.width,
         cfg.depth,
         cfg.experts,
         vocab=cfg.vocab,
         dims=_dims(cfg),
-        sparse_moe=sparse,
+        sparse_moe=fast,
         indexer_loss=indexer_loss,
     )
 
@@ -75,7 +74,7 @@ def initialize(cfg, model):
             nest_(cfg, model, info)
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
-        traced, derivation, rules = _engine(cfg)
+        traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
     traced.init_(model, rules, scale)
     info = {
@@ -110,6 +109,7 @@ def make_groups(cfg, model, info):
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     apply_role_lr(traced, groups, roles, cfg.role_lr)
+    apply_group_lr(traced, groups, rules, cfg.group_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
@@ -139,8 +139,8 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, sparse_moe=None, indexer_loss=False):
-    model = construct(cfg, sparse_moe=sparse_moe, indexer_loss=indexer_loss)
+def build(cfg, *, fast=True, indexer_loss=False):
+    model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
 
@@ -184,8 +184,8 @@ def _ordinary_groups(cfg, model, base_lr, shapes):
 def _width_scaled_shapes(cfg):
     base_cfg = _replace_width(cfg, cfg.mup_base_width)
     twice_cfg = _replace_width(cfg, 2 * cfg.mup_base_width)
-    one_model = construct(base_cfg, sparse_moe=False)
-    two_model = construct(twice_cfg, sparse_moe=False)
+    one_model = construct(base_cfg, fast=False)
+    two_model = construct(twice_cfg, fast=False)
     one = dict(one_model.named_parameters())
     two = dict(two_model.named_parameters())
     result = {}
@@ -220,12 +220,14 @@ def _replace_width(cfg, width):
 
 
 SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts"}
+REFERENCE_AXES = ("batch", "tokens")    # axes whose bases the config's reference records; the others only where traced
 
 
 def target_scale(cfg):
-    """Absolute target values of every traced scaling axis; batch / tokens bases are the config's reference."""
+    """Absolute target values of every scaling axis the engine arm carries: the traced ones and batch / tokens (their
+    bases the config's reference). An untraced axis is held at the config's value (`_builders`)."""
     return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
-            if axis != "experts" or "experts" in cfg.trace_axes}
+            if axis in REFERENCE_AXES or axis in cfg.trace_axes}
 
 
 def _engine_key(cfg):
@@ -239,35 +241,44 @@ def _engine_key(cfg):
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
+        cfg.mixers,
+        None if "depth" in cfg.trace_axes else cfg.depth,
     )
 
 
-def _engine(cfg):
+def derived(cfg):
+    """(traced, derivation, rules) of ``cfg``'s engine arm as derived: unresolved issues and undetermined coefficients
+    included (`engine` refuses them)."""
     return _cached_engine(_engine_key(cfg))
+
+
+def engine(cfg):
+    traced, derivation, rules = derived(cfg)
+    if derivation.unresolved:
+        raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
+    for name, rule in rules.items():
+        for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
+            if isinstance(getattr(rule, coefficient), Undetermined):
+                raise EngineRefusal(f"{name}: {coefficient} is undetermined")
+    return traced, derivation, rules
 
 
 TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' base uses are not their run's, read only by coord
 
 
 def _builders(key):
-    """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
-    axes = dict(axes_items)
+    """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
+    builder takes the traced axes as keywords; an untraced depth is the config's."""
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth = key
+    held = {} if depth is None else {"depth": depth}
     example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
     if arch == "llama":
-        builder = lambda width, depth: Llama(
-            width, depth, vocab, seq, head_dim, qk_norm
-        )
+        builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
+                                        mixers=mixers)
     else:
         dims = Dims(**dict(dims_items))
-        if "experts" in axes:
-            builder = lambda width, depth, experts: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
-            )
-        else:
-            builder = lambda width, depth: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
-            )
+        builder = lambda **sizes: DeepSeekV41(**{"experts": experts, **held, **sizes}, vocab=vocab, dims=dims,
+                                              sparse_moe=False)
     return builder, example
 
 
@@ -275,7 +286,7 @@ def predicted(cfg):
     """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
     SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
     zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
-    traced, derivation, _ = _engine(cfg)
+    traced, derivation, _ = engine(cfg)
     if cfg.arm == "engine":
         return traced, derivation
     scales = ordinary_scales(cfg, traced, ADAM)
@@ -356,8 +367,12 @@ def _update_entry(optimizer, param, geometry):
 def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
-    traced, derivation, rules = _engine(cfg)
+    traced, derivation, rules = engine(cfg)
     return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
+
+
+class EngineRefusal(RuntimeError):
+    """The engine arm cannot run: an unresolved derivation issue or an undetermined coefficient."""
 
 
 @lru_cache(maxsize=None)
@@ -368,20 +383,7 @@ def _cached_engine(key):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
-    if derivation.unresolved:
-        raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
-    for name, rule in rules.items():
-        for coefficient in (
-            "lr",
-            "eps",
-            "weight_decay",
-            "one_minus_beta1",
-            "one_minus_beta2",
-        ):
-            if isinstance(getattr(rule, coefficient), Undetermined):
-                raise RuntimeError(f"{name}: {coefficient} is undetermined")
-    return traced, derivation, rules
+    return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
 
 
 def engine_training(derivation):
@@ -425,34 +427,50 @@ def apply_role_lr(traced, groups, roles, role_lr):
         group["role"] = role
 
 
-def assert_sparse_matches_dense(model, *_):
+def apply_group_lr(traced, groups, rules, group_lr):
+    """Multiply each engine group's lr by 2 ** its ``group_lr`` entry (default 0); a name no stepped group has raises."""
+    unknown = set(group_lr) - {name for name, rule in rules.items() if rule.status is Status.STEPPED}
+    if unknown:
+        raise ValueError(f"group_lr names no stepped engine group: {sorted(unknown)}")
+    for group in groups:
+        group["lr"] *= 2.0 ** group_lr.get(traced.engine_name(group["name"]), 0.0)
+
+
+def _fast_switch(module):
+    """(the attribute selecting ``module``'s training executor, its input width, a sequence length it accepts); None:
+    it has none."""
+    if isinstance(module, MoE):
+        return "sparse_moe", module.router.in_features, 16
+    if isinstance(module, DeltaMixer):
+        return "fast", module.wo.out_features, 2 * SCAN_CHUNK
+    return None
+
+
+def assert_fast_matches_reference(model):
+    """Every training executor of ``model`` (`_fast_switch`) matches its traced reference path in float64: the output
+    and each parameter's gradient, within 1e-10 of their largest entry."""
     generator = torch.Generator().manual_seed(1729)
     for name, module in model.named_modules():
-        if not isinstance(module, MoE):
+        if (switch := _fast_switch(module)) is None:
             continue
-        dense = copy.deepcopy(module).double()
-        sparse = copy.deepcopy(module).double()
-        dense.sparse_moe = False
-        sparse.sparse_moe = True
-        width = module.router.in_features
-        x = torch.randn(2, 16, width, dtype=torch.float64, generator=generator)
-        cotangent = torch.randn(2, 16, width, dtype=torch.float64, generator=generator)
-        dense_out, sparse_out = dense(x), sparse(x)
-        dense_out.backward(cotangent)
-        sparse_out.backward(cotangent)
-        scale = float(dense_out.detach().abs().max())
-        if not torch.allclose(dense_out, sparse_out, rtol=0, atol=1e-10 * scale):
-            raise RuntimeError(f"{name}: sparse MoE output differs from dense output")
-        for (param_name, left), (_, right) in zip(
-            dense.named_parameters(), sparse.named_parameters()
-        ):
+        attribute, width, seq = switch
+        reference = copy.deepcopy(module).double()
+        fast = copy.deepcopy(module).double()
+        setattr(reference, attribute, False)
+        setattr(fast, attribute, True)
+        x = torch.randn(2, seq, width, dtype=torch.float64, generator=generator)
+        cotangent = torch.randn(2, seq, width, dtype=torch.float64, generator=generator)
+        reference_out, fast_out = reference(x), fast(x)
+        reference_out.backward(cotangent)
+        fast_out.backward(cotangent)
+        scale = float(reference_out.detach().abs().max())
+        if not torch.allclose(reference_out, fast_out, rtol=0, atol=1e-10 * scale):
+            raise RuntimeError(f"{name}: the fast executor's output differs from the reference path's")
+        for (param_name, left), (_, right) in zip(reference.named_parameters(), fast.named_parameters()):
             grad_scale = float(left.grad.detach().abs().max())
-            if not torch.allclose(
-                left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale
-            ):
-                raise RuntimeError(
-                    f"{name}.{param_name}: sparse MoE gradient differs from dense gradient"
-                )
+            if not torch.allclose(left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale):
+                raise RuntimeError(f"{name}.{param_name}: the fast executor's gradient differs from the reference "
+                                   "path's")
 
 
 def parameter_counts(model):
@@ -472,14 +490,16 @@ def parameter_counts(model):
 
 
 def flops_per_token(cfg, model):
-    _, nonembedding = parameter_counts(model)
-    active = nonembedding
+    _, active = parameter_counts(model)    # the untied head is a non-embedding matmul: counted once, here
+    for module in model.modules():    # the sparse dispatch computes k of the N experts
+        if isinstance(module, MoE):
+            routed = sum(parameter.numel() for parameter in module.parameters(recurse=False) if parameter.ndim == 3)
+            active -= routed * (1 - module.k / module.router.out_features)
     if cfg.arch == "deepseek":
-        routed_total = sum(
-            module.w_gate.numel() + module.w_up.numel() + module.w_down.numel()
-            for module in model.modules()
-            if isinstance(module, MoE)
-        )
-        active -= routed_total * (1 - 2 / cfg.experts)
-    attention = (6 if cfg.arch == "llama" else 42) * cfg.depth * cfg.seq * cfg.width
-    return 6 * active + 6 * cfg.vocab * cfg.width + attention
+        sequence = 42 * cfg.depth * cfg.seq * cfg.width
+    else:    # per block: attention 6 seq width; `chunked_delta_rule`'s matmuls per position, forward and backward,
+        # 3 (8 SCAN_CHUNK + 6 head_dim) width
+        sequence = sum(6 * cfg.seq * cfg.width if mixer == "attention"
+                       else 3 * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
+                       for mixer in layer_mixers(cfg.mixers, cfg.depth))
+    return 6 * active + sequence

@@ -124,7 +124,7 @@ def _compile_block(block, value, act_ckpt):
 
 def _compile_llama():
     config = _target_config("llama")
-    block = LlamaBlock(config["width"], config["head_dim"], config["qk_norm"], config["seq"])
+    block = LlamaBlock(config["width"], config["head_dim"], config["qk_norm"])
     value = torch.randn(config["micro_seqs"], config["seq"], config["width"])
     return _compile_block(block, value, config["act_ckpt"])
 
@@ -138,7 +138,7 @@ def _compile_deepseek():
 def _trace_arch(arch):
     cfg = RunConfig(**_target_config(arch))
     started = time.perf_counter()
-    traced, derivation, _ = arms._engine(cfg)
+    traced, derivation, _ = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     return {
         "seconds": time.perf_counter() - started,

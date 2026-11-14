@@ -31,7 +31,7 @@ from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
                                     _structural_position, compare, gate, held_reading, n_tests, t_isf)
 
 from ..quantiles import f_isf, iv_precision
-from .arms import TRACE_BATCH, _builders, _engine, _engine_key, build, engine_conformance, predicted
+from .arms import TRACE_BATCH, _builders, _engine_key, build, engine, engine_conformance, predicted
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -272,7 +272,7 @@ def draw_tokens(cfg, device):
 def run_sample(args, cfg, traced, positions):
     """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
-    model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
+    model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
     return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
 
@@ -291,7 +291,7 @@ def reading(cfg):
     try:
         traced, derivation = predicted(cfg)
     except REFUSALS as refusal:
-        return _engine(cfg)[0], refusal
+        return engine(cfg)[0], refusal
     derivation = held_reading(derivation)
     derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
     return traced, derivation

@@ -474,7 +474,7 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean_loss(graph, logits, targets, batch: int):
+def mean_loss(graph, logits, targets, batch: int):
     """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
     (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
     position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
@@ -599,7 +599,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
     (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`), averaged
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
-    one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
+    one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
@@ -641,7 +641,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 inputs, targets = batch_and_targets()
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 opt.step()
 
             inputs, targets = batch_and_targets()
@@ -650,7 +650,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 opt.zero_grad()
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -903,7 +903,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`_mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
         plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
         inputs); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
@@ -1602,7 +1602,7 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
-def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
+def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
     each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
@@ -1649,15 +1649,15 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
-    return model, _draw_inputs(model, batch, seq, data)
+    return model, draw_inputs(model, batch, seq, data)
 
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
-    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `_mean_loss`):
+    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
     (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
+    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return logits, rec, t_out
 
 
@@ -1671,7 +1671,7 @@ def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, 
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
-def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
+def draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
     """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
     if data is None or data.targets is None:
         return torch.randint(0, classes, (batch, seq))
@@ -1714,8 +1714,8 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     for seed in seeds:                              # `backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
-        inputs = _draw_inputs(model, batch, seq, data)
-        drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
+        inputs = draw_inputs(model, batch, seq, data)
+        drawn.append((params, inputs, draw_targets(data, batch, seq, logits.shape[-1])))
     model.double()
     params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
               for key in drawn[0][0]}
@@ -1726,7 +1726,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     def loss(params, inputs, targets, probes):
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return _mean_loss(graph, [logits], targets, batch)
+        return mean_loss(graph, [logits], targets, batch)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:

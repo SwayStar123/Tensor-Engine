@@ -631,7 +631,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
     step's value per unit norm and at most the dual norm of G_p's tangent part."""
     from tensor_engine.tangent import normal
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
 
     graph = mlp(2, biases=False)
     assignment = _assignment(MUON, Stiefel(step="tangent"))
@@ -650,7 +650,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
 
     torch.manual_seed(1)
     model, optimizer = build()
-    inputs = _draw_inputs(model, 4, 3)
+    inputs = draw_inputs(model, 4, 3)
     target = torch.randn_like(model(None, inputs=inputs)[0][0])
 
     def loss():
