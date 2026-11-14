@@ -153,6 +153,9 @@ class Stat:
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
     removed: tuple | None = field(default=None, compare=False, repr=False)
+    # backward signals only: (x, F), the signal correlated with x, the input of the linear map producing its tensor: that
+    # map's gradient energy is F times the independent reading's (`pool`'s logits of the values' input); None: independent
+    coupled: tuple | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -222,7 +225,7 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_r
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
     ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
     out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None,
-                  along=INDEPENDENT, radial=1.0, profile=None)
+                  along=INDEPENDENT, radial=1.0, profile=None, coupled=None)
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -669,6 +672,7 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    inputs: dict = field(default_factory=dict)          # graph input tensor -> its statistics
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1333,6 +1337,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
+    sc.inputs = inputs
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
@@ -1579,6 +1584,9 @@ def _total(parts: list[Stat]) -> Stat:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
         return active[0][0]
+    if any(p.coupled is not None for p, _ in active):
+        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
+                               "their joint law with that input is not derived")
     active_parts, active_energy = zip(*active)
     w = [e / total for e in active_energy]
     uses = None

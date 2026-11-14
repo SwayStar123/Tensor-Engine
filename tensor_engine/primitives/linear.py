@@ -580,7 +580,8 @@ class Linear(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
-        from ..step_constants import GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, with_profile
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, dense_columns, mixed_gaussian, scaled,
+                                     with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -607,6 +608,11 @@ class Linear(Primitive):
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             if g.profile is not None:
                 g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
+            if g.coupled is not None:       # its energy against this input, F times the independent reading's
+                coupled, energy = g.coupled
+                if coupled is not op.inputs[0]:
+                    raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {coupled.name}, not its input")
+                g = scaled(g, math.sqrt(energy))
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))

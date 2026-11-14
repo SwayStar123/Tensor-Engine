@@ -40,6 +40,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from ..netsor import MatMul
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
                    backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
 
@@ -60,11 +61,13 @@ POOLED_FIRST_STEP = Stated(
     "Jensen gap of their unequal variances)")
 POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
-    "a pool whose values and logits read one graph input is read with its logits' gradient p (v - out) g independent "
-    "of the logit map's input h: v, a map of h, adds a coherent part per block, (r - 1) / D_eff of that map's gradient "
-    "energy (D_eff the participation ratio of h: its width for a full-rank input of independent positions, less for a "
-    "low-rank or position-correlated one; r the slots per output), and at random logits the weights correlate with "
-    "the values: SGD lr overstated, Adam / Muon eps understated")
+    "a pool whose values and logits are two Gaussian maps of one input h, at uniform weights: the logits' gradient "
+    "p (v - out) g carries v = W_v h, so its map's gradient energy is F times the independent reading's, F = a + b "
+    "(paired / energy) from h's covariance Sigma (a = E(tr Sigma)^2 / (E tr Sigma)^2, b = E tr Sigma^2 / (E tr Sigma)^2 "
+    "~ 1 / D_eff, composed through Gaussian maps from an i.i.d. Gaussian input; h Gaussian given Sigma, independent "
+    "across positions) and the rows' softmax derivative (r at r uniform slots); g read independent of h and v. A sign "
+    "step reads F as a uniform scale of every entry's variance (sqrt F), high by the Jensen gap of its spread over the "
+    "entries (simulated 1.154 against 1.178 at d = 32, rank 16, r = 4)")
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -302,8 +305,10 @@ class Pool(Primitive):
         out_kurt, value_kurt, logit_kurt = _slot_kurtoses(law, np.diag(within), values.kurt)
         sc.state(SCORE_ROWS)
         sc.state(POOLED_FIRST_STEP)
+        coupled = None                  # one slot per output (r = 1): the logits' gradient is zero
         if rows is not None and _graph_inputs(op.inputs[0]) & _graph_inputs(op.inputs[1]):
-            sc.state(POOLED_SHARED_INPUT)       # one slot per output (r = 1): the logits' gradient is zero
+            coupled = _shared_input(op, sc, keys, logits.rms)
+            sc.state(POOLED_SHARED_INPUT)
 
         def to_values(w, a):            # dv_s = p_s g: the attend's transport of its query signals onto its keys
             return attend_value_covariance(law, w), attend_between_sequence_covariance(law, a)
@@ -347,7 +352,8 @@ class Pool(Primitive):
             return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share())
 
         def backward(g):
-            return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share), logit_gradient(g, keys.fold))
+            return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share),
+                    replace(logit_gradient(g, keys.fold), coupled=coupled))
 
         def gradient(g):
             # claims.BROADCAST_BACKWARD_SUM per slot: a bias entry sums the logits' gradient over its slot's blocks
@@ -515,6 +521,68 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
                                      [energy.sum(axis=1).mean(), fourth(energy, quartic, kappa).sum(axis=1).mean()]])
     keys = law.visible.shape[1]
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
+
+
+def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> tuple[Tensor, float]:
+    """(h, F) for values v = W_v h and logits z = W_z h of one input h at uniform weights p (`POOLED_SHARED_INPUT`):
+    W_z's gradient sum_u dz_u h_u with dz_s = g sum_k P_sk v_k, P = diag(p) - p p^T per row, has energy
+    g^2 sigma_v^2 (E(tr Sigma)^2 sum P_sk^2 + E tr Sigma^2 sum_(s, s' one channel) (P_ss P_s's' + P_ss'^2)) (Isserlis
+    over h, Gaussian given Sigma), whose first term at (E tr Sigma)^2 is the independent reading."""
+    def refuse(why):
+        raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
+    if logit_rms != 0:
+        refuse("at random logits the weights correlate with the values (their joint law is not derived)")
+    values, logits = (_linear_map(t, sc) for t in op.inputs)
+    if values is None or logits is None or values.std == 0 or not _independent(op.inputs[0]) or \
+            op.inputs[0].producer.inputs[0] is not op.inputs[1].producer.inputs[0] or values.matrix == logits.matrix:
+        refuse("not a Gaussian map and a linear map of one tensor (their joint law is not derived)")
+    h = op.inputs[1].producer.inputs[0]
+    a, b = _covariance_moments(h, sc, refuse)
+    p = keys.visible / keys.visible.sum(axis=1, keepdims=True)
+    channel = np.arange(keys.visible.shape[1]) // keys.positions      # the overlap's halves read distinct channels
+    energy = paired = 0.0
+    for row in p:
+        derivative = np.diag(row) - np.outer(row, row)
+        energy += float((derivative ** 2).sum())
+        for half in range(keys.halves):
+            block = derivative[np.ix_(channel == half, channel == half)]
+            paired += float(np.trace(block) ** 2 + (block ** 2).sum())
+    return h, a + b * paired / energy
+
+
+def _covariance_moments(t: Tensor, sc, refuse) -> tuple[float, float]:
+    """(E(tr Sigma)^2, E tr Sigma^2) / (E tr Sigma)^2 for the per-position covariance Sigma of ``t`` given the weights:
+    an input of i.i.d. Gaussian entries (Sigma = s^2 I_n: 1, 1 / n), or a Gaussian map of d outputs of such a tensor
+    (Sigma' = W Sigma W^T: a + 2 b / d, a / d + (1 + 1 / d) b, Wishart moments)."""
+    from ..step_constants import GAUSSIAN_ROWS
+    if t.producer is None:
+        x = sc.inputs.get(t)
+        if x is None or x.row != GAUSSIAN_ROWS or x.uses is not None or x.rho or x.rho_across:
+            refuse(f"{t.name} is not an input of i.i.d. Gaussian entries (its covariance's moments are not derived)")
+        return 1.0, 1.0 / sc.ctx.numel(t.dims)
+    m = _linear_map(t, sc)
+    if m is None or m.std == 0 or not _independent(t):
+        refuse(f"{t.name} is not a Gaussian map (its covariance's moments are not derived)")
+    a, b = _covariance_moments(t.producer.inputs[0], sc, refuse)
+    d = sc.ctx.numel(m.out_dims)
+    return a + 2 * b / d, a / d + (1 + 1 / d) * b
+
+
+def _linear_map(t: Tensor, sc) -> MatMul | None:
+    """``t``'s producer as a matrix of i.i.d. Gaussian entries summing all its input's dims (None: another op)."""
+    from . import of
+    from .linear import Linear
+    op = t.producer
+    if op is None or op.kind != Linear.kind:
+        return None
+    m = of(op).netsor(op, sc.ctx)
+    return m if isinstance(m, MatMul) and m.fan_in_dims == op.inputs[0].dims else None
+
+
+def _independent(t: Tensor) -> bool:
+    """Whether ``t``'s linear producer's weight is drawn independently of its input."""
+    from .linear import drawn, input_may_depend_on_weight
+    return drawn(t.producer.param) and not input_may_depend_on_weight(t.producer)
 
 
 def _graph_inputs(t: Tensor) -> set[Tensor]:
