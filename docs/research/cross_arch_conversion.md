@@ -134,8 +134,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   inputs as draws at their stated laws, independent of the factors around them ($\mathbb E[1/m]$ read apart from its
   factors was off by up to $\sim10^4$, findings 2026-11-12). Neither carries the GN / $\ddot f$ cancellation above.
   The tangent program's limit is exact at fixed $B,P$, depth, up to the MC errors; closures stay right for exponents.
-- *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`) with the
-  refusals above.
+- *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`): one run
+  stepped at $c=1$, forwards at $0,\pm h,\pm h/2$ on one conditioned sample path, $h$ moving the logits by $10^{-2}$
+  RMS, Richardson in $h$; replicas at $V$ and $2V$. Reported: $\kappa$ at $2V$ with the bound
+  $3\,\mathrm{SE}+|\kappa_V-\kappa_{2V}|+|\text{step error}|$, refused when the bound reaches $\kappa$ (R3/R4 in one
+  rule) or $\bar a,\bar b\le0$; R1/R2 where the step moves a normaliser input exactly zero at init (the
+  transverse-support case with a nonzero input is not detected); R5 as stated. The limit's approximations (fixed-axis
+  normaliser tails over $d>4$ entries, clamp laws, independent summed coordinates) are carried as stated, not refused.
+  Ratios carry the two bounds to first order. The probe batch both steps and is evaluated (in-sample), as the
+  executed first step is; both sides of a pair share the protocol. `tp.kappa.executed` runs the same estimator on the
+  executed model at finite width (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
