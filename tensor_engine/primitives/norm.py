@@ -455,14 +455,18 @@ class Norm(Primitive):
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         unit = 1.0
         if kind == "l2":
-            # x / sqrt(n m + eps) = n^-1/2 x / sqrt(m + eps / n): an RMS norm of gain n^-1/2 and eps / n, exactly (claims
-            # `l2_norm_output`, `l2_norm_backward_lower_init`, t = S / (S + eps), S = n m); the rest is that norm's rule
-            if op.attrs.get("clamp") and eps ** 2 > FIXED_EPS * n * x.rms ** 2:
-                raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a clamped L2 norm whose clamp may "
-                                       f"bind (eps^2 = {eps ** 2:g} against ||x||^2 = {n * x.rms ** 2:g}, above "
-                                       f"{FIXED_EPS:g} of it)")
-            # x / max(||x||, eps) is that map at eps = 0 where the clamp never binds
-            unit, eps = n ** -0.5, 0.0 if op.attrs.get("clamp") else eps / n
+            # n^-1/2 x / sqrt(m + eps / n): the RMS norm at gain n^-1/2, eps / n (claims `l2_norm_output`,
+            # `l2_norm_backward_lower_init`)
+            unit = n ** -0.5
+            if not op.attrs.get("clamp"):
+                eps = eps / n
+            else:
+                # F.normalize's x / max(||x||, eps) is that at eps = 0 once the clamp seldom binds: for Gaussian rows or
+                # rows at their mean (other laws, zero or masked rows, fall under NORM_STATISTIC_AT_MEAN); eps only gates
+                if eps ** 2 > FIXED_EPS * n * x.rms ** 2:
+                    raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a clamped L2 norm may bind "
+                                           f"(eps^2 = {eps ** 2:g} > {FIXED_EPS:g} ||x||^2, ||x||^2 = {n * x.rms ** 2:g})")
+                eps = 0.0
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)

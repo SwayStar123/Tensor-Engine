@@ -1080,15 +1080,17 @@ def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_
 
 L2_OP_ROWS = 400_000
 # (eps, clamp): eps added to the squared length with a visible share of it (t = 0.2 at n = 4), added and negligible,
-# and `F.normalize`'s clamp where it never binds
+# and `F.normalize`'s clamp where it seldom binds
 L2_OUTPUT_FLOOR = 1e-6      # relative: float64 rounding of a unit length and eps's Jensen share (about eps E 1 / S)
 L2_CONVENTIONS = {"added": (1.0, False), "added negligible": (1e-9, False), "clamped": (1e-12, True)}
 
 
-def _l2_op_and_rule(n, eps, clamp, kind="l2"):
-    """A norm op over n entries of unit-RMS Gaussian rows, with the rule `step_constants` reads from it."""
+def _l2_op_and_rule(n, eps, clamp, kind="l2", rule_eps=None):
+    """A norm op over n entries of unit-RMS Gaussian rows, with the rule `step_constants` reads from it; ``rule_eps``:
+    the eps the op (hence the rule) is built with where it is not the executed one (a mutant)."""
     graph = Graph()
-    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
+    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind,
+                    eps=eps if rule_eps is None else rule_eps,
                     clamp=clamp and kind == "l2").producer
     ctx = SimpleNamespace(numel=lambda dims: n)
     sc = SimpleNamespace(ctx=ctx, state=lambda stated: None)
@@ -1107,11 +1109,11 @@ def _executed_l2(n, eps, clamp):
     return [(r.mean().item(), r.std().item() / math.sqrt(L2_OP_ROWS)) for r in rows]
 
 
-def _l2_misses(n, eps, clamp):
+def _l2_misses(n, eps, clamp, rule_eps=None):
     """The op-level identities the rule predicts that the executed L2 norm misses beyond sampling: ms(dx) per unit of
     ms(u) (every convention), the output's mean square and fourth moment (a negligible eps: the rule reads t at the
     mean)."""
-    op, ctx, rule = _l2_op_and_rule(n, eps, clamp)
+    op, ctx, rule = _l2_op_and_rule(n, eps, clamp, rule_eps=rule_eps)
     backward, output, fourth = _executed_l2(n, eps, clamp)
     predicted = {"backward": (rule.backward(Stat(1.0))[0].rms ** 2, backward, 0.0)}
     if eps < 1e-2:
@@ -1126,10 +1128,17 @@ def _l2_misses(n, eps, clamp):
 @pytest.mark.parametrize("convention", L2_CONVENTIONS)
 @pytest.mark.parametrize("n", [4, 8, 32])
 def test_l2_norm_first_step_rule_matches_the_executed_op(n, convention):
-    """The rule is the RMS norm's of gain n^-1/2 and eps / n (the clamp: eps = 0 where it never binds): the executed
+    """The rule is the RMS norm's of gain n^-1/2 and eps / n (the clamp: eps = 0 where it seldom binds): the executed
     backward's mean square, the output's mean square and its fourth moment (kurtosis 3 dof / (dof + 2)) per group
     size, with eps added to the squared length or clamped."""
     assert _l2_misses(n, *L2_CONVENTIONS[convention]) == []
+
+
+@pytest.mark.parametrize("n", [3, 4])
+def test_l2_norm_rule_holds_for_a_clamp_just_inside_the_refusal_cutoff(n):
+    """eps^2 = 0.9 FIXED_EPS ||x||^2 (||x||^2 = n): the rule is read at eps = 0 while the clamp binds on the chi^2_n tail
+    below eps^2 / ms, the rows' backward being x / eps there."""
+    assert _l2_misses(n, math.sqrt(0.9e-3 * n), True) == []
 
 
 @pytest.mark.parametrize("convention", L2_CONVENTIONS)
@@ -1141,6 +1150,13 @@ def test_l2_norm_conformance_detects_the_rms_rule_unscaled(n, convention):
     _, _, rule = _l2_op_and_rule(n, eps, clamp, kind="rms")
     mean, se = _executed_l2(n, eps, clamp)[0]
     assert abs(rule.backward(Stat(1.0))[0].rms ** 2 - mean) > sampling_sds(L2_OP_ROWS, 1) * se
+
+
+@pytest.mark.parametrize("n", [4, 8, 32])
+def test_l2_norm_conformance_detects_an_eps_not_divided_by_n(n):
+    """Control isolating eps / n: the right gain n^-1/2 with eps unscaled (the op built with n eps) is off at a visible
+    eps."""
+    assert _l2_misses(n, 1.0, False, rule_eps=n * 1.0) == ["backward"]
 
 
 def test_attention_sequence_gradients():
