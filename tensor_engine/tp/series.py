@@ -143,6 +143,30 @@ def _lost(a: tuple, b: tuple, shared: dict) -> int:
     return rest + sum(shared[bit] for bit in _bits(odd))
 
 
+def _merge_uniform(comps: list, bound: int) -> list:
+    """``comps`` (coef, parity, families, weight) with, while more than one part too many, the weakest parts of the
+    largest uniform group merged at once: parts equal but in the keys odd in them only (a random init's slices), where
+    every pair loses only those keys (`_lost`), so the greedy merge is O(K^3) to the same end. Conservative as any merge."""
+    while len(comps) > bound + 1:
+        counts: dict = {}
+        for _, p, _, _ in comps:
+            for bit in _bits(p.odd):
+                counts[bit] = counts.get(bit, 0) + 1
+        unique = sum(bit for bit, n in counts.items() if n == 1)
+        groups: dict = {}
+        for i, (_, p, d, _) in enumerate(comps):
+            groups.setdefault((p.odd & ~unique, p.mixed, d.mask), []).append(i)
+        group = max(groups.values(), key=len)
+        if len(group) < 2:
+            break
+        take = sorted(group, key=lambda i: comps[i][3])[:len(comps) - bound]
+        c, p, d = comps[take[0]][:3]
+        for i in take[1:]:
+            c, p, d = c + comps[i][0], par_merge(p, comps[i][1]), d | comps[i][2]
+        comps = [(c, p, d, float(c.detach().abs().max()))] + [cp for i, cp in enumerate(comps) if i not in set(take)]
+    return comps
+
+
 def _bits(mask: int):
     while mask:
         bit = mask & -mask
@@ -183,7 +207,7 @@ class Term:
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
             comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
-            comps = [(c, p, d, float(c.detach().abs().max())) for c, p, d in comps]
+            comps = _merge_uniform([(c, p, d, float(c.detach().abs().max())) for c, p, d in comps], bound)
             while len(comps) > bound:
                 shared: dict = {}
                 for cp in comps:

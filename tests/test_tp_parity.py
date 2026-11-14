@@ -960,3 +960,95 @@ def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh
             assert fresh[row, picked].min() > fresh[row, passed].max()
             compared += 1
     assert compared        # some position selects a never-selected row over another
+
+
+def _scores_refused(g):
+    """A refused score (the shared-matrix pair's unrepresented CLT, `tape.UNREPRESENTED`) of dense inputs over d."""
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    x = g.input("x", feats, encoding="dense")
+    a = g.linear(g.linear(x, d, "E1"), d, "V")
+    b = g.linear(g.linear(x, d, "E2"), d, "V2", shared="V")
+    return x, d, g.contract(a, b, over=d, name="sel")
+
+
+_FOUR = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+
+
+def test_an_exactly_zero_gradient_through_a_refused_factor_is_refused():
+    """loss = sel * c with sel refused (its zero is no limit value): c's gradient, exactly zero, and W's are refused,
+    not "TP smaller (exactly zero)"."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    h = g.linear(x, d, "W")
+    g.loss(g.mul(sel, g.contract(h, h, over=d, name="c"), "prod"))
+    der = derive_for(g, SGD)
+    tok = torch.zeros(1, 4, dtype=torch.long)
+    rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tok, tok, 1, base_lr=0.02, virtual=64,
+                   sample=16, inputs={"x": _FOUR})
+    kinds = {(r.quantity, r.name, r.step): r.kind for r in rows}
+    assert kinds[("grad", "c", 0)] == kinds[("grad", "W", 0)] == kinds[("update", "W", 1)] == "refused"
+
+
+def test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_it():
+    """W u with u refused, then W w with w clean in the same pass: W w is sampled conditionally on W u
+    (`GaussianMatrix`), so it reads u's refusal (`GrownMatrix.applied`)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    u = g.attend(g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "sc"), g.linear(x, d, "Vv"), "u")
+    y1 = g.linear(u, d, "Wt")
+    y2 = g.linear(g.linear(x, d, "Vc"), d, "Wt2", shared="Wt")
+    g.loss(g.linear(g.add(y1, y2, "sum"), g.dim("classes"), "head"))
+    der = derive_for(g, SGD)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "classes": 2}, virtual=64)
+    values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
+    assert values[("u", 0)].refused and values[("Wt2", 0)].refused >= values[("u", 0)].refused
+    assert not values[("Vc", 0)].refused
+
+
+def test_an_unrepresented_clt_at_order_zero_is_refused():
+    """`Tape._unrepresented` keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
+    from tensor_engine.tp.claim_bridge import sum_power
+    graph = Graph()
+    i, k = graph.dim("i", width=1), graph.dim("k", width=1)
+    tape = Tape(Layout(graph, {"i": 1, "k": 1}, 64))
+    tape.layout.add_source("E", (k,))       # varies along k only: summed out before a sum over i
+    x = Node(Series.of(torch.randn(64, dtype=torch.float64), -sum_power(1, zero_mean=True), source("E")), (i,), (64,),
+             "x")
+    x.set_noise(exact)
+    out = tape.reduce(x, lambda c: c.sum(0), (), (i,), "total")
+    assert out.refused and [r.split(":")[0] for r in tape.refusals] == ["total"]
+
+
+def test_a_top_k_reads_its_selectors_refusals():
+    """A keymask selection reads its selector, not only its scores: a selector refused upstream refuses the selection
+    (`LimitModel._run` unions every input's refusals)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    h = g.linear(x, d, "W")
+    g.loss(g.keymask(g.contract(h, h, over=d, name="s"), "kept", "topk",
+                     selector=g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "chosen"), count=2))
+    der = derive_for(g, SGD)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=64)
+    values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
+    assert values[("chosen", 0)].refused and values[("kept", 0)].refused >= values[("chosen", 0)].refused
+
+
+def test_many_slices_of_a_dense_inputs_weight_stay_cheap():
+    """1024 fixed input features: 1024 slice sources (`LimitModel._slices`), merged per order in O(K log K)
+    (`series._merge_uniform`; the greedy pair merge alone took minutes)."""
+    import time
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.model_zoo.models import dropout_mlp
+    from tensor_engine.tp.program import LimitModel
+    g = dropout_mlp(depth=1, dropout=False)
+    der = derive_for(g, SGD)
+    start = time.perf_counter()
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"in": 1024, "hidden": 1, "out": 4}, virtual=16)
+    model.forward(torch.zeros(1, 2, dtype=torch.long), inputs={"x": torch.randn(1, 2, 1024, dtype=torch.float64)})
+    assert "W_in__0[1023]" in model.layout.sources and time.perf_counter() - start < 30

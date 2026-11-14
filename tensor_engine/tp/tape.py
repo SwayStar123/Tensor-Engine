@@ -471,7 +471,8 @@ class _Entry:
     inputs: list
     vjp: object
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
-    reads: bool = True          # vjp reads the inputs' values (a linear map's does not)
+    reads: bool | str = True    # vjp reads the inputs' values (a linear map's does not; "others": a bilinear's, only the
+                                # other operand's for each input)
     own: frozenset = frozenset()    # the refusals the op itself raised
 
 
@@ -516,12 +517,12 @@ class Tape:
 
     def _unrepresented(self, name: str, orders, value: Series) -> None:
         """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
-        (`Layout.sum_of`) has its CLT, at one of ``orders``, inside the window ``value`` keeps (below it every term is
+        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below it every term is
         dropped anyway)."""
-        if any(value.is_zero or order >= value.lead - WINDOW for order in orders):
+        if any(order is not None and (value.is_zero or order >= value.lead - WINDOW) for order in orders):
             self.refuse(f"{name}: {UNREPRESENTED}")
 
-    def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool = True) -> Node:
+    def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own)."""
         own = frozenset(self.pending)
         self.pending.clear()
@@ -537,26 +538,31 @@ class Tape:
     def backward(self, seeds: list[tuple[Node, Series]]) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the op's own refusals and those raised while pulling, and the
-        inputs' values if the VJP reads them."""
+        inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
         for entry in reversed(self.entries):
             g = entry.out.cotangent()
-            if g is None or g.is_zero:
+            self.pending.clear()
+            pulls = [None] * len(entry.inputs)
+            if g is not None and not g.is_zero:
+                if entry.exact:
+                    pulls = entry.vjp(entry.out)
+                else:
+                    reference = _scale(g)
+                    pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+            elif not entry.out.grad_refused:
                 continue
+            read = entry.out.grad_refused.union(entry.own, self.pending)
             self.pending.clear()
-            if entry.exact:
-                pulls = entry.vjp(entry.out)
-            else:
-                reference = _scale(g)
-                pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
-            read = entry.out.grad_refused.union(entry.own, self.pending,
-                                                *(x.refused for x in entry.inputs if entry.reads))
-            self.pending.clear()
-            for node, pull in zip(entry.inputs, pulls):
-                if node is not None and pull is not None:
+            for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
+                if node is None:
+                    continue
+                if pull is not None:
                     node.accept(pull)
-                    node.grad_refused |= read
+                values = [x.refused for j, x in enumerate(entry.inputs)
+                          if entry.reads is True or entry.reads == "others" and j != i]
+                node.grad_refused = node.grad_refused.union(read, *values)
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -589,7 +595,7 @@ class Tape:
                 missing.append(self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse,
                                              fluctuations, kind))
         out.prune()
-        self._unrepresented(name, filter(None, missing), out)
+        self._unrepresented(name, missing, out)
         return out
 
     # ----- primitives -----------------------------------------------------------------------
@@ -739,11 +745,11 @@ class Tape:
                             missing.append(self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
                                                               back2(cg * cg)[0], dg | do, origin))
             out.prune()
-            self._unrepresented(inp.name, filter(None, missing), out)
+            self._unrepresented(inp.name, missing, out)
             return out
 
         if weighted is None:
-            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)])
+            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others")
 
         def vjp(out: Node):
             g = out.cotangent()
@@ -982,7 +988,7 @@ class Tape:
                                 moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims, kept,
                                 (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin))
             moment.prune()
-            self._unrepresented(x.name, filter(None, missing), moment)
+            self._unrepresented(x.name, missing, moment)
             return series_bilinear(lambda r, m: r * m, rho, moment)
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 

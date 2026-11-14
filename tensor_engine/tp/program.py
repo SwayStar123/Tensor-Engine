@@ -189,9 +189,10 @@ class GrownMatrix:
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
-        self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (``refused``, a saturated side)
+        self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
         self.refused: frozenset[str] = frozenset()    # the refusals its updates read
-        self.pair_refused: frozenset[str] = frozenset()   # those this step's gradient factors read
+        self.applied: frozenset[str] = frozenset()    # those of every vector applied so far: products condition on them
+        self.uses: list = []                      # this step's (output node, input node)
         # the parities that can zero a moment over the input side and over the output side, its vectors also varying
         # along the growing dims ``columns`` (`Layout.along`)
         self.along = (lambda parity: layout.along(parity, in_dims, columns),
@@ -217,8 +218,8 @@ class GrownMatrix:
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
         r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
         r^((p_in - p_out) / 2) (p: a side's number of growing dims). ``sampled`` records whether a Z-dot regression or
-        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates' and `SATURATED` where
-        the side it applies saturates."""
+        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates', its applied vectors'
+        and `SATURATED` where the side it applies saturates."""
         out = Series()
         self.sampled = False
         if self.gauss is not None:
@@ -236,20 +237,21 @@ class GrownMatrix:
             self.sampled |= not applied.prune().is_zero
             out = out + applied
         saturated = self.gauss is not None and self.gauss.side_fill(transpose) >= 1
-        self.read = self.refused | {f"{self.key}: {SATURATED}"} if saturated else self.refused
+        self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
     def discard(self) -> None:
         """Forget this step's gradient factors (a frozen weight is never updated)."""
-        self.pairs = []
-        self.pair_refused = frozenset()
+        self.pairs, self.uses = [], []
 
     def step(self, t: int) -> list:
         """Apply update t (1-based) from the gradient factors recorded since the last step."""
         self.history.append(self.pairs)
         self.pairs = []
-        self.refused |= self.pair_refused
-        self.pair_refused = frozenset()
+        # an update reads the gradient (even an exactly zero one that reads a refusal) and the input of each use
+        self.refused = self.refused.union(*(node.grad_refused | x.refused for node, x in self.uses
+                                            if node.grad_refused or node.cotangent() is not None))
+        self.uses = []
         added = self.rule.grown_step(self, t)
         self.updates.extend(added)
         self.step_updates.append(added)
@@ -678,7 +680,7 @@ class LimitModel:
         except Saturated as e:
             refused = frozenset().union(e.refused, self.tape.pending, *(x.refused for x in xs))
             raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}", refused) from None
-        out.refused |= self.tape.pending        # an op's refusals raised after its last record
+        out.refused = out.refused.union(self.tape.pending, *(x.refused for x in xs))   # it reads all its inputs
         self.tape.pending.clear()
         expected_axes = self.act_axes(op.output)
         if op.output.physical_layout is not None and out.axes != expected_axes:
@@ -773,16 +775,18 @@ class LimitModel:
         m = math.prod(prefix_shape)
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
+        w.applied |= x.refused
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         self._read(w)
         node = Node(value, axes, out_shape, name)
+        w.uses.append((node, x))
         node.set_noise(self._grown_noise(x, w.sampled, name))
         x_lead = cols.leading()
 
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
             w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
-            w.pair_refused |= node.grad_refused | x.refused
+            w.applied |= node.grad_refused
             back = w.act(g_cols, not transpose)
             self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
@@ -813,18 +817,21 @@ class LimitModel:
         for g, member in enumerate(w.members):
             cols = x.value.map(lambda c, g=g: columns(c, g))
             x_leads.append(cols.leading())
+            member.applied |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
             self._read(member)
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
         node.set_noise(self._grown_noise(x, sampled, name))
+        for member in w.members:
+            member.uses.append((node, x))
 
         def vjp(grad: Series):
             back = Series()
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
                 member.pairs.append((g_cols, x_leads[g]))
-                member.pair_refused |= node.grad_refused | x.refused
+                member.applied |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
@@ -1010,8 +1017,7 @@ class LimitModel:
                 break
             self.backward(targets, loss_grads=loss_grads)
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
-            trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items()
-                                  if v.grad_refused and v.cotangent() is not None})
+            trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items() if v.grad_refused})
             trace.updates.append(self.step(t + 1))
             trace.refused.update({("update", t + 1, k): p.refused for k, p in self.params.items() if p.refused})
             for v in values.values():
