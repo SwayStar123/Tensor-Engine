@@ -157,6 +157,22 @@ At finite width with small ε that trap measures only −0.08 / −0.13; the dec
 Gated DeltaNet's per-head gate is hidden-class and agrees with the limit.
 At fixed sequence both mixers pass module conformance and coord along width at the release levels; the ~0.4 shortfall
 along a sequence tied to width does not reach that demo beyond the decay chain's finite-size miss above.
+
+## 2026-11-12 — Along MoE granularity the routed sum's coherence moves no coefficient; dw·dv is not uncorrelated
+
+Task 132. On the g-scaled MoE (N, k ∝ g, expert hidden ∝ 1/g; normalised sigmoid or softmax router, shared expert or
+not, depth 1-2, Adam / SGD, init and training readings) reading every routed sum as sqrt(k) or every one aligned gives
+the same inits and lrs: each expert's own maximal update sets them, not the routed sum; only the routed change row
+moves. That row measures below the engine's 0 at CPU sizes (init -0.48 ± 0.01, 12 seeds, covered by the k ~ D
+crossover; after 50 trained Adam steps -0.32 ± 0.02, 6 seeds, no crossover recorded at the training reading: open).
+Reading the members' own changes times the weights' changes (dw_e dv_e) as sqrt(k) was refuted: on unnormalised
+weights their cross-member correlation is O(1/D), so the effective count rises like 1 + c k / D (d_model 2: count
+1.0 -> 3.0 over k = 2..64, slope 0.15 ± 0.01, 24 seeds; randomly signed terms read -0.007 ± 0.009) and along g (D
+fixed) the term adds as k; it moved W_down's lr in 34 of 784 derivations. The aligned upper bound stays
+(test_unnormalised_routed_product_is_not_uncorrelated). The "6 DeepSeek experts-axis misses" (#49, train 10) are 3-seed
+mHC scalar-gate param rows whose set changes with the seeds (8 at seeds 1-3, 7 at 0-2); none fails the gate's se-aware
+check.
+
 ## 2026-11-12 — Gaussian attention moments need a head bound; finite-window gates remain uncalibrated
 
 P36's Gaussian comparison E o²/E v² ≍ m + λP requires lambda <= s_0 and head_dim > 32 s_0 eventually
@@ -389,7 +405,7 @@ P47 3(b), (C). F = 0, Rademacher noise of scale 2 + tanh theta, fixed Adam at be
 drift B(0) = -8/243 per unit time although each frozen step is centred (executed: within 1e-4). Uniform fourth moments
 do not make J, Gamma converge across scales. Fast-state diffusion is proved on paper only for Gaussian fast sign
 (constant force and covariance), bounded-force Rademacher fast Adam (P47 4), and Rademacher Adam under a moving noise
-scale on one clock (B/D)^a: a < 1/4 in P47 (FV), every 0 < a < 1 in pro_answers_open/P47 item 2; general fast Adam
+scale on one clock (B/D)^a: a < 1/4 in P47 (FV), every 0 < a < 1 in external answer P47 item 2; general fast Adam
 fails (skewed noise escapes, item 3). That the exponents stand (B bounded, zero allowed) is assumed.
 
 ## 2026-11-10 — A run-clock tail carrying the filter's DC gain blocks a parameter-only diffusion
@@ -410,7 +426,7 @@ a local lower bound alone does not locate the global minimiser, and a sharpness 
 
 P47 1-2. Hybrid's denominator is sqrt(V/g2(t)) + e (executed divisor sigma + e from step one under constant-magnitude
 noise); slow Adam's limit includes its entrance and e = 0 with 0/0 = 0; slow sign's holds under moving Lipschitz
-covariance with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1). Slow limit: d theta = -c (M/g1)/(sqrt(V/g2) + e)
+covariance with Sigma_ii >= lambda > 0 (external answer P47 item 1). Slow limit: d theta = -c (M/g1)/(sqrt(V/g2) + e)
 dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i t), M0 = V0 =
 0; sign replaces the drift by -c sign(M) dt.
 
@@ -420,7 +436,7 @@ P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign ste
 vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)).
 The two clock renderings differ by O(h^(2a)) in beta and O(h^a) in kernel l1, but no nonlinear weak-error rate is
 established, a clock constant can survive at a < 1 (P47 (FV)), and a Borel homogeneous readout gets different limits
-under them (pro_answers_open/P47 item 4). Exact: E|d theta + lr lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean
+under them (external answer P47 item 4). Exact: E|d theta + lr lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean
 through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. A fixed-memory corrector drift moves the mean, not the step
 RMS. No single theorem covers every memory class and readout (`ISO_HORIZON`): slow and hybrid Adam on paper, fast
 clocks in subclasses.
@@ -491,7 +507,7 @@ scores) stays stated, its members named `failed`, never dropped as derived.
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
-P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
+P49 (gpt-6-pro; referee: 14 correct, one gap repaired by sigma_0 = 1),
 folded into `SPREAD_ATTENTION`.
 - **Refuted: spread at the critical rate for all T.** beta = 2/3 (keys^-1/3 at the sum loss, which normalises the
   two-step scores), equicorrelated tokens (rho = 1/2), squared targets equal to 1 (zero targets keep the trajectory
@@ -517,7 +533,7 @@ Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softma
 
 ## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
 
-P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
+P42's open-item answers (external answer P42; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
 - **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
   two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
   repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
@@ -534,7 +550,7 @@ P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), fol
 
 ## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
 
-P42 (pro_answers_compare/P42.md) against the engine's attention readings over a growing key count.
+P42 (external comparison P42) against the engine's attention readings over a growing key count.
 - **Score rate (F1-F2).** One causal head on frozen tokens, two SGD steps, sum loss: at the engine's derived lr
   (keys^0 on every weight) equicorrelated tokens move the scores Theta(1) under a linear loss and Theta(keys) under
   squared targets (keys^-1/3 normalises them); orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary
@@ -549,7 +565,7 @@ Tests: tests/test_spread_attention.py.
 
 ## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
 
-pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) sets in `HEAD_AVERAGED_SCORES`, for
+external answer P43 (refereed CORRECT) sets in `HEAD_AVERAGED_SCORES`, for
 fully trained SGD at t ≥ 3, the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
 Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
 (`test_stable_query_hypothesis_is_not_automatic`). Powers 3 and 5 at t = 1, 2 are attained by examples (t = 1 at a
@@ -557,7 +573,7 @@ bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 ar
 
 ## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
 
-P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
+P43 (external comparison P43, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
 maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
 backward signal. The smallest weight over heads in row p is, at init, H^(-beta_p + o_P(1)), not H^-o(1); after t
 steps it is at least (p + 1)^-1 exp(-O_P(ln^k_t H)), with -log P_min = Theta_P(ln^3 H) at t = 1 and Theta_P(ln^5 H) at
@@ -599,7 +615,7 @@ run's latent loss exists (the run is marked at its first non-finite training los
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
 #177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
-route its ranking's only mover. Two Codex reviews found graphs meeting every guard whose cutoff stays uncontested: an
+route its ranking's only mover. Two independent reviews found graphs meeting every guard whose cutoff stays uncontested: an
 auxiliary loss on the scores (gap >= 4.7 eta), fixed member values on sigmoid scores (gap >= eta/4 for every initial
 selection), a `feature_softmax` denominator (the selection flips after one step), and a loss on the pre-bias logits
 behind a trained bias. So boundary avoidance stays stated on every route, with task 95's tie (slopes -0.46 / -0.50 vs
@@ -1098,7 +1114,7 @@ Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an uppe
 every step-1 change of 1- and 2-layer transformers.
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 
-gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
+gpt-6-pro's unverified answer p24: μP readouts have init std n^-1, so p24's Gaussian kernel is
 K = 0 and the engine's readouts agree. Conditioning the reader on its training history is false (p24 Prop 3.1) and not
 used; the affine-projection certificate is sufficient, not necessary, for a Gaussian limit (p24 Prop 9.1, reproduced
 numerically). `tp/`'s fluctuation contraction runs at every step but its theorem covers
@@ -1819,7 +1835,7 @@ B^0.500 matches. Reproduce: `python -m experiments.fuzz.optim cases`.
 ## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
 
 Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
-quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`; per-item cases in `docs/todo.md`):
+quadratics against the derivation, TP and closed forms (`docs/research/fuzz_report.md`; per-item cases in `docs/todo.md`):
 - A learned position table's gradient is seq^-1, not seq^0; a scalar gain before a norm has a zero gradient.
 - HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
 - Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
@@ -2218,7 +2234,7 @@ with the experts. The router's exponents in the feature_softmax conformance case
 ## 2026-11-02 — SP's one-step argmin collapse depends on the selection
 
 Contradicts Hayou's `thm:std-noHP` (`docs/papers/mup_lr_proof.md:96`: SP, every one-step argmin on [0, η̄] →P 0) with
-its footnote's extension to trainable W_0, V (`mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
+its footnote's extension to trainable W_0, V (`docs/papers/mup_lr_proof.md:9`, [setup.tex:8]); with frozen endpoints at L = 1 the
 output is linear in η and the theorem holds. The witness is the paper's SP network at L = 1, d = 1 (`stepOutput_eq`:
 plain GD on (A, u, v) at one η; the executed second input column stays 0), m = 1, Ky = −1, η̄ = 2. The contradiction
 rests on a reading: the footnote prescribes W_0's lr only for μP (η·n); we read SP's extension as the common η on W_0
@@ -3491,7 +3507,7 @@ lead 2, while parity reads S x S@i as odd (lead 3/2). Such sums, and maps renami
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
-All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
+All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines of the paper transcriptions (categorical depth-coherence
 claims as quoted sentences naming the category; numbers a binding needs from their own anchored line); none is left
 unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm lr (no table row; its QK-norm ε cell is
 depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift term,
@@ -5097,7 +5113,7 @@ filter's (14.0 and 32.3 at 0.9 and 0.95: 1 + 2 Σ a^d κr^d for the Nesterov fil
    `docs/research/frontier_deepseek_v4.md:291` (Muon, "if update directions across steps are uncorrelated") is off
    by √K ≈ 4.8 at momentum 0.95 (ηλ = 1e-3).
 
-**Fix** (Codex; reviewed twice, plus an adversarial statement review). Claim `weight_decay_equilibrium`:
+**Fix** (reviewed twice, plus an adversarial statement review). Claim `weight_decay_equilibrium`:
 - U is now stated as the per-step norm. (a)'s per-step orthogonality is marked as failing under momentum.
 - A new part (d) is proved in Lean (`Proofs/SchedulesWd.lean`, no sorry, standard axioms). It covers a real
   inner-product space, W_{t+1} = aW_t − ηu_t, ⟨W_0, u_j⟩ = 0 and a Toeplitz Gram ⟨u_i, u_j⟩ = U²ρ_{|i−j|}. It
@@ -5600,7 +5616,7 @@ What remains, each with finite-width evidence (GraphModel / nn.Module, 3-4 seeds
 
 ## 2026-10-05 — Repository review: execution-layer bugs fixed
 
-A whole-repository review by Codex (gpt-6.1-sol, read-only), with each finding verified against the shipped code,
+A whole-repository automated review (read-only), with each finding verified against the shipped code,
 found 10 problems. Nine were real; one (SOAP's second moment at a basis refresh) is a convention. None were in the
 derivation; all were in the execution layer, which has no Lean or differential backing: the torch frontend, codegen,
 the optimizer executors and validation. None affected a shipped preset or experiment; each bit on a path a user could
@@ -5635,7 +5651,7 @@ parameters and detached outputs excluded by gradient reachability, not op names)
 engine predicts it. The norm rules' ε-dominance condition (mean square far above the executor's eps 1e-12) is a stated
 assumption (`NORM_EPS_DOMINANCE`), the single source of the regime in the generated Lean doc comments.
 
-**Process.** Codex's reports were not reliable on their own: twice a diff said its tests passed while the suite here
+**Process.** The automated reviewer's reports were not reliable on their own: twice a diff said its tests passed while the suite here
 failed deterministically, one removed "dead" code that three places read, and one fix removed a memory bound an
 earlier round had asked for. Each was caught by the full suite on this machine or by the separate reviewer.
 
@@ -5996,7 +6012,7 @@ runs the written file in a fresh interpreter, where `tensor_engine` is never imp
 - **Frontend gaps found and subsequently fixed:** `Traced.apply_multipliers` and generated `apply_multipliers` now
   apply the derived factors of `free` modules, and `trace` fills `Traced.multiplier_names`.
 
-**E. TorchLean / FloatLib spike** (todo P3). Scratch directory outside the repo (`D:\Scratch\te_torchlean_spike`,
+**E. TorchLean / FloatLib spike** (todo P3). Scratch directory outside the repo (local,
 Windows, native); the project's toolchain was Lean v4.34.1 and Mathlib v4.34.1, with FloatLib / TorchLean as path
 dependencies.
 - **FloatLib builds** (main @ 1e83f09, 2026-09-30) against Lean 4.34.1 / Mathlib v4.34.1.
@@ -9018,4 +9034,4 @@ The final (pre-unembedding) norm gain's gradient is the hidden-state gradient
 grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (after its
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
-[Correction: the nanoGPT-mup code claim above is an external source and was not checked in `docs/papers/`; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
+[Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]

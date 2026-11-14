@@ -189,7 +189,7 @@ proxy's 53 s.
 
 - Below TP5's minimum scale for transfer (width 256, depth 4, batch 32, sequence 128, 5000 steps; TP5.tex:626):
   300 steps (a fifth of an epoch), depths 1–4. Optima reflect early training.
-- Head dim 16 everywhere, below the d_k = 32 TP5 recommends (small heads give noisy HP landscapes; tp5.md:197);
+- Head dim 16 everywhere, below the d_k = 32 TP5 recommends (small heads give noisy HP landscapes; docs/papers/tp5.md:197);
   `wo` 16 has one head, which is why slopes are also reported without the below-proxy condition.
 - Few sizes: with 4 conditions the slope's standard error is about 0.45× one optimum's, with 3 about 0.7×. The proxy
   is at the bottom of every depth axis; depth 1 is a one-block stack.
