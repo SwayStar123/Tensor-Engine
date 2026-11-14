@@ -403,7 +403,7 @@ class Act(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
-        from ..step_constants import Atom, StepRule, mapped_signal, mapped_uses
+        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
 
@@ -441,7 +441,7 @@ class Act(Primitive):
             lo, hi = activation.zero_set
             share = 0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
             held = 0.0 if atom is None else atom.mass
-            atom = Atom(held + (1.0 - held) * share, zero=atom is None or atom.zero)
+            atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
                         structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
                         row_atom=row_atom)

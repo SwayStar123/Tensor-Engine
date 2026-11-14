@@ -22,7 +22,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Atom, Stat, chi2_mean
+from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
@@ -433,15 +433,15 @@ def test_sums_and_scalings_carry_the_flags():
     the parts' floors (a part without one: its other atom's, else its mean square; zero parts ignored). `scaled`
     scales both floors by the factor squared. `varies` reads a mean ratio within rounding of 1 as fixed."""
     from tensor_engine.along import Along
-    atom, plain, gated = Stat(1.0, atom=Atom(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
-    row = Stat(3.0, atom=Atom(0.5, 0.5), row_atom=Atom(0.1, 0.2))
-    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": Atom(0.5, 4.25), "row_atom": None}
-    assert step_constants.sum_flags([atom, row]) == {"gated": False, "atom": Atom(0.75, 0.75),
-                                                     "row_atom": Atom(pytest.approx(0.1), pytest.approx(0.45))}
-    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=Atom(1.0))]) == {"gated": True, "atom": None,
+    atom, plain, gated = Stat(1.0, atom=PointMass(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
+    row = Stat(3.0, atom=PointMass(0.5, 0.5), row_atom=PointMass(0.1, 0.2))
+    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": PointMass(0.5, 4.25), "row_atom": None}
+    assert step_constants.sum_flags([atom, row]) == {"gated": False, "atom": PointMass(0.75, 0.75),
+                                                     "row_atom": PointMass(pytest.approx(0.1), pytest.approx(0.45))}
+    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=PointMass(1.0))]) == {"gated": True, "atom": None,
                                                                                     "row_atom": None}
     assert (step_constants.scaled(row, 3.0).atom, step_constants.scaled(row, 3.0).row_atom) == (
-        Atom(0.5, 4.5), Atom(0.1, pytest.approx(1.8)))
+        PointMass(0.5, 4.5), PointMass(0.1, pytest.approx(1.8)))
     assert not step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-16)))
     assert step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-6)))
     assert step_constants.varies(Stat(1.0, along=None)) and not step_constants.varies(Stat(0.0))
@@ -456,16 +456,16 @@ def test_floors_masses_and_fan_ins_set_the_forward_atoms():
     forward = {name: predict(dropped_heads(0.5, norm=False, after=after), SGD, base, {"width": 1.0}, BATCH,
                              SEQ).forward for name, after in {**FLOORED, "sigmoid": TO_CONSTANT["sigmoid"]}.items()}
     drop = forward["offset"]["drop"][0]
-    assert drop.atom == Atom(0.5, zero=True)
-    assert forward["offset"]["shift"][0].atom == Atom(0.5, pytest.approx(1e-4))
-    assert forward["bias"]["b"][0].atom == Atom(0.5, pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2))
-    assert forward["summand"]["sum"][0].atom == Atom(0.5, pytest.approx(forward["summand"]["small"][0].rms ** 2))
-    assert forward["sigmoid"]["sg"][0].atom == Atom(0.5, 0.25)
+    assert drop.atom == PointMass(0.5, zero=True)
+    assert forward["offset"]["shift"][0].atom == PointMass(0.5, pytest.approx(1e-4))
+    assert forward["bias"]["b"][0].atom == PointMass(0.5, pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2))
+    assert forward["summand"]["sum"][0].atom == PointMass(0.5, pytest.approx(forward["summand"]["small"][0].rms ** 2))
+    assert forward["sigmoid"]["sg"][0].atom == PointMass(0.5, 0.25)
     wide = predict(relu_mlp(norm=False, p=0.5), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
     narrow = predict(relu_mlp(False, norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
-    assert wide["a"][0].atom == Atom(0.5, zero=True) and wide["drop"][0].atom == Atom(0.75, zero=True)
-    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, Atom(pytest.approx(0.75 ** 64), zero=True))
-    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, Atom(0.5 ** 4, zero=True))
+    assert wide["a"][0].atom == PointMass(0.5, zero=True) and wide["drop"][0].atom == PointMass(0.75, zero=True)
+    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, PointMass(pytest.approx(0.75 ** 64), zero=True))
+    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, PointMass(0.5 ** 4, zero=True))
     assert not wide["W"][0].gated and not wide["W2"][0].gated
     dense = Graph()
     x = dense.input("x", dense.dim("feats"), encoding="dense")

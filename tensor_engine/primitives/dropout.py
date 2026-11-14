@@ -340,7 +340,7 @@ def rate(op, ctx) -> float:
 def _dropped(x, kept: float) -> dict:
     """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
     as the zero row (floor 0)."""
-    from ..step_constants import Atom
+    from ..step_constants import PointMass
     held = 0.0 if x.atom is None else x.atom.mass
-    return {"atom": Atom(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
-            "row_atom": None if x.row_atom is None else Atom(x.row_atom.mass, zero=x.row_atom.zero)}
+    return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
+            "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}

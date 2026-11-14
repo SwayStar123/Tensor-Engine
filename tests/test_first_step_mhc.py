@@ -28,7 +28,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import Atom, Stat, StepContext, step_constants
+from tensor_engine.step_constants import PointMass, Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
@@ -593,15 +593,15 @@ def test_an_activation_marks_an_atom_at_its_declared_zero_set():
     sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
     rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
                                                       [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
-             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, Atom(0.5, zero=True))}
+             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, PointMass(0.5, zero=True))}
     assert {(fn, atom is None): (r.atom, r.gated) for (fn, atom), r in rules.items()} == {
-        ("relu", True): (Atom(0.5, zero=True), None), ("relu", False): (Atom(0.75, zero=True), None),
-        ("tanh", True): (None, None), ("tanh", False): (Atom(0.5, zero=True), None), ("gelu", True): (None, None),
-        ("gelu", False): (Atom(0.5, zero=True), None), ("sigmoid", True): (None, None),
-        ("sigmoid", False): (Atom(0.5, 0.25), None)}
+        ("relu", True): (PointMass(0.5, zero=True), None), ("relu", False): (PointMass(0.75, zero=True), None),
+        ("tanh", True): (None, None), ("tanh", False): (PointMass(0.5, zero=True), None), ("gelu", True): (None, None),
+        ("gelu", False): (PointMass(0.5, zero=True), None), ("sigmoid", True): (None, None),
+        ("sigmoid", False): (PointMass(0.5, 0.25), None)}
     unknown = PRIMITIVES["act"].first_step(g.act(x, "sigmoid", name="at_c").producer,
-                                           [Stat(1.0, along=Along(0.0), row_atom=Atom(0.1))], None, sc)
-    assert unknown.row_atom == Atom(0.1)
+                                           [Stat(1.0, along=Along(0.0), row_atom=PointMass(0.1))], None, sc)
+    assert unknown.row_atom == PointMass(0.1)
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))

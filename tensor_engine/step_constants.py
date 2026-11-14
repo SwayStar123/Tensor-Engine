@@ -99,7 +99,7 @@ class Coupling:
 
 
 @dataclass(frozen=True)
-class Atom:
+class PointMass:
     """An atom: an entry (`Stat.atom`) or a whole row at once (`Stat.row_atom`) sits at a constant with probability
     ``mass``, where the rows' mean square is at least ``floor``; ``zero``: that constant is known to be 0."""
     mass: float
@@ -166,8 +166,8 @@ class Stat:
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
     gated: bool = False
-    atom: Atom | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
-    row_atom: Atom | None = None    # its whole rows' atom (a linear map of entries with an atom)
+    atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
+    row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -403,13 +403,13 @@ def sum_flags(parts: Sequence[Stat]) -> dict:
         atoms = [getattr(x, kind) for x in live if getattr(x, kind) is not None]
         if not atoms:
             return None
-        floors = (getattr(x, kind) or getattr(x, other) or Atom(0.0, x.rms ** 2) for x in live)
-        return Atom(union_mass(atoms), sum(a.floor for a in floors))
+        floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x in live)
+        return PointMass(union_mass(atoms), sum(a.floor for a in floors))
     return {"gated": any(x.gated for x in live), "atom": summed("atom", "row_atom"),
             "row_atom": summed("row_atom", "atom")}
 
 
-def union_mass(atoms: Sequence[Atom]) -> float:
+def union_mass(atoms: Sequence[PointMass]) -> float:
     """The probability that one of independent atoms is hit."""
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
@@ -701,7 +701,7 @@ def inherited_atoms(xs: Sequence[Stat]) -> dict:
     """An op's output atoms by default: each kind where an input has one, at their union mass with floor 0."""
     def kind(name):
         atoms = [getattr(x, name) for x in xs if getattr(x, name) is not None]
-        return Atom(union_mass(atoms)) if atoms else None
+        return PointMass(union_mass(atoms)) if atoms else None
     return {"atom": kind("atom"), "row_atom": kind("row_atom")}
 
 
@@ -726,8 +726,8 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
-    atom: Atom | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
-    row_atom: Atom | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
+    atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
+    row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
