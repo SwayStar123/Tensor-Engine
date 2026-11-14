@@ -33,9 +33,13 @@ NORM_PROFILE_FLOOR = Stated(
     "product of Gaussians at one use) are read with the gradient's own shape law")
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
-    "a normalisation's backward reads 1/(m + eps) at the statistic's mean over rows neither i.i.d. Gaussian of one "
-    "variance nor of a fixed statistic: the width limit where m concentrates; at a small count, or scaled by per-use "
-    "gates bounded away from 0, the gap is set jointly with the backward factors sharing each draw, not derived")
+    "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
+    "neither Gaussian nor of a fixed statistic, independent along the group (the premise `Stat.gated` enforces): m's "
+    "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
+    "entry's backward factor with its own square is not; entries with an atom of floor f (0 for a LayerNorm, which "
+    "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
+    "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
+    "relative error q E m / (eps + f) they add is within that Jensen gap")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -501,11 +505,8 @@ class Norm(Primitive):
             raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
                                             "E 1/m infinite without eps, finite only through eps < E m: rare uses "
                                             "where m nears 0 set the step's moments, whose law is not derived")
-        if x.vanishing:
-            raise UnsupportedFirstStepError(self.kind, op, "its statistic is scaled by per-use gates whose law "
-                                            "reaches 0 (`Stat.vanishing`): it does not concentrate, so its inverse "
-                                            "moments jointly with the gates' own backward factors, which share the "
-                                            "per-use draw, set the step; that joint law is not derived")
+        if not (gaussian or fixed):
+            self._concentrates(op, x, dims, eps, ms, n, kind)
 
         def expected(f):
             if gaussian:
@@ -546,6 +547,34 @@ class Norm(Primitive):
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, along=along)
+
+    def _concentrates(self, op, x, dims, eps, ms, n, kind):
+        """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
+        atom below E m - eps, a fixed-size group)."""
+        name = op.output.name
+        if x.gated:
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows' mean square carries per-use factors "
+                                            "(`Stat.gated`): the statistic keeps a Theta(1) relative variance at "
+                                            "every width, and its inverse moments jointly with those factors' own "
+                                            "backward, which shares the per-use draw, set the step; that joint law is "
+                                            "not derived")
+        def floor(atom):
+            return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
+
+        if x.atom is not None and eps + floor(x.atom) < ms:      # `inverse_bounded`, the floor beside eps
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its entries have an atom (`Stat.atom`) of floor "
+                                            f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
+                                            "probability at every group size, so rare uses set E 1/(m + eps), and the "
+                                            "backward shares the atom's draw; that law is not derived")
+        jensen = (x.kurt - 1) / n * (ms / (ms + eps)) ** 2
+        row = x.row_atom
+        if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "
+                                            f"probability {row.mass:.3g}, adding up to q E m / (eps + floor) to the "
+                                            "at-mean reading's relative error, beyond its Jensen gap")
+        if not any(d.size.powers for d in dims):
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "
+                                            "whose law is not derived: a Theta(1) Jensen gap at every width")
 
     def _radial_share(self, op, g, whole):
         """g's share along the normalised rows (`Stat.radial`, the whole tensor's)."""

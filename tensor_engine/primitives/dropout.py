@@ -213,7 +213,7 @@ class Dropout(Primitive):
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        root=True)   # the mask's atom at 0
+                        **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
@@ -335,3 +335,12 @@ def rate(op, ctx) -> float:
     p0 = op.attrs["p"]
     r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
     return r * r / (1 + r * r)
+
+
+def _dropped(x, kept: float) -> dict:
+    """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
+    as the zero row (floor 0)."""
+    from ..step_constants import Atom
+    held = 0.0 if x.atom is None else x.atom.mass
+    return {"atom": Atom(1.0 - kept * (1.0 - held)),
+            "row_atom": None if x.row_atom is None else Atom(x.row_atom.mass)}

@@ -389,7 +389,7 @@ class HyperResidual(Primitive):
         (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
         targets), independent (the branch reads the stream through fresh weights), added."""
         from ..along import sum_rms, summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_kurtosis, summand_gradient
+        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
         stream, mixing, write, branch = xs
@@ -411,10 +411,10 @@ class HyperResidual(Primitive):
             d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
             d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
             return d_stream, d_mixing, d_write, d_branch
-        # the sum's statistic reaches 0 only where both parts' do (`Add.first_step`)
+        # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True,
-                        along=summed(along_parts, n), vanishing=mixed.vanishing and written.vanishing)
+                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
+                        **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

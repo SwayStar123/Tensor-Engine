@@ -1,9 +1,12 @@
 """`Norm.first_step` reads its statistic m by its derived row law (`Stat.row`): over i.i.d. Gaussian rows of one variance it
 averages 1/(m + eps) over chi^2_dof (`step_constants.chi2_mean`; E 1/m = dof/(dof - 2) / E m, a third more at QK-norm's
-head_dim 8, findings 2026-11-12), over a normalised row m is fixed, else m is read at its mean (stated). A norm's signal
-has no radial part left for the norm before it (the projection applies once). Checked on the executed op and on the
-shipped first step, each against a mutant: the concentration step (m at its mean) and the projection applied twice."""
+head_dim 8, findings 2026-11-12), over a normalised row m is fixed, over a growing group of other rows free of atoms at 0
+and per-use factors m is read at its mean (stated with its Jensen gap), else it refuses. A norm's signal has no radial
+part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
+step, each against a mutant: the concentration step (m at its mean), the projection applied twice, an atom read at
+its mean."""
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,9 +18,11 @@ from scipy import special
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
+from tensor_engine.exponents import ONE
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, chi2_mean
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Atom, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
@@ -28,6 +33,9 @@ BATCH, SEQ, SEEDS = 4, 8, 48
 # (SGD); without the norm 3% and 9% low (the readout's signals are coherent across the K = 32 uses, read as
 # independent), which the paired ratio does not cancel
 GAIN_BUDGET, RATIO_BUDGET = 0.05, 0.10
+# the first-step readings' model error elsewhere (`tests/test_first_step_mhc.py` BUDGET): a graph's gains without the
+# norm under test (W at most 8% (Adam), 18% (SGD) low with dropout, measured), and a norm of a relu MLP's output
+CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 
 def concentrated(monkeypatch):
@@ -216,3 +224,293 @@ def test_a_norm_reads_its_output_gradients_radial_share(monkeypatch):
     assert not beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
     projected_twice(monkeypatch)
     assert beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
+
+
+def dropped_heads(p, norm=True, eps=1e-12, after=None, kind="rms"):
+    """`per_head` with dropout before the head norm: each entry has an atom at 0 (`Stat.atom`). ``after(g, q, a)``: an op
+    between the dropout and the norm (``a``: the normalised input)."""
+    g = Graph()
+    feats, heads, head, d, out = g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1), g.dim("out")
+    a = g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False)
+    q = g.dropout(g.linear(a, (heads, head), "W"), p, "drop")
+    if after is not None:
+        q = after(g, q, a)
+    if norm:
+        q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps, kind=kind)
+    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
+    return g
+
+
+DROPPED = [(2, 4, 0.3), (4, 8, 0.5), (8, 4, 0.3)]      # (head, heads, p): head grows with width
+
+
+def dropped_base(head, heads):
+    return {**BASE, "heads": heads, "head": head, "d": heads * head}
+
+
+def atoms_at_mean(monkeypatch):
+    """Mutant: the norm reads its statistic's atom at 0 at its mean (the rule before the refusal)."""
+    rule = Norm.first_step
+    monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: rule(
+        self, op, [replace(x, atom=None) for x in xs], y, sc))
+
+
+ATOM_REFUSAL = r"\}: head_norm: its entries have an atom \(`Stat.atom`\)"
+# ops after the dropout that raise the atom's floor short of E m - eps: a random bias (its init mean square), a small
+# shift (0.01^2), a small independent summand (its mean square)
+FLOORED = {
+    "bias": lambda g, q, a: g.bias(q, "b", zero_init=False),
+    "offset": lambda g, q, a: g.offset(q, "shift", value=0.01),
+    "summand": lambda g, q, a: g.add(q, g.scale(g.linear(g.norm(g.input("x_t", g.dims["feats"], encoding="dense"),
+                                                                "t_norm", gain=False), q.dims, "W_t"),
+                                                ONE, name="small", base_factor=0.01), "sum"),
+}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("head", "heads", "p"), DROPPED)
+def test_a_norm_of_dropped_entries_is_refused(head, heads, p, optimizer):
+    """Dropout's mask leaves m = 0 with positive probability at every group size: E 1/m is infinite without eps and,
+    with eps < E m, set by rare uses whose backward shares the mask's draw. Without the norm the graph is predicted
+    within the first-step budget."""
+    base = dropped_base(head, heads)
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL):
+        predicted_gain(dropped_heads(p), optimizer, base)
+    g = dropped_heads(p, norm=False)
+    assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base),
+                      CONTROL_BUDGET[optimizer], 2)
+
+
+@pytest.mark.parametrize("after", sorted(FLOORED))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_floor_below_the_mean_square_does_not_clear_an_atom(after, optimizer):
+    """A random bias, a shift or an independent summand after the dropout floors the statistic only by their mean
+    square, below E m - eps here: still refused."""
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL):
+        predicted_gain(dropped_heads(0.5, after=FLOORED[after]), optimizer, dropped_base(4, 8))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("config", "after"), [(DROPPED[2], None), ((4, 8, 0.5), "bias")])
+def test_dropped_entries_read_at_their_mean_miss_the_step(config, after, optimizer, monkeypatch):
+    """Negative control: read at its mean, W's gain at (head 8, heads 4, p 0.3) is 0.83 (Adam), 0.65 (SGD) of measured;
+    with a random bias after the dropout (head 4, heads 8, p 0.5) 0.75, 0.50."""
+    head, heads, p = config
+    base = dropped_base(head, heads)
+    g = dropped_heads(p, after=None if after is None else FLOORED[after])
+    atoms_at_mean(monkeypatch)
+    assert beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("head", "heads", "p"), DROPPED)
+def test_an_eps_above_the_mean_square_bounds_a_dropped_statistic(head, heads, p, optimizer):
+    """eps >= E m bounds 1/(m + eps) within 2x of its at-mean value at every use (`inverse_bounded`): read at its
+    mean (stated), W's gain matches."""
+    base = dropped_base(head, heads)
+    g = dropped_heads(p, eps=10.0)
+    predicted = predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)
+    assert NORM_STATISTIC_AT_MEAN in predicted.stated
+    assert not beyond(predicted.params[("W", 0)].gain, measured_gains(g, optimizer, base), GAIN_BUDGET, 2)
+
+
+def activated_heads(head_grows):
+    """x -> RMSNorm -> W (heads x head) -> tanh -> RMSNorm over each head -> readout: non-Gaussian rows free of atoms
+    and per-use factors."""
+    g = Graph()
+    feats, heads, out = g.dim("feats"), g.dim("heads"), g.dim("out")
+    head = g.dim("head", width=1) if head_grows else g.dim("head")
+    d = g.dim("d", width=1) if head_grows else g.dim("d")
+    q = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W"),
+              "tanh", name="a")
+    g.loss(g.linear(g.reshape(g.norm(q, "head_norm", over=(head,), gain=False), (d,), "merge"), out, "readout"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_growing_group_of_non_gaussian_rows_is_read_at_its_mean(optimizer):
+    """The statistic of a growing head concentrates (error O(1/n), stated): W's gain is off by more at 8 entries
+    (Adam 0.89, SGD 0.76) than at 64, where it matches. Over a fixed head the gap stays Theta(1) at every width:
+    refused."""
+    g = activated_heads(True)
+    misses = []
+    for head, heads in ((8, 4), (64, 1)):
+        base = {**BASE, "heads": heads, "head": head, "d": heads * head}
+        predicted = predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)
+        assert NORM_STATISTIC_AT_MEAN in predicted.stated
+        measured = measured_gains(g, optimizer, base)
+        misses.append((abs(predicted.params[("W", 0)].gain / measured.mean() - 1),
+                       sampling_sds(SEEDS, 3) * measured.std() / np.sqrt(SEEDS) / measured.mean()))
+    (few, few_se), (many, many_se) = misses
+    assert few - many > few_se + many_se
+    assert many <= GAIN_BUDGET + many_se
+    with pytest.raises(UnsupportedFirstStepError, match=r"\}: head_norm: its statistic over a fixed-size group"):
+        predicted_gain(activated_heads(False), optimizer)
+
+
+def relu_mlp(fan_in_grows=True, norm=True, p=0.0):
+    """x -> RMSNorm -> W -> relu [-> dropout p] -> W2 -> RMSNorm -> readout: the atom at 0 reaches W2's output row
+    only where all of its fan-in's entries are 0."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    hidden = g.dim("hidden", width=1) if fan_in_grows else g.dim("narrow")
+    a = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), hidden, "W"), "relu",
+              name="a")
+    if p:
+        a = g.dropout(a, p, "drop")
+    y = g.linear(a, d, "W2")
+    g.loss(g.linear(g.norm(y, "out_norm", gain=False) if norm else y, out, "readout"))
+    return g
+
+
+MLP_BASE = {**BASE, "hidden": 64, "narrow": 4}
+ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.row_atom`\)"
+
+
+def norm_as_identity(monkeypatch):
+    """Mutant: every norm's backward passes its gradient through unchanged."""
+    rule = Norm.first_step
+    monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: replace(rule(self, op, xs, y, sc),
+                                                                                backward=lambda g: (g,)))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_linear_map_of_a_wide_fan_in_bounds_its_row_atom(optimizer, monkeypatch):
+    """W2's row is at 0 with probability 2^-64, within the at-mean reading's Jensen gap: read at its mean, W's gain is
+    within budget (measured 0.96 Adam, 0.87 SGD; without the norm 1.00, 0.94: the extra SGD miss is not explained); a
+    norm read as the identity misses it."""
+    g = relu_mlp()
+    predicted = predict(g, optimizer, MLP_BASE, {"width": 1.0}, BATCH, SEQ)
+    assert NORM_STATISTIC_AT_MEAN in predicted.stated
+    measured = measured_gains(g, optimizer, MLP_BASE)
+    assert not beyond(predicted.params[("W", 0)].gain, measured, CONTROL_BUDGET[optimizer], 2)
+    norm_as_identity(monkeypatch)
+    assert beyond(predicted_gain(g, optimizer, MLP_BASE), measured, CONTROL_BUDGET[optimizer], 2)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_row_atom_is_read_only_within_the_jensen_gap(optimizer):
+    """W2's row is at 0 with probability q^fan_in after relu and dropout. Dropout 0.9 over 8 hidden units: 0.95^8 = 0.66,
+    refused (read at its mean it was 0.40 of W's measured SGD gain); dropout 0.5 over 64: 0.75^64 = 1e-8, times
+    E m / eps = 1e12 beyond the gap, refused; over 128: 1e-16 times 1e12, within it, read at its mean and in budget."""
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + " with probability 0.663"):
+        predicted_gain(relu_mlp(p=0.9), optimizer, {**MLP_BASE, "hidden": 8})
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + " with probability 1.01e-08"):
+        predicted_gain(relu_mlp(p=0.5), optimizer, MLP_BASE)
+    base, g = {**MLP_BASE, "hidden": 128}, relu_mlp(p=0.5)
+    assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base),
+                      CONTROL_BUDGET[optimizer], 2)
+
+
+def copied_rows():
+    """A growing tensor copied along a second growing axis and normalised over the copies: each group's entries are
+    one value repeated, m = x^2, which no growing group concentrates."""
+    g = Graph()
+    feats, d, h, out = g.dim("feats"), g.dim("d", width=1), g.dim("h", width=1), g.dim("out")
+    x = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), d, "W")
+    y = g.norm(g.expand(x, (d, h), "copies", new=(1,)), "copy_norm", over=(h,), gain=False)
+    g.loss(g.linear(g.linear(y, out, "W_out"), g.dim("classes"), "readout"))
+    return g
+
+
+COPY_BASE = {**BASE, "d": 16, "h": 16, "classes": 8}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, monkeypatch):
+    """Refused (`Stat.gated`); read at its mean, W's gain misses the executed step."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"\}: copy_norm: its rows' mean square carries per-use"):
+        predicted_gain(copied_rows(), optimizer, COPY_BASE)
+    rule = Norm.first_step
+    monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: rule(
+        self, op, [replace(x, gated=False) for x in xs], y, sc))
+    g = copied_rows()
+    assert beyond(predicted_gain(g, optimizer, COPY_BASE), measured_gains(g, optimizer, COPY_BASE), GAIN_BUDGET, 2)
+
+
+def test_sums_and_scalings_carry_the_flags():
+    """`sum_flags`: gated where a nonzero part is; each kind of atom where a part has one (any part at it), its floor
+    the parts' floors (a part without one: its other atom's, else its mean square; zero parts ignored). `scaled`
+    scales both floors by the factor squared. `varies` reads a mean ratio within rounding of 1 as fixed."""
+    from tensor_engine.along import Along
+    atom, plain, gated = Stat(1.0, atom=Atom(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
+    row = Stat(3.0, atom=Atom(0.5, 0.5), row_atom=Atom(0.1, 0.2))
+    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": Atom(0.5, 4.25), "row_atom": None}
+    assert step_constants.sum_flags([atom, row]) == {"gated": False, "atom": Atom(0.75, 0.75),
+                                                     "row_atom": Atom(pytest.approx(0.1), pytest.approx(0.45))}
+    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=Atom(1.0))]) == {"gated": True, "atom": None,
+                                                                                    "row_atom": None}
+    assert (step_constants.scaled(row, 3.0).atom, step_constants.scaled(row, 3.0).row_atom) == (
+        Atom(0.5, 4.5), Atom(0.1, pytest.approx(1.8)))
+    assert not step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-16)))
+    assert step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-6)))
+    assert step_constants.varies(Stat(1.0, along=None)) and not step_constants.varies(Stat(0.0))
+
+
+def test_floors_masses_and_fan_ins_set_the_forward_atoms():
+    """Read off the forward statistics (no norm): dropout p over relu (mass 1/2) leaves mass 1 - (1 - p) / 2 at floor 0;
+    a shift c raises the floor by c^2, a random bias by its init mean square, an independent summand by its mean
+    square; a sigmoid moves a floor-0 atom to 1/4; a linear map makes it a row atom of mass q^fan_in; a linear map of a
+    varying dense row over a fixed fan-in is gated."""
+    base = dropped_base(4, 8)
+    forward = {name: predict(dropped_heads(0.5, norm=False, after=after), SGD, base, {"width": 1.0}, BATCH,
+                             SEQ).forward for name, after in {**FLOORED, "sigmoid": TO_CONSTANT["sigmoid"]}.items()}
+    drop = forward["offset"]["drop"][0]
+    assert drop.atom == Atom(0.5)
+    assert forward["offset"]["shift"][0].atom == Atom(0.5, pytest.approx(1e-4))
+    assert forward["bias"]["b"][0].atom == Atom(0.5, pytest.approx(forward["bias"]["b"][0].rms ** 2 - drop.rms ** 2))
+    assert forward["summand"]["sum"][0].atom == Atom(0.5, pytest.approx(forward["summand"]["small"][0].rms ** 2))
+    assert forward["sigmoid"]["sg"][0].atom == Atom(0.5, 0.25)
+    wide = predict(relu_mlp(norm=False, p=0.5), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
+    narrow = predict(relu_mlp(False, norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
+    assert wide["a"][0].atom == Atom(0.5) and wide["drop"][0].atom == Atom(0.75)
+    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, Atom(pytest.approx(0.75 ** 64)))
+    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, Atom(0.5 ** 4))
+    assert not wide["W"][0].gated and not wide["W2"][0].gated
+    dense = Graph()
+    x = dense.input("x", dense.dim("feats"), encoding="dense")
+    dense.loss(dense.linear(dense.linear(x, dense.dim("d", width=1), "W"), dense.dim("out"), "readout"))
+    assert predict(dense, SGD, BASE, {"width": 1.0}, BATCH, SEQ).forward["W"][0].gated
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("after", "floor"), [("shifted", "0.09"), ("sigmoid", "0.25")])
+def test_a_layer_norm_centres_away_an_atoms_floor(after, floor, optimizer):
+    """A dropped row shifted by 0.3 (after a 1e-3 scale) or through a sigmoid is a constant at its atom: a LayerNorm
+    centres it to m = 0 and refuses at floor 0 (it had predicted 2.5e-8 / 0.008 of W's measured SGD gain); an RMSNorm
+    reads the floor 0.3^2 / sigmoid(0)^2, here just below E m - eps."""
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + " of floor 0 below"):
+        predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after], kind="layer"), optimizer, dropped_base(4, 8))
+    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + f" of floor {floor} below"):
+        predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after]), optimizer, dropped_base(4, 8))
+
+
+TO_CONSTANT = {
+    "shifted": lambda g, q, a: g.offset(g.scale(q, ONE, name="s", base_factor=1e-3), "sh", value=0.3),
+    "sigmoid": lambda g, q, a: g.act(q, "sigmoid", name="sg"),
+}
+
+
+def row_atom_after(hidden, after, eps):
+    """x -> RMSNorm -> W -> relu [-> dropout 0.5] -> W2 (a row atom of mass q^hidden) -> ``after`` -> RMSNorm -> readout."""
+    g = Graph()
+    feats, h, d, out = g.dim("feats"), g.dim("hidden", width=1), g.dim("d", width=1), g.dim("out")
+    a = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), h, "W"), "relu", name="a")
+    if after == "dropout":
+        a = g.dropout(a, 0.5, "d1")
+    y = g.linear(a, d, "W2")
+    y = g.dropout(y, 0.02, "d2") if after == "dropout" else g.act(y, "relu", name="r2")
+    g.loss(g.linear(g.norm(y, "out_norm", gain=False, eps=eps), out, "readout"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("after", "eps", "mass"), [("dropout", 1.5, "0.562"), ("dropout", 4.0, "0.562"),
+                                                    ("relu", 3.0, "0.25")])
+def test_an_entrywise_op_keeps_a_row_atom(after, eps, mass, optimizer):
+    """W2's row atom over 2 hidden units (relu, and dropout 0.5: mass 0.75^2; relu alone: 0.5^2) survives a dropout or
+    a relu after it, beside the per-entry atom they add (read as per-entry only, the norm had predicted W2 and the
+    readout 1.3-1.7x measured): refused; over 32 hidden units the row atom is within the Jensen gap and read."""
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + f" with probability {mass}"):
+        predicted_gain(row_atom_after(2, after, eps), optimizer, {**MLP_BASE, "hidden": 2})
+    assert predicted_gain(row_atom_after(32, after, eps), optimizer, {**MLP_BASE, "hidden": 32}) > 0

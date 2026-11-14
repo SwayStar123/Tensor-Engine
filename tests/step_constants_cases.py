@@ -1332,7 +1332,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     from tensor_engine.use_kernels import Uses, equicorrelated
 
     graph = Graph()
-    width = graph.dim("width")
+    width = graph.dim("width", width=1)         # a growing group: the norm reads its statistic at its mean
     a = graph.input("a", width, encoding="dense")
     b = graph.input("b", width, encoding="dense")
     offset = graph.offset(a, "offset", value=1.0).producer
@@ -2379,8 +2379,14 @@ def _lerp_graph():
 
 
 def _mix_graph():
-    from tensor_engine.primitives.mix import _conformance_graph
-    return _conformance_graph()
+    """Sigmoid weights mixing values over a growing n, normalised (over a fixed n the weights are per-use factors of the
+    norm's statistic, refused: `Stat.gated`)."""
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n", width=1), g.dim("m", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    y = g.mix(g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights"), g.linear(x, (n, m), "W_v"), n, "mix")
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    return g
 
 
 def _shortconv_graph():

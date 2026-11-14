@@ -18,6 +18,7 @@ from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.norm import Norm
 from tensor_engine.step_constants import Coupling, Stat, _total
 from tensor_engine.validate import measure_first_step, measure_signals_batched
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
@@ -278,7 +279,11 @@ def test_the_gain_gate_catches_the_shared_input_term_dropped(monkeypatch):
 def test_the_independent_reading_fails_where_the_shared_input_is_refused(monkeypatch):
     """Executed negative control just outside the rule: both maps read h's RMS norm (rank 16, as h), which it refuses;
     read as independent (the guard bypassed), W_z's gain is off (0.83 +- 0.03 at 120 seeds: E|h|^4 fixed by the norm
-    keeps F near 1.24; 240 seeds resolve it)."""
+    keeps F near 1.24; 240 seeds resolve it). The norm itself refuses first (h's rows carry the dense input's per-use
+    energy, `Stat.gated`); its at-mean reading is kept for both reads."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"\}: t: its rows. mean square carries per-use factors"):
+        predicted("sgd", "uniform", shared="norm")
+    monkeypatch.setattr(Norm, "_concentrates", lambda self, op, x, *rest: None)
     with pytest.raises(UnsupportedFirstStepError, match="t is not a Gaussian map"):
         predicted("sgd", "uniform", shared="norm")
     monkeypatch.setattr(pool_module, "_sources", lambda t: {t})

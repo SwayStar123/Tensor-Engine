@@ -20,15 +20,17 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import Stat, StepContext, step_constants
+from tensor_engine.step_constants import Atom, Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import sinkhorn
+from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -57,14 +59,14 @@ def _bias_before_norm():
 
 def _heads_from_fixed_kv(heads_grow):
     """Key-value heads (a fixed axis) repeated onto the query heads, an activation, an output map: grouped-query
-    attention's value path."""
+    attention's value path. Fixed-size key-value heads copied onto growing query heads are per-use factors."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     heads = g.dim("heads", width=1) if heads_grow else g.dim("heads")
     kv, head_dim = g.dim("kv"), g.dim("hd") if heads_grow else g.dim("hd", width=1)
     v = g.expand(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (kv, head_dim), "W_v"), (heads, head_dim),
                  "v_rep", new=())
-    o = g.linear(g.act(v, "relu", name="a"), d, "W_o")
+    o = g.linear(g.act(v, "tanh", name="a"), d, "W_o")
     g.loss(g.linear(g.norm(o, "lnf", gain=False), vocab, "head"))
     return g
 
@@ -90,17 +92,21 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None):
+def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None, sharp=None):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
-    statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm."""
+    statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm;
+    ``sharp``: a fixed factor on the gates' pre-activation."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     if gate_fn is None:
         gate = g.offset(g.linear(e, (n,), "W_post"), "shift", value=0.5)
     else:
-        gate = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias), gate_fn, name="C")
+        z = g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias)
+        if sharp is not None:
+            z = g.scale(z, ONE, name="sharp", base_factor=sharp)
+        gate = g.act(z, gate_fn, name="C")
     if between is not None:
         gate = between(g, gate)
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)),
@@ -117,6 +123,7 @@ THROUGH = {
     "concat": lambda g, w, e: g.concat([w, w], (w.dims[0], g.dim("joined", width=1)), "cat"),
     "add": lambda g, w, e: g.add(g.linear(g.input("ids", g.dims["vocab"]), w.dims, "E_s"), w, "sum"),
     "offset": lambda g, w, e: g.offset(w, "shift", value=1.0),
+    **{f"offset_{c}": lambda g, w, e, c=c: g.offset(w, "shift", value=c) for c in (0.05, 0.3)},
 }
 
 
@@ -145,6 +152,19 @@ def _nested_sum(shift):
     second = g.act(g.linear(e, d, "W_s2"), "sigmoid", name="s2")
     total = g.add(g.add(g.mix(gate, v, n, "read"), first, "a1"), second, "a2")
     g.loss(g.linear(g.norm(total, "ln", gain=False), vocab, "head"))
+    return g
+
+
+def _summed_sigmoids(shift):
+    """Three sigmoid maps of the embedding over the growing features, one shifted by ``shift``, summed in two adds and
+    normalised: each summand takes its share of the norm's orthogonality by its cosine with the sum, means included."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    a, first, second = (g.act(g.linear(e, d, f"W_{k}"), "sigmoid", name=f"s_{k}") for k in ("a", "s1", "s2"))
+    if shift:
+        first = g.offset(first, "shift", value=shift)
+    g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"))
     return g
 
 
@@ -177,9 +197,21 @@ def _mixed_biased_written():
     return g
 
 
+def _mixed_copies(sinkhorn=True):
+    """Copies mixed by a Sinkhorn (or a sigmoid) of their norm, read out over the streams and features (no normalisation
+    of the mix): the logits' cotangent is constant along the sources, which the Sinkhorn annihilates."""
+    g = Graph()
+    vocab, d, n, x = _copies(g)
+    logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
+    mixing = g.sinkhorn(logits, n, n, "B") if sinkhorn else g.act(logits, "sigmoid", name="B")
+    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"))
+    return g
+
+
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
+    "mixed_copies": (_mixed_copies, BASE, {}),
     "hyper": (conformance_graph, BASE, {"stream": 2}),
     "bias_before_norm": (lambda: _bias_before_norm(), BASE, {}),
     "gqa_growing": (lambda: _heads_from_fixed_kv(True), {**GQA_BASE, "kv": 1}, {}),
@@ -193,6 +225,8 @@ CASES = {
     "written_tanh": (lambda: _written(True, "tanh"), BASE, {}),
     "written_tanh_two": (lambda: _written(True, "tanh", "two"), {**BASE, "two": 2}, {}),
     **{f"written_tanh_{op}": (lambda op=op: _written(True, "tanh", through=THROUGH[op]), BASE, {}) for op in THROUGH},
+    "written_sharp": (lambda: _written(True, sharp=4.0), BASE, {}),
+    "written_two": (lambda: _written(True, streams="two"), {**BASE, "two": 2}, {}),
     "written_relu": (lambda: _written(True, "relu"), BASE, {}),
     "written_relu_scaled": (lambda: _written(True, "relu", between=lambda g, x: g.scale(x, name="s")), BASE, {}),
     "written_shifted_gaussian": (lambda: _written(True, None), BASE, {}),
@@ -204,6 +238,8 @@ CASES = {
     "nested_sum": (lambda: _nested_sum(0.0), BASE, {}),
     "nested_sum_negative": (lambda: _nested_sum(-1.0), BASE, {}),
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
+    "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
+    "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -252,52 +288,35 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ):
     return misses
 
 
-@pytest.mark.parametrize(("case", "name"), [("multi_stream", "adam"), ("multi_stream", "sgd"), ("hyper", "adam")])
-def test_mhc_first_step_gains_match_the_executed_step(case, name):
-    predicted = _predict(case, name)
-    assert _misses(case, name, predicted) == []
-    names = {s.name for s in predicted.stated}
-    assert {"sinkhorn first-step quadrature", "stream second moments"} <= names
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
+    """The Sinkhorn logits' cotangent is constant along the sources of copied streams: their gradient is zero in both
+    (eps = 1e-6: up to its defect), the other gains within budget."""
+    predicted = _predict("mixed_copies", name)
+    assert _misses("mixed_copies", name, predicted) == []
+    assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
+    total = sum(gains.mean() for gains in _measured("mixed_copies", name).values())
+    assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
 
 
-def test_a_normalised_read_of_copies_and_the_copies_sinkhorn_logits_have_no_gradient():
-    """Block 0 reads exact copies: the read gate's gradient is orthogonal to its output's normalisation, the Sinkhorn
-    logits' cotangent is constant along the sources (eps = 1e-6: zero up to its defect)."""
-    predicted = _predict("multi_stream", "adam")
-    measured = _measured("multi_stream", "adam")
-    total = sum(gains.mean() for gains in measured.values())
-    for key in (("W_pre0", 0), ("S_pre0", 0), ("W_res0", 0), ("S_res0", 0)):
-        step = predicted.params.get(key)
-        assert (0.0 if step is None else step.gain) <= PREDICTED_ZERO * total
-        assert abs(measured[key].mean()) <= ZERO * total
-
-
-def _without_orthogonality(monkeypatch):
-    norm = PRIMITIVES["norm"]
-    rule = type(norm).first_step
-
-    def first_step(self, op, xs, y, sc):
-        out = rule(self, op, xs, y, sc)
-        return dataclasses.replace(out, backward=lambda g: tuple(dataclasses.replace(r, radial=1.0)
-                                                                for r in out.backward(g)))
-    monkeypatch.setattr(type(norm), "first_step", first_step)
-
-
-def _independent_cotangent(monkeypatch):
+def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkeypatch):
+    """Mutant: a Sinkhorn backward that reads its cotangent as independent entries (no annihilation of copies)."""
     backward = ExecutedLaw.backward
     monkeypatch.setattr(ExecutedLaw, "backward", lambda self, cotangent: backward(self, np.eye(len(cotangent))))
+    assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize("mutant", [_without_orthogonality, _independent_cotangent])
-def test_the_comparison_catches_a_mutant_rule(monkeypatch, mutant):
-    """A norm whose input gradient is not orthogonal to its input, and a Sinkhorn backward that reads its cotangent
-    as independent entries (no annihilation of copied streams), each move a prediction outside its budget."""
-    mutant(monkeypatch)
-    assert _misses("multi_stream", "adam", _predict("multi_stream", "adam"))
+@pytest.mark.parametrize(("case", "name", "norm"), [("multi_stream", "adam", "ln0"), ("multi_stream", "sgd", "ln0"),
+                                                    ("hyper", "adam", "ln")])
+def test_mhc_normalisations_of_gated_reads_and_writes_are_refused(case, name, norm):
+    """mHC reads copies through per-use sigmoid gates: the first norm of the read carries those per-use factors
+    (`Stat.gated`), whose joint law is not derived."""
+    with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(norm)):
+        _predict(case, name)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
-    graph = multi_stream(blocks=2, mixing="sigmoid")
+    graph = _mixed_copies(sinkhorn=False)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
     with pytest.raises(UnsupportedFirstStepError, match="mix.*sums over the sources are not bounded"):
@@ -305,7 +324,7 @@ def test_an_unbounded_mixing_of_streams_is_refused():
 
 
 def test_a_step_that_is_not_entrywise_refuses_copied_inputs():
-    model, _ = _model("multi_stream", MUON)
+    model, _ = _model("mixed_copies", MUON)
     with pytest.raises(UnsupportedFirstStepError, match="correlated along fixed axes.*not entrywise"):
         step_constants(model, MUON, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
 
@@ -357,7 +376,7 @@ def _gated_read(offset=0.5):
     vocab, d, n, x = _copies(g)
     z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
     gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
-    g.loss(g.linear(g.norm(g.mix(gate, x, n, "read"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))      # a normalisation of it is refused (gated)
     return g
 
 
@@ -411,7 +430,7 @@ def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     read = g.mix(gate, x, n, "read")
     kept = g.slice(read, (g.dim("half", width=1),), "kept", select={0: (Fraction(0), Fraction(1, 2))})
-    g.loss(g.linear(g.norm(kept, "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(kept, vocab, "head"))
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
     with pytest.raises(UnsupportedFirstStepError, match="mix.*declares no map of a gradient's per-coordinate scale"):
@@ -453,15 +472,20 @@ def _step(graph, optimizer, base=BASE):
     return step_constants(model, optimizer, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
 
 
-@pytest.mark.parametrize(("case", "name"), [("bias_before_norm", "sgd"), ("bias_before_norm", "adam"),
-                                            ("offset_act", "muon")])
-def test_rules_near_the_streams_match_the_executed_step(case, name):
-    """A bias of nonzero init passes a normalisation's orthogonality to its input as one summand's share (the read's
-    gate is not annihilated); a shifted activation input keeps independent entries, so Muon is not refused."""
+@pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
+    """Each summand of the normalised sum takes its share of the orthogonality by its cosine with the sum, the means'
+    cross term included: every gain within budget (no gated read, so the at-mean reading of the norm stands)."""
     assert _misses(case, name, _predict(case, name)) == []
 
 
-@pytest.mark.parametrize("case", ["offset_act", "parallel_block"])
+def test_a_shifted_activation_input_matches_the_executed_step():
+    """A shifted activation input keeps independent entries, so Muon is not refused."""
+    assert _misses("offset_act", "muon", _predict("offset_act", "muon")) == []
+
+
+@pytest.mark.parametrize("case", ["offset_act"])
 def test_graphs_without_correlated_streams_keep_their_muon_constants(monkeypatch, case):
     """Without copies along a fixed axis the along changes nothing for Muon: the constants equal those with the law
     guard switched off, and nothing is refused."""
@@ -483,7 +507,7 @@ def _shifted_logits():
     vocab, d, n, x = _copies(g)
     flat = g.offset(g.linear(g.norm(x, "xh", gain=False), (g.dim("nn"),), "W_res"), "shift", value=3.0)
     mixing = g.sinkhorn(g.reshape(flat, (n, n), "square"), n, n, "B")
-    g.loss(g.linear(g.norm(g.mix(mixing, x, n, "mixed"), "ln", gain=False), vocab, "head"))
+    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"))
     return g
 
 
@@ -504,75 +528,39 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
         PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)
 
 
-@pytest.mark.parametrize(("case", "name"), [("shifted_read", "sgd"), ("shifted_read", "adam"),
-                                            ("shifted_read_negative", "adam"), ("shifted_read_tanh", "adam"),
-                                            ("written_whole", "sgd"), ("written_whole", "adam"),
-                                            ("relu_read", "sgd"), ("relu_read", "adam"),
-                                            ("mixed_biased_written", "sgd"), ("mixed_biased_written", "adam")])
-def test_summands_and_factors_carry_a_normalisation_orthogonality(case, name):
-    """A shifted read of copies of nonzero mean: the read's cosine with the shifted tensor carries the means' cross
-    term (a share by mean squares alone was 28x off); compared on its gates, the parameters the share reaches (Adam's
-    readout of the shifted, normalised read measures 1.25 its prediction, and of a normalised relu of the read 1.24 with
-    the embedding 0.76: laws of a readout's nonzero-mean input not read here). A relu of the read keeps its orthogonality
-    exactly (the gate's gradient is zero).
-    Gates times a branch normalised over streams and features: each factor keeps the orthogonality, and the gates' sum
-    over the features loses its projection on them."""
-    gates = {"W_pre", "S_pre"} if case.startswith(("shifted_read", "relu_read")) else None
-    assert _misses(case, name, _predict(case, name), gates) == []
-
-
-def test_a_summand_share_by_mean_squares_alone_misses_a_shifted_read(monkeypatch):
-    """Mutant: cosines without the means' cross term (the rules import it at their call)."""
-    import tensor_engine.along as along_module
-    cosines = along_module.summand_cosines
-
-    def mean_squares_only(parts):
-        return cosines([(None if a is None else Along(0.0), r) for a, r in parts])
-    monkeypatch.setattr(along_module, "summand_cosines", mean_squares_only)
-    assert _misses("shifted_read", "sgd", _predict("shifted_read", "sgd"), {"W_pre", "S_pre"})
-
-
-def test_a_per_stream_normalisation_of_written_gates_is_refused():
-    """Orthogonal per stream (each stream's own statistic): the gates' gradient is zero, which one radial share does not
-    represent; the sum over the features that reads it refuses."""
-    with pytest.raises(UnsupportedFirstStepError, match="expand.*orthogonality, correlation or copied direction"):
-        _predict("written_per_stream", "adam")
-
-
-@pytest.mark.parametrize(("case", "match"), [
-    ("gelu_read", "mix.*orthogonality to the weighted sum"),
-    ("nested_sum", "mix.*orthogonality to the weighted sum"),
-    ("nested_sum_negative", "mix.*orthogonality to the weighted sum")])
-def test_a_share_not_derived_is_refused_where_read(case, match):
-    """An activation that is not positively homogeneous (gelu), and a second split of a share whose first had a cross
-    term of means (the lost direction is not the summand's): the share is not derived, and the read refuses."""
-    for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match=match):
-            _predict(case, name)
-
-
 def _at_mean(monkeypatch):
-    """Mutant: the normalisation reads a statistic scaled by gates reaching 0 at its mean (the rule before the
+    """Mutant: the normalisation reads a statistic of per-use factors or atoms at its mean (the rule before the
     refusal)."""
     norm = PRIMITIVES["norm"]
     rule = type(norm).first_step
     monkeypatch.setattr(type(norm), "first_step", lambda self, op, xs, y, sc: rule(
-        self, op, [dataclasses.replace(x, vanishing=False) for x in xs], y, sc))
+        self, op, [dataclasses.replace(x, gated=False, atom=None) for x in xs], y, sc))
 
 
-GATED = ["written_tanh", "written_tanh_two", "tanh_read", "lin_read", "written_relu", "written_tanh_biased",
-         "written_relu_scaled", "written_shifted_gaussian",
-         *(f"written_tanh_{op}" for op in ("relu", "dropout", "concat")), "gqa_growing"]
+def gated_refusal(norm):
+    return rf"\}}: {norm}: its rows' mean square carries per-use factors \(`Stat.gated`\)"
+
+
+# per-use gates on a fixed number of streams or reads, whatever their law (zero-mean, tanh, relu, sigmoid, shifted,
+# sharper, two streams) or what follows them (an offset, an ungated summand, a bias, relu, dropout, a concat);
+# copies of a fixed-size value along growing heads. Each with the norm that refuses.
+GATED = {**{case: "ny" for case in ("written_whole", "written_tanh", "written_tanh_two", "written_sharp", "written_two",
+                                    "written_per_stream", "written_relu", "written_tanh_biased", "written_relu_scaled",
+                                    "written_shifted_gaussian", *(f"written_tanh_{op}" for op in THROUGH))},
+         **{case: "ln" for case in ("tanh_read", "lin_read", "relu_read", "gelu_read", "shifted_read",
+                                    "shifted_read_negative", "shifted_read_tanh", "nested_sum", "nested_sum_negative",
+                                    "bias_before_norm")},
+         "mixed_biased_written": "l0", "gqa_growing": "lnf", "parallel_block": "ln_f"}
 
 
 @pytest.mark.parametrize("case", GATED)
-def test_a_statistic_scaled_by_gates_reaching_zero_is_refused(case):
-    """Gates whose law reaches 0 (zero-mean, biased tanh, relu) times a branch over the streams, their sum reading
-    copies, or copies of a fixed-size value read through relu, reaching the norm directly or through a map that keeps
-    the law reaching 0 (relu, dropout, a concat of gated parts): the statistic does not concentrate, so the at-mean
-    reading is not the limit and the joint law is refused."""
+def test_a_statistic_carrying_per_use_factors_is_refused(case):
+    """Gates varying per use weigh the streams or a read of copies, and a fixed-size value copied along growing axes
+    scales each use's mean square: through any op after them (nothing clears the factors' Theta(1) share of the
+    statistic, a nonzero shift or an ungated summand included) the normalisation's statistic keeps a Theta(1) relative
+    variance at every width, so the at-mean reading is not its limit and the joint law is refused."""
     for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match="norm.*gates.*joint law is not derived"):
+        with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(GATED[case])):
             _predict(case, name)
 
 
@@ -581,32 +569,42 @@ def test_a_statistic_scaled_by_gates_reaching_zero_is_refused(case):
       for name in ("sgd", "adam")),
     ("written_relu", "adam", None, BATCH, SEQ),
     *(("written_shifted_gaussian", name, None, BATCH, SEQ) for name in ("sgd", "adam")),
-    *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam"))])
+    *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam")),
+    *(("written_tanh_offset_0.05", name, None, 8, 16) for name in ("sgd", "adam")),
+    *(("written_sharp", name, None, 8, 16) for name in ("sgd", "adam"))])
 def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
                                                                            monkeypatch):
     """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47
     (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
-    whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). Relu gates under SGD: W_post 0.37, but
-    the measured gain's standard error (25%, rare uses where every gate is 0) hides it at 48 seeds."""
+    whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). A small shift (0.05) of tanh-gated
+    writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Not listed: relu gates
+    under SGD (W_post 0.37) and sigmoid gates over two streams (0.75, SGD), inside their budget at 48 seeds."""
     _at_mean(monkeypatch)
     assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
 
 
-@pytest.mark.parametrize("case", ["written_tanh_offset", "written_tanh_add"])
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_a_shift_or_an_ungated_summand_keeps_the_statistic_away_from_zero(case, name):
-    """A nonzero offset of the gated write, or an independent embedding added to it, bounds the statistic below: the
-    gates no longer reach the norm's statistic (`Stat.vanishing` dropped) and the at-mean reading matches the step."""
-    assert _misses(case, name, _predict(case, name)) == []
-
-
-def test_an_activation_keeps_a_gated_statistic_reaching_zero_only_through_its_zero():
-    """f(0) = 0 (relu, tanh) carries `Stat.vanishing`, f(0) != 0 (sigmoid) drops it; a real root of f marks its
-    output as gates reaching 0 (`Stat.root`)."""
+def test_an_activation_marks_an_atom_at_its_declared_zero_set():
+    """relu is 0 on a half-line (`Activation.zero_set`): its Gaussian mass 1/2 joins an input atom's; other
+    activations move an input atom to f(its value), a floor-0 atom to the floor f(0)^2; no activation clears per-use
+    factors (`Stat.gated` inherited)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
     sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
-    rules = {fn: PRIMITIVES["act"].first_step(g.act(x, fn, name=fn).producer, [Stat(1.0, along=Along(0.0))], None, sc)
-             for fn in ("relu", "tanh", "sigmoid")}
-    assert {fn: (r.vanishing, r.root) for fn, r in rules.items()} == {
-        "relu": (None, True), "tanh": (None, True), "sigmoid": (False, False)}
+    rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
+                                                      [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
+             for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, Atom(0.5))}
+    assert {(fn, atom is None): (r.atom, r.gated) for (fn, atom), r in rules.items()} == {
+        ("relu", True): (Atom(0.5), None), ("relu", False): (Atom(0.75), None), ("tanh", True): (None, None),
+        ("tanh", False): (Atom(0.5), None), ("gelu", True): (None, None), ("gelu", False): (Atom(0.5), None),
+        ("sigmoid", True): (None, None), ("sigmoid", False): (Atom(0.5, 0.25), None)}
+
+
+@pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
+def test_a_declared_zero_set_is_where_the_executed_activation_is_zero(fn):
+    """On [-5, 5] (no float64 underflow to 0 there) the executed activation is 0 inside its declared zero interval and
+    nowhere else but at most one point (a root, or the interval's closed end)."""
+    x = torch.linspace(-5, 5, 10001, dtype=torch.float64)
+    zero = act(x, fn) == 0
+    lo, hi = ACTIVATIONS[fn].zero_set or (0.0, 0.0)
+    inside = (x > lo) & (x < hi)
+    assert bool(zero[inside].all()) and int(zero[~inside].sum()) <= 1

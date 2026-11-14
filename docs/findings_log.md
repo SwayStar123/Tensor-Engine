@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-14 — One rule for a norm's statistic: per-use factors and atoms at 0 are refused
+
+PR #233 break-it. Gates and atoms evaded the old guard (measured pred/meas: tanh writes shifted by 0.05, SGD W_post 0.49;
+sharper sigmoid gates 0.60; dropout into a head norm 0.65, with a random bias after it 0.50). The norm now reads m at its
+mean only over a growing group free of per-use factors (`Stat.gated`) and of atoms floored below E m − eps (`Stat.atom`),
+else refuses (`Norm._concentrates`). This refuses `multi_stream`, `hyper_residual`, `parallel_block` and a dense input's
+linear map into a norm; a linear map turns an atom of mass q into a row atom of mass q^fan_in, read only within the
+Jensen gap; a LayerNorm reads an atom at floor 0.
+
 ## 2026-11-14 — κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale
 
 PR #233 review. The first-step κ was the aligned-gain ratio, off by the groups' alignment factor. κ = b / a (Gauss-Newton

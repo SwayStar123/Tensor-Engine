@@ -159,7 +159,8 @@ class Lerp(Primitive):
         from ..use_kernels import mean_offdiagonal
         import numpy as np
 
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient, sum_kurtosis
+        from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient,
+                                      scaled, sum_flags, sum_kurtosis)
         a, b = xs
         ctx = sc.ctx
         s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
@@ -200,7 +201,8 @@ class Lerp(Primitive):
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
                            kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
         return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
-                        abs_mean=abs_mean, kurt=kurt, uses=uses)
+                        abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
+                        **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))
 
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the

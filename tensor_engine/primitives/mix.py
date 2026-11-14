@@ -72,7 +72,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, product_stat, reaches_zero, scaled
+    from ..step_constants import Stat, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -93,7 +93,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
-               along=replace(along, mean=math.copysign(along.mean, scale)), vanishing=reaches_zero(w) or w.vanishing or x.vanishing)
+               along=replace(along, mean=math.copysign(along.mean, scale)),
+               gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
+               **inherited_atoms([w, x]))
 
     def backward(g):
         if g.along is None:
@@ -431,7 +433,7 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, reaches_zero, scaled
+        from ..step_constants import StepRule, product_stat, scaled, varies
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
@@ -449,7 +451,8 @@ class Mix(Primitive):
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, vanishing=out.vanishing)
+                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            row_atom=out.row_atom)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
@@ -457,6 +460,8 @@ class Mix(Primitive):
         n = sc.ctx.numel(op.attrs["over"])
         rest = sc.ctx.numel(op.inputs[1].dims) / n
         uw, ux = sc.uses_of(w), sc.uses_of(x)
+        # weights over a fixed number of values that vary per use weigh each use's mean square (`Stat.gated`)
+        fixed_over = not any(d.size.powers for d in op.attrs["over"])
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
         out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
@@ -465,7 +470,7 @@ class Mix(Primitive):
         # dx_ir = s w_i g_r
         return StepRule(lambda g: (scaled(product_stat(sc, g, x, rest), abs(s)), scaled(product_stat(sc, g, w), abs(s))),
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-                        uses=out, vanishing=True if reaches_zero(w) else None)
+                        uses=out, gated=True if fixed_over and varies(w) else None)
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

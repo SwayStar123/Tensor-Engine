@@ -41,9 +41,9 @@ KINDS = ["sliced", "joined", "split", "rms", "layer", "rope_heads", "heads"]
 def _graph(kind):
     """``sliced``: W_in's output keeps its first quarter; ``joined``: two linears concatenated (16 + 64 features) before a
     tanh; ``split``: W_in's output cut in a quarter and the rest, concatenated swapped, the quarter also read by W_side;
-    ``rms`` / ``layer``: a normalisation (no gain) between W_in and the quarter; ``rope_heads``: rope over the head dim,
-    then half the heads (each rotated pair one scale); ``heads``: a linear over the head dim shared by the heads (W_mid,
-    frozen), then half the heads. Refused (their own tests): ``rope_dim``, rope then half the head dim (pairs
+    ``rms`` / ``layer``: a normalisation (no gain) between W_in (of a normalised input) and the quarter; ``rope_heads``:
+    rope over the head dim, then half the heads (each rotated pair one scale); ``heads``: a linear over the head dim
+    shared by the heads (W_mid, frozen), then half the heads. Refused (their own tests): ``rope_dim``, rope then half the head dim (pairs
     straddle); ``heads_trained``, ``heads`` with W_mid stepped (its summed uses of unequal scale)."""
     g = Graph()
     hidden, classes = g.dim("hidden", width=1), g.dim("classes")
@@ -64,6 +64,8 @@ def _graph(kind):
             ((heads, half), {1: (Fraction(0), Fraction(1, 2))})
         g.loss(g.linear(g.slice(h, dims, "kept", select=select), classes, "W_out"))
         return g
+    if kind in ("rms", "layer"):        # a fixed input statistic: W_in's rows carry no per-use energy (`Stat.gated`)
+        x = g.norm(x, "in_normed", gain=False)
     h = g.linear(x, hidden, "W_in")
     if kind in ("rms", "layer"):
         h = g.norm(h, "normed", kind=kind, gain=False)

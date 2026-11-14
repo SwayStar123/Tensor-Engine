@@ -139,7 +139,7 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, reaches_zero
+        from ..step_constants import StepRule, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -158,6 +158,8 @@ class Expand(Gather, Primitive):
         # an input of fixed axes only, copied along growing ones: the sum over the copies is the gradient's projection
         # on the copied direction, which a gradient orthogonal to the output loses (`_projected`)
         projects = copies > 1 and not any(d.size.powers for d in op.inputs[0].dims)
+        # a growing output axis the input lacks (a fixed-ratio repeat of a growing axis counts, conservatively)
+        copied = bool({d for d in op.output.dims if d.size.powers} - set(op.inputs[0].dims))
 
         def backward(g):
             # the gradient of a feature sums over its copies' gradients: independent ones add in mean square (claim
@@ -188,10 +190,11 @@ class Expand(Gather, Primitive):
             else:
                 radial = 1.0
             return (replace(out, abs_mean=None, kurt=3.0, radial=radial),)
-        # fixed entries copied along growing axes scale the per-use mean square by the sum of their squares; zero-mean
-        # independent ones (an odd law of a centred Gaussian) reach 0
+        # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
+        # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
-                        vanishing=True if projects and reaches_zero(xs[0]) else None)
+                        gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
+                        row_atom=xs[0].row_atom)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
