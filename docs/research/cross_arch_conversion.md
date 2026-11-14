@@ -77,55 +77,65 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   stream, RoPE, short convolution (bilinear), SiLU / sigmoid / SwiGLU, the delta scan per head (a polynomial in
   $q,k,v,\beta,\alpha$ over $P$ steps on a fixed $d_k\times d_v$ state), causal softmax attention with $H\propto n$ at
   fixed $d_{\rm head}$ (a smooth bounded-derivative map of the head particle; the physics-level $\mathcal H\to\infty$
-  result is SGD only, `multihead_limits.md:15,110-112`), RMSNorm over a growing dim (statistic $\to\mathring m>0$,
-  parameter-controlled there for any $\epsilon\ge0$, `tp3.md:183`), SGD, Muon's quintic (after division by
-  $\|G\|_F>0$). **Holds, stated:** Adam with $\epsilon>0$ (covered, `tp4b.md:142`), sign ($\{G_{ij}=0\}$ null;
-  expected, unproved, `:152`); the exact polar factor (full-rank limit Gram, `:156`); `bounded_decay`
+  result is SGD only, `multihead_limits.md:9,12,110-112`), RMSNorm over a growing dim with $\mathring m>0$
+  ($x/\sqrt{m+\epsilon}$ parameter-controlled there for any $\epsilon\ge0$, `tp3.md:64-66,180`), SGD, Muon's quintic
+  (after division by $\|G\|_F>0$). **Holds, stated:** Adam with $\epsilon>0$ (covered, `tp4b.md:142`), sign
+  ($\{G_{ij}=0\}$ null; expected, unproved, `:152`); the exact polar factor (a full-rank limit Gram); `bounded_decay`
   $\min(e^{-5\sigma(x)},1-2^{-24})$ (kink at $x\approx-18.2$, the init law's tail); `F.normalize` over a fixed $d_k$
-  ($\max(|x|,10^{-12})$; silu(conv($Wx$)) has a bounded density on $\mathbb R^{d_k}$, so it binds with probability
-  $O(10^{-12d_k})$ and $k=d_k$ below); the μP head: $f_0\to0$ (`tp4b.md:154`), so the limit sits at uniform $p$, and
-  the readout's GP fluctuation $r^{-1/2}G$ (`tp1.md:88`), odd in the readout's sign, moves $\mathbb Ea,\mathbb Eb$ by
-  $O(r^{-1})$ once averaged (never one draw); at $a+b=\tfrac12$ $a,b$ are expectations over the GP $f_0$.
-- *A normaliser over a fixed axis.* $N(o)=o/\sqrt{|o|^2/d+\epsilon}$: $|\partial^jN|\lesssim(|o|^2/d+\epsilon)^{-j/2}$.
-  Let $k$ be its input's vanishing order at init, $P(|o|\le\rho)\asymp\rho^k$, for a group whose tangent $\dot o$ is
-  not $O(|o|)$ as $o\to0$. $a$ reads $\partial N$ once; $b$ reads it twice, through the head sum's MatMul (the Hat
-  variance $\langle x|x\rangle$, `tp4b.md:119`) and through $\partial^2N$: $\mathbb Eb$ is finite and $\epsilon$-free iff
-  $k>2$ ($\log(1/\epsilon)$ at $k=2$); its estimator's variance is bounded uniformly in $\epsilon$ iff $k>4$ (tail index
-  $k/2$: at $k=3$ the sample SE under-reports). The delta mixer's output norm over $d_v$:
-  $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$, $k_t=t+1$ for $t+1<\min(d_k,d_v)$. $o_0=\beta_0(q_0\cdot k_0)v_0$
-  vanishes on $\{s:=\beta_0q_0\cdot k_0=0\}$ and stays $\parallel v_0$, so its singular part is radial
-  ($m=|v_0|^2/d_v$; $\epsilon$ the executed one, $10^{-6}$ or the dtype's machine $\epsilon$ when unset): $\int\epsilon(s^2m+\epsilon)^{-3/2}ds=2/\sqrt m$ keeps $\mathbb Ea$ finite and $\epsilon$-free (the
-  jump's surface term), but $\int\epsilon^2(s^2m+\epsilon)^{-3}ds=\tfrac{3\pi}8(m\epsilon)^{-1/2}$, so
-  $\mathbb Eb\approx C_0\epsilon^{-1/2}+C_1\log(1/\epsilon)+O(1)$: $\mathbb EL_h$ is a smooth curve plus a curvature spike
-  of width $\sqrt\epsilon/|\dot s|$, and $c^*\propto\sqrt\epsilon$ says nothing of a training-scale step. Moving $v$
-  alone is $O(|o|)$.
-- *Refusals (κ undetermined, with the reason).* R1, $\epsilon$-dominated: the tangent reaches a fixed-axis normaliser
-  with $k\le2$. R2, unbounded variance: $2<k\le4$. A primitive feeding one declares $k$ (delta rule $t+1$, radial at
-  $t=0$; a nondegenerate fixed-size Gaussian image its size); undeclared refuses. On GDN / KDA with the output norm
-  this refuses every group below the last delta mixer, embedding included, and its $q$, $k$ (with their convs),
-  $\beta$ and decay groups; its $v$, gate, $o$ projection and later groups pass. R3: unless $\bar a>2\,\mathrm{SE}(a)$
-  and $\bar b>2\,\mathrm{SE}(b)$. R4: $u_h$ zero or non-finite. The $\epsilon\to0$ outer curvature (differences at
-  $h\gg\sqrt\epsilon/|\dot s|$) is another quantity: open.
+  ($\max(|x|,10^{-12})$; silu(conv($Wx$)) has a bounded density near 0 in $\mathbb R^{d_k}$, so it binds with
+  probability $O(10^{-12d_k})$ and $k=d_k$ below); the μP head: $f_0\to0$ (`tp4b.md:154`), so the limit sits at
+  uniform $p$, and the readout's GP fluctuation $r^{-1/2}G$ (`tp1.md:88`), odd in the readout's sign, moves
+  $\mathbb Ea,\mathbb Eb$ by $O(r^{-1})$ once averaged (never one draw); at $a+b=\tfrac12$ $a,b$ are expectations over
+  the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
+  RMSNorm after a zero-initialised projection; not parameter-controlled at 0, `tp3.md:183`): there
+  $N(c\Delta)=c\Delta/\sqrt{c^2m_\Delta+\epsilon}$ is deterministic in the limit, $a\sim\epsilon^{-1/2}$,
+  $b\sim\epsilon^{-1}$, genuinely $\epsilon$-dominated.
+- *A normaliser over a fixed axis.* $N(o)=o/\sqrt{|o|^2/d+\epsilon}$ ($\epsilon$ the executed one: $10^{-6}$, or the
+  dtype's machine $\epsilon$ when unset): $|\partial^jN|\lesssim(|o|^2/d+\epsilon)^{-j/2}$. Let $k$ be its input's
+  vanishing order at init, $P(|o|\le\rho)\asymp\rho^k$, for a group whose tangent $\dot o$ is not $O(|o|)$ as $o\to0$.
+  Per sample, $b$ reads $\partial N$ twice (through the head sum's MatMul, the Hat variance $\langle x|x\rangle$,
+  `tp4b.md:119`, and through $\partial^2N$): $\mathbb E|b|$ is $\epsilon$-free iff $k>2$, $\mathrm{Var}\,b$ iff $k>4$.
+  $\mathbb Eb$ itself is finite and $\epsilon$-free for every $k$ when $o$'s law has a $C^2$ density along $\dot o$:
+  $\mathbb EL_h(c)=\int p(s)F(s+c\dot s)\,ds$ smooths a bounded $F$, so $\mathbb Eb=\dot s^2\int p''F\,ds$; the
+  Gauss–Newton and $\ddot f$ parts carry opposite $\epsilon^{-1/2}$ pieces that cancel. The delta mixer's output norm
+  over $d_v$: $o_t=\sum_{s\le t}\beta_s(q_t\cdot\Phi(t,s)k_s)v_s$, $k_t=t+1$ for $t+1<\min(d_k,d_v)$;
+  $o_0=s\,v_0$ ($s=\beta_0q_0\cdot k_0$, $m=|v_0|^2/d_v$) moves along $v_0$, inside its support, and its GN and
+  $\ddot f$ parts are each $\propto\pm(m\epsilon)^{-1/2}$ (quadrature at $\epsilon=10^{-2,-4,-6}$: GN
+  3.89 / 38.9 / 389.1, $\ddot f$ −4.07 / −39.13 / −389.30, $\mathbb Eb$ −0.183 / −0.224 / −0.228): per-sample $|b|$ is
+  $\epsilon^{-1/2}$, $\mathbb Eb^2\sim\epsilon^{-3/2}$, an estimator problem, not $\epsilon$-domination. Moving $v$
+  alone is $O(|o|)$. $\mathbb Eb$ truly diverges only when $\dot o$ is transverse to the support of $o$'s law at 0
+  (e.g. $o=s\,v$ plus a zero-initialised branch adding $c\,u$, $u\perp v$): $\sim\epsilon^{-1/2}$.
+- *Estimator and refusals (κ undetermined, with the reason).* Per-sample tangents (or differences at
+  $h\lesssim\sqrt\epsilon/|\dot s|$) have variance $\sim\epsilon^{-3/2}/H$ at $k=1$. Central differences of the
+  replica-averaged loss with common random numbers at $h\gg\sqrt\epsilon/|\dot s|$ do not: per-sample $L$ is bounded,
+  $\mathbb EL$ is smooth (as smooth as $p$), the bias is $O(h^2)$ and the variance $\sim h^{k-4}$ (a sample within $h$ of the zero set,
+  probability $h^k$, adds $O(h^{-2})$). Admissible when $h$ and $h/2$ both exceed $\sqrt\epsilon/|\dot s|$ by a declared
+  factor and $|\kappa_h-\kappa_{h/2}|$ is within its own $2\,\mathrm{SE}$; $k$ is declared by the primitive feeding the
+  normaliser (delta rule $t+1$; a nondegenerate fixed-size Gaussian image its size), undeclared refuses. Refuse: R1, a
+  fixed-axis normaliser with $\dot o$ transverse to the support of $o$'s law at 0; R2, a growing-dim normaliser with
+  $\mathring m=0$ reached by the tangent; R3, no admissible $h$ where $k\le4$; R4, unless $\bar a>2\,\mathrm{SE}(a)$
+  and $\bar b>2\,\mathrm{SE}(b)$; R5, $u_h$ zero or non-finite.
 - *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$), $\bar b/\bar a$
   with a delta-method SE, which bounds only the replica scatter at fixed $V$: not the $O(1/V)$ particle bias
   (in-sample conditioning, the fluctuation Gram, `tp/program.py`), the ratio's $O(1/R)$, the $O(h^2)$ of differences,
-  nor what no replica sampled. "Bounded": R2 holds, so the SE is consistent; the bias is $\kappa_V-\kappa_{2V}$ (the
-  $1/V$ term leads once R2 holds), the $h$ error $\kappa_h-\kappa_{h/2}$; reported error
-  $2\,\mathrm{SE}+|\kappa_V-\kappa_{2V}|+|\kappa_h-\kappa_{h/2}|$ at Gaussian coverage if $k>6$ (third moment), else
-  Chebyshev ($\ge75\%$). The limit's $r^{-1/2}$ gap to finite width is not an MC error.
+  nor what no replica sampled. "Bounded": finite variance uniformly in $\epsilon$ for the estimator used (R3), so the
+  SE is consistent. Report $\kappa$ at $2V$ and $h/2$: $\kappa_V-\kappa_{2V}$ is $\kappa_{2V}$'s $1/V$ bias,
+  $\tfrac13(\kappa_h-\kappa_{h/2})$ is $\kappa_{h/2}$'s $h^2$ error, each difference with its own SE (or
+  Richardson-extrapolate both); error $2\,\mathrm{SE}$ plus the two bias terms, at Gaussian coverage when the third
+  moment is finite, else Chebyshev ($\ge75\%$). The limit's $r^{-1/2}$ gap to finite width is not an MC error.
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner
   ratios, $\kappa_h(t)/\kappa_g(t)$ constant. Not claimed: $c^*=1/\kappa$ (one step is not $T$), $\alpha$, $\rho_h$,
-  unmatched roles. Persistence is a premise, not derived (μP features move $\Theta(1)$, possibly unequally); an
-  $\epsilon$-dominated κ fails it outright: its spike is no training-scale rate.
+  unmatched roles. Persistence is a premise, not derived (μP features move $\Theta(1)$, possibly unequally).
 - *Against closures.* $b$ is a quadratic functional of the tangent over the joint law (cross-use correlations, the
   $\ddot f$ term, $\mathbb E[1/m]$ beside factors sharing $m$'s draw). The rms closure composes per-op second moments
   (GN only, uses independent: a lower bound); the delta rule's region draw (`cl-134b-delta-redesign`) reads each op's
-  inputs as draws at their stated laws, independent of the factors around them (measured misses on those branches:
-  q read as k 4.5–19×, findings 2026-11-14; $\mathbb E[1/m]$ apart from its factors up to $\sim10^4$, 2026-11-12).
-  Neither sees a $k\le2$ singularity. The tangent program's limit is exact at fixed $B,P$, depth, up to the MC errors
-  above; closures stay right for exponents.
+  inputs as draws at their stated laws, independent of the factors around them ($\mathbb E[1/m]$ read apart from its
+  factors was off by up to $\sim10^4$, findings 2026-11-12). Neither carries the GN / $\ddot f$ cancellation above.
+  The tangent program's limit is exact at fixed $B,P$, depth, up to the MC errors; closures stay right for exponents.
+- *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`) with the
+  refusals above.
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
