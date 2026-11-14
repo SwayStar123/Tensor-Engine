@@ -30,8 +30,6 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..step_constants import StepRule
-from ..use_kernels import Uses
 from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
 
@@ -188,6 +186,8 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+        from ..use_kernels import Uses
         import numpy as np
 
         x = xs[0]

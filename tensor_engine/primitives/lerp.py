@@ -13,7 +13,6 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from ..use_kernels import mean_offdiagonal
 from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
                    weight_std, param_axes, same_axes, suffix_axes)
 from .dependence import param_copies, pointwise
@@ -157,6 +156,7 @@ class Lerp(Primitive):
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
     def first_step(self, op, xs, y, sc):
+        from ..use_kernels import mean_offdiagonal
         import numpy as np
 
         from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient, sum_kurtosis

@@ -36,8 +36,6 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
                         claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from ..step_constants import Stat, StepRule, product_stat, reaches_zero, scaled
-from ..use_kernels import Uses
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    UnsupportedFirstStepError, backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
@@ -74,6 +72,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
+    from ..step_constants import Stat, product_stat, reaches_zero, scaled
+    from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
@@ -431,6 +431,8 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, product_stat, reaches_zero, scaled
+        from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):

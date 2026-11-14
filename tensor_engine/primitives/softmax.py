@@ -20,7 +20,6 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..step_constants import StepRule, mixed_gaussian
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
                    visible_counts, visible_keys, same_axes)
@@ -181,6 +180,7 @@ class Softmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
         rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         return StepRule(score_backward(rows), classes=xs[0].score_classes)     # the attend reads its weights at these
@@ -214,6 +214,7 @@ def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
 def score_backward(rows: ScoreRows | None):
     """The weights' gradient -> the scores': its mean square per entry -> the score gradient's row-summed mean square (the
     claim's row energy averaged over the row law, at the values' covariance), carrying ``rows``."""
+    from ..step_constants import mixed_gaussian
 
     def backward(gp):
         if rows is None:
