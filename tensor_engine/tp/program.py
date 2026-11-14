@@ -135,7 +135,8 @@ class Trace:
     grads: list = field(default_factory=list)
     updates: list = field(default_factory=list)
     fluctuations: dict = field(default_factory=dict)
-    issues: list = field(default_factory=list)
+    issues: list = field(default_factory=list)     # what the limit could not determine (`LimitModel.issue`)
+    stated: list = field(default_factory=list)     # (where, Stated): approximations it rests on (`LimitModel.rests_on`)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
@@ -321,6 +322,7 @@ class LimitModel:
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
+        self.stated: list = []                 # `Trace.stated`
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -613,6 +615,11 @@ class LimitModel:
         if message not in self.issues:
             self.issues.append(message)
 
+    def rests_on(self, where: str, stated: Stated) -> None:
+        """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""
+        if (where, stated) not in self.stated:
+            self.stated.append((where, stated))
+
     def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
         """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
         estimate (`moment_fluctuation`) times ``scale`` in `fluctuations`; a sum read as exactly zero records none."""
@@ -624,8 +631,8 @@ class LimitModel:
             self.fluctuations[name] = (best[0] + scale.exp, best[1] * abs(scale.coef))
 
     def read_independent(self, name: str) -> None:
-        """Record (`issue`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
-        self.issue(f"{name}: {INDEPENDENT_COORDINATES.statement}")
+        """Record (`rests_on`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
+        self.rests_on(name, INDEPENDENT_COORDINATES)
 
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
@@ -840,7 +847,7 @@ class LimitModel:
         trace = Trace()
         take_unreached()
         self.fluctuations = trace.fluctuations
-        self.issues = trace.issues
+        self.issues, self.stated = trace.issues, trace.stated
         for t in range(steps + 1):
             self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:

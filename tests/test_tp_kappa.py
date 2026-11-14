@@ -174,7 +174,8 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
     g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ, groups={"Z"})
-    assert found["Z"].reason.startswith("the step's h^2 term")
+    assert found["Z"] == Undetermined("its first step moves a normaliser's input exactly zero at init (Z (layer 0)): "
+                                      "the loss along it is eps-dominated (b ~ 1 / eps)")
 
 
 def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():

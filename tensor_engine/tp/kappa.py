@@ -4,7 +4,7 @@ L_h(c): the mean cross-entropy (`validate.mean_loss`) on a probe batch after gro
 step at base constant c from init, every other group frozen; a_h = -L_h'(0), b_h = L_h''(0) (the full second
 derivative), of the logits' r^0 coefficients in the width limit (`program.LimitModel`) at fixed batch, positions,
 depth and vocabulary. kappa_h = E[b_h] / E[a_h] over replicas (init law, particles, probe batch) with its delta-method
-standard error, at virtual widths V and 2V: the particle estimator's O(1/V) bias must not show (`Z`).
+standard error, at virtual widths V and 2V.
 
 Every limit update is linear in its lr (Adam's and Muon's normalised directions do not depend on it), so a run steps h
 once at c = 1 and evaluates the forward at theta0 + c u (`_Line`). Separate runs per c are not smooth in c: a Gaussian
@@ -15,6 +15,11 @@ at every point. Derivatives: central differences at h and h/2, Richardson-extrap
 smooth only off a null set (a ReLU's kink, a normaliser near a vanishing input) makes the particles' L(c) smooth only
 on average, which needs steps moving the logits by a small, not tiny, fraction (`MOVE`); the h^2 term Richardson
 removes is reported (`FirstStep.step_error`).
+
+The error bound (`FirstStep.error`): Z standard errors (the replica scatter at fixed V) plus |kappa_V - kappa_2V| (the
+2V value's O(1/V) particle bias, read off its halving, `docs/research/cross_arch_conversion.md` §2) plus |step_error|.
+A group whose bound reaches kappa itself has no determined kappa and is refused. The approximations the limit rests on
+are carried (`FirstStep.stated`); what it could not determine refuses.
 """
 from __future__ import annotations
 
@@ -24,7 +29,7 @@ from dataclasses import dataclass, replace
 
 import torch
 
-from ..assumptions import DataLaw
+from ..assumptions import DataLaw, Stated
 from ..errors import DerivationError
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -42,7 +47,7 @@ from .updates import take_unreached
 REPLICAS = 8        # replicas per virtual width
 VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
-Z = 3.0             # V vs 2V gate: two-sided 0.27% false refusals per group when there is no bias
+Z = 3.0             # the error bound's standard errors: two-sided 0.27% under Gaussian scatter
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
 
 
@@ -55,7 +60,8 @@ class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
     replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``cosine`` = E[a] /
     sqrt(E|dL/df|^2 E|f'(0)|^2), a diagnostic; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
-    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed."""
+    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed; ``error`` the bound Z se +
+    |bias| + |step_error| (module docstring); ``stated`` what the limit's value rests on."""
     kappa: float
     se: float
     a: float
@@ -64,6 +70,8 @@ class FirstStep:
     cosine: float
     bias: float
     step_error: float
+    error: float
+    stated: tuple[Stated, ...]
 
 
 def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
@@ -106,6 +114,12 @@ def _logits(limit: LimitModel) -> list[torch.Tensor]:
     return out
 
 
+def _zero_norm_inputs(limit: LimitModel) -> list:
+    """The (tensor, layer) keys of the normalisers' inputs exactly zero in the last forward."""
+    names = {op.inputs[0].name for op in limit.graph.ops if op.kind == "norm"}
+    return [key for key, node in limit.values.items() if key[0] in names and node.value.is_zero]
+
+
 def _flat(logits: list[torch.Tensor]) -> torch.Tensor:
     return torch.cat([x.reshape(-1) for x in logits])
 
@@ -126,10 +140,11 @@ class _Scaled:
 
 class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
-    step): `forward` sets c and reads the logits."""
+    step): `forward` sets c and reads the logits. A step moving a normaliser's input exactly zero at init (``zero``)
+    is refused: the loss along it is eps-dominated, b ~ 1 / eps (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, before: dict, probe_batch):
-        self.limit, self.probe = limit, probe_batch
+    def __init__(self, limit: LimitModel, before: dict, probe_batch, zero: list):
+        self.limit, self.probe, self.zero = limit, probe_batch, zero
         self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
 
@@ -145,6 +160,10 @@ class _Line:
             self.limit.forward(tokens, step=1, inputs=inputs)
         except Saturated as e:
             raise _Refused(f"its first step saturates a bounded map: {e}") from None
+        moved = [f"{name} (layer {layer})" for name, layer in self.zero if not self.limit.values[name, layer].value.is_zero]
+        if moved:
+            raise _Refused(f"its first step moves a normaliser's input exactly zero at init ({', '.join(moved)}): the "
+                           "loss along it is eps-dominated (b ~ 1 / eps)")
         return _logits(self.limit)
 
 
@@ -154,6 +173,7 @@ class _Replica:
     at +-c."""
     loss: float
     grad_sq: float
+    stated: tuple[Stated, ...]
     step: float
     losses: list
     logits: list
@@ -170,6 +190,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
+    zero = _zero_norm_inputs(limit)
     init = [x.clone().requires_grad_() for x in _logits(limit)]
     loss = mean_loss(limit.graph, init, targets, tokens.shape[0])
     grad = torch.autograd.grad(loss, init)
@@ -177,7 +198,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
-    return _Line(limit, before, probe_batch), _flat([x.detach() for x in init]), loss.item(), _flat(grad)
+    return _Line(limit, before, probe_batch, zero), _flat([x.detach() for x in init]), loss.item(), _flat(grad)
 
 
 def _pilot(line: _Line, f0: torch.Tensor) -> float:
@@ -205,7 +226,8 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, ste
     issues = limit.issues + [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
-    return _Replica(loss, grad.pow(2).sum().item(), step, losses, logits)
+    return _Replica(loss, grad.pow(2).sum().item(), tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses,
+                    logits)
 
 
 def _differences(runs: list[_Replica], i: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -231,18 +253,12 @@ def _se(influence: torch.Tensor) -> float:
 
 
 def _estimate(runs: list[_Replica]) -> tuple:
-    """(kappa, se, a, b per replica, the step error) Richardson-extrapolated from h and h/2; refused where the h^2 term
-    it removes, (kappa at h/2 - kappa at h) / 3, exceeds kappa's standard error (the step is then not small against the
-    loss's own scale in c, so the extrapolation is no smaller than the stated error)."""
+    """(kappa, se, a, b per replica, the step error) Richardson-extrapolated from h and h/2; the step error is the h^2
+    term it removes, (kappa at h/2 - kappa at h) / 3."""
     (a0, b0), (a1, b1) = _differences(runs, 0), _differences(runs, 1)
     a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
     kappa, psi = _ratio(a, b)
-    step_error = (_ratio(a1, b1)[0] - _ratio(a0, b0)[0]) / 3
-    if abs(step_error) > _se(psi):
-        raise _Refused(f"the step's h^2 term ({step_error:.3g} on kappa {kappa:.6g}) exceeds kappa's standard error "
-                       f"({_se(psi):.2g}): the loss is not quadratic at the step h (a feature at an eps scale, e.g. a "
-                       "normaliser of a vanishing input)")
-    return kappa, _se(psi), a, b, step_error
+    return kappa, _se(psi), a, b, (_ratio(a1, b1)[0] - _ratio(a0, b0)[0]) / 3
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
@@ -256,16 +272,19 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             step = _pilot(line, f0) if step is None else step
             runs.append(_replica(line, f0, loss, grad, step))
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error) = estimates
-    if abs(k_v - kappa) > Z * math.hypot(se_v, se):
-        raise _Refused(f"particle bias: kappa {k_v:.6g} +- {se_v:.2g} at virtual {virtual}, {kappa:.6g} +- {se:.2g} "
-                       f"at {2 * virtual}, more than {Z:g} combined standard errors apart")
+    (_, k_v, *_), (runs, kappa, se, a, b, step_error) = estimates
+    error = Z * se + abs(k_v - kappa) + abs(step_error)
+    if error >= kappa:
+        raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 ({Z:g} se {se:.2g}, particle bias "
+                       f"{k_v - kappa:.3g} from virtual {virtual} to {2 * virtual}, step error {step_error:.3g}): the loss "
+                       "is not resolved as quadratic along the step")
     slopes = [(4 * (r.logits[1][0] - r.logits[1][1]) / (r.step / 2) - (r.logits[0][0] - r.logits[0][1]) / r.step) / 6
               for r in runs]          # f'(0) per replica, Richardson-extrapolated
     norm_sq = sum(s.pow(2).sum().item() for s in slopes) / len(slopes)
     cosine = a.mean().item() / math.sqrt(sum(r.grad_sq for r in runs) / len(runs) * norm_sq)
+    stated = tuple(dict.fromkeys(s for run in runs for s in run.stated))
     return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(), cosine,
-                     k_v - kappa, step_error)
+                     k_v - kappa, step_error, error, stated)
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw | None = None,

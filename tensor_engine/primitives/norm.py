@@ -621,7 +621,7 @@ def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
                                   "particle's; the guard depends on the sample where eps nears its smallest norm)")
     if growing:
         return 0.0
-    model.issue(f"{op.output.name}: {CLAMPED_NORM_LAW.statement}")
+    model.rests_on(op.output.name, CLAMPED_NORM_LAW)
     return eps / math.sqrt(coef)
 
 
@@ -638,7 +638,7 @@ def _tail_guard(op, model, name) -> None:
         raise NotImplementedError(f"{name}: a normaliser over a fixed statistic of {entries} free entries: its "
                                   "gradient's mean square reads E ||x||^-2 and the particles' estimate of it a variance "
                                   "E ||x||^-4, finite under a density at 0 only over more than 4 entries")
-    model.issue(f"{op.output.name}: {NORMALISER_TAIL.statement}")
+    model.rests_on(op.output.name, NORMALISER_TAIL)
 
 
 def _held_eps(op, model, x, axes, dims, name, held):

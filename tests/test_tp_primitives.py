@@ -678,7 +678,7 @@ def test_compressed_attention_limit():
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
     assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8, issues=(NORMALISER_TAIL.statement,))
+                                   "scores_far"}, at_least=8, stated=(NORMALISER_TAIL,))
 
 
 def test_attnres_limit():
@@ -689,7 +689,7 @@ def test_attnres_limit():
     cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, base_depth={"stack": 2},
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8, issues=(NORMALISER_TAIL.statement,))         # its per-head qk norms
+                   at_least=8, stated=(NORMALISER_TAIL,))         # its per-head qk norms
 
 
 @pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])
@@ -979,8 +979,8 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
         carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
         assert carried[0] == exponent
         assert carried[1] == pytest.approx(coef, rel=1e-9)
-    assert sorted(lln.issues) == sorted(f"{name}: {INDEPENDENT_COORDINATES.statement}"
-                                        for name in ("mean@0", "sum@0", "mean", "sum"))
+    assert sorted(name for name, _ in lln.stated) == sorted(("mean@0", "sum@0", "mean", "sum"))
+    assert {s for _, s in lln.stated} == {INDEPENDENT_COORDINATES} and lln.issues == []
 
 
 def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():
@@ -1001,7 +1001,7 @@ def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent
     carried = model(False)
     assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
     exponent, coef = carried.fluctuations["mean@0"]
-    assert f"mean: {INDEPENDENT_COORDINATES.statement}" in carried.issues
+    assert ("mean", INDEPENDENT_COORDINATES) in carried.stated
     full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
     assert {value.lead for value in full} == {exponent}
     rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
@@ -1026,7 +1026,7 @@ def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():
         values = model.forward(tokens, inputs=inputs)
         assert not values[("ln", 0)].value.is_zero
         assert values[("mean", 0)].value.is_zero
-        assert "mean@0" not in model.fluctuations and model.issues == []
+        assert "mean@0" not in model.fluctuations and model.issues == model.stated == []
         assert model.resolution.roundoff["mean@0"] == values[("mean", 0)].shape[0] * values[("mean", 0)].shape[1]
 
 

@@ -12,7 +12,7 @@ from tensor_engine.tp.program import LimitModel
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
-STATED = (CLAMPED_NORM_LAW.statement, NORMALISER_TAIL.statement)
+STATED = (CLAMPED_NORM_LAW, NORMALISER_TAIL)
 
 
 def heads_graph(clamp: bool = True, zero_init: bool = False) -> Graph:
@@ -38,9 +38,9 @@ def test_clamped_norm_limit_matches_finite_width():
     for seed in (0, 1, 2, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
         cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-        assert_matches(cmp, 8, at_least=10, issues=STATED)
+        assert_matches(cmp, 8, at_least=10, stated=STATED)
         assert_converges(cmp)
-        assert sorted(cmp.issues) == sorted(f"q: {s}" for s in STATED)
+        assert cmp.stated == [("q", s) for s in STATED]
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
     assert set(compared) == {1, 2}
 

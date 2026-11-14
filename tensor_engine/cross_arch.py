@@ -37,12 +37,14 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 @dataclass(frozen=True)
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
-    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) and ``ratio_se`` its standard error (None where undetermined)."""
+    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_error`` its error
+    bound (None where undetermined)."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure
     ratio: float | Undetermined
     ratio_se: float | None
+    ratio_error: float | None
 
 
 @dataclass(frozen=True)
@@ -381,12 +383,14 @@ def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtua
 
 
 def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
-    """(kappa_g / kappa_h, its standard error from the two models' independent replicas), or why undetermined."""
+    """(kappa_g / kappa_h, its standard error from the two models' independent replicas, its error bound from the two
+    kappas' (`FirstStep.error`, to first order)), or why undetermined."""
     for side, x in (("source", source), ("target", target)):
         if isinstance(x, Undetermined):
-            return Undetermined(f"{side} kappa: {x.reason}"), None
+            return Undetermined(f"{side} kappa: {x.reason}"), None, None
     ratio = source.kappa / target.kappa
-    return ratio, ratio * math.hypot(source.se / source.kappa, target.se / target.kappa)
+    return (ratio, ratio * math.hypot(source.se / source.kappa, target.se / target.kappa),
+            ratio * (source.error / source.kappa + target.error / target.kappa))
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -461,5 +465,6 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     axes = [f"scaled by the source only: {sorted(source_axes - target_axes)}"] if source_axes - target_axes else []
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []
     policy = (FACTORISED_RATE_SPLIT,) if any(g.factors or len(g.matches) > 1 for g in groups.values()) else ()
-    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *(data or DataLaw()).statements(), *policy)))
+    limit = [s for steps in (steps_a, steps_b) for x in steps.values() if isinstance(x, FirstStep) for s in x.stated]
+    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *(data or DataLaw()).statements(), *policy, *limit)))
     return ArchitecturePart(groups, unmatched_sources, (*axes, *writes), stated)
