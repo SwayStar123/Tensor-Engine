@@ -406,6 +406,11 @@ class Primitive:
                 return layouts[0]
         return None
 
+    def layout_map(self, op: Op, layout: tuple) -> tuple | None:
+        """The output's physical layout from its first input's, ``layout`` (the default: the same, an entrywise op's);
+        None where the op does not determine it. `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
+        return layout
+
     def position_map(self, op: Op) -> PositionMap:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
