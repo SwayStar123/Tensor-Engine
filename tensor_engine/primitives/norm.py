@@ -37,15 +37,16 @@ def couples_slots(op) -> bool:
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
-def _fixed_entries(op, graph=None) -> int | None:
-    """Entries per statistic when every reduced extent is structurally fixed and known."""
+def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
+    """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
+    for a fixed dimension without a declared extent (None: unknown, the result None)."""
     over = op.attrs["over"]
     if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
         return None
 
     def fixed(expr):
         if isinstance(expr, Dim):
-            size = expr.extent
+            size = expr.extent if expr.extent is not None or expr.size.powers else undeclared
         elif isinstance(expr, tuple) and graph is not None:
             base, scale = graph.position_extents.get(expr[1:], (None, None))
             size = base if scale == ONE else None
@@ -569,13 +570,20 @@ def reduction_count(op, ctx) -> int:
 
 
 def backward_entries(op, graph) -> bool:
-    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic)."""
+    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
+    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     over = op.attrs["over"]
     if over.size.powers:
         # The statistic grows on some axis and shrinks on none.
         return all(over.size.get(axis) >= 0 for axis in over.size.axes)
     entries = _fixed_entries(op, graph)
-    return entries is not None and entries >= (3 if op.attrs.get("norm_kind", "rms") == "layer" else 2)
+    needed = 3 if op.attrs.get("norm_kind", "rms") == "layer" else 2
+    return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
+
+
+def undeclared_fixed_extent(op, graph) -> bool:
+    """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
+    return _fixed_entries(op, graph) is None and _fixed_entries(op, graph, undeclared=1) is not None
 
 
 def _feature_group(op) -> str | None:

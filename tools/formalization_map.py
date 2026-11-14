@@ -405,6 +405,9 @@ ASSUMPTION_DISPOSITIONS = {
     "streams read at their start's change": (
         "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),
+    "fixed norm group entries": (
+        "conditional modelling assumption — a norm over a fixed group of undeclared extent has at least two entries "
+        "(three centred); the graph does not fix its count (tests/test_centred_norm_backward.py)"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "capped_rank_gradient": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",

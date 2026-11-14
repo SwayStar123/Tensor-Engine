@@ -12,8 +12,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
-from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, NORM_EPS_DOMINANCE,
-                                      NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
+                                      NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 from tensor_engine.bounds import UPPER, _gradients
 from tensor_engine.claims import LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
 from tensor_engine.claims.attainment import InitStructure, Key, Reading, Symbolic, attains_table, gated, sym
@@ -295,13 +295,41 @@ def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups):
 
 
 @pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
-@pytest.mark.parametrize("growing", [False, True])
-def test_backward_attainment_requires_a_known_count_or_a_growing_statistic(kind, growing):
+def test_backward_attainment_of_a_growing_statistic_needs_no_count(kind):
     g = Graph()
-    x = g.input("x", g.dim("d", **({"width": 1} if growing else {})))
+    x = g.input("x", g.dim("d", width=1))
     g.loss(g.norm(x, "norm", gain=False, kind=kind))
-    assert classification(g)[0] == ("conditional" if growing else "upper_only")
-    assert (x in unattained_gradients(g, rules.Assumptions(), set())[1]) == (not growing)
+    assert classification(g)[0] == "conditional"
+    assert x not in unattained_gradients(g, rules.Assumptions(), set())[1]
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+@pytest.mark.parametrize("groups", [1, 2])
+def test_a_declared_one_entry_group_stays_unattained_and_states_no_premise(kind, groups):
+    """The negative control of the undeclared-extent premise: a known count decides, the premise is never stated."""
+    graph = fixed_norm_graph(kind, 1, groups=groups)
+    d = derive_for(graph, ADAM)
+    assert classification(graph)[0] == "upper_only"
+    assert FIXED_NORM_GROUP_ENTRIES not in d.stated
+    assert all(FIXED_NORM_GROUP_ENTRIES not in stated for stated in d.param_stated.values())
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_a_fixed_group_of_undeclared_extent_is_attained_under_a_stated_premise(kind):
+    """An undeclared fixed extent (a traced head_dim) is no known small count: the change through it is attained on the
+    premise, stated on the parameters upstream of the norm."""
+    g = Graph()
+    d_model = g.dim("d")
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d_model, "embed.weight")
+    g.loss(g.linear(g.norm(h, "norm", gain=False, kind=kind), g.dim("one", base_size=1), "head.weight"))
+    d = derive_for(g, ADAM)
+    assert classification(g)[0] == "conditional"
+    assert norm_backward_status(g, d.assumptions) == "conditional"
+    assert h not in unattained_gradients(g, d.assumptions, set())[1]
+    assert "embed.weight" not in unattained_gradients(g, d.assumptions, set())[0]
+    assert FIXED_NORM_GROUP_ENTRIES in d.stated
+    assert FIXED_NORM_GROUP_ENTRIES in d.param_stated["embed.weight"]
+    assert FIXED_NORM_GROUP_ENTRIES not in d.param_stated["head.weight"]
 
 
 @pytest.mark.parametrize("kind, positions, enough", [

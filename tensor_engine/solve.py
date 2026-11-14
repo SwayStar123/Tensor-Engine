@@ -70,6 +70,7 @@ import numpy as np
 from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
+from .primitives.norm import undeclared_fixed_extent
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -78,8 +79,9 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
 from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          DESIDERATA, EPS_DAMPED_ONSET, EXACT_CANCELLATION, FIXED_NORM_GROUP_ENTRIES,
+                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
@@ -2936,6 +2938,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
     _state_uncontracted_concats(d)
+    _state_undeclared_norm_groups(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -3232,6 +3235,19 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
+
+
+def _state_undeclared_norm_groups(d: Derivation) -> None:
+    """State `FIXED_NORM_GROUP_ENTRIES` on the parameters upstream of each norm over a fixed group of undeclared extent,
+    whose backward attainment (`primitives.norm.backward_entries`) rests on it."""
+    for op in d.graph.ops:
+        if op.kind != "norm" or not undeclared_fixed_extent(op, d.graph):
+            continue
+        names = upstream_params(list(op.inputs)) & d.params.keys()
+        if names:
+            d.stated = tuple(dict.fromkeys(d.stated + (FIXED_NORM_GROUP_ENTRIES,)))
+        for name in names:
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (FIXED_NORM_GROUP_ENTRIES,)))
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:

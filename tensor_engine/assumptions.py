@@ -1329,6 +1329,12 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
 
+FIXED_NORM_GROUP_ENTRIES = Stated(
+    "fixed norm group entries",
+    "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
+    "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
+    "is a declared count, which the engine reads as zero, never this premise.")
+
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
     "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "
