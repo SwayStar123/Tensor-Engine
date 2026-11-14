@@ -355,7 +355,7 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
 
 
 def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant, predicting):
-    """A drift of a quarter octave per doubling (3τ) fails the Engine's "fixed" (on every look's seeds, so it runs to
+    """A drift of a quarter octave per doubling (3τ) fails the Engine's "none" (on every look's seeds, so it runs to
     the last) and passes SP's predicted direction at the first look: the "rises" path (the test on the negated lr axis)
     and "falls"; SP's wrong direction also runs to the last look."""
     curves = lambda slope: [row for arm in ("engine", "sp")
@@ -490,6 +490,42 @@ def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, p
         with pytest.raises(ValueError, match="^bug$") as error:
             call()
         assert type(error.value) is ValueError
+
+
+@pytest.mark.parametrize("block", [[-9.0], [-9.0, -8.5]])
+def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_looks_proceed(one_variant, predicting, block):
+    """Seed 1 at d512 finite only on ``block`` (diverged around its best) and compared seed 2 diverged at -9 there: no
+    interpolant at that width (`verdicts.NoOptimum`), so the gate is FAIL by the test, look 8 does not stop and the
+    cell moves on to look 16; with seed 1's whole grid finite the same cell passes and stops at look 8."""
+    width = plan.WIDTHS[1]
+    clean = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0))
+    assert plan.stops(clean, "dense", "engine", plan.LOOKS[0])
+
+    def broken(row):
+        at = (row["arm"], row["width"], row["log2_lr"], row["seed"])
+        lost = at[:2] == ("engine", width) and (row["seed"] == 1 and row["log2_lr"] not in block or at[2:] == (-9.0, 2))
+        return {**row, plan.LOSS: math.inf} if lost else row
+
+    rows = [broken(row) for row in clean]
+    assert plan.block(rows, "dense", "engine", width) == block
+    curves = [plan.gate_curve(rows, "dense", "engine", w, FIRST) for w in plan.WIDTHS]
+    verdict, slope, why = plan.drift_test(curves, [math.log2(w) for w in plan.WIDTHS], plan.TAU, "none")
+    assert (verdict, slope) == ("FAIL", None) and f"{len(block)} point(s)" in why
+    assert plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))[::3] == ("FAIL", True)
+    assert not plan.stops(rows, "dense", "engine", plan.LOOKS[0]) and plan.look(rows, "dense", "engine") == plan.LOOKS[1]
+
+
+def test_the_curve_index_sees_a_replaced_record():
+    """`plan.losses` re-reads rows whose records changed at an unchanged length: a new list with one record swapped,
+    and the same list with one record replaced in place."""
+    rows = _curves("dense", "engine", _fixed(-9.0))
+    width, at = plan.WIDTHS[1], (-9.0, 1)
+    i = next(i for i, row in enumerate(rows) if (row["width"], row["log2_lr"], row["seed"]) == (width, *at))
+    assert plan.losses(rows, "dense", "engine", width)[at] < 4
+    swapped = [*rows[:i], {**rows[i], plan.LOSS: 7.0}, *rows[i + 1:]]
+    assert plan.losses(swapped, "dense", "engine", width)[at] == 7.0
+    rows[i] = {**rows[i], plan.LOSS: 8.0}
+    assert plan.losses(rows, "dense", "engine", width)[at] == 8.0
 
 
 def test_a_finished_run_without_its_loss_is_an_error_and_a_diverged_one_reads_inf():

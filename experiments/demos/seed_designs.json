@@ -1,6 +1,14 @@
 {
  "reps": 300,
  "seed": 7,
+ "inputs": {
+  "experiments/verdicts.py": "477331b59422b83794075bcdaa02438a48196770651dfd88752377e63ff79373",
+  "experiments/coupled_optimum.py": "0b3d32835697d421162e32018fec566ed9586ae20e916ab3087fdc110c819fb5",
+  "experiments/demos/plan.py": "f3ae964a3fa14ee4a5ebc30676ea65898efb078eee2ea515ecbaedd77d55be68",
+  "experiments/demos/power.py": "93633543a8af90bc4c5086634ddea0635a8ee2b4aaccc4a7d29707d3c77695b8",
+  "experiments/demos/seed_design.py": "f97cf63559ad89c95105b797fa404c2029d0bf5ab6b9919bf3c97497fe5c0633",
+  "experiments/demos/predictions.json": "66d016a7d006c236288bebb557861735817722f59ad932d4e9b054347daa4278"
+ },
  "results": {
   "fixed": {
    "cubic": {
@@ -13,11 +21,11 @@
      "seeds": 40.0
     },
     "null": {
-     "size": 0.0016666666666666668,
-     "bound": 0.007881816463574881,
+     "size": 0.0,
+     "bound": 0.004980443380361347,
      "draws": 600,
      "untested": 0,
-     "unconditional": 0.0016666666666666668,
+     "unconditional": 0.0,
      "seeds": 40.0
     }
    },
@@ -31,11 +39,11 @@
      "seeds": 40.0
     },
     "null": {
-     "size": 0.0033333333333333335,
-     "bound": 0.010455489384196767,
+     "size": 0.0016666666666666668,
+     "bound": 0.007881816463574881,
      "draws": 600,
      "untested": 0,
-     "unconditional": 0.0033333333333333335,
+     "unconditional": 0.0016666666666666668,
      "seeds": 40.0
     }
    },
@@ -53,7 +61,7 @@
      "bound": 0.005689907520823668,
      "draws": 525,
      "untested": 0,
-     "unconditional": 0.11666666666666667,
+     "unconditional": 0.10166666666666667,
      "seeds": 40.0
     }
    },
@@ -67,29 +75,29 @@
      "seeds": 40.0
     },
     "null": {
-     "size": 0.0016666666666666668,
-     "bound": 0.007881816463574881,
+     "size": 0.0,
+     "bound": 0.004980443380361347,
      "draws": 600,
      "untested": 0,
-     "unconditional": 0.0016666666666666668,
+     "unconditional": 0.0,
      "seeds": 40.0
     }
    },
    "diverge": {
     "f=0.5": {
-     "power": 0.94,
+     "power": 0.9333333333333333,
      "seeds": 40.0
     },
     "f=1.0": {
-     "power": 0.8733333333333333,
+     "power": 0.8666666666666667,
      "seeds": 40.0
     },
     "null": {
-     "size": 0.0016666666666666668,
-     "bound": 0.007881816463574881,
+     "size": 0.0,
+     "bound": 0.004980443380361347,
      "draws": 600,
      "untested": 0,
-     "unconditional": 0.0016666666666666668,
+     "unconditional": 0.0,
      "seeds": 40.0
     }
    }
@@ -145,8 +153,8 @@
      "bound": 0.005689907520823668,
      "draws": 525,
      "untested": 0,
-     "unconditional": 0.10833333333333334,
-     "seeds": 39.92
+     "unconditional": 0.085,
+     "seeds": 39.78666666666667
     }
    },
    "mnar": {
@@ -169,12 +177,12 @@
    },
    "diverge": {
     "f=0.5": {
-     "power": 0.8866666666666667,
-     "seeds": 29.013333333333332
+     "power": 0.89,
+     "seeds": 28.933333333333334
     },
     "f=1.0": {
-     "power": 0.7833333333333333,
-     "seeds": 37.46666666666667
+     "power": 0.79,
+     "seeds": 37.52
     },
     "null": {
      "size": 0.0,
@@ -237,8 +245,8 @@
      "bound": 0.005689907520823668,
      "draws": 525,
      "untested": 0,
-     "unconditional": 0.09833333333333333,
-     "seeds": 39.92
+     "unconditional": 0.07,
+     "seeds": 39.78666666666667
     }
    },
    "mnar": {
@@ -261,12 +269,12 @@
    },
    "diverge": {
     "f=0.5": {
-     "power": 0.8866666666666667,
-     "seeds": 28.586666666666666
+     "power": 0.89,
+     "seeds": 28.426666666666666
     },
     "f=1.0": {
      "power": 0.7366666666666667,
-     "seeds": 37.86666666666667
+     "seeds": 37.89333333333333
     },
     "null": {
      "size": 0.0,

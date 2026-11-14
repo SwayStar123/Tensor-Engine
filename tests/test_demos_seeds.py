@@ -55,64 +55,66 @@ def test_look_levels_are_each_looks_registered_share_and_sum_to_the_whole_level(
         plan.look_levels(plan.LOOKS[0] + 1)
 
 
-def _replayed(name, noise, slope, reps, seed, decide):
-    """Per draw of `seed_design.simulate`'s job: ``decide(law, loss)``'s (passed, seeds, blocks) on the same losses,
-    with the estimand's null flag."""
+def _replayed(job, decide):
+    """``decide(law, loss)``'s (passed, seeds spent) on each of `seed_design.simulate`'s draws of ``job`` (`draw` at
+    key [seed, rep, sign(slope) mod 3])."""
+    name, noise, slope, _, reps, seed = job
     found = seed_design.law(name, slope, noise)
-    root = seed_design._root(name, slope, noise)
     index = {power.centre("engine") + x: j for j, x in enumerate(found.offsets)}
     out = []
     for rep in range(reps):
-        losses = seed_design.draw(found, root, seed, rep)
-        passed, n, blocks = decide(found, lambda k, lr, s: losses[s - 1, k, index[lr]])
-        out.append((passed, n, abs(seed_design.truth(found, "engine", blocks)) >= plan.TAU - 1e-9))
+        losses = seed_design.draw(found, seed_design._root(name, slope, noise), [seed, rep, int(np.sign(slope)) % 3])
+        out.append(decide(found, lambda k, lr, s: losses[s - 1, k, index[lr]]))
     return out
 
 
 def _fixed(found, loss):
-    passed, blocks, _, _ = power.fixed(found, plan.LOOKS[-1], "engine", loss)
-    return passed, plan.LOOKS[-1], blocks
+    return power.fixed(found, plan.LOOKS[-1], "engine", loss)[0], plan.LOOKS[-1]
 
 
 def _sequential(spending):
     def decide(found, loss):
         with mock.patch.object(plan, "SPENDING", spending):
-            return power.sequential(found, "engine", loss)
+            return power.sequential(found, "engine", loss)[:2]
     return decide
 
 
 def test_simulate_reproduces_the_fixed_gate_draw_by_draw_and_flags_the_null():
-    """"fixed": `power.fixed` at the last look's seeds on each draw; at drift τ every draw's estimand is in the null
-    (and fails), at drift 0 none is."""
-    for slope in (plan.TAU, 0.0):
+    """"fixed": `power.fixed` at the last look's seeds on each draw (±τ on independent draws); every draw's estimand is
+    in the null at drift ±τ and none is at drift 0 (these draws bracket the optimum at every width)."""
+    for slope in (plan.TAU, -plan.TAU, 0.0):
         job = ("cubic", 1.0, slope, "fixed", 2, 7)
         found, out = seed_design.simulate(job)
-        assert found == job and out == _replayed("cubic", 1.0, slope, 2, 7, _fixed)
+        assert found == job and [(passed, n) for passed, n, _ in out] == _replayed(job, _fixed)
         assert {in_null for _, _, in_null in out} == {slope != 0}
+    draws = [_replayed(("cubic", 1.0, slope, "fixed", 1, 7), lambda found, loss: loss(0, power.centre("engine"), 2))
+             for slope in (plan.TAU, -plan.TAU)]
+    assert draws[0] != draws[1]    # +τ and −τ do not share their noise
 
 
 def test_simulate_runs_each_sequential_design_at_its_own_spending():
     """"registered" and "equal" replay `power.sequential` under their spending, draw by draw; on these draws the two
     spendings stop at different looks, so a design run at the other's spending is caught."""
-    runs = {design: seed_design.simulate(("cubic", 0.5, 0.0, design, 5, 7))[1] for design in ("registered", "equal")}
-    expected = {"registered": _replayed("cubic", 0.5, 0.0, 5, 7, _sequential(plan.SPENDING)),
-                "equal": _replayed("cubic", 0.5, 0.0, 5, 7, _sequential(EQUAL))}
-    assert runs == expected
+    runs = {design: [(passed, n) for passed, n, _ in seed_design.simulate(("cubic", 0.5, 0.0, design, 5, 7))[1]]
+            for design in ("registered", "equal")}
+    assert runs == {design: _replayed(("cubic", 0.5, 0.0, design, 5, 7), _sequential(spending))
+                    for design, spending in (("registered", plan.SPENDING), ("equal", EQUAL))}
     assert runs["registered"] != runs["equal"]
-    assert {n for _, n, _ in runs["registered"] + runs["equal"]} <= set(plan.LOOKS)
+    assert {n for _, n in runs["registered"] + runs["equal"]} <= set(plan.LOOKS)
 
 
 @pytest.mark.parametrize("design", seed_design.DESIGNS)
 def test_a_draw_decided_without_the_test_has_no_estimand(design, monkeypatch):
     """A draw whose widest width falls monotonically in lr (seed 1 beyond its extended grid there, no block) is decided
-    without the test: it fails and its null flag is None (the law's mean elsewhere, so the other widths bracket)."""
+    without the test: it fails, its null flag is None (the law's mean elsewhere, so the other widths bracket), and a
+    sequential design stops at its first look (more seeds cannot move it)."""
     found = seed_design.law("cubic", plan.TAU, 1.0)
     index = {power.centre("engine") + x: j for j, x in enumerate(found.offsets)}
     losses = np.broadcast_to(found.mean, (1 + plan.LOOKS[-1], *found.mean.shape)).copy()
     losses[:, -1] = 3 + found.offsets
     monkeypatch.setattr(seed_design, "draw", lambda *args: losses)
     passed, n, in_null = seed_design.simulate(("cubic", 1.0, plan.TAU, design, 1, 7))[1][0]
-    assert (passed, in_null) == (False, None)
+    assert (passed, n, in_null) == (False, plan.LOOKS[-1] if design == "fixed" else plan.LOOKS[0], None)
     blocks = power.fixed(found, plan.LOOKS[-1], "engine", lambda k, lr, s: losses[s - 1, k, index[lr]])[1]
     assert blocks[-1] is None and None not in blocks[:-1]
 
@@ -149,24 +151,38 @@ def test_summarise_reads_power_at_zero_and_the_conditional_size_at_tau():
                              "unconditional": 1 / 3, "seeds": 128 / 6}
 
 
-def test_render_writes_one_row_per_design_between_its_markers():
+def test_render_writes_one_row_per_design_and_its_ranges_between_its_markers():
+    """One table row per design, then per design the range over the laws of power and seeds at each f and the largest
+    size and bound (the first law differs from the others in the "fixed" design)."""
     cell = {"f=0.5": {"power": 0.987, "seeds": 9.04}, "f=1.0": {"power": 0.5, "seeds": 30.0},
             "null": {"size": 0.0123, "bound": 0.0456, "draws": 280, "untested": 4, "unconditional": 0.0111,
                      "seeds": 39.96}}
-    data = {"reps": 10, "seed": 3, "results": {design: dict.fromkeys(power.LAWS, cell) for design in ("fixed", "equal")}}
+    other = {"f=0.5": {"power": 1.0, "seeds": 8.0}, "f=1.0": {"power": 0.9, "seeds": 12.0},
+             "null": {"size": 0.03, "bound": 0.07, "draws": 290, "untested": 0, "unconditional": 0.02, "seeds": 20.0}}
+    first, *rest = power.LAWS
+    data = {"reps": 10, "seed": 3, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
+                                               "equal": dict.fromkeys(power.LAWS, cell)}}
     lines = seed_design.render(data).split("\n")
     assert lines[0] == seed_design.BLOCK[0] and lines[-1] == seed_design.BLOCK[1] and lines[-2] == ""
     assert lines[2].startswith("10 draws per law and drift, seed 3.")
     assert lines[4:6] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
-    expected = " | ".join(["0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"] * len(power.LAWS))
-    assert lines[6:8] == [f"| fixed | {expected} |", f"| equal | {expected} |"]
+    shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
+    assert lines[6:8] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
+                                                   *[shown] * len(rest)])} |",
+                          f"| equal | {' | '.join([shown] * len(power.LAWS))} |"]
+    assert lines[8:-2] == [
+        "", "Ranges over the laws:", "",
+        "- fixed: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 [bound ≤ 0.070]",
+        "- equal: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
 
 
 def test_seed_designs_block_is_current():
-    """PROTOCOL.md's seed-design block renders the committed seed_designs.json."""
+    """seed_designs.json was computed from the current code and predictions (`seed_design.inputs`), and PROTOCOL.md's
+    seed-design block renders it."""
     if not seed_design.RESULTS.exists():
         raise FileNotFoundError(f"{seed_design.RESULTS} is missing: python -m experiments.demos.seed_design run")
     data = json.loads(seed_design.RESULTS.read_text(encoding="utf-8"))
+    assert data.get("inputs") == seed_design.inputs(), "stale inputs: python -m experiments.demos.seed_design run"
     text = predictions.PROTOCOL.read_text(encoding="utf-8")
     assert text.count(seed_design.BLOCK[0]) == 1
     assert seed_design.render(data) in text, "stale: python -m experiments.demos.seed_design run"

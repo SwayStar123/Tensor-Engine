@@ -9,12 +9,13 @@ one-sided 95% Clopper–Pearson upper bound, the unconditional pass rate and the
 - **equal**: the same looks at equal shares.
 
     python -m experiments.demos.seed_design run [--reps 300] [--workers 4]    # seed_designs.json and PROTOCOL's block
-    python -m experiments.demos.seed_design check                              # exit 1 when PROTOCOL's block is stale
+    python -m experiments.demos.seed_design check     # exit 1 when PROTOCOL's block or the results are stale
 """
 from __future__ import annotations
 
 import argparse
 from fractions import Fraction
+import hashlib
 from functools import cache
 import json
 from multiprocessing import Pool
@@ -48,13 +49,14 @@ def _root(name, slope, noise):
     return u * np.sqrt(s)
 
 
-def draw(found, root, seed, rep):
-    """Seed 1 and every look's compared seeds of ``found`` (as `coupled_optimum.gate_rates` draws), divergences inf."""
+def draw(found, root, key):
+    """Seed 1 and every look's compared seeds of ``found`` (as `coupled_optimum.gate_rates` draws, from the random key
+    ``key``), divergences inf."""
     rows = 1 + plan.LOOKS[-1]
     shape = np.shape(found.mean)
-    losses = np.ravel(found.mean) + np.random.default_rng([seed, rep]).standard_normal((rows, root.shape[1])) @ root.T
+    losses = np.ravel(found.mean) + np.random.default_rng([*key, 0]).standard_normal((rows, root.shape[1])) @ root.T
     losses = losses.reshape(rows, *shape)
-    at_random = np.random.default_rng([seed, rep, 1]).random((rows, *shape)) < found.diverge
+    at_random = np.random.default_rng([*key, 1]).random((rows, *shape)) < found.diverge
     losses[at_random | (losses > found.ceiling)] = np.inf
     return losses
 
@@ -79,7 +81,7 @@ def simulate(job):
     index = {power.centre(arm) + x: j for j, x in enumerate(found.offsets)}
     out = []
     for rep in range(reps):
-        losses = draw(found, root, seed, rep)
+        losses = draw(found, root, [seed, rep, int(np.sign(slope)) % 3])    # +τ and −τ: independent draws
         loss = lambda k, lr, s: losses[s - 1, k, index[lr]]
         if design == "fixed":
             passed, blocks, _, _ = power.fixed(found, plan.LOOKS[-1], arm, loss)
@@ -122,7 +124,20 @@ def run(reps, seed, workers):
                                          for name_, noise, slope, design_, _, _ in jobs
                                          if (name_, design_) == (name, design)})
                         for name in power.LAWS} for design in DESIGNS}
-    return {"reps": reps, "seed": seed, "results": json.loads(json.dumps(results, default=float))}
+    return {"reps": reps, "seed": seed, "inputs": inputs(),
+            "results": json.loads(json.dumps(results, default=float))}
+
+
+SOURCES = ("experiments/verdicts.py", "experiments/coupled_optimum.py", "experiments/demos/plan.py",
+           "experiments/demos/power.py", "experiments/demos/seed_design.py")    # the code the results come from
+
+
+def inputs():
+    """What the results depend on: the SHA-256 of each of SOURCES and of predictions.json (the expected drifts), so a
+    change to the gate, the plan, the laws or the simulation makes seed_designs.json stale."""
+    root = Path(__file__).resolve().parents[2]
+    return {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
+            for path in (*SOURCES, "experiments/demos/predictions.json")}
 
 
 def render(data):
@@ -142,6 +157,14 @@ def render(data):
                            f"{null['untested']}) / "
                            f"{null['seeds']:.1f}")
         lines.append(f"| {design} | " + " | ".join(cells) + " |")
+    lines += ["", "Ranges over the laws:", ""]
+    for design, laws in data["results"].items():
+        span = lambda key, f: (f"{min(laws[n][f][key] for n in power.LAWS):.{2 if key == 'power' else 1}f}–"
+                               f"{max(laws[n][f][key] for n in power.LAWS):.{2 if key == 'power' else 1}f}")
+        lines.append(f"- {design}: power {span('power', 'f=1.0')} at f = 1, {span('power', 'f=0.5')} at f = 0.5; "
+                     f"seeds {span('seeds', 'f=1.0')} / {span('seeds', 'f=0.5')}; size ≤ "
+                     f"{max(laws[n]['null']['size'] for n in power.LAWS):.3f} [bound ≤ "
+                     f"{max(laws[n]['null']['bound'] for n in power.LAWS):.3f}]")
     return "\n".join([*lines, "", BLOCK[1]])
 
 
@@ -160,7 +183,7 @@ def main(argv=None):
     text = predictions.PROTOCOL.read_text(encoding="utf-8")
     fresh = predictions.spliced(text, render(data), *BLOCK)
     if args.command == "check":
-        return int(fresh != text)
+        return int(fresh != text or data["inputs"] != inputs())
     predictions.PROTOCOL.write_text(fresh, encoding="utf-8")
     return 0
 

@@ -77,7 +77,7 @@ class BeyondGrid(ValueError):
 
 
 def registered_predictions():
-    """predictions.json, parsed once per content."""
+    """predictions.json, parsed once per content (shared: callers do not mutate it)."""
     return _parsed(PREDICTIONS.read_bytes())
 
 
@@ -150,19 +150,20 @@ def loss(row):
     return analyze.measured_loss(row, LOSS)
 
 
-_INDEX = [None, 0, {}]    # the rows last indexed, their count, {(variant, arm, width): {(log2 lr, seed): loss}}
+_INDEX = [None, {}]    # the rows last indexed (their ids), {(variant, arm, width): {(log2 lr, seed): loss}}
 
 
 def _curves_of(rows):
-    """``rows``' W runs by curve (`loss`); the index of the rows last read, rebuilt when another list or a longer one
-    comes (rows are append-only)."""
-    if _INDEX[0] is not rows or _INDEX[1] != len(rows):
+    """``rows``' W runs by curve (`loss`); the index of the rows last read, rebuilt when the records differ (by
+    identity: a finished run's record is never edited)."""
+    ids = tuple(map(id, rows))
+    if _INDEX[0] != ids:
         index = {}
         for row in rows:
             if row["stage"] == "W":
                 index.setdefault((variant_of(row), row["arm"], row["width"]), {})[row["log2_lr"], row["seed"]] = loss(row)
-        _INDEX[:] = [rows, len(rows), index]
-    return _INDEX[2]
+        _INDEX[:] = [ids, index]
+    return _INDEX[1]
 
 
 def losses(rows, variant, arm, width):
@@ -247,8 +248,8 @@ def _mirrored(curves):
 
 
 def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
-    """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "fixed"
-    and "none" (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
+    """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
+    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
     (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
@@ -257,7 +258,7 @@ def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
     bounds = sorted(sign * bound for bound in found["bounds"])
-    key = {"fixed": "fixed", "none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
+    key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
     return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
 
 
@@ -356,7 +357,7 @@ def _phase_runs(phase, rows, variant, arm):
     if phase == "Wx":
         return [config(variant, arm, width, lr, 1)
                 for width, lrs in _per_width(extension, rows, variant, arm, WIDTHS[1:]).items() for lr in lrs]
-    if phase == "W2":    # the Engine also at its proxy optimum at every width, its zero-shot point (`analyze.headline`)
+    if phase == "W2":    # the Engine also at its proxy optimum at every width, its zero-shot point (`demos.analyze.headline`)
         zero_shot = [proxy_optimum(rows, variant, arm)] if arm == "engine" else []
         seeds = compared(rows, variant, arm)
         return [config(variant, arm, width, lr, seed)

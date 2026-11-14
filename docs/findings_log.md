@@ -11,10 +11,11 @@ f = 1 the fixed gate needs 35–47 seeds. A per-seed interpolant-optimum t needs
 always passes the double well at ±τ (the vertex's shape bias). Blinded re-estimation from P's three seeds keeps the
 level by construction (compared seeds disjoint from the pilot) but its count cannot see what drives the divergence laws
 (22–42 seeds at any noise, the sign tests) or the double well: power 0.55 / 0.65 / 0.08 at f = 0.5. Looks at 8 / 16 / 24
-/ 40 seeds with level shares 1 / 3 / 6 / 10 twentieths (a weighted Bonferroni; 300 draws through the shipped `plan.look`)
-spend 16–29 seeds at f = 0.5 with power 0.89–1.00, 35–39 at f = 1 with 0.78–0.93, 0.02–0.09 below the fixed 40's;
-equal shares lose 0.04–0.09 more. Level ≤ 0.05 by the union bound; 0 null passes in ≤ 600 draws per law. Registered
-(PROTOCOL "Seeds").
+/ 40 seeds with level shares 1 / 3 / 6 / 10 twentieths (a weighted Bonferroni, simulated at 300 draws through the
+shipped `plan.look`) spend about 16–29 seeds at f = 0.5 at nearly the fixed design's power and lose a few points of
+power at f = 1, the double well and the divergence law staying below 0.95; equal shares lose more. Level ≤ 0.05 by the
+union bound; no conditional null pass, while the double well passes about a tenth of its ±τ draws whose block estimand
+lies inside ±τ. Registered; numbers in PROTOCOL "Seeds"' generated block.
 
 ## 2026-11-12 — The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it
 
