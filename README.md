@@ -278,8 +278,8 @@ Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen 
 
 Across architectures, `architecture_part(source, target, optimizer, ...)` exports the architecture part of moving base
 constants between two `GraphModel`s (`docs/research/cross_arch_conversion.md`, Theorem S): per target group, the
-structurally matched source groups (or why none), each side's first-step output step per unit constant κ, the exact
-exposure ratio, the groups sharing its output mode additively (`roles.shares`) and its gates. It is theory only; the
+structurally matched source groups (or why none), each side's first-step κ = b / a (the loss's curvature over its
+decrease along the step) and the ratio κ_g / κ_h where the two steps' alignments agree, the exact exposure ratio, the groups sharing its output mode additively (`roles.shares`) and its gates. It is theory only; the
 data part (α, residual shares) and the conversion stay with the user.
 
 ### Architecture lint

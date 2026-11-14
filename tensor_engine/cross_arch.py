@@ -1,13 +1,16 @@
-"""Theorem S's architecture part: structural matches, init kappa, exposures, shares and gates; no fitted constants.
+"""Theorem S's architecture part: structural matches, init kappa and its ratios, exposures, shares and gates; no fitted
+constants.
 
 Role matching requires equal `MATCHED_FIELDS`, transform, manifold and forward exponents on common scaling axes.
 Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
-match; interchangeable units pair in graph order; ambiguity is reported. Factor chains match through their composite
-under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences. Axes match by name; a symmetric
-product cannot distinguish value from gate (reported). See `docs/research/cross_arch_conversion.md` for Theorem S.
+match; interchangeable units pair in graph order only where each pair agrees in everything compared, first steps
+included (`_paired`); ambiguity is reported. Factor chains match through their composite under
+`FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences. Axes match by name; a symmetric product
+cannot distinguish value from gate (reported). See `docs/research/cross_arch_conversion.md` for Theorem S.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -31,19 +34,24 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 
 @dataclass(frozen=True)
 class SourceMatch:
-    """One matched source group: its kappa and the exposure ratio e_h / e_g of the target group to it."""
+    """One matched source group: its kappa and cosine (`GroupPart`), the exposure ratio e_h / e_g of the target group to
+    it, and ``ratio`` kappa_g / kappa_h (`_kappa_ratio`)."""
     name: str
     kappa: float | Undetermined
+    cosine: float | Undetermined
     exposure: Exposure
+    ratio: float | Undetermined
 
 
 @dataclass(frozen=True)
 class GroupPart:
-    """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`. To first order kappa c = ``share`` x the sum
-    of the matches' kappa_g c_g; ``share`` is None without matches. ``factors``: the target chain it is a factor of;
-    ``agreement``: `AGREEMENTS`."""
+    """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`, b / a of the loss's quadratic model along its
+    first step per unit base constant; ``cosine``: that step's alignment with -dL/df. Conserving kappa c, c = ``share``
+    x the sum of the matches' ``ratio`` x c_g; ``share`` is None without matches. ``factors``: the target chain it is a
+    factor of; ``agreement``: `AGREEMENTS`."""
     name: str
     kappa: float | Undetermined
+    cosine: float | Undetermined
     exposure: Exposure
     matches: tuple[SourceMatch, ...] = ()
     share: Fraction | None = None
@@ -78,7 +86,8 @@ class _Reach:
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared)."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, ``first_step`` its (kappa, cosine);
+    the three None for a composite (not compared)."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
@@ -86,6 +95,7 @@ class _Unit:
     stepping: tuple | None
     paths: tuple[_Reach, ...]
     group: str
+    first_step: tuple | None
 
 
 def _on_axes(x, axes: set[str]):
@@ -99,9 +109,9 @@ def _on_axes(x, axes: set[str]):
 
 class _Model:
     """One model's stepped groups (graph order) as units, its factor chains' composites and its shares; ``roles`` and
-    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids."""
+    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids, ``steps`` its groups' (kappa, cosine)."""
 
-    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int]):
+    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int], steps: dict):
         graph = model.graph
         self.graph, self.rules, self.roles = graph, model.rules, roles
         self.reaches = {name: tuple(sorted(
@@ -124,7 +134,7 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, self.reaches[name], role.geometry["group"])
+                                     stepping, self.reaches[name], role.geometry["group"], steps[name])
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
@@ -140,7 +150,8 @@ class _Model:
         steps = {self.units[name].step for name in chain}
         groups = {self.units[name].group for name in chain}
         return _Unit(chain, tuple(geometry[f] for f in MATCHED_FIELDS), steps.pop() if len(steps) == 1 else None,
-                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const")
+                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const",
+                     None)
 
 
 def _compatible(a: _Unit, b: _Unit) -> bool:
@@ -222,16 +233,35 @@ def _components(edges: set) -> list[tuple[set, set]]:
     return list(found.values())
 
 
+def _same(x, y) -> bool:
+    """Two compared fields agree: equal, floats to rounding; an undetermined value agrees with nothing."""
+    if isinstance(x, tuple) and isinstance(y, tuple):
+        return len(x) == len(y) and all(_same(a, b) for a, b in zip(x, y))
+    if isinstance(x, float) and isinstance(y, float):
+        return math.isclose(x, y, rel_tol=1e-9)
+    return not isinstance(x, Undetermined) and x == y
+
+
+def _agree(a: _Unit, b: _Unit) -> bool:
+    """Two units agree in everything the matcher and the conversion read (a composite's None fields: not compared)."""
+    return all(_same(x, y) for x, y in ((a.geometry, b.geometry), (a.step, b.step), (a.paths, b.paths),
+                                        (a.group, b.group), (a.forward, b.forward), (a.stepping, b.stepping),
+                                        (a.first_step, b.first_step)) if x is not None and y is not None)
+
+
 def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:
-    """A level's candidate pairs split by component: one candidate each, or interchangeable units (equal counts, every
-    pair a candidate, one geometry and paths) paired in graph order (``left``, ``right``: units in that order); the
-    others returned as ambiguous (lefts, rights)."""
+    """A level's candidate pairs split by component: one candidate each, or units interchangeable by structure (equal
+    counts, every pair a candidate, one geometry and paths) paired in graph order (``left``, ``right``: units in that
+    order) only where every such pair agrees in everything, first steps included (`_agree`): the one pairing, up to
+    identical units, that is no choice; the others returned as ambiguous (lefts, rights)."""
     pairs, ambiguous = [], []
     for lefts, rights in _components(edges):
         units = [left[a] for a in lefts] + [right[b] for b in rights]
+        ordered = list(zip(sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index)))
         complete = len(lefts) == len(rights) and all((a, b) in edges for a in lefts for b in rights)
-        if len(units) == 2 or (complete and len({(u.geometry, u.paths) for u in units}) == 1):
-            pairs += zip(sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index))
+        if len(units) == 2 or (complete and len({(u.geometry, u.paths) for u in units}) == 1
+                               and all(_agree(left[a], right[b]) for a, b in ordered)):
+            pairs += ordered
         else:
             ambiguous.append((lefts, rights))
     return pairs, ambiguous
@@ -335,22 +365,46 @@ class _Matcher:
         return "no candidate"
 
 
-def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, float | Undetermined], tuple]:
-    """Each group's kappa (`GroupPart`), or why it is undetermined, and what the step constants state."""
+def _first_step(constants, name: str) -> tuple:
+    """A group's (kappa, cosine) (`GroupPart`) from its `StepConstants.function_space`, or why they are undetermined."""
+    try:
+        step = constants.function_space({name})
+    except FirstStepRefused as error:
+        refused = Undetermined(f"first-step constants refused: {error}")
+        return refused, refused
+    if not (step["gain"] > 0 and step["curvature"] > 0):
+        none = Undetermined(f"no quadratic optimum along its first step (gain {step['gain']:g}, curvature "
+                            f"{step['curvature']:g})")
+        return none, none
+    norm = step["rms"] * math.sqrt(constants.uses * constants.classes)          # ||Delta f|| over the batch
+    return step["curvature"] / step["gain"], step["aligned"] / norm
+
+
+def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple]:
+    """Each group's (kappa, cosine), or why they are undetermined, and what the step constants state."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
     except FirstStepRefused as error:
         refused = Undetermined(f"first-step constants refused: {error}")
-        return {name: refused for name in model.graph.params}, ()
+        return {name: (refused, refused) for name in model.graph.params}, ()
     stepped = {name for name, _ in constants.params}
     absent = Undetermined("no first step at init (its gradient is zero there, or it is not stepped)")
-    kappas = {}
-    for name in model.graph.params:
-        try:
-            kappas[name] = constants.function_space({name})["aligned"] if name in stepped else absent
-        except FirstStepRefused as error:
-            kappas[name] = Undetermined(f"first-step constants refused: {error}")
-    return kappas, constants.stated
+    return ({name: _first_step(constants, name) if name in stepped else (absent, absent)
+             for name in model.graph.params}, constants.stated)
+
+
+def _kappa_ratio(source: tuple, target: tuple) -> float | Undetermined:
+    """kappa_g / kappa_h (`KAPPA_AT_INIT`), only at equal cosines: kappa = (the loss's factor) aligned / cosine^2, so
+    there the rms closure behind each cosine cancels and the ratio is the aligned steps' times the loss factors'."""
+    (kappa_g, cosine_g), (kappa_h, cosine_h) = source, target
+    for side, x in (("source", kappa_g), ("target", kappa_h)):
+        if isinstance(x, Undetermined):
+            return Undetermined(f"{side} kappa: {x.reason}")
+    if not math.isclose(cosine_g, cosine_h, rel_tol=1e-9):
+        return Undetermined(f"alignment differs: cosine {cosine_g:.6g} (source), {cosine_h:.6g} (target); kappa is "
+                            "aligned / cosine^2 and the cosine reads the rms closure (a lower bound on ||Delta f||), "
+                            "so the ratio needs equal cosines")
+    return kappa_g / kappa_h
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -386,7 +440,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     graph with its rules at a shape: what the step constants run on) rendered for ``optimizer``. ``betas``, ``batch``,
     ``seq_len``, ``data``: the first step's (`step_constants.step_constants`). A model whose first-step constants refuse
     gets every kappa undetermined with the refusal; a function-space refusal affects only its group. Matching,
-    exposures and shares are reported regardless. Loaded rules have no recorded optimizer and are refused, as is an
+    exposures and shares are reported regardless, except that units interchangeable by structure pair only on
+    determined, agreeing first steps (`_paired`). Loaded rules have no recorded optimizer and are refused, as is an
     optimizer differing from the rules' recorded update. The optimizer must be the same object or have value-equal
     resolved descriptors."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
@@ -394,16 +449,16 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a)
-    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b)
+    steps_a, stated_a = _first_steps(source, optimizer, betas, batch, seq_len, data)
+    steps_b, stated_b = _first_steps(target, optimizer, betas, batch, seq_len, data)
+    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
+    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)
-    kappa_a, stated_a = _kappas(source, optimizer, betas, batch, seq_len, data)
-    kappa_b, stated_b = _kappas(target, optimizer, betas, batch, seq_len, data)
     groups = {}
     for name, rule in target.rules.items():
         role = b.roles[name]
-        common_fields = {"name": name, "kappa": kappa_b[name], "exposure": rule.exposure, "gates": role.gates,
-                         "shares": b.shares.get(name, ())}
+        common_fields = {"name": name, "kappa": steps_b[name][0], "cosine": steps_b[name][1],
+                         "exposure": rule.exposure, "gates": role.gates, "shares": b.shares.get(name, ())}
         if name not in matcher.matched:
             groups[name] = GroupPart(**common_fields, unmatched=matcher.why(name, "t"))
             continue
@@ -412,8 +467,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
         mine = b.units[name] if not chain else next(u for u in b.chains if u.names == chain)
         theirs = a.units[sources[0]] if len(sources) == 1 else next(u for u in a.chains if u.names == sources)
         groups[name] = GroupPart(
-            **common_fields, matches=tuple(SourceMatch(s, kappa_a[s], _ratio(rule.exposure, source.rules[s].exposure))
-                                           for s in sources),
+            **common_fields, matches=tuple(SourceMatch(s, *steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
+                                                       _kappa_ratio(steps_a[s], steps_b[name])) for s in sources),
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
             agreement=AGREEMENTS[matcher.agreement[name]],
             differences=_differences(theirs, mine, a.products, b.products))

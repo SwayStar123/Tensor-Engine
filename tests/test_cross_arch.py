@@ -3,6 +3,8 @@ known by construction, role matching between small models, and the exported kapp
 first-step constants and rules."""
 from fractions import Fraction
 
+import math
+
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
@@ -34,11 +36,13 @@ def _part(source, target, base, batch=2, seq_len=8, depth=None):
                              batch=batch, seq_len=seq_len)
 
 
-def _readout(added: bool = False, second: bool = False) -> Graph:
-    """x -> W (-> + b if ``added``) -> loss; ``second``: a second readout W2 concatenated beside."""
+def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:
+    """x -> W (-> + b if ``added``) -> loss; ``second``: a second readout W2 concatenated beside; ``factor``: a fixed
+    multiplier on W's input."""
     g = Graph()
     x, out = g.input("x", g.dim("in")), g.dim("out")
-    y = g.linear(g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu"), out, "W")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu")
+    y = g.linear(h if factor is None else g.scale(h, Mono.of(), base_factor=factor), out, "W")
     y = g.bias(y, "b") if added else y
     if second:
         y = g.concat([y, g.linear(x, out, "W2")], (g.dim("both"),), "both")
@@ -375,13 +379,24 @@ def _gated_blocks(order: list[str], layers: int) -> Graph:
 @pytest.mark.parametrize("target_order, layers", [(["extra", "mixer", "glu"], 2), (["glu", "mixer"], 1)],
                          ids=["extra-write-in-front", "reordered"])
 def test_writes_align_by_structure_not_by_place(target_order, layers):
-    """A write added in front, or the blocks reordered: each mixer and SwiGLU group still matches its own (by place,
-    the mixer took the preceding SwiGLU's groups at exact key); the added MLP has no counterpart and is reported."""
-    part = _part(_gated_blocks(["mixer", "glu"], layers), _gated_blocks(target_order, layers),
-                 {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
+    """A write added in front, or the blocks reordered: each mixer and SwiGLU group still finds its own write (by place,
+    the mixer took the preceding SwiGLU's groups at exact key); the added MLP has no counterpart and is reported. Two
+    layers' groups are interchangeable by structure and the added write moves their first steps, so pairing them in
+    graph order would be a choice: refused (`_paired`). One layer matches."""
+    base = {"vocab": 64, "d": 32, "ff": 32}
+    source = _gated_blocks(["mixer", "glu"], layers)
+    part = _part(source, _gated_blocks(target_order, layers), base, seq_len=4)
+    alone = _part(source, source, base, seq_len=4)
     for layer in range(layers):
-        for name in (f"mx_a{layer}", f"mx_g{layer}", f"mx_o{layer}", f"w1_{layer}", f"w3_{layer}", f"w2_{layer}"):
-            assert ([m.name for m in part.groups[name].matches], part.groups[name].agreement) == ([name], "exact key")
+        for stem in ("mx_a", "mx_g", "mx_o", "w1_", "w3_", "w2_"):
+            group = part.groups[f"{stem}{layer}"]
+            if layers == 1:
+                assert ([m.name for m in group.matches], group.agreement) == ([f"{stem}0"], "exact key")
+                continue
+            pair = [f"{stem}0", f"{stem}1"]
+            assert group.unmatched == f"ambiguous at its exact key: sources {pair} <-> targets {pair}"
+            assert alone.groups[group.name].matches[0].name == group.name     # unmoved, the pair agrees
+            assert group.kappa != alone.groups[group.name].kappa
     extra = {name for name in ("n_extra0", "x_up0", "x_down0") if name in part.groups}
     assert all(part.groups[name].unmatched == "no candidate" for name in extra)
     assert ("target write without a structural counterpart: stream:ancestors:-;outputs:1:write{act[0]=relu}"
@@ -515,6 +530,7 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
 
 
 def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch):
+    """The refused group's kappa, cosine and ratio are undetermined with the refusal; its neighbour's are not."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     original = StepConstants.function_space
     reason = "templates need the loss's positions"
@@ -526,9 +542,11 @@ def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch)
 
     monkeypatch.setattr(StepConstants, "function_space", refusing)
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
-    assert part.groups["W_in"].kappa == Undetermined(f"first-step constants refused: {reason}")
+    refused = Undetermined(f"first-step constants refused: {reason}")
+    assert (part.groups["W_in"].kappa, part.groups["W_in"].cosine) == (refused, refused)
+    assert part.groups["W_in"].matches[0].ratio == Undetermined(f"source kappa: {refused.reason}")
     assert isinstance(part.groups["W"].kappa, float)
-    assert part.groups["W"].matches[0].kappa == part.groups["W"].kappa
+    assert part.groups["W"].matches[0].kappa == part.groups["W"].kappa and part.groups["W"].matches[0].ratio == 1
 
 
 def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
@@ -562,27 +580,52 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
             assert group.agreement == "exact key" and group.share == 1
             assert group.matches[0].exposure == Exposure()
             assert isinstance(group.matches[0].kappa, Undetermined) and reason in group.matches[0].kappa.reason
+            assert group.matches[0].ratio == Undetermined(f"source kappa: {group.matches[0].kappa.reason}")
         else:
             assert group.matches == () and group.share is None and group.unmatched
 
 
-def test_kappa_is_the_aligned_first_step_whose_ratios_are_the_group_constants():
+def test_kappa_is_curvature_over_gain_the_aligned_step_over_its_cosine_squared():
+    """kappa = b / a of the first step's quadratic model (`function_space` curvature / gain) = (1 - 1/V) aligned /
+    (K V ||dL/df|| cosine^2), one loss factor for every group (conversion doc section 2); the same model on both
+    sides: equal cosines, ratio 1."""
     base = {key: GPT_BASE[key] for key in ("vocab", "ctx", "d_model", "heads", "head_dim", "d_ff")}
     source, target = _model(gpt(1), base), _model(gpt(1), base)
     part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
     constants = step_constants(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=8)
     stepped = sorted({name for name, _ in constants.params})
-    ratios = constants.group_constants({name: [name] for name in stepped}, "head")
+    k, v = constants.uses, constants.classes
+    loss_factor = (1 - 1 / v) / (k * v * math.sqrt(k * v * constants.loss_gradient_ms))
     for name in stepped:
-        group = part.groups[name]
-        assert group.kappa == constants.function_space({name})["aligned"]
-        assert group.kappa / part.groups["head"].kappa == pytest.approx(1 / ratios[name], rel=1e-12)
-        assert group.matches[0].kappa == pytest.approx(group.kappa, rel=1e-12)     # the same model on both sides
+        group, step = part.groups[name], constants.function_space({name})
+        assert group.kappa == step["curvature"] / step["gain"]
+        assert group.cosine == step["aligned"] / (step["rms"] * math.sqrt(k * v))
+        assert group.kappa == pytest.approx(loss_factor * step["aligned"] / group.cosine ** 2, rel=1e-12)
+        (match,) = group.matches
+        assert (match.kappa, match.cosine, match.ratio) == (group.kappa, group.cosine, 1.0)
     unstepped = set(target.graph.params) - set(stepped)
     assert unstepped == {"b_k0"}
     assert KAPPA_AT_INIT in part.stated
     assert part.groups["b_k0"].unmatched == "not stepped (unstepped)"
     assert isinstance(part.groups["b_k0"].kappa, Undetermined)
+
+
+def test_kappa_ratios_need_equal_alignment():
+    """A zero-init bias added beside the readout leaves W's and W_in's first steps as they were: equal cosines, the
+    ratio given. A fixed factor 2 on W's input also scales the logits, which moves both groups' cosines: refused, since
+    kappa = aligned / cosine^2 and the aligned ratio alone would miss the change."""
+    base = {"in": 8, "hidden": 32, "out": 8}
+    source = _model(_readout(), base)
+    for target, equal in ((_readout(added=True), True), (_readout(factor=2.0), False)):
+        part = architecture_part(source, _model(target, base), ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+        for name in ("W_in", "W"):
+            group = part.groups[name]
+            (match,) = group.matches
+            assert math.isclose(match.cosine, group.cosine, rel_tol=1e-9) == equal
+            if equal:
+                assert match.ratio == match.kappa / group.kappa
+            else:
+                assert isinstance(match.ratio, Undetermined) and match.ratio.reason.startswith("alignment differs")
 
 
 def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everything_else():
@@ -594,4 +637,5 @@ def test_a_refusing_model_reports_kappa_undetermined_with_the_refusal_and_everyt
     expected = Undetermined(f"first-step constants refused: {refused.value}")
     assert all(group.kappa == expected for group in part.groups.values())
     assert part.groups["W_h"].matches[0].name == "W_h" and isinstance(part.groups["W_h"].matches[0].kappa, float)
+    assert part.groups["W_h"].matches[0].ratio == Undetermined(f"target kappa: {expected.reason}")
     assert part.groups["embed"].unmatched == "no candidate"     # tied to the readout: another role

@@ -458,13 +458,15 @@ The inputs:
 - **e_h:** the exposure, k/N for routed experts and 1 otherwise, read from the engine's rule output, never from
   names or configs.
 - **κ:** measured on both models at corresponding checkpoints: step 200 of the seed-1 P run at each architecture's
-  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ is the directional
-  derivative of the logits along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
-  optimizer state) on a fixed probe batch of 16 val windows:
-  - D(ε) = ‖f(θ + ε u_h) − f(θ)‖ / ε, with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
-  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return 2 D(ε_{i+1}) − D(ε_i);
-  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any D(ε_i) is zero or
-    non-finite.
+  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = Δfᵀ H_f Δf /
+  ⟨−∇_f L, Δf⟩ (the note's §2: b / a of the loss's quadratic model, Gauss-Newton; H_f the softmax covariance per
+  position at the probe logits), with Δf the directional derivative of the logits along the group's unit-constant
+  Adam update direction u_h (taken from the checkpoint's optimizer state) on a fixed probe batch of 16 val windows:
+  - Δf(ε) = (f(θ + ε u_h) − f(θ)) / ε and D(ε) = ‖Δf(ε)‖, with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for
+    i = 0…6;
+  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and take Δf = 2 Δf(ε_{i+1}) − Δf(ε_i);
+  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, if any D(ε_i) is zero or
+    non-finite, or if ⟨−∇_f L, Δf⟩ ≤ 0.
   - The gradient-spectral probe of the note's §3 is refuted and is not used.
 
 The unconverted set U is each group counted once among:
@@ -505,17 +507,18 @@ Arm (d) runs only when the engine exports the role key with branch membership an
 measured. It tests whether the init-κ ratio predicts the conversion as well as the measured step-200 κ.
 - **Inputs:** `tensor_engine.architecture_part(llama, deepseek, ADAM, betas=…, batch=…, seq_len=…)`
   (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
-  length. Per DeepSeek group h it gives the matched Llama groups g, κ on each side at init (`KAPPA_AT_INIT`: the
-  aligned first-step output change of `step_constants`, or undetermined with the reason where the engine refuses a
-  primitive), the exposure ratios e_h / e_g, the factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g
+  length. Per DeepSeek group h it gives the matched Llama groups g, each match's ratio κ_g / κ_h at init
+  (`KAPPA_AT_INIT`: b / a of the first step's quadratic model, given only where the two steps' alignment cosines agree,
+  else undetermined with the reason, as where the engine refuses a primitive), the exposure ratios e_h / e_g, the
+  factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g
   and α̂ stay as in (d).
 - **Conversion** (the export's first-order rule, κ_h c_h = φ_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
   c_B,h = φ_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with φ_h = 1/m for one of m factors of a composed
   map and 1 otherwise. With one match, φ_h = 1 and e_g = 1 this is (d)'s formula.
-- **κ in one definition per arm:** (d) takes both sides' κ from the step-200 directional derivative, d-init both from
-  the init aligned step, so each ratio κ_g / κ_h compares like with like and the definitions' units cancel.
-- **U:** (d)'s unmatched and gated groups, plus the matched groups whose engine κ is undetermined on either side (these
-  keep their zero-shot constant).
+- **κ in one definition per arm:** (d) takes both sides' κ at step 200, d-init the engine's init ratio, so each ratio
+  κ_g / κ_h compares like with like.
+- **U:** (d)'s unmatched and gated groups, plus the matched groups with an undetermined engine ratio (these keep their
+  zero-shot constant).
 - **Runs:** d0-init and d1-init as (d)'s d0 and d1, 3 seeds; the replacement regrets are (d)'s (they do not depend on
   κ), so D = d0-init − a.
 - **Rule:** (d)'s pass / fail / void rule and its secondary rule, unchanged. Reported next to (d): both verdicts and

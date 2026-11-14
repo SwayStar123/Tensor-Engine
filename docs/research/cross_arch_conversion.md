@@ -38,6 +38,20 @@ Classification of transformations (the graph tells which applies to which role):
 
 ## 2. The spectral-norm lineage as a conversion map
 
+**What κ is.** Along group $h$'s step $u_h$ per unit constant, $L(c)\approx L_0-ca+\tfrac12c^2b$ with
+$a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\nabla_fL,\partial^2f[u_h,u_h]\rangle$
+($H_f$ the loss's Hessian on the outputs), so $c^*\propto a/b$ and the conversion needs $\kappa_h:=b/a$: in (Q) it is
+the scale of the rates $c\lambda$ (a weighted mean preconditioned eigenvalue). A Jacobian-only change $J\to sJ$
+multiplies $b/a$, the aligned part $A=a/\|\nabla_fL\|$ and $\|\Delta f\|$ alike by $s^{1+d}$, so under Theorem S's
+premise any of the three gives $\kappa_g/\kappa_h$. Off it, with the second term neglected (Gauss-Newton) and
+$H_f=h(I-\mathbf 1\mathbf 1^\top/V)$ per use (cross-entropy at vanishing logits),
+$b/a=(h/\|\nabla_fL\|)\,\|\Delta f\|/\cos=(h/\|\nabla_fL\|)\,A/\cos^2$ with $\cos=A/\|\Delta f\|$: a step with a
+component orthogonal to $-\nabla_fL$ has a larger $b$ at the same $a$. The ratio of aligned steps, or of
+$\|\Delta f\|$, is $\kappa_g/\kappa_h$ (up to the loss factor $h/\|\nabla_fL\|$) only at equal cosines. At init the engine has $A$ exactly to first order and
+$\|\Delta f\|$ from its rms closure, a lower bound where uses correlate, so $\kappa=$ curvature / gain is a lower
+bound alone; `architecture_part` gives $\kappa_g/\kappa_h$ only where the two cosines agree (the closure then cancels)
+and leaves it undetermined, with both cosines, otherwise (`KAPPA_AT_INIT`).
+
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s
   output-space change by $\eta\,m_k/M$ (`:117`). So a mass vector is a budget of output-space rates and the module
@@ -58,10 +72,12 @@ Classification of transformations (the graph tells which applies to which role):
   statement; no derivation here maps $(\rho_\ell,\gamma)$ to Theorem S's constants.
 - **FLeRM** (`docs/research/function_space_lr.md:63,92,98,84`): records each layer's realised output step
   $\|\Delta_\ell f\|$ and enforces the base values, $\eta^\ell\leftarrow\eta_0\|\Delta_\ell f\|^{\rm base}/\|\Delta_\ell f\|$
-  (Eq. 19), set once after warm-up; gauge-invariant. Theorem S's $\kappa_h$ is the directional derivative
-  $\lim_{\varepsilon\to0}\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$ along the optimizer's unit-constant
-  update direction $u_h$ at the state $\theta$. Protocol: $D(\varepsilon)=\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$
-  on a fixed probe batch; $\varepsilon_0=10^{-3}\|\theta_h\|/\|u_h\|$ (the step moves the group by $10^{-3}$ of its
+  (Eq. 19), set once after warm-up; gauge-invariant. At a checkpoint $\kappa_h=\Delta f^\top H_f\Delta f/
+  \langle-\nabla_fL,\Delta f\rangle$ (Gauss-Newton; $H_f$ the softmax covariance per use at the probe batch's logits),
+  with $\Delta f=\lim_{\varepsilon\to0}(f(\theta+\varepsilon u_h)-f(\theta))/\varepsilon$ along the optimizer's
+  unit-constant update direction $u_h$ at the state $\theta$; its norm alone, FLeRM's quantity, stands for it only at
+  equal cosines and isotropic $H_f$. Protocol for $\Delta f$ (the vector, extrapolated alike):
+  $D(\varepsilon)=\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$ on a fixed probe batch; $\varepsilon_0=10^{-3}\|\theta_h\|/\|u_h\|$ (the step moves the group by $10^{-3}$ of its
   norm); for $i=0,\dots,6$ with $\varepsilon_i=\varepsilon_0/2^i$, accept at the first $i$ with
   $|D(\varepsilon_{i+1})/D(\varepsilon_i)-1|\le0.05$ and return the extrapolation $2D(\varepsilon_{i+1})-D(\varepsilon_i)$
   (removes the first-order error term). $\kappa_h$ is *undefined* for the group when no $i\le6$ is accepted, when
@@ -126,7 +142,7 @@ dominates. The measurement that closes the gap is open; what the result excludes
 |---|---|---|
 | Role matching $\pi$ | `cross_arch.architecture_part` matches structural roles and factor chains under `FACTORISED_RATE_SPLIT`; see the [module docstring](../../tensor_engine/cross_arch.py). | unreachable today: a gated MLP vs an ungated one and an attention block that gains an output gate (the structure feeding the output map differs, `mul[0]` vs the activation or `attend[0]`, is in every path's destination: no group of the block has a candidate); heads vs experts are told apart only by axis name, so only where both models scale the axis; a latent read by several maps (V4.1's shared KV latent for Llama's K and V) is no factorisation: left unmatched, not split; a symmetric product cannot tell value from gate, so an embedded path through one may match a gate (reported as a difference; arm (d) puts every gated group in $U$, unconverted) |
 | Exposure $e_h$ | `Rule.exposure` (Mono + exact constant), from the routed support used by the clocks; the ratio $e_h/e_g$ per match | — |
-| Jacobian factor $s_h$ or $\kappa_h$ | κ per group at init: the first step's loss-aligned output change per unit base lr (`step_constants`, Adam's $\sqrt{B_g}$ inside), undetermined with the refusal where the first-step rules refuse | κ at a trained checkpoint (FLeRM's protocol, section 2) |
+| Jacobian factor $s_h$ or $\kappa_h$ | κ = b / a per group at init and its cosine; the ratio $\kappa_g/\kappa_h$ where the cosines agree (section 2), else undetermined with both; undetermined with the refusal where the first-step rules refuse | the ratio at unequal cosines (the rms closure); κ at a trained checkpoint (section 2) |
 | Shared-mode taring | `roles.shares(h)`: the groups writing an output mode additively (a stream is one mode; gates excluded) | the split needs measurement |
 | Common factor | executed-Sinkhorn $q$ bounds | one scalar, or measurement |
 | Residual set (router, `hc.fn`, gate / base vectors, collapse, indexer, compressor, multiplicative splits) | trainable multiplicative factor-group identities | constants: measurement (open, section 3) or 1-D sweeps |
@@ -138,7 +154,7 @@ against the actual model.
 
 Recipe. From arm (a)'s Llama sweep: (1) $c^*_{A,g}$ per matched role; (2) $\hat\alpha$ from the Llama two-horizon
 sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ as
-the directional derivatives of section 2 (the halving protocol, corresponding checkpoints by one matching protocol,
+section 2's checkpoint κ (the halving protocol, corresponding checkpoints by one matching protocol,
 no sweep); a matched group whose $\kappa$ is undefined stays at its zero-shot constant and joins the unconverted
 set $U$ below. Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
 for matched groups ($e_h=k/N$ for routed experts; Theorem S's second form, the $\sqrt{B_g}$ inside $\kappa$); (5)

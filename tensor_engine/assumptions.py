@@ -558,11 +558,13 @@ FACTORISED_RATE_SPLIT = Stated(
 
 KAPPA_AT_INIT = Stated(
     "kappa at init",
-    "A group's kappa is its first step's output change at init along -dL/df per unit base lr "
-    "(`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with "
-    "Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for "
-    "kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only "
-    "while each group's step keeps its init alignment.",
+    "A group's kappa is b / a of the loss's quadratic model along its first step at init per unit base lr, "
+    "L0 - c a + c^2 b / 2 (docs/research/cross_arch_conversion.md section 2): `StepConstants.function_space` "
+    "curvature / gain, the Gauss-Newton term with the loss's Hessian on the logits at vanishing logits (the "
+    "parameter-space term dL/df . d2f[u, u] neglected), = (1 - 1/V) aligned / (K V ||dL/df|| cosine^2). The "
+    "cosine reads ||Delta f|| from the rms closure (a lower bound where uses correlate), so a kappa alone is a "
+    "lower bound and a ratio kappa_g / kappa_h is given only at equal cosines, where the closure cancels. Not "
+    "Theorem S's kappa at a trained checkpoint: the ratio holds while each group keeps its init alignment.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
