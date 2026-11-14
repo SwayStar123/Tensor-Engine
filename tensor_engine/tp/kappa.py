@@ -1,6 +1,6 @@
 """The first-step quadratic model of the loss in the Tensor Programs limit (`assumptions.KAPPA_AT_INIT`).
 
-L_h(c): the mean cross-entropy (`validate._mean_loss`) on a probe batch after group h alone takes its first optimizer
+L_h(c): the mean cross-entropy (`validate.mean_loss`) on a probe batch after group h alone takes its first optimizer
 step at base constant c from init, every other group frozen; a_h = -L_h'(0), b_h = L_h''(0) (the full second
 derivative), of the logits' r^0 coefficients in the width limit (`program.LimitModel`) at fixed batch, positions,
 depth and vocabulary. kappa_h = E[b_h] / E[a_h] over replicas (init law, particles, probe batch) with its delta-method
@@ -31,7 +31,7 @@ from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
-from ..validate import _mean_loss
+from ..validate import mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, mark_init
 from .reference import _where, has_limit_rule
@@ -171,7 +171,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
     init = [x.clone().requires_grad_() for x in _logits(limit)]
-    loss = _mean_loss(limit.graph, init, targets, tokens.shape[0])
+    loss = mean_loss(limit.graph, init, targets, tokens.shape[0])
     grad = torch.autograd.grad(loss, init)
     limit.backward(targets)
     before = {key: p.value for key, p in limit.params.items()
@@ -200,7 +200,7 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, ste
     losses, logits = [], []
     for c in (step, step / 2):
         pair = [line.forward(s) for s in (c, -c)]
-        losses.append([_mean_loss(limit.graph, x, targets, tokens.shape[0]).item() for x in pair])
+        losses.append([mean_loss(limit.graph, x, targets, tokens.shape[0]).item() for x in pair])
         logits.append([_flat(x) for x in pair])
     issues = limit.issues + [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:

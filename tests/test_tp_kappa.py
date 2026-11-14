@@ -15,7 +15,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.kappa import MOVE, FirstStep, first_steps, probe
-from tensor_engine.validate import _mean_loss, _ratios_of
+from tensor_engine.validate import mean_loss, _ratios_of
 
 from .tp_models import attention_graph, mlp_zero_readout
 
@@ -62,8 +62,8 @@ def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=
             return model(tokens, inputs=inputs or None)[0]
 
         def loss(f) -> float:
-            return _mean_loss(graph, f, targets, BATCH).item()
-        _mean_loss(graph, logits(), targets, BATCH).backward()
+            return mean_loss(graph, f, targets, BATCH).item()
+        mean_loss(graph, logits(), targets, BATCH).backward()
         before = {k: p.detach().clone() for k, p in model.params.items()}
         EngineOptimizer([g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=DEFAULT_BETAS)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
