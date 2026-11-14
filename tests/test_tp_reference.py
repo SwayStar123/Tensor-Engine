@@ -27,6 +27,11 @@ from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _firs
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
+def assert_decided(rows) -> None:
+    """The run produced decided rows and none is refused (a refused run would pass "no real rows" vacuously)."""
+    assert any(r.kind in ("agree", "real", "onset") for r in rows) and not [r for r in rows if r.kind == "refused"]
+
+
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
 
 
@@ -70,6 +75,7 @@ def test_mlp_rows_are_compares(optimizer):
     result = run(d, base, base_depth=base_depth)
     assert_rows_are_compares(result, reference_rows(d, base, base_depth, steps=3, robust=2, virtual=128, sample=512))
     assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.slow
@@ -605,7 +611,9 @@ def test_planted_init_fault_is_a_tp_larger_row():
     build, base, base_depth = GRAPHS["mlp"]
     graph = build()
     d, rules, planted = _planted(graph)
-    assert run(d, base, base_depth=base_depth, rules=rules, steps=1).real == []
+    clean = run(d, base, base_depth=base_depth, rules=rules, steps=1)
+    assert clean.real == []
+    assert_decided(clean.rows)
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
     layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
     assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
@@ -728,7 +736,9 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     d = derive_for(copy_sum(trainable=False), optimizer)
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
-    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []
+    result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
+    assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
@@ -744,6 +754,7 @@ def test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit(optimizer, desi
     assert result.applicable, result.out_of_reach
     assert result.kinds[("forward", "head")][0] == "agree"
     assert result.real == []
+    assert_decided(result.rows)
 
 
 def test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stable_one():

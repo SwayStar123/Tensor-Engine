@@ -403,8 +403,8 @@ def test_sink_softmax_limit():
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
-    assert_matches(cmp, 32, at_least=6, issues=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.issues] == ["W_out__0"]        # its 64 slices share a source
+    assert_matches(cmp, 32, at_least=6, refusals=(SHARED_SLICES,))
+    assert [i.split(":")[0] for i in cmp.refusals] == ["W_out__0"]        # its 64 slices share a source
     assert_converges(cmp)
 
 
@@ -444,8 +444,8 @@ def test_hyper_residual_limit():
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
-                   issues=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.issues] == ["W_res__0", "W_res__1"]        # 64 slices each share a source
+                   refusals=(SHARED_SLICES,))
+    assert [i.split(":")[0] for i in cmp.refusals] == ["W_res__0", "W_res__1"]        # 64 slices each share a source
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -714,9 +714,9 @@ def test_compressed_attention_limit():
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
     assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8, issues=(SHARED_SLICES, UNTRACKED))
+                                   "scores_far"}, at_least=8, refusals=(SHARED_SLICES, UNTRACKED))
     # W_out's 64 slices share a source; the top-k's selector reads the trained indexer, whose noise is not tracked
-    assert [i.split(":")[0] for i in cmp.issues] == ["W_out__0", "far"]
+    assert [i.split(":")[0] for i in cmp.refusals] == ["W_out__0", "far"]
 
 
 def test_attnres_limit():
@@ -888,10 +888,10 @@ def test_feature_softmax_limit(normalize, optimizer):
     cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
     if normalize:
         assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
-                       slack=0.08, issues=(UNTRACKED,))
+                       slack=0.08, refusals=(UNTRACKED,))
         assert_converges(cmp)
         return
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, issues=(UNTRACKED,))
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, refusals=(UNTRACKED,))
     trained = [row for key, row in cmp.rows.items() if key[1][0] == "routed" and key[0] > 0]
     errors = [[abs(row["fin"][r] / row["lim"][r] - 1) for r in cmp.ratios] for row in trained]
     assert trained and all(large < small for small, large in errors), errors

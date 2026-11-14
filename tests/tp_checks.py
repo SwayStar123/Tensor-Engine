@@ -40,13 +40,14 @@ def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
     return tokens, targets, inputs
 
 
-def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0):
+def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0, refusals=()):
     """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
     were compared."""
     assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
     assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
             if abs(err) > tol + slack] == []
     assert [i for i in cmp.issues if not any(s in i for s in issues)] == []
+    assert [i for i in cmp.refusals if not any(s in i for s in refusals)] == []
 
 
 def assert_converges(cmp, names=None):
@@ -102,7 +103,8 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
 class Comparison:
     """limit RMS and finite RMS per width, per (step, tensor key)."""
     rows: dict = field(default_factory=dict)       # (t, key) -> {"lim": {r: rms}, "n": entries, "fin": {r: rms}, "ok": ...}
-    issues: list = field(default_factory=list)     # the run's issues and refusals
+    issues: list = field(default_factory=list)
+    refusals: list = field(default_factory=list)
     ratios: tuple = ()
     seeds: tuple = (1, 1)
 
@@ -138,7 +140,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
                          sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
               for s in range(limit_seeds)]
-    out = Comparison(issues=[*traces[0].issues, *traces[0].refusals], ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
+    out = Comparison(issues=traces[0].issues, refusals=traces[0].refusals, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
     for r in ratios:
         fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
                                     targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,

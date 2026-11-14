@@ -565,7 +565,8 @@ def check_robust(robust, counts: dict | None = None) -> None:
 def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
                **limit_kwargs) -> tuple[LimitModel, Trace, list]:
     """The mean-field limit, its trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second,
-    mask-drawing limit if ``noise`` (and the run did not saturate)."""
+    mask-drawing limit if ``noise`` (and the run did not saturate); that limit's refusals and saturation are the
+    run's refusals (`Trace.refusals`), and a saturated one gives no noise rows."""
     model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                        **{**limit_kwargs, "training": False})
     trace = model.train(tokens, targets, steps, inputs)
@@ -573,10 +574,17 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
     if noise and trace.saturated is None:
         noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                            **{**limit_kwargs, "training": True})
-        refusals = noisy.train(tokens, targets, steps, inputs).refusals
-        trace.refusals.extend(r for r in refusals if r not in trace.refusals)
-        rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
+        noisy_trace = noisy.train(tokens, targets, steps, inputs)
+        _merge_refusals(trace, noisy_trace, "mask-drawing limit")
+        if noisy_trace.saturated is None:
+            rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
     return model, trace, rows
+
+
+def _merge_refusals(trace: Trace, other: Trace, which: str) -> None:
+    """``other``'s refusals and saturation, a run the rows of ``trace`` also read, as refusals of ``trace``."""
+    found = [*other.refusals, *([f"LIMIT SATURATES: {other.saturation}"] if other.saturated is not None else [])]
+    trace.refusals.extend(f"{which}: {why}" for why in found if f"{which}: {why}" not in trace.refusals)
 
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
@@ -625,7 +633,9 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
 
         def run(seed: int, fewer: int) -> list:
             sizes = {k: n // fewer for k, n in counts.items()}
-            return limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})[2]
+            _, replica, rows = limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})
+            _merge_refusals(trace, replica, f"replica seed {seed} at 1/{fewer} of the particles")
+            return rows
         family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
                   if r.kind != "convention" and r.verdict.startswith(("TP LARGER", "TP larger"))}
         flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)

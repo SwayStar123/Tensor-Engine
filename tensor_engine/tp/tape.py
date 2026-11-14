@@ -213,12 +213,17 @@ class Layout:
 
     def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], gained: frozenset[str], name: str) -> None:
         """Raise if a map onto other growing dims (``gained``: a slice, a rename) loses dims ``lost`` that a source in
-        ``value`` varies along: its keys are not mapped, and `_masks` would read it as summed out, which only a sum does."""
+        ``value`` varies along: its keys are not mapped, and `_masks` would read it as summed out, which only a sum does.
+        Dims are matched by name, as everywhere in the layout (`along`, `_masks`: a name is one `Dim`, and a map that keeps
+        the dim keeps its name). An unregistered key raises."""
         if not (lost and gained):
             return
         for term in value.terms.values():
             for _, parity, _ in term.parts():
-                hit = sorted(k for k in Parity.of(parity) if (self.dims(k.removesuffix(OWN)) or frozenset()) & lost)
+                for k in Parity.of(parity):
+                    if self.dims(k.removesuffix(OWN)) is None:
+                        raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
+                hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
                 if hit:
                     raise NotImplementedError(f"{name}: the map onto other growing dims {sorted(gained)} loses "
                                               f"{sorted(lost)} that the sources {hit} vary along: they are not mapped")
@@ -651,6 +656,14 @@ class Tape:
         node.set_noise(x.noise)
         return node
 
+    def _keeps_axes(self, xs, axes: tuple, name: str, summed=()) -> None:
+        """Refuse an op onto ``axes`` that gains growing dims no input has while losing, other than by ``summed``, dims
+        a source of an input varies along (`Layout.keeps_unmapped_axes`; `linear_map` states its own gained dims)."""
+        names = self.layout._names
+        gained = names(axes) - frozenset().union(*(names(x.axes) for x in xs)) - names(summed)
+        for x in xs:
+            self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - names(summed), gained, name)
+
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
         """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
         every part, so every order is the parts' orders placed side by side)."""
@@ -675,6 +688,7 @@ class Tape:
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         terms = self.layout.particles(moment)
+        self._keeps_axes((a, b), axes, name, moment)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
                                 moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
@@ -869,6 +883,7 @@ class Tape:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
                               all_orders=radial is not None, name=name, active=active)
+        self._keeps_axes(inputs, axes, name)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: noises(inputs))

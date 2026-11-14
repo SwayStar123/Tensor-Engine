@@ -694,6 +694,21 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
         assert [i.startswith(expected) for i in model.refusals] == [True], (case, model.refusals)
 
 
+def test_an_untracked_selector_yields_only_refused_rows():
+    """`compare` on a run whose selection reads sampled scores (`select.UNTRACKED`) decides no row."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    from tensor_engine.tp.select import UNTRACKED
+    g = _self_scores("direct")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    tokens = torch.zeros(1, 4, dtype=torch.long)
+    rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tokens, tokens, 1, base_lr=0.02,
+                   virtual=64, sample=16, inputs={"x": x})
+    assert rows and {r.kind for r in rows} == {"refused"}
+    assert any(UNTRACKED in r.verdict for r in rows)
+
+
 @pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
 def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
     """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""

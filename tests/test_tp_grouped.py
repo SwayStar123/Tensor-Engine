@@ -48,8 +48,8 @@ def test_moe_limit(optimizer, monkeypatch):
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     # after a step the router's noise (its gradient's sampled moments) is not tracked: reported, the only issue
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08,
-                   issues=(UNTRACKED,))
-    assert cmp.issues == [f"routed: {UNTRACKED} W_router__0 (updated)"]
+                   refusals=(UNTRACKED,))
+    assert cmp.refusals == [f"routed: {UNTRACKED} W_router__0 (updated)"]
     assert_converges(cmp)
 
 
@@ -81,5 +81,5 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           derivation=d)
     _check_muon(optimizer, record, d, {1: {"member", "dense"}, 2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
-    assert_matches(cmp, 32, at_least=4, issues=(SHARED_SLICES,))
-    assert [i.split(":")[0] for i in cmp.issues] == ["W_block__0"]       # its 64 slices share a source
+    assert_matches(cmp, 32, at_least=4, refusals=(SHARED_SLICES,))
+    assert [i.split(":")[0] for i in cmp.refusals] == ["W_block__0"]       # its 64 slices share a source

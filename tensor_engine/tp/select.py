@@ -5,13 +5,15 @@ A top-k is a discontinuous function of its scores, so a limit has to say what it
 coefficient arrays, highest exponent first: the leading order decides, and entries that tie exactly there (a router's
 scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation being what separates them) are ordered by
 the next order kept in the series. This is the limit of the executed selection for any series that carries every order
-that matters, each exactly. Three approximations remain, stated where they bite:
-* an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
-  that can change the ranking: a selector whose noise is not tracked is refused by `refuse_untracked`; no numeric error
-  law is certified;
-* orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
-  broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
-  the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);
+that matters, each exactly. What it cannot determine is refused (`Trace.refusals`), never approximated:
+* a selector whose noise is not tracked (an order whose coefficient samples a law-of-large-numbers sum that parity
+  cannot prove zero carries Monte Carlo noise that can change the ranking, with no certified error law):
+  `refuse_untracked`;
+* a pair tied through every kept order (orders more than `series.WINDOW` below the leading one are not kept; the
+  executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where the k-th and (k+1)-th
+  entries tie, and the callers refuse (`TIED`); such ties are structural, so no measure-zero argument under the init
+  law is made.
+One reading remains:
 * the selection is held fixed within a forward pass and has no gradient (the executor detaches it), so a step's change
   of the selection is whatever re-ranking the next forward pass finds.
 """
@@ -22,6 +24,7 @@ import torch
 from .series import ROUNDING, Series
 from .tape import Unknown
 
+TIED = "the selection ties (to rounding) in every kept order where it decides: the executor breaks it arbitrarily"
 UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
 
 
