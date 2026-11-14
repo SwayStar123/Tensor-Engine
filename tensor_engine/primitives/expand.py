@@ -193,7 +193,8 @@ class Expand(Gather, Primitive):
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
-                        gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom)
+                        gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
+                        row_atom=xs[0].row_atom)
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats

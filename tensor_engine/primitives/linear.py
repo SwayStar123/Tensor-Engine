@@ -581,7 +581,7 @@ class Linear(Primitive):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
         from ..step_constants import (GAUSSIAN_ROWS, Atom, GradientLaw, StepRule, dense_columns, mixed_gaussian,
-                                     scaled, varies, with_profile)
+                                     scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -627,10 +627,12 @@ class Linear(Primitive):
         # an output row is at a floor-0 atom only where its whole input row is: mass^fan_in of independent entries
         growing = any(d.size.powers for d in summed_side(op))
         per_use = not fixed and not growing and varies(x)
-        atom = None if x.atom is None else Atom(x.atom.mass if x.atom.row else x.atom.mass ** fan_in, row=True)
+        atoms = [Atom(a) for a in (None if x.atom is None else x.atom.mass ** fan_in,
+                                   None if x.row_atom is None else x.row_atom.mass) if a is not None]
+        row_atom = Atom(union_mass(atoms)) if atoms else None
         return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=atom)
+                        gated=True if per_use else None, atom=None, row_atom=row_atom)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

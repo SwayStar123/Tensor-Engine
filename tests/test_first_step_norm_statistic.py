@@ -364,7 +364,7 @@ def relu_mlp(fan_in_grows=True, norm=True, p=0.0):
 
 
 MLP_BASE = {**BASE, "hidden": 64, "narrow": 4}
-ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.atom`\)"
+ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.row_atom`\)"
 
 
 def norm_as_identity(monkeypatch):
@@ -429,16 +429,19 @@ def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, 
 
 
 def test_sums_and_scalings_carry_the_flags():
-    """`sum_flags`: gated where a nonzero part is; an atom (any part at its own) whose floor adds the atom-free parts'
-    mean squares (zero parts ignored). `scaled` scales a floor by the factor squared. `varies` reads a mean ratio within
-    rounding of 1 as fixed."""
+    """`sum_flags`: gated where a nonzero part is; each kind of atom where a part has one (any part at it), its floor
+    the parts' floors (a part without one: its other atom's, else its mean square; zero parts ignored). `scaled`
+    scales both floors by the factor squared. `varies` reads a mean ratio within rounding of 1 as fixed."""
     from tensor_engine.along import Along
     atom, plain, gated = Stat(1.0, atom=Atom(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
-    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": Atom(0.5, 4.25)}
-    assert step_constants.sum_flags([atom, Stat(3.0, atom=Atom(0.5, 0.5, True))]) == {"gated": False,
-                                                                                      "atom": Atom(0.75, 0.75)}
-    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=Atom(1.0))]) == {"gated": True, "atom": None}
-    assert step_constants.scaled(atom, 3.0).atom == Atom(0.5, 2.25)
+    row = Stat(3.0, atom=Atom(0.5, 0.5), row_atom=Atom(0.1, 0.2))
+    assert step_constants.sum_flags([atom, plain]) == {"gated": False, "atom": Atom(0.5, 4.25), "row_atom": None}
+    assert step_constants.sum_flags([atom, row]) == {"gated": False, "atom": Atom(0.75, 0.75),
+                                                     "row_atom": Atom(pytest.approx(0.1), pytest.approx(0.45))}
+    assert step_constants.sum_flags([plain, gated, Stat(0.0, atom=Atom(1.0))]) == {"gated": True, "atom": None,
+                                                                                    "row_atom": None}
+    assert (step_constants.scaled(row, 3.0).atom, step_constants.scaled(row, 3.0).row_atom) == (
+        Atom(0.5, 4.5), Atom(0.1, pytest.approx(1.8)))
     assert not step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-16)))
     assert step_constants.varies(Stat(1.0, along=Along(1.0 - 1e-6)))
     assert step_constants.varies(Stat(1.0, along=None)) and not step_constants.varies(Stat(0.0))
@@ -461,8 +464,8 @@ def test_floors_masses_and_fan_ins_set_the_forward_atoms():
     wide = predict(relu_mlp(norm=False, p=0.5), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
     narrow = predict(relu_mlp(False, norm=False), SGD, MLP_BASE, {"width": 1.0}, BATCH, SEQ).forward
     assert wide["a"][0].atom == Atom(0.5) and wide["drop"][0].atom == Atom(0.75)
-    assert wide["W2"][0].atom == Atom(pytest.approx(0.75 ** 64), row=True)
-    assert narrow["W2"][0].atom == Atom(0.5 ** 4, row=True)
+    assert (wide["W2"][0].atom, wide["W2"][0].row_atom) == (None, Atom(pytest.approx(0.75 ** 64)))
+    assert (narrow["W2"][0].atom, narrow["W2"][0].row_atom) == (None, Atom(0.5 ** 4))
     assert not wide["W"][0].gated and not wide["W2"][0].gated
     dense = Graph()
     x = dense.input("x", dense.dim("feats"), encoding="dense")
@@ -486,3 +489,28 @@ TO_CONSTANT = {
     "shifted": lambda g, q, a: g.offset(g.scale(q, ONE, name="s", base_factor=1e-3), "sh", value=0.3),
     "sigmoid": lambda g, q, a: g.act(q, "sigmoid", name="sg"),
 }
+
+
+def row_atom_after(hidden, after, eps):
+    """x -> RMSNorm -> W -> relu [-> dropout 0.5] -> W2 (a row atom of mass q^hidden) -> ``after`` -> RMSNorm -> readout."""
+    g = Graph()
+    feats, h, d, out = g.dim("feats"), g.dim("hidden", width=1), g.dim("d", width=1), g.dim("out")
+    a = g.act(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), h, "W"), "relu", name="a")
+    if after == "dropout":
+        a = g.dropout(a, 0.5, "d1")
+    y = g.linear(a, d, "W2")
+    y = g.dropout(y, 0.02, "d2") if after == "dropout" else g.act(y, "relu", name="r2")
+    g.loss(g.linear(g.norm(y, "out_norm", gain=False, eps=eps), out, "readout"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("after", "eps", "mass"), [("dropout", 1.5, "0.562"), ("dropout", 4.0, "0.562"),
+                                                    ("relu", 3.0, "0.25")])
+def test_an_entrywise_op_keeps_a_row_atom(after, eps, mass, optimizer):
+    """W2's row atom over 2 hidden units (relu, and dropout 0.5: mass 0.75^2; relu alone: 0.5^2) survives a dropout or
+    a relu after it, beside the per-entry atom they add (read as per-entry only, the norm had predicted W2 and the
+    readout 1.3-1.7x measured): refused; over 32 hidden units the row atom is within the Jensen gap and read."""
+    with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + f" with probability {mass}"):
+        predicted_gain(row_atom_after(2, after, eps), optimizer, {**MLP_BASE, "hidden": 2})
+    assert predicted_gain(row_atom_after(32, after, eps), optimizer, {**MLP_BASE, "hidden": 32}) > 0

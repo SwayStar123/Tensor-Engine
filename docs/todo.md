@@ -33,6 +33,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Open: attend's softmax weights over a fixed key count are per-use factors of the next norm's statistic, not
     `gated`. Flagging them refuses every shipped GPT (its κ undetermined): `gated` needs the axes a factor is shared
     along and whether the score fluctuation survives the width limit (its derived exponent).
+  - Open: dropout(.3)/none -> sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x
+    (SGD) measured, pre-existing at 65d2f24: LayerNorm of a nonzero-mean activation.
   - Refused: a norm statistic that does not concentrate (`Norm._concentrates`; exact laws open, e.g. mHC's gates),
     at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys or values
     correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several signal parts'

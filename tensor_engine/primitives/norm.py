@@ -37,8 +37,8 @@ NORM_STATISTIC_AT_MEAN = Stated(
     "Jensen gap Var m / (E m + eps)^2 = (kurt - 1) / n (E m / (E m + eps))^2 is derived, the O(1/n) covariance of each "
     "entry's backward factor with its own square is not; entries with an atom of floor f (0 for a LayerNorm, which "
     "centres a constant row) are read only where eps + f >= E m, which bounds that factor (E m / (E m + eps + f))^2 by "
-    "1/4, and rows at an atom with probability q only where the relative error q E m / (eps + f) they add is within "
-    "that Jensen gap")
+    "1/4, and rows at an atom with probability q (q^fan_in after a linear map of independent entries) only where the "
+    "relative error q E m / (eps + f) they add is within that Jensen gap")
 
 
 # the largest eps / ms at which a norm's output statistic t = m / (m + eps) counts as fixed: t varies by eps / ms times
@@ -557,18 +557,19 @@ class Norm(Primitive):
                                             "every width, and its inverse moments jointly with those factors' own "
                                             "backward, which shares the per-use draw, set the step; that joint law is "
                                             "not derived")
-        atom = x.atom
-        floor = 0.0 if atom is None or kind == "layer" else atom.floor     # centring removes a constant row
-        if atom is not None and not atom.row and eps + floor < ms:     # `inverse_bounded`, the floor beside eps
+        def floor(atom):
+            return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
+
+        if x.atom is not None and eps + floor(x.atom) < ms:      # `inverse_bounded`, the floor beside eps
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its entries have an atom (`Stat.atom`) of floor "
-                                            f"{floor:.3g} below E m - eps: the statistic nears it with positive "
+                                            f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
                                             "probability at every group size, so rare uses set E 1/(m + eps), and the "
                                             "backward shares the atom's draw; that law is not derived")
         jensen = (x.kurt - 1) / n * (ms / (ms + eps)) ** 2
-        if atom is not None and atom.row and atom.mass > 0 and (eps + floor == 0
-                                                                 or atom.mass * ms / (eps + floor) > jensen):
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.atom`) with "
-                                            f"probability {atom.mass:.3g}, adding up to q E m / (eps + floor) to the "
+        row = x.row_atom
+        if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "
+                                            f"probability {row.mass:.3g}, adding up to q E m / (eps + floor) to the "
                                             "at-mean reading's relative error, beyond its Jensen gap")
         if not any(d.size.powers for d in dims):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "

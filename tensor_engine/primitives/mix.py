@@ -72,7 +72,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, _inherited_atom, product_stat, scaled, varies
+    from ..step_constants import Stat, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -95,7 +95,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                uses=Uses(correlation(vw[0], vx[0]), correlation(vw[1], vx[1])),
                along=replace(along, mean=math.copysign(along.mean, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
-               atom=_inherited_atom([w, x]))
+               **inherited_atoms([w, x]))
 
     def backward(g):
         if g.along is None:
@@ -451,7 +451,8 @@ class Mix(Primitive):
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom)
+                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            row_atom=out.row_atom)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs

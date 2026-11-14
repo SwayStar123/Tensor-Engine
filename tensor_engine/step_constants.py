@@ -100,15 +100,17 @@ class Coupling:
 
 @dataclass(frozen=True)
 class Atom:
-    """A tensor's atom: each entry (``row``: each whole row, all its entries at once) sits at the atom with probability
+    """An atom: an entry (`Stat.atom`) or a whole row at once (`Stat.row_atom`) sits at a constant with probability
     ``mass``, where the rows' mean square is at least ``floor``."""
     mass: float
     floor: float = 0.0
-    row: bool = False
 
-    def raised(self, floor: float) -> "Atom":
-        """The atom with ``floor`` added (an independent summand or shift of that mean square)."""
-        return replace(self, floor=self.floor + floor)
+
+
+def raised(x: "Stat", floor: float) -> dict:
+    """``x``'s atoms with ``floor`` added (an independent summand or shift of that mean square)."""
+    return {k: None if a is None else replace(a, floor=a.floor + floor)
+            for k, a in (("atom", x.atom), ("row_atom", x.row_atom))}
 
 
 @dataclass(frozen=True)
@@ -163,7 +165,8 @@ class Stat:
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance in the width limit
     gated: bool = False
-    atom: Atom | None = None    # its entries' (or whole rows') atom: a dropout mask, relu of a Gaussian
+    atom: Atom | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
+    row_atom: Atom | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
     # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
@@ -238,8 +241,9 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
     correlations do not."""
-    atom = None if stat.atom is None else replace(stat.atom, floor=factor * factor * stat.atom.floor)
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, atom=atom)
+    atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
+             for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
 
 
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_rows: float | None = None) -> Stat:
@@ -389,15 +393,24 @@ def varies(x: Stat) -> bool:
 
 
 def sum_flags(parts: Sequence[Stat]) -> dict:
-    """`Stat.gated` and `Stat.atom` of a sum of independent tensors: gated where a nonzero part is; an atom where one
-    is (any part at its atom), its floor the atoms' floors plus the atom-free parts' mean squares."""
+    """`Stat.gated`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a nonzero part is;
+    each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without one: its
+    other atom's floor, else its mean square)."""
     live = [x for x in parts if x.rms > 0]
-    atoms = [x.atom for x in live if x.atom is not None]
-    if not atoms:
-        return {"gated": any(x.gated for x in live), "atom": None}
-    floor = sum(x.rms ** 2 if x.atom is None else x.atom.floor for x in live)
-    atom = Atom(1.0 - math.prod(1.0 - a.mass for a in atoms), floor, all(a.row for a in atoms))
-    return {"gated": any(x.gated for x in live), "atom": atom}
+
+    def summed(kind, other):
+        atoms = [getattr(x, kind) for x in live if getattr(x, kind) is not None]
+        if not atoms:
+            return None
+        floors = (getattr(x, kind) or getattr(x, other) or Atom(0.0, x.rms ** 2) for x in live)
+        return Atom(union_mass(atoms), sum(a.floor for a in floors))
+    return {"gated": any(x.gated for x in live), "atom": summed("atom", "row_atom"),
+            "row_atom": summed("row_atom", "atom")}
+
+
+def union_mass(atoms: Sequence[Atom]) -> float:
+    """The probability that one of independent atoms is hit."""
+    return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
 def gamma_root(k: float, rms: float, kurt: float) -> float:
@@ -680,14 +693,15 @@ class StepResponse:
     sm: object = field(default=None, compare=False, repr=False)         # its S_D M
 
 
-INHERITED = object()        # a `StepRule.atom` its output takes from its inputs (`_inherited_atom`)
+INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
 
 
-def _inherited_atom(xs: Sequence[Stat]) -> Atom | None:
-    """An op's output atom by default: where an input has one, at the inputs' union mass with floor 0 (none
-    derived), of rows only where every input's is."""
-    atoms = [x.atom for x in xs if x.atom is not None]
-    return None if not atoms else Atom(1.0 - math.prod(1.0 - a.mass for a in atoms), 0.0, all(a.row for a in atoms))
+def inherited_atoms(xs: Sequence[Stat]) -> dict:
+    """An op's output atoms by default: each kind where an input has one, at their union mass with floor 0."""
+    def kind(name):
+        atoms = [getattr(x, name) for x in xs if getattr(x, name) is not None]
+        return Atom(union_mass(atoms)) if atoms else None
+    return {"atom": kind("atom"), "row_atom": kind("row_atom")}
 
 
 @dataclass(frozen=True)
@@ -711,7 +725,8 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
-    atom: Atom | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `_inherited_atom`)
+    atom: Atom | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
+    row_atom: Atom | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
 
 
@@ -1432,11 +1447,15 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         along = rule.along if rule.structured else _undeclared(xs)
         if factor < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
+        inherited = inherited_atoms(xs)
+        atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
+        if factor != 1.0:           # the executed output scale scales the atoms' floors
+            atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
         stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                                 spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                                 positions=positions, score_classes=classes, along=along,
                                 gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
-                                row=rule.row, atom=_inherited_atom(xs) if rule.atom is INHERITED else rule.atom))
+                                row=rule.row, **atoms))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

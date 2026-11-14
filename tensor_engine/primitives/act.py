@@ -415,29 +415,23 @@ class Act(Primitive):
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         # an odd activation of a centred Gaussian has mean zero exactly
         mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        # the input's atom moves to f(its value): an RMS floor f(0)^2 from a floor-0 atom, else 0; a declared zero set
-        # adds its Gaussian mass under the input law (`Stat.atom`); a gated statistic keeps its per-use factors
-        atom = xs[0].atom
-        if atom is not None:
-            atom = replace(atom, floor=_at_zero(fn) ** 2 if atom.floor == 0 else 0.0)
+        # each input atom moves to f(its value): an RMS floor f(0)^2 from a floor-0 atom, else 0; a declared zero set
+        # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
+        # per-use factors
+        at_zero = float(activation.numpy(np.zeros(()))) ** 2
+        atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.floor == 0 else 0.0)
+                          for a in (xs[0].atom, xs[0].row_atom))
         if activation.zero_set is not None and r > 0:
             lo, hi = activation.zero_set
             share = 0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-            held = 0.0 if atom is None or atom.row else atom.mass
+            held = 0.0 if atom is None else atom.mass
             atom = Atom(held + (1.0 - held) * share)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom)
+                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
+                        row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
-
-
-def _at_zero(fn: str) -> float:
-    """The executed activation's value at 0."""
-    import torch
-
-    from ..torch_ops import act
-    return float(act(torch.zeros((), dtype=torch.float64), fn))
 
 
 _UNDERIVED = object()
