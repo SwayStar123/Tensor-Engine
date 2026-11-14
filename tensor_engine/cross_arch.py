@@ -37,14 +37,14 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 @dataclass(frozen=True)
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
-    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_error`` its error
-    bound (None where undetermined)."""
+    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` the interval
+    the two kappas' error bounds allow (None where undetermined)."""
     name: str
     first_step: FirstStep | Undetermined
     exposure: Exposure
     ratio: float | Undetermined
     ratio_se: float | None
-    ratio_error: float | None
+    ratio_bounds: tuple[float, float] | None
 
 
 @dataclass(frozen=True)
@@ -383,14 +383,15 @@ def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtua
 
 
 def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
-    """(kappa_g / kappa_h, its standard error from the two models' independent replicas, its error bound from the two
-    kappas' (`FirstStep.error`, to first order)), or why undetermined."""
+    """(kappa_g / kappa_h, its standard error from the two models' independent replicas, the interval the two kappas'
+    error bounds allow (`FirstStep.error`)), or why undetermined."""
     for side, x in (("source", source), ("target", target)):
         if isinstance(x, Undetermined):
             return Undetermined(f"{side} kappa: {x.reason}"), None, None
     ratio = source.kappa / target.kappa
     return (ratio, ratio * math.hypot(source.se / source.kappa, target.se / target.kappa),
-            ratio * (source.error / source.kappa + target.error / target.kappa))
+            ((source.kappa - source.error) / (target.kappa + target.error),
+             (source.kappa + source.error) / (target.kappa - target.error)))
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:

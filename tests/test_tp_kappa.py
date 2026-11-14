@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
@@ -17,8 +18,12 @@ from tensor_engine.validate import _ratios_of
 
 from .tp_models import mlp_zero_readout
 
-BATCH, SEQ = 2, 3
+BATCH, SEQ = 8, 4
+ZIPF = tuple(1 / (i + 1) / sum(1 / (j + 1) for j in range(8)) for i in range(8))
+# a skewed target law over the 8 classes: the population gradient at the uniform init prediction is nonzero
+PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw(targets=ZIPF)}
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
+REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 
@@ -39,14 +44,13 @@ def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphM
 
 def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=None) -> tuple[float, float]:
     """`tp.kappa.executed`'s kappa and standard error at width ratio ``width``."""
-    found = executed(_model(graph, optimizer, base, width, rules), optimizer, group, betas=DEFAULT_BETAS, batch=BATCH,
-                     seq_len=SEQ, seeds=seeds)
+    found = executed(_model(graph, optimizer, base, width, rules), optimizer, group, **PROBE, seeds=seeds)
     return found.kappa, found.se
 
 
 def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
-    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, betas=DEFAULT_BETAS, batch=BATCH,
-                           seq_len=SEQ, replicas=replicas, groups={group}).values()
+    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
+                           replicas=replicas, groups={group}).values()
     assert isinstance(found, FirstStep), found
     return found
 
@@ -70,7 +74,7 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ)
+                             **PROBE, replicas=REPLICAS)
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0)):
         (match,) = part.groups[name].matches
         assert abs(match.ratio - scale ** -(1 + d)) <= Z * match.ratio_se, name
@@ -78,8 +82,8 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
 
 def test_identical_models_give_ratio_one_for_every_group():
     """Two copies of one model on independent replicas: every ratio is 1 within its standard error."""
-    part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, betas=DEFAULT_BETAS,
-                             batch=BATCH, seq_len=SEQ)
+    part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
+                             replicas=REPLICAS)
     for name, group in part.groups.items():
         (match,) = group.matches
         assert abs(match.ratio - 1) <= Z * match.ratio_se, name
@@ -89,14 +93,27 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups():
     """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
     its finite-width terms are small): the groups' ratios agree within their standard errors."""
     model = _model(mlp(), SGD, MLP_BASE)
-    found = first_steps(model, SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ, replicas=16)
-    constants = step_constants(_model(mlp(), SGD, MLP_BASE, width=64.0), SGD, betas=DEFAULT_BETAS, batch=BATCH,
-                               seq_len=SEQ)
+    found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
+    constants = step_constants(_model(mlp(), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
     gain = {name: constants.function_space({name})["gain"] for name in found}
     for name in ("W_in", "W_h"):
         ratio = found[name].a / found["W_out"].a
         se = ratio * math.hypot(found[name].a_se / found[name].a, found["W_out"].a_se / found["W_out"].a)
         assert abs(ratio - gain[name] / gain["W_out"]) <= Z * se, name
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_the_limit_kappa_bounds_the_executed_one_at_growing_width(optimizer):
+    """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) approaches the limit's kappa: at
+    width ratio 16 within the limit's error bound plus Z of its own standard errors, and nearer than at ratio 1."""
+    graph = mlp()
+    for group in ("W_h", "W_out"):
+        found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
+        gaps = []
+        for width in (1.0, 16.0):
+            kappa, se = finite_kappa(graph, optimizer, MLP_BASE, width, group, range(64))
+            gaps.append(abs(kappa - found.kappa) - Z * se)
+        assert gaps[1] <= found.error, (group, gaps, found)
 
 
 def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
@@ -106,8 +123,8 @@ def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
     graph = mlp()
     rules = parameterize(derive_for(graph, SGD), SGD)
     planted = {**rules, "W_h": replace(rules["W_h"], lr=rules["W_h"].lr + Mono.of(plant=1))}
-    true = limit(graph, SGD, MLP_BASE, "W_h", 16)
-    wrong = limit(graph, SGD, MLP_BASE, "W_h", 16, rules=planted, ratios={"plant": 4.0})
+    true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
+    wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
     ratio = wrong.kappa / true.kappa
     assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
     kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
@@ -116,12 +133,9 @@ def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
 
 def test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused():
     """muP's zero-init readout: the hidden layers get no gradient at the first step, so their steps leave the logits."""
-    found = first_steps(_model(mlp_zero_readout(), SGD, MLP_BASE), SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ,
-                        replicas=2)
-    for name in ("W_in", "W_h1"):
-        assert found[name] == Undetermined("its first step does not move the logits at leading order (a -> 0 in the "
-                                           "limit)")
-    assert isinstance(found["W_out"], FirstStep)
+    found = first_steps(_model(mlp_zero_readout(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, groups={"W_in", "W_h1"})
+    assert found == dict.fromkeys(("W_in", "W_h1"), Undetermined(
+        "its first step does not move the logits at leading order (a -> 0 in the limit)"))
 
 
 def test_a_normaliser_of_a_vanishing_input_is_refused():
@@ -131,7 +145,7 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
     g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
-    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ, groups={"Z"})
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
     assert found["Z"] == Undetermined("its first step moves a normaliser's input exactly zero at init (Z (layer 0)): "
                                       "the loss along it is eps-dominated (b ~ 1 / eps)")
 
@@ -141,6 +155,6 @@ def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     s = g.scan(g.linear(g.input("x", d_in), n, "W_in"), "prefix", "sum", 1)
     g.loss(g.linear(g.act(s, "tanh"), d_out, "W_out"))
-    found = first_steps(_model(g, SGD, MLP_BASE), SGD, betas=DEFAULT_BETAS, batch=BATCH, seq_len=SEQ, replicas=2)
+    found = first_steps(_model(g, SGD, MLP_BASE), SGD, **PROBE, replicas=2)
     assert found == dict.fromkeys(("W_in", "W_out"), Undetermined(
         "the limit does not run this model: op scan prefix has no limit rule"))

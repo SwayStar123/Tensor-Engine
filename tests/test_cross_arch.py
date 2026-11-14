@@ -551,7 +551,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
     assert part.groups["W_in"].first_step == refused
     (match,) = part.groups["W_in"].matches
-    assert (match.ratio, match.ratio_se, match.ratio_error) == (Undetermined(f"source kappa: {refused.reason}"), None, None)
+    assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"), None, None)
     (match,) = part.groups["W"].matches
     assert isinstance(match.first_step, FirstStep) and match.ratio_se > 0
     assert match.ratio == match.first_step.kappa / part.groups["W"].first_step.kappa
@@ -608,4 +608,4 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
         (match,) = group.matches
         assert (group.first_step, match.name) == (expected, name)
         assert isinstance(match.first_step, FirstStep)
-        assert (match.ratio, match.ratio_se, match.ratio_error) == (Undetermined(f"target kappa: {expected.reason}"), None, None)
+        assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"target kappa: {expected.reason}"), None, None)

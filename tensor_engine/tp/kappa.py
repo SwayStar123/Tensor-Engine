@@ -1,25 +1,19 @@
-"""The first-step quadratic model of the loss in the Tensor Programs limit (`assumptions.KAPPA_AT_INIT`).
+"""The first-step quadratic model of the loss in the Tensor Programs limit (`assumptions.KAPPA_AT_INIT`,
+`docs/research/cross_arch_conversion.md` §2).
 
-L_h(c): the mean cross-entropy (`validate.mean_loss`) on a probe batch after group h alone takes its first optimizer
-step at base constant c from init, every other group frozen; a_h = -L_h'(0), b_h = L_h''(0) (the full second
-derivative), of the logits' r^0 coefficients in the width limit (`program.LimitModel`) at fixed batch, positions,
-depth and vocabulary. kappa_h = E[b_h] / E[a_h] over replicas (init law, particles, probe batch) with its delta-method
-standard error, at virtual widths V and 2V.
+L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
+independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0), of the logits' r^0 coefficients in
+the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa_h = E[b_h] / E[a_h] over
+replicas, at virtual widths V and 2V.
 
-Every limit update is linear in its lr (Adam's and Muon's normalised directions do not depend on it), so a run steps h
-once at c = 1 and evaluates the forward at theta0 + c u (`_Line`). Separate runs per c are not smooth in c: a Gaussian
-matrix draws the fresh part of a changed input as noise times the root of its residual Gram matrix, |c| times one draw,
-a kink at 0. On one run each forward is conditioned on the earlier ones (a joint sample of the limit, in which -c
-mirrors c), so the evaluations lie on one sample path, smooth in c up to residuals below `gaussian.PINV_RTOL`, dropped
-at every point. Derivatives: central differences at h and h/2, Richardson-extrapolated. h is not taken small: an op
-smooth only off a null set (a ReLU's kink, a normaliser near a vanishing input) makes the particles' L(c) smooth only
-on average, which needs steps moving the logits by a small, not tiny, fraction (`MOVE`); the h^2 term Richardson
-removes is reported (`FirstStep.step_error`).
+Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
+conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
+Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; h is small, not tiny, since a kink or a
+normaliser near a vanishing input makes L(c) smooth only on average.
 
-The error bound (`FirstStep.error`): Z standard errors (the replica scatter at fixed V) plus |kappa_V - kappa_2V| (the
-2V value's O(1/V) particle bias, read off its halving, `docs/research/cross_arch_conversion.md` §2) plus |step_error|.
-A group whose bound reaches kappa itself has no determined kappa and is refused. The approximations the limit rests on
-are carried (`FirstStep.stated`); what it could not determine refuses.
+`FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its own
+standard error (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation removed (`FirstStep.step_error`,
+conservative). A bound reaching kappa refuses.
 """
 from __future__ import annotations
 
@@ -28,6 +22,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 
 import torch
+from scipy import stats
 
 from ..assumptions import DataLaw, Stated
 from ..errors import DerivationError
@@ -36,6 +31,7 @@ from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
+from ..solve import upstream_params
 from ..validate import mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, mark_init
@@ -47,7 +43,7 @@ from .updates import take_unreached
 REPLICAS = 8        # replicas per virtual width
 VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
-Z = 3.0             # the error bound's standard errors: two-sided 0.27% under Gaussian scatter
+TAIL = 0.00135      # each Student-t bound's one-sided tail (3 sigma's)
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
 
 
@@ -60,8 +56,8 @@ class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
     replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``cosine`` = E[a] /
     sqrt(E|dL/df|^2 E|f'(0)|^2), a diagnostic; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
-    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed; ``error`` the bound Z se +
-    |bias| + |step_error| (module docstring); ``stated`` what the limit's value rests on."""
+    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed; ``error`` the bound (module
+    docstring); ``stated`` what the limit's value rests on."""
     kappa: float
     se: float
     a: float
@@ -140,11 +136,11 @@ class _Scaled:
 
 class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
-    step): `forward` sets c and reads the logits. A step moving a normaliser's input exactly zero at init (``zero``)
+    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving a normaliser's input exactly zero at init (``zero``)
     is refused: the loss along it is eps-dominated, b ~ 1 / eps (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, before: dict, probe_batch, zero: list):
-        self.limit, self.probe, self.zero = limit, probe_batch, zero
+    def __init__(self, limit: LimitModel, before: dict, joint, held: int, zero: list):
+        self.limit, self.joint, self.held, self.zero = limit, joint, held, zero
         self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
         self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
 
@@ -155,16 +151,17 @@ class _Line:
             self.limit.params[key].value = value
         for m, updates in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
-        tokens, _, inputs = self.probe
+        tokens, _, inputs = self.joint
         try:
             self.limit.forward(tokens, step=1, inputs=inputs)
         except Saturated as e:
             raise _Refused(f"its first step saturates a bounded map: {e}") from None
-        moved = [f"{name} (layer {layer})" for name, layer in self.zero if not self.limit.values[name, layer].value.is_zero]
+        moved = [f"{name} (layer {layer})" for name, layer in self.zero
+                 if not self.limit.values[name, layer].value.is_zero]
         if moved:
             raise _Refused(f"its first step moves a normaliser's input exactly zero at init ({', '.join(moved)}): the "
                            "loss along it is eps-dominated (b ~ 1 / eps)")
-        return _logits(self.limit)
+        return [x[self.held:] for x in _logits(self.limit)]
 
 
 @dataclass
@@ -179,9 +176,12 @@ class _Replica:
     logits: list
 
 
-def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, probe_batch) -> tuple:
-    """A run stepped once at c = 1 on its probe batch: its `_Line`, the init logits (flat), loss and gradient."""
-    tokens, targets, inputs = probe_batch
+def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
+    """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat), loss
+    and gradient. The two batches run as one (the step weighs the held-out rows 0): a held-out forward after the step
+    would draw its new directions' fresh parts with a kink in c."""
+    (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
+        {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
                        betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
@@ -191,14 +191,16 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, prob
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
     zero = _zero_norm_inputs(limit)
-    init = [x.clone().requires_grad_() for x in _logits(limit)]
-    loss = mean_loss(limit.graph, init, targets, tokens.shape[0])
+    init = [x[held:].clone().requires_grad_() for x in _logits(limit)]
+    loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
     grad = torch.autograd.grad(loss, init)
-    limit.backward(targets)
+    weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
+    weights[:held] = 1 / weights[:held].numel()
+    limit.backward(targets, weights)
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
-    return _Line(limit, before, probe_batch, zero), _flat([x.detach() for x in init]), loss.item(), _flat(grad)
+    return _Line(limit, before, (tokens, targets, inputs), held, zero), _flat([x.detach() for x in init]), loss.item(), _flat(grad)
 
 
 def _pilot(line: _Line, f0: torch.Tensor) -> float:
@@ -212,18 +214,25 @@ def _pilot(line: _Line, f0: torch.Tensor) -> float:
     return step * MOVE / _rms(_flat(pilot.forward(step)) - f0)
 
 
-def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
-    """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits."""
-    limit, (tokens, targets, _) = line.limit, line.probe
+def _replica(line: _Line, group: str, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
+    """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where the
+    limit could not determine something, or the group's gradient flows back through a tensor whose backward it could
+    not (`LimitModel.refuse_backward`)."""
+    limit, targets = line.limit, line.joint[1][line.held:]
     if _rms(_flat(line.forward(0.0)) - f0) > ZERO_TOL * _rms(f0):
         raise _Refused("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     losses, logits = [], []
     for c in (step, step / 2):
         pair = [line.forward(s) for s in (c, -c)]
-        losses.append([mean_loss(limit.graph, x, targets, tokens.shape[0]).item() for x in pair])
+        losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
         logits.append([_flat(x) for x in pair])
-    issues = limit.issues + [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
+    scoped = limit.backward_refused
+    through = [why for name, why in scoped.items() if group in upstream_params([limit.graph.tensors[name]])]
+    if through:
+        raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
+    issues = [i for i in limit.issues if i not in scoped.values()]
+    issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
     return _Replica(loss, grad.pow(2).sum().item(), tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses,
@@ -267,17 +276,19 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     for v, offset in ((virtual, 0), (2 * virtual, replicas)):
         runs, step = [], None
         for r in range(seed + offset, seed + offset + replicas):
-            batch_r = probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator().manual_seed(r))
-            line, f0, loss, grad = _stepped(model, rules, optimizer, betas, v, r, batch_r)
+            gen = torch.Generator().manual_seed(r)
+            batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+            line, f0, loss, grad = _stepped(model, rules, optimizer, betas, v, r, *batches)
             step = _pilot(line, f0) if step is None else step
-            runs.append(_replica(line, f0, loss, grad, step))
+            runs.append(_replica(line, h, f0, loss, grad, step))
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, *_), (runs, kappa, se, a, b, step_error) = estimates
-    error = Z * se + abs(k_v - kappa) + abs(step_error)
+    (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error) = estimates
+    z = stats.t.ppf(1 - TAIL, replicas - 1)
+    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + abs(step_error)
     if error >= kappa:
-        raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 ({Z:g} se {se:.2g}, particle bias "
-                       f"{k_v - kappa:.3g} from virtual {virtual} to {2 * virtual}, step error {step_error:.3g}): the loss "
-                       "is not resolved as quadratic along the step")
+        raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
+                       f"{k_v - kappa:.3g} +- {math.hypot(se_v, se):.2g} from virtual {virtual} to {2 * virtual}, step "
+                       f"error {step_error:.3g})")
     slopes = [(4 * (r.logits[1][0] - r.logits[1][1]) / (r.step / 2) - (r.logits[0][0] - r.logits[0][1]) / r.step) / 6
               for r in runs]          # f'(0) per replica, Richardson-extrapolated
     norm_sq = sum(s.pow(2).sum().item() for s in slopes) / len(slopes)
@@ -314,12 +325,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
             found[h] = _group(model, h, optimizer, betas, batch, seq_len, data or DataLaw(), replicas, virtual, seed)
         except _Refused as e:
             found[h] = Undetermined(str(e))
-        except (NotImplementedError, ValueError, DerivationError) as e:
+        except (NotImplementedError, DerivationError) as e:
             found[h] = Undetermined(f"the limit refuses ({type(e).__name__} at {_where(e)}): {e}")
-        except RuntimeError as e:   # growing logits at init (`LimitModel.backward`)
-            if "grow like" not in str(e):
-                raise
-            found[h] = Undetermined(str(e))
     return found
 
 
@@ -336,39 +343,36 @@ class Executed:
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
              data: DataLaw | None = None) -> Executed:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
-    seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init and probe batch, ``group`` alone
-    stepped at base constant 1, a and b by central differences at h (`MOVE`, from a pilot) and h / 2,
-    Richardson-extrapolated; refused (ValueError) without a quadratic optimum."""
+    seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
+    batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
+    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    a, b = [], []
+    a, b, h = [], [], None
     for seed in seeds:
         torch.manual_seed(seed)
         net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
-        tokens, targets, inputs = probe(model.graph, model.shape.base, batch, seq_len, data or DataLaw(),
-                                        torch.Generator().manual_seed(seed))
-
-        def logits(c: float | None = None) -> list[torch.Tensor]:
-            if c is not None:
-                for k, p in net.params.items():
-                    p.copy_(before[k] + c * step[k])
-            return net(tokens, inputs=inputs or None)[0]
-
-        def at(c: float) -> torch.Tensor:
-            with torch.no_grad():
-                return _flat(logits(c))
-
-        def loss(c: float) -> float:
-            with torch.no_grad():
-                return mean_loss(model.graph, logits(c), targets, batch).item()
-        mean_loss(model.graph, logits(), targets, batch).backward()
+        gen = torch.Generator().manual_seed(seed)
+        (tokens, targets, inputs), held_out = [probe(model.graph, model.shape.base, batch, seq_len,
+                                                     data or DataLaw(), gen) for _ in range(2)]
+        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
         step = {k: net.params[k].detach() - before[k] for k in before}
-        f0 = at(0.0)
-        h = MOVE / _rms(at(1.0) - f0)
-        h *= MOVE / _rms(at(h) - f0)
+
+        @torch.no_grad()
+        def at(c: float) -> list[torch.Tensor]:
+            for k, p in net.params.items():
+                p.copy_(before[k] + c * step[k])
+            return net(held_out[0], inputs=held_out[2] or None)[0]
+
+        def loss(c: float) -> float:
+            return mean_loss(model.graph, at(c), held_out[1], batch).item()
+        if h is None:
+            f0 = _flat(at(0.0))
+            h = MOVE / _rms(_flat(at(1.0)) - f0)
+            h *= MOVE / _rms(_flat(at(h)) - f0)
         zero, rows = loss(0.0), []
         for c in (h, h / 2):
             plus, minus = loss(c), loss(-c)

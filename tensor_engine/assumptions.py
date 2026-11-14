@@ -558,16 +558,15 @@ FACTORISED_RATE_SPLIT = Stated(
 
 KAPPA_AT_INIT = Stated(
     "kappa at init",
-    "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 along its first optimizer step "
-    "at init per unit base constant, the group stepping alone (docs/research/cross_arch_conversion.md section 2): b the "
-    "full second derivative (Gauss-Newton term plus dL/df . f''), E over the init law and the probe batch. Exact in "
-    "the width limit at fixed batch, positions, depth and vocabulary (`tp.kappa`: Tensor Programs, use correlations "
-    "included), computed by Monte Carlo over the limit's law: replicas give a standard error, carried into every ratio "
-    "kappa_g / kappa_h, with an error bound: 3 standard errors plus the particles' O(1/V) bias (kappa at V minus at 2V) "
-    "plus the step's h^2 term (extrapolated away, its size kept); the approximations the limit rests on are stated "
-    "beside it. Approximations: the limit stands for the finite width; and Theorem S's premise, that kappa at init "
-    "predicts the ratio of the post-training optimal constants, holds while each group keeps its init alignment (not "
-    "kappa at a trained checkpoint).",
+    "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
+    "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
+    "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
+    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
+    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
+    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
+    "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
