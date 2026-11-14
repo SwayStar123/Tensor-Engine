@@ -467,6 +467,15 @@ def test_drift_test_fails_a_width_without_an_interior_minimum():
         assert (verdict, slope) == ("FAIL", None) and "no interior minimum" in why, expected
 
 
+def test_a_mixed_prediction_has_no_test(monkeypatch):
+    """"mixed": (None, None, None) before any test, even on curves whose gate would raise `verdicts.NoOptimum`."""
+    axis = [math.log2(width) for width in plan.WIDTHS]
+    assert plan.drift_test(_gate_input(broken=2), axis, plan.TAU, "none")[0] == "FAIL"
+    monkeypatch.setattr(verdicts, "optimum_drift", lambda *args, **kwargs: pytest.fail("tested a mixed prediction"))
+    for curves in (_gate_input(), _gate_input(broken=2)):
+        assert plan.drift_test(curves, axis, plan.TAU, "mixed") == (None, None, None)
+
+
 def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, predicting, monkeypatch):
     """`drift_test` reads `verdicts.NoOptimum` from the gate as FAIL; any other error (a bug) leaves `drift_test`,
     `plan.stops`, `plan.look` and the width verdicts, never read as a FAIL."""
@@ -495,8 +504,9 @@ def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, p
 @pytest.mark.parametrize("block", [[-9.0], [-9.0, -8.5]])
 def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_looks_proceed(one_variant, predicting, block):
     """Seed 1 at d512 finite only on ``block`` (diverged around its best) and compared seed 2 diverged at -9 there: no
-    interpolant at that width (`verdicts.NoOptimum`), so the gate is FAIL by the test, look 8 does not stop and the
-    cell moves on to look 16; with seed 1's whole grid finite the same cell passes and stops at look 8."""
+    interpolant at that width. `drift_test` reads `verdicts.NoOptimum` as FAIL; `width_gate` decides FAIL before the
+    test (more seeds cannot add points to seed 1's block), so the cell stops at look 8. With seed 1's whole grid finite
+    the same cell passes by the test and stops there too."""
     width = plan.WIDTHS[1]
     clean = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _fixed(-9.0))
     assert plan.stops(clean, "dense", "engine", plan.LOOKS[0])
@@ -511,8 +521,10 @@ def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_looks_procee
     curves = [plan.gate_curve(rows, "dense", "engine", w, FIRST) for w in plan.WIDTHS]
     verdict, slope, why = plan.drift_test(curves, [math.log2(w) for w in plan.WIDTHS], plan.TAU, "none")
     assert (verdict, slope) == ("FAIL", None) and f"{len(block)} point(s)" in why
-    assert plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))[::3] == ("FAIL", True)
-    assert not plan.stops(rows, "dense", "engine", plan.LOOKS[0]) and plan.look(rows, "dense", "engine") == plan.LOOKS[1]
+    verdict, slope, why, tested = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
+    assert (verdict, slope, tested) == ("FAIL", None, False) and f"d{width} has {len(block)} point(s)" in why
+    assert plan.stops(rows, "dense", "engine", plan.LOOKS[0]) and plan.look(rows, "dense", "engine") == plan.LOOKS[0]
+    assert plan.width_gate(clean, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))[::3] == ("PASS", True)
 
 
 def test_the_curve_index_sees_a_replaced_record():
@@ -526,6 +538,19 @@ def test_the_curve_index_sees_a_replaced_record():
     assert plan.losses(swapped, "dense", "engine", width)[at] == 7.0
     rows[i] = {**rows[i], plan.LOSS: 8.0}
     assert plan.losses(rows, "dense", "engine", width)[at] == 8.0
+
+
+def test_the_curve_index_reads_a_new_list_after_the_old_one_is_freed():
+    """Three W records read, the list deleted, a new same-length list of new records: their losses are read (freed
+    records' identities can be reused, so the index holds the records it read)."""
+    def fresh(value):
+        return [{**plan.config("dense", "engine", plan.WIDTHS[1], lr, 1), plan.LOSS: value} for lr in (-9.5, -9.0, -8.5)]
+
+    rows = fresh(3.0)
+    assert set(plan.losses(rows, "dense", "engine", plan.WIDTHS[1]).values()) == {3.0}
+    del rows
+    rows = fresh(5.0)
+    assert set(plan.losses(rows, "dense", "engine", plan.WIDTHS[1]).values()) == {5.0}
 
 
 def test_a_finished_run_without_its_loss_is_an_error_and_a_diverged_one_reads_inf():
@@ -685,6 +710,18 @@ def test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor():
                       loss=lambda width, lr, seed: (lr + 9) ** 2 / 4 * (1 if seed == 1 else -1))
     assert plan.compared(concave, "dense", "engine") == plan.COMPARED
     assert analyze.margin(concave, "dense") is None
+
+
+def test_a_refused_source_has_no_headline_and_a_refused_side_no_cross_cost(two_architectures, monkeypatch):
+    """dense refused: no headline (no source to transfer from); gdn refused: its pair has no cross cost. Unrefused, both
+    read the same rows."""
+    rows = _architectures(-9.0, 0.01)
+    assert analyze.headline(rows) and analyze.cross_costs(rows).keys() == {"gdn"}
+    monkeypatch.setattr(plan, "refused", lambda: {plan.SOURCE: "engine derivation issues"})
+    assert analyze.headline(rows) == {} and analyze.cross_costs(rows) == {}
+    monkeypatch.setattr(plan, "refused", lambda: {"gdn": "engine derivation issues"})
+    assert analyze.cross_costs(rows) == {}
+    assert {variant for variant, _, _ in analyze.headline(rows)} == {plan.SOURCE}
 
 
 def test_cross_costs_price_denses_base_lr_on_each_hybrid(two_architectures):

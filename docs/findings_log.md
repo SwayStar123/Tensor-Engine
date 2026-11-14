@@ -6,15 +6,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-13 — Gate 2.1's seeds: weighted-Bonferroni looks beat a blinded pilot; shape-reading estimators fail the double well
 
 Task 131 (`experiments/demos/seed_design.py`, the demos' width design, the release's calibration laws, noise × f). At
-f = 1 the fixed gate needs 35–47 seeds. A per-seed interpolant-optimum t needs 15–31 but passes 0.74 of the double well's
+f = 1 the fixed gate at 40 seeds has power 0.87–0.97. A per-seed interpolant-optimum t needs 15–31 but passes 0.74 of the double well's
 ±τ draws; one parabola per width with a delta-method t on the vertex slope never passes the cubic law at drift 0 and
 always passes the double well at ±τ (the vertex's shape bias). Blinded re-estimation from P's three seeds keeps the
 level by construction (compared seeds disjoint from the pilot) but its count cannot see what drives the divergence laws
 (22–42 seeds at any noise, the sign tests) or the double well: power 0.55 / 0.65 / 0.08 at f = 0.5. Looks at 8 / 16 / 24
 / 40 seeds with level shares 1 / 3 / 6 / 10 twentieths (a weighted Bonferroni, simulated at 300 draws through the
-shipped `plan.look`) spend about 16–29 seeds at f = 0.5 at nearly the fixed design's power and lose a few points of
+shipped `plan.look`) spend about 16–29 seeds at f = 0.5 at nearly the fixed design's power and lose up to 9 points of
 power at f = 1, the double well and the divergence law staying below 0.95; equal shares lose more. Level ≤ 0.05 by the
-union bound; no conditional null pass, while the double well passes about a tenth of its ±τ draws whose block estimand
+union bound; no conditional null pass under the looks, while the double well passes about a tenth of its ±τ draws whose block estimand
 lies inside ±τ. Registered; numbers in PROTOCOL "Seeds"' generated block.
 
 ## 2026-11-12 — The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it

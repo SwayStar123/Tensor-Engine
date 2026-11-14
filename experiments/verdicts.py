@@ -48,8 +48,8 @@ def curvature_bound(table, level):
 
 
 class NoOptimum(ValueError):
-    """The data show no optimum (no interior minimum, or every compared run at a point diverged): a gate's FAIL, not
-    an error."""
+    """The data show no optimum (no interior minimum, a grid under 3 points, or no seed-mean curve): a result, not an
+    error."""
 
 
 class Pending(ValueError):

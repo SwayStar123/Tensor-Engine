@@ -150,19 +150,19 @@ def loss(row):
     return analyze.measured_loss(row, LOSS)
 
 
-_INDEX = [None, {}]    # the rows last indexed (their ids), {(variant, arm, width): {(log2 lr, seed): loss}}
+_INDEX = [(), {}]    # the records last indexed (held, so their identities stay theirs), {(variant, arm, width): {...}}
 
 
 def _curves_of(rows):
-    """``rows``' W runs by curve (`loss`); the index of the rows last read, rebuilt when the records differ (by
+    """``rows``' W runs by curve (`loss`); the index of the records last read, rebuilt when the records differ (by
     identity: a finished run's record is never edited)."""
-    ids = tuple(map(id, rows))
-    if _INDEX[0] != ids:
+    held = _INDEX[0]
+    if len(held) != len(rows) or any(a is not b for a, b in zip(held, rows)):
         index = {}
         for row in rows:
             if row["stage"] == "W":
                 index.setdefault((variant_of(row), row["arm"], row["width"]), {})[row["log2_lr"], row["seed"]] = loss(row)
-        _INDEX[:] = [ids, index]
+        _INDEX[:] = [tuple(rows), index]
     return _INDEX[1]
 
 
@@ -251,6 +251,9 @@ def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
     (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
     (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
+    if key is None:
+        return None, None, None
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
     except verdicts.NoOptimum as failure:
@@ -258,8 +261,7 @@ def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
     bounds = sorted(sign * bound for bound in found["bounds"])
-    key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
-    return (None if key is None else "PASS" if found[key] else "FAIL"), slope, bounds
+    return ("PASS" if found[key] else "FAIL"), slope, bounds
 
 
 CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
@@ -284,7 +286,8 @@ def width_gate(rows, variant, arm, seeds, levels):
     """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
     whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
     where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
-    run of a grid diverged: undetermined. ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
+    ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
     try:
         curves = [gate_curve(rows, variant, arm, width, seeds) for width in WIDTHS]
@@ -294,6 +297,8 @@ def width_gate(rows, variant, arm, seeds, levels):
         if beyond.width == PROXY:
             return "undetermined", None, str(beyond), False
         return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
+    if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
+        return "FAIL", None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
     verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
     return verdict, slope, bounds, verdict is not None
 

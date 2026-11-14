@@ -59,8 +59,10 @@ def headline(rows):
     seed-mean point of its compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval
     (one-sided 0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
     "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
-    baseline's best is chosen on the same seeds, which favours it."""
+    baseline's best is chosen on the same seeds, which favours it. None where dense is refused (no source)."""
     out = {}
+    if plan.SOURCE in plan.refused():
+        return out
     for variant, arm in plan.cells():
         if arm == "engine":
             continue
@@ -95,6 +97,8 @@ def cross_costs(rows):
     hybrid's own. Reported, not a gate."""
     out = {}
     for name, (a, b) in plan.PAIRS.items():
+        if {a, b} & plan.refused().keys():
+            continue
         try:
             lrs = plan.proxy_optimum(rows, a, "engine"), plan.proxy_optimum(rows, b, "engine")
         except (plan.Diverged, plan.BeyondGrid) as undetermined:

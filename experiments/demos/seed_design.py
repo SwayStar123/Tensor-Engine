@@ -73,8 +73,8 @@ def truth(found, arm, blocks):
 
 def simulate(job):
     """(job, [(passed, seeds spent, estimand in the null) per draw]) of one design on one law at drift ``slope``; the
-    estimand is None where a width has no block (beyond its grid or every seed-1 run diverged: decided without the
-    test, so on no blocks a truth could be read on)."""
+    estimand is None where a width has no block of 3 points (beyond its grid, every seed-1 run diverged, or a short
+    block: decided without the test, on no blocks a truth could be read on)."""
     name, noise, slope, design, reps, seed = job
     found, arm = law(name, slope, noise), "engine"
     root = _root(name, slope, noise)
@@ -89,7 +89,8 @@ def simulate(job):
         else:
             with mock.patch.object(plan, "SPENDING", SPENDINGS[design]):
                 passed, n, blocks = power.sequential(found, arm, loss)
-        null = None if None in blocks else bool(abs(truth(found, arm, blocks)) >= plan.TAU - 1e-9)
+        null = (None if any(block is None or len(block) < 3 for block in blocks)
+                else bool(abs(truth(found, arm, blocks)) >= plan.TAU - 1e-9))
         out.append((bool(passed), int(n), null))
     return job, out
 
@@ -108,6 +109,8 @@ def summarise(draws_at):
         out[f"f={noise}"] = {"power": np.mean([p for p, _, _ in at]), "seeds": np.mean([n for _, n, _ in at])}
     null = [d for slope in (plan.TAU, -plan.TAU) for d in draws_at[1.0, slope]]
     held = [p for p, _, in_null in null if in_null]
+    if not held:
+        raise ValueError("no null draw has its estimand in the null: no size")
     out["null"] = {"size": sum(held) / len(held), "bound": upper(sum(held), len(held)), "draws": len(held),
                    "untested": sum(in_null is None for _, _, in_null in null),
                    "unconditional": np.mean([p for p, _, _ in null]), "seeds": np.mean([n for _, n, _ in null])}
@@ -128,15 +131,18 @@ def run(reps, seed, workers):
             "results": json.loads(json.dumps(results, default=float))}
 
 
-SOURCES = ("experiments/verdicts.py", "experiments/coupled_optimum.py", "experiments/demos/plan.py",
-           "experiments/demos/power.py", "experiments/demos/seed_design.py")    # the code the results come from
+SOURCES = ("experiments/verdicts.py", "experiments/quantiles.py", "experiments/coupled_optimum.py",
+           "experiments/demos/plan.py", "experiments/demos/power.py", "experiments/demos/seed_design.py",
+           "experiments/release/sweep.py", "experiments/release/analyze.py", "tensor_engine/claims/gate_level.py",
+           "tensor_engine/validate.py")    # the code the results come from: the gate, its levels, grids and laws
 
 
 def inputs():
-    """What the results depend on: the SHA-256 of each of SOURCES and of predictions.json (the expected drifts), so a
-    change to the gate, the plan, the laws or the simulation makes seed_designs.json stale."""
+    """What the results depend on: the SHA-256 (line endings normalised) of each of SOURCES and of predictions.json
+    (the expected drifts), so a change to the gate, the plan, the laws or the simulation makes seed_designs.json
+    stale."""
     root = Path(__file__).resolve().parents[2]
-    return {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
+    return {path: hashlib.sha256((root / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for path in (*SOURCES, "experiments/demos/predictions.json")}
 
 

@@ -1,6 +1,7 @@
 """Gate 2.1's registered looks (`plan.LOOKS`, `plan.SPENDING`, `plan.look_levels`) and the evaluated seed designs
 (`seed_design`: the looks simulated through the shipped path, the Clopper–Pearson bound, the generated block)."""
 from fractions import Fraction
+import hashlib
 import json
 import math
 from unittest import mock
@@ -103,20 +104,51 @@ def test_simulate_runs_each_sequential_design_at_its_own_spending():
     assert {n for _, n in runs["registered"] + runs["equal"]} <= set(plan.LOOKS)
 
 
+@pytest.mark.parametrize("kind", ["beyond", "short"])
 @pytest.mark.parametrize("design", seed_design.DESIGNS)
-def test_a_draw_decided_without_the_test_has_no_estimand(design, monkeypatch):
-    """A draw whose widest width falls monotonically in lr (seed 1 beyond its extended grid there, no block) is decided
-    without the test: it fails, its null flag is None (the law's mean elsewhere, so the other widths bracket), and a
-    sequential design stops at its first look (more seeds cannot move it)."""
+def test_a_draw_decided_without_the_test_has_no_estimand(design, kind, monkeypatch):
+    """The law's mean as every seed's losses, but at the widest width either rising in lr (seed 1 beyond its extended
+    grid: no block) or seed 1 finite only at its local argmin and the point above (a 2-point block): decided
+    without the test, the draw fails, its null flag is None, and a sequential design stops at its first look (more
+    seeds cannot move it). The law's mean alone brackets every width, so the test would have been run."""
     found = seed_design.law("cubic", plan.TAU, 1.0)
     index = {power.centre("engine") + x: j for j, x in enumerate(found.offsets)}
     losses = np.broadcast_to(found.mean, (1 + plan.LOOKS[-1], *found.mean.shape)).copy()
-    losses[:, -1] = 3 + found.offsets
+    loss = lambda k, lr, s: losses[s - 1, k, index[lr]]
     monkeypatch.setattr(seed_design, "draw", lambda *args: losses)
+    assert None not in power.fixed(found, plan.LOOKS[-1], "engine", loss)[1]
+    if kind == "beyond":
+        losses[:, -1] = 3 + found.offsets
+    else:
+        near = np.flatnonzero(np.abs(found.offsets) <= 1)    # the cubic falls again far out: its own minimum here
+        best = int(near[np.argmin(found.mean[-1][near])])
+        losses[0, -1, [j for j in range(len(found.offsets)) if j not in (best, best + 1)]] = np.inf
     passed, n, in_null = seed_design.simulate(("cubic", 1.0, plan.TAU, design, 1, 7))[1][0]
     assert (passed, n, in_null) == (False, plan.LOOKS[-1] if design == "fixed" else plan.LOOKS[0], None)
-    blocks = power.fixed(found, plan.LOOKS[-1], "engine", lambda k, lr, s: losses[s - 1, k, index[lr]])[1]
-    assert blocks[-1] is None and None not in blocks[:-1]
+    blocks = power.fixed(found, plan.LOOKS[-1], "engine", loss)[1]
+    assert (blocks[-1] is None if kind == "beyond" else len(blocks[-1]) == 2) and None not in blocks[:-1]
+
+
+def test_summarise_refuses_a_null_with_no_draw_in_it():
+    """No ±τ draw whose estimand is in the null (all out of it or untested): no size, ValueError."""
+    zero = [(True, 8, False)]
+    with pytest.raises(ValueError, match="no null draw"):
+        seed_design.summarise({(0.5, 0.0): zero, (1.0, 0.0): zero, (1.0, plan.TAU): [(False, 8, None)],
+                               (1.0, -plan.TAU): [(True, 8, False)]})
+
+
+def test_inputs_hash_sources_with_line_endings_normalised(tmp_path, monkeypatch):
+    """A source written with CRLF hashes as with LF (the SHA-256 of its LF bytes); a changed source changes it."""
+    source = tmp_path / "source.py"
+    monkeypatch.setattr(seed_design, "SOURCES", (str(source),))
+    source.write_bytes(b"a = 1\nb = 2\n")
+    lf = seed_design.inputs()
+    assert lf[str(source)] == hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()
+    assert lf.keys() == {str(source), "experiments/demos/predictions.json"}
+    source.write_bytes(b"a = 1\r\nb = 2\r\n")
+    assert seed_design.inputs() == lf
+    source.write_bytes(b"a = 1\nb = 3\n")
+    assert seed_design.inputs()[str(source)] != lf[str(source)]
 
 
 @pytest.mark.parametrize("slope", [0.0, plan.TAU, -plan.TAU])

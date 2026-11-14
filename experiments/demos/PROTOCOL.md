@@ -58,8 +58,8 @@ O(1) base constants are what the engine leaves open.
   gets dense's rule exactly ("Predictions": 0 of 12 differ).
 - **Roles only the hybrid has** (GDN `a_proj`; KDA `f_down`, `f_up`; the delta mixers' q / k / v / β / gate
   projections, convolutions, decay bias and their block's norm): the engine's rule with the dense global base lr. The
-  engine gives each a rule relative to the shared base (`f_up`, the convolutions and the decay bias width exponent 0,
-  `f_down` an output-like one, the rest hidden-like), so none needs a constant of its own. Stated: the O(1) per-group
+  engine gives each a rule relative to the shared base (`f_up`, the convolutions, the decay bias and the delta block's
+  norm width exponent 0, `f_down` an output-like one, the rest hidden-like), so none needs a constant of its own. Stated: the O(1) per-group
   constants are equal, the convention the dense tuning itself rests on (one global base lr, no per-group tuning).
 - **Not transferred:** no per-group constant. The role match of `cross_arch.architecture_part` (arm (d)'s export,
   generated below) matches the embedding, the MLPs and their norms, the final norm and the head at their exact keys;
@@ -90,8 +90,9 @@ half-life of `plan.EMA_HALFLIFE` = 32 steps (1/16 of a run), kept in fp32 and ch
 The release protocol's three arms (`experiments/release/PROTOCOL.md`, "Arms"; `experiments/release/arms.py`): SP
 (N(0, 0.02), clip 1.0), μP (TP5 Table 3, width only, base width 256 = the proxy, clip 1.0) and Engine (`derive_for`
 under Adam, MultiplierFree gauge; ratios along width, batch and tokens; no clipping). AdamW β (0.9, 0.95), ε 1e-8, wd
-0.1, 2% warmup then cosine to 10%. Only the base lr is tuned. The headline's Engine lr is tuned on dense's proxy only (each hybrid's own proxy optimum centres its width grids and prices the transfer, "Statistics"); SP's and μP's
-are tuned per condition (architecture and width). An engine run refuses to start on any unresolved issue or undetermined
+0.1, 2% warmup then cosine to 10%. Only the base lr is tuned. The headline's Engine lr is tuned on dense's proxy only
+(each hybrid's own proxy optimum centres its width grids and prices the transfer, "Statistics"); SP's and μP's are tuned
+per condition (architecture and width). An engine run refuses to start on any unresolved issue or undetermined
 rule.
 
 ## Phases
@@ -114,9 +115,9 @@ from the finished ones.
 
 ## Seeds
 
-Gate 2.1's test and τ are unchanged; its level is spent over looks. The fixed design needs 35–47 compared seeds for 0.95
-power at the registered calibration laws' noise (`python -m experiments.demos.power`), laws with an assumed
-noise-to-curvature ratio r = σ/(κh²) (≈ 0.33 on the cubic family). `python -m experiments.demos.seed_design run`
+Gate 2.1's test and τ are unchanged; its level is spent over looks. The calibration laws assume a noise-to-curvature
+ratio r = σ/(κh²) (0.3 on the cubic family: sd 0.3, κh² = 1, before the per-seed tilt); at that noise the fixed 40 seeds
+reach 0.87–0.97 power (generated block; `python -m experiments.demos.power` prints the seeds each law needs). `python -m experiments.demos.seed_design run`
 simulates the Engine's TOST through the shipped path (`power.fixed`, `power.sequential`: `plan`'s runs and
 extensions, `plan.width_gate`, `plan.look`), each law's noise sd and tilt scaled by f (f = 1: the registered laws); the
 +τ and −τ draws are independent. The size is the pass rate among the ±τ draws whose estimand on the blocks the runs
@@ -145,7 +146,7 @@ Ranges over the laws:
 
 | option | seeds | size | outcome |
 |---|---|---|---|
-| fixed 40 | 40 (0.95 power needs 35–47 at f = 1) | generated block | the baseline |
+| fixed 40 | 40 | generated block | the baseline |
 | (a) per-seed interpolant optima, t on their slopes | 15–31 at f = 1 | 0.74 on the double well | rejected: a per-seed argmin's mean is not the estimand (findings 2026-11-07) |
 | (a) one parabola per width, delta-method t on the vertex slope | > 64 (cubic) or 2–3 | 1.00 on the double well | rejected: the vertex's shape bias |
 | (b) blinded re-estimation from seeds 1–3 | E 15 / 36 at f = 0.5 / 1 | ≤ 0.005 (level by construction) | rejected: power 0.55 / 0.65 / 0.08 on the divergence laws and the double well at f = 0.5 |
@@ -166,7 +167,7 @@ Ranges over the laws:
   union bound, however the looks correlate. It is not an O'Brien–Fleming boundary: the looks' joint law is not used, so
   the bound is conservative. It bounds the test's passes only: "beyond grid, consistent" (a baseline's predicted drift
   leaving seed 1's extended grid) is a seed-1 decision with no level, as in the fixed design.
-- **Power** (generated block, 300 draws per cell, se ≤ 0.03). At f = 1 the looks lose a few points of power against
+- **Power** (generated block, 300 draws per cell, se ≤ 0.03). At f = 1 the looks lose up to 9 points of power against
   the fixed 40 seeds, the price of the early looks' level; the double well and the divergence law stay well below 0.95
   in every design. At f = 0.5 the looks spend about 16–29 seeds against 40 at nearly the same power. Under the null
   almost every draw runs to 40. At look 8 a per-width sign test runs at 0.005/20/4, below the least one-sided p of 8
@@ -375,4 +376,5 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   (not O'Brien–Fleming), and resimulated at 300 draws through the shipped `plan.look`; the rule diff by structural role
   (`roles.role_writes`), not by name; the Engine's predicted drift its own (`predictions.drift`, "none"); a gate fails
   only on the data's `verdicts.NoOptimum`; every verdict reads the loss through `plan.loss`; arm (d)'s block one line per
-  pair; the rejected seed options' code removed.
+  pair; the rejected seed options' code removed; a seed-1 block under 3 points is a FAIL decided without the test
+  (`verdicts.NoOptimum` in the gate).
