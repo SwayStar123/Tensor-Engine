@@ -931,7 +931,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 ## L4 — Master Theorem coverage (task 136)
 
 Task 136's contract: each master theorem of TP I–VI, the Lean theorem that proves it or the nearest one, every
-difference, and the gaps G1–G10 that close it. Quotes are from `docs/papers/tp*.md` (TeX anchors as given there; the
+difference, and the gaps G1–G10 that close it. Quotes are from the papers' transcriptions (TeX anchors as given there; the
 TeX was not in the checkout); "paraphrase" marks the rest. TP5 states no master theorem ("nothing is proved in this
 paper"); TP6's rigorous results (Thm 4.1, Prop C.2 assuming its fixed point, Thm C.3, App. D) are depth limits of linear
 networks, not master theorems. Corollaries (GP / NTK convergence, TP2b `thm:main`, TP3's semicircle, Marchenko–Pastur,
