@@ -250,8 +250,8 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "kappa at init": "transfer reading, stated — Theorem S's kappa read as the first step's loss-aligned output "
-                     "change at init",
+    "kappa at init": "transfer reading, approximation, stated — kappa is b / a of the loss's quadratic model along the "
+                     "first step at init (Gauss-Newton b); a ratio only under a certified Jacobian-only rescale",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
@@ -742,7 +742,7 @@ ASSUMPTION_DISPOSITIONS = {
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
-    "normalisation statistic at its mean": "approximation, not proved — 1/(m + eps) read at the statistic's mean where the rows are not i.i.d. Gaussian; the Jensen gap is O(1/n) there and not O(1/n) for a fixed count of gated uses (about 2x measured)",
+    "normalisation statistic at its mean": "approximation, not proved — 1/(m + eps) read at the statistic's mean where the rows are not i.i.d. Gaussian; the Jensen gap is O(1/n) there; gates reaching 0 are refused, sigmoid gates read at the mean",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": "conditional modelling assumption, not proved — the logit map's gradient energy factor a + b (paired / energy) from Isserlis over a Gaussian-given-Sigma input and Wishart moments through Gaussian maps; uniform weights and entrywise steps only (random logits and spectral steps refused)",

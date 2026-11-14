@@ -5,7 +5,7 @@
   hyper_residual and sinkhorn (quadrature through the executed op); `roles.shares`,
   `roles.factor_chains`, the stated first-order split `FACTORISED_RATE_SPLIT`. The norm reads its statistic by a row
   law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
-  (Proposition 4) and is dropped; arm (d-init) registered. Lean: sink softmax backward, weighted fourth moment.
+  (Proposition 4) and is dropped; arm (d-init) registered (cannot run as registered). Lean: sink softmax backward, weighted fourth moment.
 - **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
   sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
   fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:

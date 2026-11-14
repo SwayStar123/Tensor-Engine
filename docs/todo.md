@@ -24,11 +24,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
     (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
     gaps pinned at 1/32 seeds' resolution.
+  - κ ratio off a Jacobian-only rescale needs an exact ||Δf|| (use correlations). d-init as registered does not run on
+    Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) / d-init edit awaits user confirmation.
   - The demo arm (d) needs a per-group lr field in the runner.
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
     (`NORM_STATISTIC_AT_MEAN`); later-block mHC read gates 0.62-0.67 under SGD; `grouped_block` rms over-read.
-  - Refused: sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a
+  - Refused: a norm statistic scaled by gates reaching 0, at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a
     feature concat of parts of unequal mean square, several signal parts' joint law along positions, a gradient
     profile through expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
