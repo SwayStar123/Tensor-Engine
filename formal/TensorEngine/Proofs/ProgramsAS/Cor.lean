@@ -1,12 +1,14 @@
 /- Corollaries of the rate-ideal master theorem: NETSOR⊤+ with bad events in a rate ideal and almost surely
    (`netsor_moment_master_rate`), the general NETSOR⊤ master theorem almost surely at rate n⁻²
-   (`netsor_general_master_as`), and one SGD step / T SGD steps of an MLP with rate n⁻² and a.s. (`netsor_mlp_sgd_step_rate`,
+   (`netsor_general_master_as`) and for BP-like programs with TP2's Gaussian limit (`netsor_bplike_master_as`),
+   and one SGD step / T SGD steps of an MLP with rate n⁻² and a.s. (`netsor_mlp_sgd_step_rate`,
    `netsor_mlp_t_steps_as`), stated as the generated claims. Rate n⁻² gives complete convergence (`invSq_summable`),
    hence a.s. under every coupling of the widths (`ae_tendsto_of_summable`). -/
 import TensorEngine.Generated.ProgramsAS
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.Programs.Degenerate.BPLike
+import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Rate.Rank
+import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -83,6 +85,14 @@ theorem netsor_general_master_as : TensorEngine.netsor_general_master_as_identit
     exact this
   exact ⟨h, fun P W hW hlaw => ae_tendsto_of_invSq (μ := fun n => Programs.matsLaw M n)
     (X := fun n Ws => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n) h P W hW hlaw⟩
+
+/-- **TP2's BP-like NETSOR⊤ master theorem, almost surely at rate n⁻²**: no Ż terms, Gaussian limit. -/
+theorem netsor_bplike_master_as : TensorEngine.netsor_bplike_master_as_identity := by
+  intro M mat tr σ φ rd hφ K hBP
+  have hz := Programs.zG_bplike mat tr σ φ rd hφ hBP
+  refine ⟨fun s t => (Programs.thetaStarG_cfree mat tr σ φ rd hφ hBP K le_rfl s t).2,
+    Programs.limit_kernel_free (Programs.cls mat tr) σ φ hφ K, fun ψ L p hψ => ?_⟩
+  simpa only [hz] using netsor_general_master_as mat tr σ φ hφ K ψ L p hψ
 
 /-- **One μP SGD step of an MLP, rate n⁻² and almost surely.** -/
 theorem netsor_mlp_sgd_step_rate : TensorEngine.netsor_mlp_sgd_step_rate_identity := by

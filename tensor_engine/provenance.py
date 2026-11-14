@@ -110,6 +110,10 @@ class Parity(Mapping):
     def __repr__(self) -> str:
         return repr(dict(self))
 
+    def odd_keys(self) -> list[str]:
+        """The sources it is odd under."""
+        return _SOURCES.members(self.odd)
+
     def without(self, mask: int) -> "Parity":
         """The parity with the sources of ``mask`` dropped."""
         return Parity(self.odd & ~mask, self.mixed & ~mask)
