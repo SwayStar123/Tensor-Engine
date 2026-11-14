@@ -12,13 +12,15 @@ import torch
 import torch.nn.functional as F
 from scipy import special
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, chi2_mean
-from tensor_engine.validate import measure_first_step
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
@@ -178,3 +180,32 @@ def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):
     assert not beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
     projected_twice(monkeypatch)
     assert beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
+
+
+def with_frozen_map():
+    """`per_head` with the norm, plus an untrained map of the same input behind a stop_gradient added to the merged
+    heads: `derive` then solves on a copy of the graph without it (`solve.unstepped_graph`)."""
+    g = Graph()
+    feats, heads, head, d, out = g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1), g.dim("out")
+    x = g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False)
+    q = g.norm(g.linear(x, (heads, head), "W"), "head_norm", over=(head,), gain=False)
+    frozen = g.stop_gradient(g.reshape(g.linear(x, (heads, head), "W_frozen"), (d,), "frozen_merge"), "sg")
+    g.loss(g.linear(g.add(g.reshape(q, (d,), "merge"), frozen, "sum"), out, "readout"))
+    return g
+
+
+@pytest.mark.parametrize("strip", [False, True], ids=["derived", "marks stripped"])
+def test_an_untrained_map_leaves_the_row_law_of_every_map_on_the_callers_graph(strip):
+    """`derive` marks every use's `input_reads_weight` on the caller's graph, which the first step reads, though it
+    solves on a copy: W's outputs keep their Gaussian row law and the head norm states nothing. Control: with the marks
+    stripped (the copy-only marking before the fix) the norm reads its statistic at its mean."""
+    g = with_frozen_map()
+    derivation = derive_for(g, SGD, init_independent_of=("depth",))
+    linears = [op for op in g.ops if op.kind == "linear"]
+    assert all(op.attrs.get("input_reads_weight") is False for op in linears)
+    if strip:
+        for op in linears:
+            del op.attrs["input_reads_weight"]
+    model = GraphModel(g, derivation, parameterize(derivation, SGD), Shape(BASE, _ratios_of({}), {}))
+    sc = step_constants.step_constants(model, SGD, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert (NORM_STATISTIC_AT_MEAN in sc.rules_stated) == strip

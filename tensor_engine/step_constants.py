@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
-from .along import INDEPENDENT, Along, structured
+from .along import INDEPENDENT, Along, fluctuation, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from .errors import FirstStepRefused
 from . import init_law
@@ -301,6 +301,17 @@ def mapped_uses(z: Uses, h: Callable) -> Uses:
     shrink = (1.0 - float(h(0.0))) ** 2
     spread = None if z.spread_within is None else shrink * z.spread_within
     return Uses(_unit_diagonal(h(z.within)), h(z.across_matrix), spread, shrink * z.spread_across)
+
+
+def fluctuation_uses(z: Uses, ratio: float) -> Uses:
+    """The uses of a tensor's fluctuations about its mean, from its own ``z`` and E x / RMS ``ratio``: each correlation
+    u -> (u - ratio^2) / (1 - ratio^2) (`along.fluctuation`), the spread by the slope squared."""
+    if ratio == 0:
+        return z
+    slope = 1.0 / (1.0 - ratio * ratio) ** 2 if ratio * ratio < 1.0 else 0.0
+    spread = None if z.spread_within is None else slope * z.spread_within
+    return Uses(_correlation(fluctuation(z.within, ratio), 1), _correlation(fluctuation(z.across_matrix, ratio), 1),
+                spread, slope * z.spread_across_matrix)
 
 
 def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: float, abs_mean: float,
@@ -1364,7 +1375,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                            backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                            gradient=None if original.gradient is None else
                            lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                           rms=None if rule.rms is None else abs(factor) * rule.rms)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None

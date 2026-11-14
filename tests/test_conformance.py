@@ -30,9 +30,10 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine import primitives, torch_ops
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext
+from tensor_engine.along import Along
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
-from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.act import ACT_INPUT_CENTRED, range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
@@ -1157,6 +1158,66 @@ def test_l2_norm_conformance_detects_an_eps_not_divided_by_n(n):
     """Control isolating eps / n: the right gain n^-1/2 with eps unscaled (the op built with n eps) is off at a visible
     eps."""
     assert _l2_misses(n, 1.0, False, rule_eps=n * 1.0) == ["backward"]
+
+
+ACT_ROWS = 400_000
+# (activation, input mean, input fluctuation RMS): a decay gate's +4, saturating, kinked and non-monotone laws
+SHIFTED_ACTS = [("sigmoid", 4.0, 1.0), ("sigmoid", -2.0, 0.5), ("tanh", 1.5, 1.0), ("silu", 1.0, 1.0),
+                ("relu", -0.5, 1.0), ("gelu", 2.0, 0.7)]
+
+
+def _act_rule(fn, mean, rms, read_mean):
+    """`Act.first_step` on an input N(mean, rms^2) whose Stat carries its mean (``read_mean``: else read as zero-mean)."""
+    graph = Graph()
+    op = graph.act(graph.offset(graph.input("x", graph.dim("d", width=1)), "o", value=mean), fn, "y").producer
+    total = math.hypot(mean, rms)
+    ratio = mean / total if read_mean else 0.0
+    x = Stat(total, ratio ** 2, along=Along(ratio))         # independent fluctuations: two uses share the mean
+    return op.attrs["fn"], of(op).first_step(op, [x], None, StepContext(None, batch=1, seq_len=1))
+
+
+def _act_misses(fn, mean, rms, read_mean=True):
+    """The moments the rule predicts that the executed activation misses beyond sampling, at an input N(mean, rms^2)
+    under an independent unit Gaussian cotangent: the output's mean square, E|y|, E y^4, E y, and the input gradient's
+    mean square and E|.|."""
+    executed, rule = _act_rule(fn, mean, rms, read_mean)
+    generator = torch.Generator().manual_seed(12)
+    x = (mean + rms * torch.randn(ACT_ROWS, dtype=torch.float64, generator=generator)).requires_grad_()
+    u = torch.randn(ACT_ROWS, dtype=torch.float64, generator=generator)
+    y = torch_ops.act(x, executed)
+    y.backward(u)
+    y = y.detach()
+    back = rule.backward(Stat(1.0))[0]
+    predicted = {"output ms": (rule.rms ** 2, y.square()), "output |.|": (rule.abs_mean, y.abs()),
+                 "output fourth moment": (rule.kurt * rule.rms ** 4, y.pow(4)),
+                 "output mean": (rule.along.mean * rule.rms, y), "backward ms": (back.rms ** 2, x.grad.square()),
+                 "backward |.|": (back.abs, x.grad.abs())}
+    k = sampling_sds(ACT_ROWS, len(predicted))
+    return [name for name, (value, sample) in predicted.items()
+            if abs(value - sample.mean().item()) > k * sample.std().item() / math.sqrt(ACT_ROWS)]
+
+
+@pytest.mark.parametrize("fn,mean,rms", SHIFTED_ACTS)
+def test_act_first_step_rule_matches_the_executed_act_on_a_shifted_input(fn, mean, rms):
+    """The activation's first-step moments and backward factor at an input of derived nonzero mean (an offset: a decay
+    gate's bias) are those of N(mean, rms^2), by quadrature over that law."""
+    assert _act_misses(fn, mean, rms) == []
+
+
+@pytest.mark.parametrize("fn,mean,rms", SHIFTED_ACTS)
+def test_act_conformance_detects_a_shifted_input_read_as_zero_mean(fn, mean, rms):
+    """Control: the same input read as zero-mean of its RMS (the rule before it read the mean) misses."""
+    assert _act_misses(fn, mean, rms, read_mean=False) != []
+
+
+@pytest.mark.parametrize("mean,stated", [(None, True), (0.0, False)])
+def test_act_first_step_states_an_input_of_underived_mean(mean, stated):
+    """An input whose mean is not derived (`Stat.along`) is read as zero-mean and that is stated; a derived zero is not."""
+    graph = Graph()
+    op = graph.act(graph.input("x", graph.dim("d", width=1)), "sigmoid", "y").producer
+    sc = StepContext(None, batch=1, seq_len=1)
+    of(op).first_step(op, [Stat(1.0, along=Along(mean))], None, sc)
+    assert (ACT_INPUT_CENTRED in sc.stated) == stated
 
 
 def test_attention_sequence_gradients():
@@ -2358,8 +2419,7 @@ def _delta_laws(correlated=True):
 
 def _delta_context(graph, op, correlated=True):
     """A step context at `DELTA_SIZES` whose forward Stats hold the sources' laws (`_delta_laws`)."""
-    from tensor_engine.along import INDEPENDENT, Along
-    from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext
+    from tensor_engine.along import INDEPENDENT
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.use_kernels import Uses
     d = derive_for(graph, ADAM, init_independent_of=("depth",))

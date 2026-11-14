@@ -20,13 +20,30 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, PARAM, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive,
+                   Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
                    same_axes)
 from .dependence import pointwise
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
+
+# stated by `Act.first_step` where its input's mean is not derived (`_input_mean`)
+ACT_INPUT_CENTRED = Stated(
+    "activation input centred",
+    "an activation's first-step moments and backward factor are those of its input's Gaussian law N(mean, var); where "
+    "the rules derive no mean for the input (`Stat.along`: an op whose first-step rule derives none), it is read as "
+    "zero")
+
+
+# stated by `Act.first_step` where its input is an entrywise product with a trained parameter (`_reads_own_entry`)
+ENTRYWISE_PARAMETER_SIGNAL = Stated(
+    "entrywise parameter signal",
+    "an activation reading an entrywise product x = w u (a gain) passes back fn'(x) g, a function of the same entry the "
+    "parameter's gradient sum_k fn'(x_k) g_k u_k multiplies by; the gradient law reads the two independent (assumption "
+    "2 of `step_constants`), so it misses E fn'(x)^2 x^2 / (E fn'(x)^2 E x^2) (0.53 for a sigmoid at a unit Gaussian) "
+    "and the population part E fn'(x) x g (nonzero at nonzero logits, where the random-target cross-entropy gradient "
+    "has mean softmax(f) - 1/V), which sums coherently over the uses; neither is derived")
 
 
 def executed(op) -> str:
@@ -387,20 +404,26 @@ class Act(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
-        from ..step_constants import StepRule, mapped_signal, mapped_uses
-        fn, r = executed(op), xs[0].rms
-        z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
+                                 act_kurtosis, act_moment, act_rms)
+        from ..step_constants import StepRule, fluctuation_uses, mapped_signal, mapped_uses
+        fn, x = executed(op), xs[0]
+        if _reads_own_entry(op):
+            sc.state(ENTRYWISE_PARAMETER_SIGNAL)
+        # the input read as N(m, r^2): its derived mean m (E x / RMS times the RMS) and the fluctuation about it
+        ratio = _input_mean(op, x, sc)
+        m, r = ratio * x.rms, x.rms * math.sqrt(max(1.0 - ratio * ratio, 0.0))
+        z, hd = fluctuation_uses(sc.uses_of(x), ratio), act_corr_map(fn, r, derivative=True, mean=m)
 
         def backward(g):
-            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
-            # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
-            # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
-                                          g.kurt * act_derivative_kurtosis(fn, r)),
+            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(x)^2, mean |.| x E |fn'(x)|,
+            # kurtosis x the kurtosis of fn'(x); the correlation of two uses' gradients is multiplied by that of their fn'
+            # factors (Mehler's map of the derivative over the inputs' fluctuations), so a shared (mean) gradient keeps
+            # (E fn')^2 / E fn'^2 = hd(0)
+            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r, m),
+                                          g.abs * act_derivative_abs(fn, r, m), g.kurt * act_derivative_kurtosis(fn, r, m)),
                             along=_derivative_along(hd, correlation, g.along), **radial(g)),)
-        # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
-        # entries along fixed axes, about the activation's mean
+        # the output's correlation across uses is the activation's Mehler map of its input's fluctuations', and so is that
+        # of its entries along fixed axes, about the activation's mean
         activation = ACTIVATIONS[op.attrs["fn"]]
 
         def radial(g):
@@ -412,11 +435,11 @@ class Act(Primitive):
             if activation.scale != "homogeneous":
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
-        h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
+        h, correlation = act_corr_map(fn, r, mean=m), _input_correlation(x.along, ratio)
         # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
-        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean))
+        mean = 0.0 if activation.odd and m == 0 else act_moment(fn, 1, r, m) / math.sqrt(act_moment(fn, 2, r, m))
+        return StepRule(backward, abs_mean=act_abs(fn, r, m), kurt=act_kurtosis(fn, r, m), uses=mapped_uses(z, h),
+                        rms=act_rms(fn, r, m), structured=True, along=_forward_along(x.along, correlation, h, mean))
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
@@ -425,26 +448,47 @@ class Act(Primitive):
 _UNDERIVED = object()
 
 
-def _input_correlation(along):
-    """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
-    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
-    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
-    if along is None or along.mean:
+def _input_mean(op, x, sc) -> float:
+    """E x / RMS of an activation's input (`Stat.along`), which its first-step moments read; where it is not derived,
+    zero, stated (`ACT_INPUT_CENTRED`)."""
+    if x.along is None or x.along.mean is None:
+        sc.state(ACT_INPUT_CENTRED)
+        return 0.0
+    return x.along.mean
+
+
+def _reads_own_entry(op) -> bool:
+    """Whether a non-identity activation reads an entrywise product of its input's producer's trained parameter and
+    its input (linear in both: the parameter's gradient multiplies by the entry fn' reads)."""
+    from . import of
+    producer = op.inputs[0].producer
+    if ACTIVATIONS[op.attrs["fn"]].preserves_values or producer is None or producer.param is None:
+        return False
+    linear = of(producer).linear_inputs(producer)
+    return producer.param.trainable and of(producer).elementwise and 0 in linear and PARAM in linear
+
+
+def _input_correlation(along, ratio):
+    """The correlation of an activation's input fluctuations along its fixed axes about their mean (E x / RMS
+    ``ratio``), for its Mehler maps (None: independent); `_UNDERIVED` where not derived or their variances are
+    unequal."""
+    if along is None:
         return _UNDERIVED
     if along.cov is None:
         return None
-    if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
+    scale = 1.0 - ratio ** 2
+    if not np.allclose(np.diag(along.cov), scale, rtol=0.0, atol=1e-12):
         return _UNDERIVED
-    return along.cov
+    return along.cov / scale if scale > 0 else np.ones_like(along.cov)
 
 
 def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    """The output's along: independent entries stay independent, of the activation's mean; correlated ones take the
+    Mehler map of their fluctuations' correlation."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean)
+        return Along(mean)
     if correlation is _UNDERIVED:
         return None
     second = h(correlation)

@@ -3373,6 +3373,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import memoized     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
+    refresh_weight_reads(full)      # the caller's graph, which first-step rules read: `_derive` marks ``graph``, maybe a copy
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
