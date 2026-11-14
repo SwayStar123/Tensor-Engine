@@ -558,16 +558,15 @@ FACTORISED_RATE_SPLIT = Stated(
 
 KAPPA_AT_INIT = Stated(
     "kappa at init",
-    "A group's kappa is b / a of the loss's quadratic model L0 - c a + c^2 b / 2 along its first step at init per "
-    "unit base lr (docs/research/cross_arch_conversion.md section 2): `StepConstants.function_space` curvature / "
-    "gain, = (1 - E|p|^2) aligned / (K V ||dL/df|| cosine^2), every factor at the init logits. An approximation: b "
-    "keeps the Gauss-Newton term only (the dropped dL/df . d2f[u, u] has either sign; its size at init is unproven) "
-    "for a change isotropic over the classes; within that model the rms closure (use correlations omitted) makes "
-    "kappa a lower bound. The ratio kappa_g / kappa_h is given only where the two models are one function at init up "
-    "to fixed multipliers on tensors zero there (a Jacobian-only rescale: s^(1+d), as exact as the transform's "
-    "gradient degree d and the engine's eps handling, eps not binding); elsewhere undetermined. The reported cosine "
-    "can exceed 1 (its rms is a lower bound). "
-    "Not Theorem S's kappa at a trained checkpoint: the ratio holds while each group keeps its init alignment.",
+    "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 along its first optimizer step "
+    "at init per unit base constant, the group stepping alone (docs/research/cross_arch_conversion.md section 2): b the "
+    "full second derivative (Gauss-Newton term plus dL/df . f''), E over the init law and the probe batch. Exact in "
+    "the width limit at fixed batch, positions, depth and vocabulary (`tp.kappa`: Tensor Programs, use correlations "
+    "included), computed by Monte Carlo over the limit's law: replicas give a standard error, carried into every ratio "
+    "kappa_g / kappa_h; the particles' O(1/V) bias is checked at V and 2V; the step's h^2 term is extrapolated away and "
+    "reported. Approximations: the limit stands for the finite width; and Theorem S's premise, that kappa at init "
+    "predicts the ratio of the post-training optimal constants, holds while each group keeps its init alignment (not "
+    "kappa at a trained checkpoint).",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(

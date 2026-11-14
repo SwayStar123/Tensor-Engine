@@ -250,8 +250,8 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "kappa at init": "transfer reading, approximation, stated — kappa is b / a of the loss's quadratic model along the "
-                     "first step at init (Gauss-Newton b); a ratio only under a certified Jacobian-only rescale",
+    "kappa at init": "transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model "
+                     "along the first step at init, exact in the width limit, Monte Carlo with a stated error",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
