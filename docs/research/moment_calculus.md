@@ -1,6 +1,6 @@
 # The moment calculus cannot close; a relational-state replacement
 
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qD_moment_calculus.txt`). Relevant to todo P0.10.1 (moment
+External, unverified (gpt-pro 2026-10-15; raw text not public). Relevant to todo P0.10.1 (moment
 propagation through primitives) and P0.7.3 (reuse and coherence).
 
 **Counterexamples to a fixed state of mean, bulk variance and finitely many linear spikes (as stated by the source).**
@@ -46,7 +46,7 @@ energy $D_G=\sum\|\delta_s\|^2\|x_s\|^2$ with $\kappa_G=\|\mathrm{param.grad}\|^
 update action $H_U$. The source says measurements falsify guards and estimate slopes; they do not prove asymptotics.
 
 ## When the iid exponent calculus is exact at init (external, gpt-pro 2026-10-16, unverified)
-External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qH_iid_calculus_validity.txt`). Relevant to
+External, unverified (gpt-pro 2026-10-16; raw text not public). Relevant to
 todo P0.10.1 (moment propagation and nondegeneracy). Ensemble sense: $c\le n^{-2a}\mathbb EQ(X)\le C$ with $Q=\|X\|_F^2/N$; the
 realized $Q^{1/2}=\Theta_P(n^a)$ is a different statement.
 

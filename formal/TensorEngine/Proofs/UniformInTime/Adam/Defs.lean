@@ -5,7 +5,7 @@
    the normalized Adam ratio `upd` of its entry's gradient history (c for u, p xᵀ for A with the extra 1/n, z for a).
    Constants as in p8, with both progress fractions 1/8 (p8 spends 1/2 on the secant error and the full readout
    budget (P+1)d_* ≤ ν, so m* = ⌈4D_*/ε⌉; here m* = ⌈9D_*/(7ε)⌉), and α = 2⁻³³, small-path budget
-   2⁻¹⁶ recomputed. p8: the gpt-6-pro answer `pro_answers/p8.txt` on branch `pro-answers` (unverified source,
+   2⁻¹⁶ recomputed. p8: the gpt-6-pro answer (external, unverified source,
    formalised here); equation and lemma numbers refer to it. -/
 import TensorEngine.Proofs.UniformInTime.Tanh
 

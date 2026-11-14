@@ -2,7 +2,7 @@
 executed path.
 
 (a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
-rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no
+rounding, summation order and stochastic rounding, while no eps vanishes where it is formed (0/0 = NaN): no
 assumption. (b) A zero by cancellation (`onset.cancelled`) is a rounding residue ~u, which a non-gradient-linear update
 makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical under copy-alike
 arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
@@ -15,22 +15,27 @@ from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
+from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
-from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INVARIANT_PARAMETER, ZERO_PRODUCTS
-from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
+from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
+                                       ZERO_PRODUCTS, Decision)
+from tensor_engine.calculus import Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
-from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
-from tensor_engine.parameterization import parameterize
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, orders, untrained
+from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.torch_precond import KINDS
+from tensor_engine.calculus import executed_transforms
+from tensor_engine.working_precision import working_dtype
+from tensor_engine.dual import Dual
+from tensor_engine.grades import Formed
+from tensor_engine.unit_ball import UnitBall
 from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
-EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
-DIVIDES = tuple(k for k in KINDS if k not in ("sgd", "lion", "mars_lion"))   # divide by (a quantity that is 0) + eps
+KINDS = tuple(t.name for t in executed_transforms())
 RELATIVE = tuple(k for k in KINDS if transform_named(k).weight_relative)     # no scale to step relative to at 0
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.99)    # each group carries its own (`EngineOptimizer`)
@@ -52,11 +57,10 @@ def test_products_with_an_exact_zero_are_exact_under_every_rounding(seed):
 
 
 @pytest.mark.parametrize("kind, mode", [(kind, mode) for kind in KINDS for mode in ("fp32", "bf16", "sr")
-                                        if not (mode == "bf16" and kind in EIGH) and kind not in RELATIVE])
+                                        if kind not in RELATIVE])
 def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
     """`zero_gradient_fixed_point` executed in low precision: y = W2 relu(W1 x), W1 = W2 = 0, weight decay on, the
-    shipped `EngineOptimizer`; native fp32 / bf16, or fp32 with gradients and weights stochastically rounded to bf16
-    (the eigendecomposing kinds run only the emulated bf16)."""
+    shipped `EngineOptimizer`; native fp32 / bf16, or fp32 with gradients and weights stochastically rounded to bf16."""
     dtype = torch.bfloat16 if mode == "bf16" else torch.float32
     g = torch.Generator().manual_seed(7)
     W1 = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
@@ -89,18 +93,66 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
                          "eps": DEFAULT_EPS}]).step()
 
 
-@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
+def eps_vanishes(transform, dtype, eps) -> bool:
+    """Whether ``eps`` rounds away where it is added to some damped quantity of ``transform`` (0 at a zero gradient),
+    in the dtype its declaration names for state ``dtype`` (`Transform.damped_quantities`): the step is then 0/0."""
+    return any(vanishes(eps, FORMAT_OF[working_dtype(formed, dtype)].min_subnormal)
+               for _, formed in transform.damped_quantities or ())
+
+
+ZERO_INIT_KINDS = [kind for kind in KINDS if kind not in RELATIVE]
+
+
+@pytest.mark.parametrize("kind", ZERO_INIT_KINDS)
 def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
-    """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
-    eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
-    in fp32 the same eps survives and the zero stays."""
+    """The deadlock's exact zero needs eps > 0 where it is added (`compounding.vanishes`): fp16 states with eps = 1e-8
+    <= tiny / 2 give 0/0 = NaN for every direction that adds it to a quantity formed in fp16, not a silent escape; one
+    formed in at least float32 (Newton-Schulz's ||M||_F + eps, Shampoo's damped Grams) keeps it, and in bf16, fp32 and
+    fp64 states it survives everywhere: the zero stays."""
     assert vanishes(1e-8, FORMAT_OF[torch.float16].min_subnormal) and not vanishes(1e-8, FORMAT_OF[torch.float32].min_subnormal)
-    for dtype in (torch.float16, torch.float32):
+    for dtype in FORMAT_OF:
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01, "betas": BETAS, "eps": 1e-8}]).step()
-        assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
-        assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
+        nan = eps_vanishes(transform_named(kind), dtype, 1e-8)
+        assert torch.isnan(W).any().item() == nan, (kind, dtype)
+        assert nan or (W == 0).all()
+
+
+def test_the_vanishing_eps_cases_cover_both_precisions():
+    """Some tested direction forms a damped quantity in fp16 (NaN) and some divides only in float32 (zero stays)."""
+    damped = [kind for kind in ZERO_INIT_KINDS if transform_named(kind).damping is not None]
+    outcomes = {eps_vanishes(transform_named(kind), torch.float16, 1e-8) for kind in damped}
+    assert outcomes == {True, False}
+
+
+@pytest.mark.parametrize("transform", [Dual(kind="spectral"), Grafted(Identity(), Orthogonal()),
+                                       Grafted(Orthogonal(), Elementwise())], ids=str)
+def test_a_dual_and_a_graft_keep_or_lose_the_deadlock_where_their_damping_is_formed(transform):
+    """Beyond the optimizer kinds: a spectral dual step (Newton-Schulz's float32 normalisation) keeps the zero; a graft
+    keeps it unless one of its parts damps an fp16 quantity (Adam's sqrt(v)), whose vanished eps gives 0/0."""
+    for dtype in FORMAT_OF:
+        step = transform.execute(torch.zeros(6, 5, dtype=dtype), {}, 1, BETAS, 1e-8)
+        nan = eps_vanishes(transform, dtype, 1e-8)
+        assert torch.isnan(step).any().item() == nan, (transform, dtype)
+        assert nan or (step == 0).all()
+
+
+@pytest.mark.parametrize("kind", ["rows", "columns"])
+def test_a_dual_line_step_adds_its_eps_in_the_state_dtype(kind):
+    """Each line's norm + eps is formed where `Dual.damped_quantities` says (the state's dtype): the fp16 step is the
+    fp16-formed one exactly, which differs from the float32-formed one (the check can fire)."""
+    transform = Dual(kind=kind)
+    assert [formed for _, formed in transform.damped_quantities] == [Formed.STATE]
+    g = torch.randn(6, 5, generator=torch.Generator().manual_seed(0)).to(torch.float16) * 1e-2
+    ball = UnitBall.of(kind, False)
+
+    def formed_in(dtype):
+        x = g.to(dtype)
+        return (x * (ball.r(*g.shape) / (x.norm(dim=ball.axis, keepdim=True) + 1e-3))).to(g.dtype)
+
+    step = transform.direction(g, 1e-3)
+    assert torch.equal(step, formed_in(torch.float16)) and not torch.equal(step, formed_in(torch.float32))
 
 
 def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made():
@@ -125,6 +177,139 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
     with pytest.raises(DegenerateInit, match=r"only while values are finite and eps does not vanish in the state dtype "
                                              r"\(exact zero products\)"):
         derive_for(saddle, ADAM)
+
+
+@pytest.mark.parametrize("act,offset", [("relu", -1.0), ("hardsigmoid", 5.0)])
+@pytest.mark.xfail(strict=True, reason="onset reads a zero-init linear's output shifted by a constant as live through "
+                   "the activation: it does not evaluate act(c) and act'(c) at the constant, so a flat piece (relu "
+                   "below 0, hardsigmoid above 3) leaves every gradient upstream exactly 0 at every step, an exact "
+                   "saddle the engine derives rates for; measured 0.0 for first's and embed's gradient and change (todo)")
+def test_a_constant_in_an_activations_flat_piece_is_an_exact_saddle(act, offset):
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
+    e = g.linear(g.input("x", vocab), n, "embed")
+    h = g.act(g.offset(g.linear(e, n, "first", zero_init=True), "off", value=offset), act, "h")
+    g.loss(g.linear(h, vocab, "last"))
+    with pytest.raises(DegenerateInit):
+        derive_for(g, ADAM)
+
+
+def _zero_readout(prefix: str) -> Graph:
+    g = Graph()
+    hidden = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), prefix + "first"), "relu")
+    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, ADAM_MINI, ADAFACTOR, ADEMAMIX], ids=lambda o: o.name)
+def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_names(optimizer):
+    """Before a zero-init's dependents move, a damped step reads an exact zero gradient: 0 / (0 + eps) = 0, the
+    `ZERO_PRODUCTS` condition, stated on exactly those parameters (from the structural onset, not from names)."""
+    for prefix in ("ordinary_", "completely_renamed_"):
+        graph = _zero_readout(prefix)
+        d, geometry = derive_for(graph, optimizer), param_geometry(graph)
+        delayed = {name for name, u in onset(graph).update.items() if u is not None and u > 1}
+        damped = {name for name in delayed if optimizer.records_for(graph.params[name], geometry[name])[1] is not None}
+        assert damped == {prefix + "first"}
+        assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
+
+
+def _coupled_readout(coupled: bool, weight_decay: float | None = 0.1):
+    """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``, its lambda declared as
+    ``weight_decay``) of every nonzero-init parameter; the zero-init one (no derived scale to couple to) steps
+    plainly."""
+    from tensor_engine import Mono
+    from tensor_engine.calculus import Assignment, Chain, Elementwise
+    from tests.test_batch_duration import ranged
+    graph, adam = _zero_readout(""), Chain(Elementwise(), "adam")
+    optimizer = Assignment([(lambda p, g: p.zero_init, adam, None),
+                            (lambda p, g: True, Chain(Elementwise(), "adam", gradient_coupled_l2=coupled,
+                                                      coupled_decay=weight_decay if coupled else None), None)], "l2")
+    d = derive_for(graph, optimizer)
+    return graph, optimizer, d, parameterize(d, optimizer, training=ranged(Mono.of(tokens="-1/2")))
+
+
+def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.float32):
+    """(first's gradient, its init, its group's lr and weight decay, its value after one step) through `GraphModel` and
+    `EngineOptimizer`, parameters and states in ``dtype``."""
+    graph, optimizer, d, rules = _coupled_readout(coupled, weight_decay)
+    torch.manual_seed(width)
+    model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": 32, "out": 8},
+                                              {"width": width, "tokens": 4096, "batch": 16}, {})).to(dtype)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_weight_decay=weight_decay, base_betas=BETAS)
+    (W,) = [p for name, p in model.named_parameters() if name.split(".")[-1].split("__")[0] == "first"]
+    (group,) = [g for g in groups if g["params"][0] is W]
+    before = W.detach().clone()
+    tokens, targets = torch.randint(0, 16, (4, 8)), torch.randint(0, 8, (4, 8))
+    torch.nn.functional.cross_entropy(model(tokens)[0][0].float().reshape(-1, 8), targets.reshape(-1)).backward()
+    grad = W.grad.clone()
+    EngineOptimizer(groups).step()
+    return grad, before, group["lr"], group["weight_decay"], W.detach()
+
+
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
+    """Before the zero-init readout moves, ``first``'s gradient is exactly 0. With L2 coupled into Adam's gradient,
+    lambda W alone feeds the normaliser: a full sign step, RMS = lr at every width. With lambda > 0 declared the
+    descriptor says so (`steps_at_zero_gradient`): onset moves it from step 1 and its step-1 update order is the full
+    step mu. The gradient is still an exact zero product a normaliser reads, so `ZERO_PRODUCTS` stays stated (eps must
+    not vanish there). An undeclared or zero lambda decides nothing. Control: decoupled decay leaves Adam's part
+    0 / (0 + eps) = 0 (the step is the decay alone), and the claim is stated."""
+    grad, before, lr, _, after = _first_step(True, width, 0.1)
+    assert not grad.any()
+    assert (after - before).pow(2).mean().sqrt().item() == pytest.approx(lr, rel=1e-3)
+    graph, optimizer, d, _ = _coupled_readout(True)
+    assert orders(d, optimizer).at("update", "first", 1) == d.params["first"].mu
+    assert ZERO_PRODUCTS in d.param_stated["first"]
+    geometry = param_geometry(graph)
+    stepping = [n for n, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, geometry[n])]
+    assert stepping == ["first"]
+    on = onset(graph, stepping=stepping)
+    assert (on.update["first"], on.moved["first"]) == (2, 1)
+    for weight_decay in (None, 0.0):
+        silent = _coupled_readout(True, weight_decay)[1]
+        assert not silent.steps_at_zero_gradient(graph.params["first"], geometry["first"])
+    assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
+    grad, before, lr, decay, after = _first_step(False, width, 0.1)
+    assert not grad.any() and decay > 0
+    assert torch.equal(after, before * (1 - lr * decay))
+
+
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_a_coupled_l2_step_at_an_exact_zero_product_still_needs_a_nonvanishing_eps(width):
+    """``first``'s gradient is exactly 0 (zero-init readout). Under coupled L2 the normaliser sees lambda W alone, whose
+    square underflows an fp16 state; with eps = 1e-8 vanishing there (`compounding.vanishes`) the step is non-finite,
+    the `ZERO_PRODUCTS` failure mode, yet the statement is not made. fp32: the same step is finite (RMS = lr)."""
+    grad, _, _, decay, after = _first_step(True, width, 0.1, torch.float16)
+    assert not grad.any() and decay > 0 and not torch.isfinite(after).all()
+    assert torch.isfinite(_first_step(True, width, 0.1)[-1]).all()
+    assert ZERO_PRODUCTS in _coupled_readout(True)[2].param_stated["first"]
+
+
+@pytest.mark.parametrize("width", [1, 4, 16])
+def test_a_decoupled_step_at_an_exact_zero_product_in_fp16_is_nan_where_zero_products_is_stated(width):
+    """Negative control just outside `steps_at_zero_gradient` (decay decoupled): Adam's part at the exact zero is
+    0 / (0 + eps) with eps vanishing in fp16, so NaN, and `ZERO_PRODUCTS` is stated on ``first``."""
+    grad, _, _, decay, after = _first_step(False, width, 0.1, torch.float16)
+    assert not grad.any() and decay > 0 and torch.isnan(after).any()
+    assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_an_adam_step_on_an_exactly_zero_gradient_leaves_the_parameter_bit_identical(dtype):
+    """The damped step `ZERO_PRODUCTS` covers: torch's Adam and the engine's on a zero gradient (decay 0) move a
+    nonzero parameter by exactly 0 / (sqrt(0) + eps) = 0, at every step."""
+    g = torch.Generator().manual_seed(3)
+    for make in (lambda W: torch.optim.Adam([W], lr=0.1, betas=BETAS, eps=1e-8, weight_decay=0.0),
+                 lambda W: EngineOptimizer([{"params": [W], "lr": 0.1, "direction": "adam", "step": "raw",
+                                             "weight_decay": 0.0, "betas": BETAS, "eps": 1e-8}])):
+        W = torch.randn(6, 5, generator=g).to(dtype).requires_grad_()
+        before = W.detach().clone()
+        optimizer = make(W)
+        for _ in range(3):
+            W.grad = torch.zeros_like(W)
+            optimizer.step()
+        assert torch.equal(W.detach(), before)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -270,6 +455,34 @@ def test_a_key_bias_relies_on_its_own_invariance_not_on_a_norm_after_the_softmax
     assert invariant_reliance(_attention(rotated=False, norm_after=True)) == {"b_k": ()}
     d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
     assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
+
+
+@pytest.mark.parametrize("key, value, reason", [(True, False, LOSS_INVARIANT_PARAMETER),
+                                                (True, True, GRADIENT_CUT_PARAMETER), (False, True, None)])
+def test_a_parameter_zero_by_a_cancellation_is_not_stepped_with_why_and_one_cut_by_structure_states_nothing(
+        key, value, reason):
+    """b_k as the key bias (an invariant use), as a detached value bias (a cut use) or both. Before, both left it
+    stepped on a gradient zero only by the key shift's cancellation: a ~u residue a scale-invariant step makes
+    full-size. Every path through an invariant use or a cut one: not stepped, stated as the gradient-cut case; every
+    path cut by structure: not stepped, nothing stated (zero in any arithmetic)."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    k = g.linear(h, (heads, hd), "W_k")
+    k = g.bias(k, "b_k") if key else k
+    v = g.linear(h, (heads, hd), "W_v")
+    if value:
+        v = g.bias(v, "b_v", param_name="b_k" if key else None)
+        v.producer.attrs["parameter_detached"] = True
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), k, over=hd, name="scores", scale=None, free_axes=("width",))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(scores, "probs"), v, "att"), (d,), "merge"), vocab, "unembed"))
+    name = "b_k" if key else "b_v"
+    d = derive_for(g, ADAM)
+    rule = parameterize(d, ADAM)[name]
+    assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
+    assert d.unstepped[name] == ((reason,) if reason else ())
+    derived = [o for o in d.decided if o.name == GRADIENT_CUT_PARAMETER.name]
+    assert [(o.outcome, o.reason.split(":")[0]) for o in derived] == ([] if reason else [(Decision.DERIVED, name)])
 
 
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():

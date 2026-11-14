@@ -1,5 +1,5 @@
 /- NON-VACUITY WITNESS for `AttendReal` (and so for `attend_claims_real` and the attention hypotheses of
-   `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived`) on a GROWING ray (round 4).
+   `deep_adam_bounds_derived`, and of `attn_plain_adam_bounds` through `attn_witness_bounds`) on a GROWING ray (round 4).
 
    The ray: one axis "seq" with rate 1; the number of keys is T(N) = ⌈N⌉ + 1, so T grows like N (`SizeTheta`), the value
    dimension is d = 1. The law: one fair coin per (key, feature); the value V_kj is the Rademacher sign of the coin

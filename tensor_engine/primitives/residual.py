@@ -8,18 +8,21 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence,
+                           Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
-                   Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled,
-                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
+                   OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
+                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -47,9 +50,9 @@ STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("nor
 BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
 SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
 # a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
-# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY,
-# which needs the per-block action at most L^-1 relative to the stream: required), plus the coherent depth sum of the
-# per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
+# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY;
+# this tested L^-1 check is necessary for its hypothesis, not sufficient: `GROWN_MAP_NEAR_IDENTITY`), plus the
+# coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
 GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
                                                                      And(present_(Change(0)), present_(Change(1)))))
 GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(
@@ -143,7 +146,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
         return sums
 
     def netsor(self, op, ctx):
@@ -222,6 +225,9 @@ class Residual(Primitive):
         if (identical := identical_share(op, derivation)) is not None:
             init = mono_max([init, identical])
             reading = IDENTICAL_PART
+        if (differ := buffers_differ(op, derivation)) is not None:
+            attained = self.depth_share(op, differ)
+            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
         return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
 
     def base_counts(self, op, graph):
@@ -229,9 +235,11 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
+        if not _normalized(op):
+            return ()
+        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
 
-    def issues(self, op):
+    def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
             return ()
         return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
@@ -276,11 +284,26 @@ class Residual(Primitive):
         from ..torch_ops import NORMALIZED_EPS
         return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
 
+    def eps_statistic(self, op, xs, w, ctx):
+        """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""
+        if not _normalized(op):
+            return None
+        if w is None:
+            raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
+                                              "executor does not read")
+        from ..torch_ops import NORMALIZED_EPS, interpolated
+        h = interpolated(xs[0].double(), xs[1].double(), w.double(), ctx.factor(op))
+        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS, 0.0
+
     def renormalises_output(self, op):
         return _normalized(op)
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
+
+    def gradient_support(self, op):
+        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
+        return per_entry_support(op, declared)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned
@@ -329,6 +352,10 @@ class Residual(Primitive):
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
+
+    def flip_parity(self, op, xs, w):
+        from ..measurable import odd_in, summed
+        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
     def constants(self, op, step):
         x, branch = step.constants

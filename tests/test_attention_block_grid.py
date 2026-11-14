@@ -13,7 +13,8 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape
-from tools.behaviour_dump import BASE, UNIT_GAUGE_OPTIMIZERS, _optimizers
+from tests.derivation_grid import BASE
+from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
 BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
           "norm_unit": lambda: M.attention_block("norm", unit=True)}

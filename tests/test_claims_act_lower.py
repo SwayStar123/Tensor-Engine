@@ -162,16 +162,14 @@ def test_claim_constants():
     assert ACT_GELU_BACKWARD_LOWER.value("gelu_coef") == F(1, 4)
 
 
-MOMENT_LOWER = [("relu6", ACT_RELU6_LOWER), ("gelu_tanh", ACT_GELU_TANH_LOWER), ("hardswish", ACT_HARDSWISH_LOWER),
-                ("sin", ACT_SIN_LOWER)]
+MOMENT_LOWER = [("relu6", ACT_RELU6_LOWER), ("sin", ACT_SIN_LOWER)]
 
 
 @pytest.mark.parametrize("v", VARIANCES + ("100", "1e4"))
 @pytest.mark.parametrize("fn,claim", MOMENT_LOWER)
 def test_moment_lower_constants(fn, claim, v):
-    """act_{relu6,gelu_tanh,hardswish,sin}_lower: the minorant family l a v <= E phi^2 + l^2 b v^2 and E phi^2 <= hi v
-    at every variance; the reading's constant is max over l in [0, 1] of l a - l^2 b, below the moment at every v
-    when b = 0, else for v <= 1."""
+    """act_{relu6,sin}_lower: the minorant family l a v <= E phi^2 + l^2 b v^2 and E phi^2 <= hi v at every variance;
+    the reading's constant is max over l in [0, 1] of l a - l^2 b, below the moment for v <= 1."""
     a, b, hi, lower = (claim.value(k) for k in ("linear_coef", "quartic_coef", "upper_coef", "lower_coef"))
     v = float(v)
     m = _grid_forward(fn, v)
@@ -180,8 +178,35 @@ def test_moment_lower_constants(fn, claim, v):
     assert m <= float(hi) * v * (1 + 1e-12)      # relu6: equal up to P(z > 6) for small v, quadrature rounding only
     grid = [F(k, 1000) for k in range(1001)]
     assert lower == max(l * a - l * l * b for l in grid)
-    if b == 0 or v <= 1:
+    if v <= 1:
         assert float(lower) * v <= m
+
+
+PAIR_LOWER = [("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER), ("gelu_tanh", ACT_GELU_TANH_LOWER),
+              ("hardswish", ACT_HARDSWISH_LOWER)]
+
+
+def _symmetric_laws(scale):
+    """(nodes, weights) of non-Gaussian symmetric laws: two points +-a, uniform on [-a, a], Laplace, and a Gaussian
+    scale mixture (variance 0.1 a^2 or 10 a^2)."""
+    u = np.linspace(-1.0, 1.0, 200001)
+    laplace = np.linspace(-40.0, 40.0, 400001)
+    yield np.array([-scale, scale]), np.full(2, 0.5)
+    yield scale * u, np.full(u.size, 1.0 / u.size)
+    yield scale * laplace, np.exp(-np.abs(laplace)) / np.exp(-np.abs(laplace)).sum()
+    yield (np.concatenate([math.sqrt(0.1) * scale * _GRID, math.sqrt(10.0) * scale * _GRID]),
+           np.concatenate([_GRID_W, _GRID_W]) / 2)
+
+
+@pytest.mark.parametrize("scale", [0.01, 0.3, 1.0, 3.0, 30.0])
+@pytest.mark.parametrize("fn,claim", PAIR_LOWER)
+def test_pair_lower_on_symmetric_laws(fn, claim, scale):
+    """The pairing claims hold on symmetric laws that are not Gaussian: lower m <= E phi(z)^2 <= upper m, m = E z^2."""
+    lo, hi = float(claim.value("lower_coef")), float(claim.value("upper_coef"))
+    for z, w in _symmetric_laws(scale):
+        m = float(np.dot(w, z ** 2))
+        moment = float(np.dot(w, constants.ACTIVATIONS[fn](z) ** 2))
+        assert lo * m <= moment * (1 + 1e-9) and moment <= hi * m * (1 + 1e-9)
 
 
 @pytest.mark.parametrize("fn", ["gelu_tanh", "hardswish"])

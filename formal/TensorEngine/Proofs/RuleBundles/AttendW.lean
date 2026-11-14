@@ -16,7 +16,6 @@ import TensorEngine.Proofs.RuleBundles.Attend
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 
 open MeasureTheory ProbabilityTheory
 

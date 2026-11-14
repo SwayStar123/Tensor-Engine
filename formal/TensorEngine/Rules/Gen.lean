@@ -28,6 +28,7 @@ import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Claims.AttendBackwardProbs
 import TensorEngine.Rules.Claims.AttendBackwardValues
 import TensorEngine.Rules.Claims.AttendMeanPlusNoise
+import TensorEngine.Rules.Claims.AttentionScoreScaleMoment
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
@@ -117,6 +118,18 @@ open TensorEngine.Rules
 def attendSummed : Expr :=
   (.sub (.var .outputSize) (.var .inputSize))
 
+/-- `primitives.softmax.VISIBLE` -/
+def softmaxVisible : Expr :=
+  (.need (.attr .keys) "attrs[keys]")
+
+/-- `primitives.attend.VALUES_COMMON` -/
+def attendValuesCommon : Expr :=
+  (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence)))
+
+/-- `primitives.attend.OVERLAP_COMMON` -/
+def attendOverlapCommon : Expr :=
+  (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.var .acrossEffectiveCount))
+
 /-- `primitives.concat.FORWARD` -/
 def concatForward : Expr :=
   (.each 0 (.claim Claims.CONCAT_FORWARD (.cons "a" (.item .input none) (.cons "size_a" (.item .size none) (.cons "total" (.var .dominantInputSize) .nil))) true))
@@ -179,7 +192,7 @@ def deltaRuleDelta : Expr :=
 
 /-- `primitives.delta_rule.GRADIENT` -/
 def deltaRuleGradient : Expr :=
-  (.letE "key" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.term (.sumGains (.item .featureSize (some "q")) (.lit "aligned")) 0 (some 1)) (.term (.sumGains (.item .featureSize (some "q")) (.var .gradientCoherence)) 0 (some 1))) (.letE "value" (.term (.sumGains (.item .featureSize (some "v")) (.var .gradientCoherence)) 0 (some 1)) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.case (.var .slot) (.cons ["q"] (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["k"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["v"] (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["beta"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["decay"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.not (.le (.item .size (some "q")) (.item .size (some "decay")))) (.ref "key") .unit) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) .nil)))))))))
+  (.letE "key" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.term (.sumGains (.item .featureSize (some "q")) (.lit "aligned")) 0 (some 1)) (.term (.sumGains (.item .featureSize (some "q")) (.var .gradientCoherence)) 0 (some 1))) (.letE "value" (.term (.sumGains (.item .featureSize (some "v")) (.var .gradientCoherence)) 0 (some 1)) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.case (.var .slot) (.cons ["q"] (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["k"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["v"] (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["beta"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["decay"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.strIn (.var .per) ["channel"]) .unit (.ref "key")) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) .nil)))))))))
 
 /-- `primitives.depth_push.DEPTH` -/
 def depthPushDepth : Expr :=
@@ -275,7 +288,7 @@ def hyperResidualDeviationDelta : Expr :=
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) .nil)) [0] [1] false))))
+  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "writes" (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.letE "mixing" (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) (.seq (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.not (.absent (.change 0))))) (.require (.cat (.ref "writes") (.ref "mixing")) (.change 0)) .none) (.cat (.ref "writes") (.acting (.cons hyperResidualThrough (.cons (.ref "mixing") .nil)) [0] [1] false)))))))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
@@ -445,9 +458,13 @@ def routeSwapped : Expr :=
 def routeFlip : Expr :=
   (.ite (.and (.not (.absent (.change 2))) (.not (.or (.flag .heldSelection) (.flag .selectsAll)))) (.claim Claims.ROUTE_FLIP (.cons "jump" routeForward (.cons "excess" routeSwapped .nil)) false) .none)
 
+/-- `primitives.route.PRODUCT` -/
+def routeProduct : Expr :=
+  (.sum routeDaDb routeGain)
+
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=
-  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
+  (.sum (.cat (.cat routeWeights routeMembersChange) routeProduct) (.var .factor))
 
 /-- `primitives.route.DELTA` -/
 def routeDelta : Expr :=
@@ -485,10 +502,6 @@ def shortconvDelta : Expr :=
 def shortconvBackward : Expr :=
   (.letE "taps" (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
 
-/-- `primitives.softmax.VISIBLE` -/
-def softmaxVisible : Expr :=
-  (.need (.attr .keys) "attrs[keys]")
-
 /-- `primitives.sink_softmax.WEIGHT` -/
 def sinkSoftmaxWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
@@ -509,7 +522,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `attend` -/
 @[simp] def attend : RuleSet where
-  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false))
+  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.flag .coherentAverage) (.ite (.absent (.var .acrossOverlap)) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.claim Claims.ATTENTION_SCORE_SCALE_MOMENT (.cons "common" attendOverlapCommon (.cons "logits" (.input 2) (.cons "overlap" (.var .acrossOverlap) .nil))) false)) attendValuesCommon)) .nil)))) false))
   delta := (.letE "moved" (.change 0) (.letE "gain" (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)) (.cat (.cat (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "b" (.input 1) .nil)) true) (.ref "gain")) (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.prune (.cat (.sumGains softmaxVisible (.var .activationAlignment)) (.sumGains softmaxVisible (.var .valueIndependence)))))) (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "db" (.change 1) .nil)) true) (.ref "gain")))))
   backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.var .gradientCoherence)))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" (.need (.attr .queries) "attrs[queries]") (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.var .valueIndependence))))) .nil)))) false)]
   paramActivation := none

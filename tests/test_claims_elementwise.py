@@ -606,6 +606,18 @@ def test_hardsigmoid_output_stays_nonzero_as_input_shrinks():
     assert min(rms) > 0.49
 
 
+@pytest.mark.parametrize("scale", [0.01, 1.0, 3.0, 30.0])
+def test_hardsigmoid_second_moment_on_symmetric_laws(scale):
+    """claims.ACT_HARDSIGMOID_FORWARD on non-Gaussian symmetric laws (two points +-a, uniform on [-a, a], a Laplace
+    sample with its mirror image): 1/4 <= E hardsigmoid(z)^2 <= 1, executed by torch."""
+    gen = torch.Generator().manual_seed(23)
+    tail = -scale * torch.rand(50000, generator=gen, dtype=torch.float64).log()
+    for z in (torch.tensor([-scale, scale], dtype=torch.float64),
+              torch.linspace(-scale, scale, 100001, dtype=torch.float64), torch.cat([tail, -tail])):
+        moment = torch.nn.functional.hardsigmoid(z).square().mean().item()
+        assert 0.25 - 1e-12 <= moment <= 1.0
+
+
 def test_sigmoid_output_is_order_one_numerically():
     """The finding above, measured: the RMS of sigmoid(s z) stays ~1/2 as the input scale s shrinks, while relu / tanh /
     silu shrink with s."""

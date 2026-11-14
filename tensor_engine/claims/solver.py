@@ -16,7 +16,7 @@ from .core import Claim, claim_exports
 
 AREA = "Solver"
 # Lean modules the generated statements import: the certificate data types and the executable checker
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.Check",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.FixedPoint",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",
@@ -109,17 +109,46 @@ UNIQUENESS_CERTIFICATE = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CERTIFICATE)
+FIXED_POINT_CERTIFICATE = Claim(
+    name="fixed_point_certificate",
+    used_by=("solve._check_previous_solve (the previous-solve fixed point is not stated where `frozen_reads.greatest` "
+             "certifies it), certified per derivation by claims.solver_certificates"),
+    statement=("What `Solver.fixedPointCheck` (exact `Rat` arithmetic) certifies about `frozen_reads.greatest`'s data: "
+               "the formal build (each frozen read on a formal axis t of its own, a read at r^-t, at most 1 for t >= 0; "
+               "its rows, case splits, and the exact minimums whose pieces read t, each at most every piece and at "
+               "least one of them) and the final solve's rows and splits. Rows read on a ray w >= 0 of the scaling axes, with "
+               "envelope constants as uninterpreted values. If the sign table holds (rows and splits get no looser as t "
+               "grows, and no other row has a negative coefficient on a minimum; each such minimum's pieces only grow, "
+               "read no other such minimum and have it with coefficient 1) and each final-solve constraint is a formal one at t = 0 (or "
+               "nonpositive given the formal bound rows x_i <= 0), with each minimum the final solve has no variable "
+               "for replaced by its first piece (checked to be its least piece at t = 0), then on every ray, every "
+               "point feasible for the formal build at some reads t >= 0, with each such minimum lowered to its value "
+               "at t = 0, meets every final-solve constraint; only those minima move, and only down. Certified per "
+               "derivation where `greatest` holds. Not covered: that the formal build is the concrete build at each "
+               "read <= 1 (`solve.formal`'s sweep, and the exempt `saturate` / `_proved` choices), that the final "
+               "solve's lexicographic optimum is over these rows (`lp_certificate`, `uniqueness_certificate`; `holds` "
+               "rejects a lowered minimum that is a variable of its rows), that every self-consistent point reads "
+               "at most 1 (t >= 0), that the returned point is self-consistent (`frozen_reads.mismatched`, Python), "
+               "and that the same other pins bind both points."),
+    terms=(),
+    lean_identity="""
+∀ c : Solver.FixedPoint, Solver.fixedPointCheck c = true → c.Sound
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CERTIFICATE, FIXED_POINT_CERTIFICATE)
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
 # `Solver.<Name>.sampled_envelopes_match` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
-# applies `uniqueness_certificate` to its uniqueness data)
+# applies `uniqueness_certificate` to its uniqueness data, `Solver.<Name>.fixed_point_greatest` applies
+# `fixed_point_certificate` to its previous-solve fixed point)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
               "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
 _WITH_SEARCHES = _CERTIFIED[4:]
+_WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
@@ -141,7 +170,12 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
         "Solver.Controls.rejects_merged_split_of_unshifted_disjunctions",
         "Solver.Controls.repeated_search_passes_all_but_shiftedOk",
         "Solver.Controls.rejects_repeated_split_member",
-    )
+        "Solver.lower_feasible",
+        "Solver.Controls.accepts_fixed_point",
+        "Solver.Controls.rejects_shrinking_piece",
+        "Solver.Controls.rejects_loosening_row",
+    ) + tuple(f"Solver.{name}.{theorem}" for name in _WITH_FIXED_POINTS
+              for theorem in ("fixed_point_greatest", "fixed_point_rejects_flipped"))
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

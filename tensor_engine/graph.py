@@ -92,6 +92,171 @@ def count_value(expr: CountExpr, leaf) -> int:
     raise ValueError(f"unknown count expression {expr!r}")
 
 
+class CountAnalysis:
+    """Share upper-bound and attainment work for one graph snapshot, without hashing nested expressions."""
+
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self.memo = {}
+
+    def raw(self, count) -> tuple[Mono, ...] | None:
+        return self._read(count, False)
+
+    def positive(self, count) -> tuple[Mono, ...] | None:
+        return self._read(count, True)
+
+    def _read(self, count, positive: bool) -> tuple[Mono, ...] | None:
+        key = (positive, id(count))
+        if key not in self.memo:
+            scale = (positive_count_scale(self.graph, count, self) if positive
+                     else raw_scale(self.graph, count, self))
+            self.memo[key] = (count, scale)    # retain temporary expressions so their ids cannot be reused
+        return self.memo[key][1]
+
+
+def count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+    """`raw_scale` with each term's negative powers dropped (a count read as growing or not)."""
+    scale = (analysis or CountAnalysis(graph)).raw(count)
+    return None if scale is None else tuple(dict.fromkeys(
+        Mono.from_dict({axis: power for axis, power in term.powers if power > 0}) for term in scale))
+
+
+MAX_COUNT_TERMS = 128    # beyond this bound, keep USE_SUM_NONCANCELLATION rather than expand the count
+
+
+def _count_product(scales: list[tuple[Mono, ...]]) -> tuple[Mono, ...] | None:
+    """Combine and deduplicate one factor at a time; an oversized bound stays unresolved."""
+    terms = (ONE,)
+    for scale in scales:
+        combined = {}
+        for left in terms:
+            for right in scale:
+                combined[left + right] = None
+                if len(combined) > MAX_COUNT_TERMS:
+                    return None
+        terms = tuple(combined)
+    return terms
+
+
+def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+    """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
+    may vanish only for a nonnegative numerator, and a divisor needs its exact scale; lengths have an O(1) rounding
+    term): of a layout entry or `count_value` expression ("batch" grows with the batch size; the example axis is removed
+    by `_layout_lead`); None where it is not known (an inferred axis, a traced extent of no recorded scale, a remainder,
+    a slice of a growing count from a start or to a stop it does not bound, an uncertified divisor or one with no
+    largest term, a convolution whose window grows, a product exceeding `MAX_COUNT_TERMS`). Dimension and input
+    extents include their executor's minimum-one clamp before any count arithmetic; bare monomials stay algebraic."""
+    if analysis is None:
+        return CountAnalysis(graph).raw(count)
+    if count is None:
+        count = graph.seq
+    if isinstance(count, Dim):
+        return tuple(dict.fromkeys((ONE, count.size)))
+    if isinstance(count, Mono):
+        return (count,)
+    if count == "infer":
+        return None
+    if count == "batch":
+        return (Mono.of(batch=1),)
+    if _is_int(count):
+        return (ONE,)
+    if not isinstance(count, tuple):
+        raise ValueError(f"unknown count {count!r}")
+    if count[0] == "input":
+        scale = graph.position_extents.get(count[1:], (None, None))[1]
+        return None if scale is None else tuple(dict.fromkeys((ONE, scale)))
+    kind, *args = count
+    if kind == "pool":
+        *args, ceil_mode = args                     # a flag: rounding up adds at most one, the same scale
+        if not isinstance(ceil_mode, bool):
+            raise ValueError(f"pool count {count!r}: ceil_mode {ceil_mode!r} is not a flag")
+    if kind == "slice":
+        source, start, stop, step = args
+        if _is_int(step) and step < 0:              # a reversed slice: its stop bounds as a forward start does
+            start, stop, step = stop, start, -step
+        scale = analysis.raw(source)
+        step = ONE if step is None else step
+        if scale_grows(scale) and analysis.positive(step) is None:
+            return None                            # a stop bounds a growing slice only after its direction is known
+        nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
+        if not scale_grows(scale) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
+            return (ONE,)                                   # a fixed count, or at most |start| or stop of it
+        if not (start is None or nonnegative[0]) or not (stop is None or _is_int(stop)):
+            return None
+        args, kind = (source, step), "floordiv"
+        scales = [scale, analysis.raw(step)]
+    else:
+        scales = [analysis.raw(arg) for arg in args]
+    if None in scales:
+        return None
+    if kind == "add":
+        return tuple(dict.fromkeys(term for scale in scales for term in scale))
+    if kind == "mul":
+        return _count_product(scales)
+    if kind in ("conv", "pool") and not any(scale_grows(scale) for scale in scales[1:2] + scales[3:]):
+        scales = [scales[0], scales[2]]             # (source + O(1)) // stride + 1
+    elif kind != "floordiv":
+        return None
+    source = scales[0]
+    divisor = analysis.positive(args[2] if kind in ("conv", "pool") else args[1])
+    if divisor is None:
+        return None
+    divisor = [term for term in divisor if not any(_dominates(other, term) for other in divisor if other != term)]
+    if len(divisor) != 1:
+        return None
+    quotient = tuple(dict.fromkeys(term - divisor[0] for term in source))
+    if count[0] == "floordiv" and analysis.positive(args[0]) is not None:
+        return quotient
+    return tuple(dict.fromkeys(quotient + (ONE,)))   # signed floors can round away from zero: -1 // T = -1
+
+
+def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+    """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
+    products and full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients
+    do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    if analysis is None:
+        return CountAnalysis(graph).positive(count)
+    if isinstance(count, Dim):
+        return None if count.base_size is not None and count.base_size <= 0 else analysis.raw(count)
+    if _is_int(count):
+        return (ONE,) if count > 0 else None
+    if not isinstance(count, tuple) or count[0] == "input":
+        return analysis.raw(count)
+    kind, *args = count
+    if kind in ("add", "mul"):
+        scales = []
+        for arg in args:
+            scale = analysis.positive(arg)
+            if scale is None:
+                return None
+            scales.append(scale)
+        if kind == "add" and not scales:
+            return None
+        return (tuple(dict.fromkeys(term for scale in scales for term in scale)) if kind == "add"
+                else _count_product(scales))
+    if kind == "slice":
+        source, start, stop, step = args
+        if (start is None and stop is None
+                and analysis.positive(source) is not None
+                and analysis.positive(ONE if step is None else step) is not None):
+            return analysis.raw(count)
+    return None
+
+
+def _dominates(a: Mono, b: Mono) -> bool:
+    """Whether ``a`` is at least ``b`` at every size (no axis power of ``b`` above ``a``'s)."""
+    return all(power >= 0 for _, power in (a - b).powers)
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def scale_grows(scale: tuple[Mono, ...] | None) -> bool:
+    """Whether a count scale may grow (None: not known, so it may)."""
+    return scale is None or any(power > 0 for term in scale for _, power in term.powers)
+
+
 @dataclass(frozen=True)
 class Count:
     """A reduced batch or position axis: how its count scales and its exact count ``expr`` at a shape."""
@@ -200,6 +365,7 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    depth_tied: bool = False        # read at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -414,7 +580,7 @@ class Graph:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = True
+            self.params[name].tied = self.params[name].depth_tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the

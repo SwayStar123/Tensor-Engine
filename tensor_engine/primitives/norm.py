@@ -8,18 +8,20 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           SHARED_BATCH_MEAN, Coherence)
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+                   Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
+                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
+                   suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -132,7 +134,8 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -145,6 +148,8 @@ class Norm(Primitive):
         declared."""
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
+        if eps < 0:
+            raise ValueError(f"norm {name}: eps {eps} < 0 (eps >= 0: eps = 0 is the only exactly scale-free divisor)")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
@@ -173,14 +178,20 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        return [passes(out) | (set() if couples_slots(op) else {SCALE})] + [passes(out)] * (op.param is not None)
+        # centring removes a shift constant along the normalised features
+        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
+        scale = set() if couples_slots(op) else {SCALE}
+        # centring one entry leaves 0 whatever it is
+        single = centred and all(isinstance(e, Dim) and e.extent == 1 for e in op.attrs["over"].extents)
+        return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
-        # degree 0 in x while the normalising moment dominates eps; its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
+        # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}
+                        if self.floored(op) else None)
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -199,12 +210,15 @@ class Norm(Primitive):
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
+            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)   # the gain multiplies every slot
             sums += (gradient,)
         return sums
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
 
     def carried(self, op):
         return op.inputs
@@ -219,7 +233,8 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs.get("norm_kind", "rms") == "layer"
+                                   else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
@@ -267,11 +282,24 @@ class Norm(Primitive):
         return over.extents if unit else None
 
     def renormalises_output(self, op):
-        fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
-        return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
+        constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
+        return (op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and constant
+                and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
+
+    def overlap_carry(self, op, i):
+        over = op.attrs["over"]
+        dims = op.output.dims
+        layout = op.inputs[0].physical_layout
+        executed = (dims[len(dims) - len(over.extents):] if over.axes is None
+                    else None if layout is None else tuple(layout[a] for a in over.executed(len(layout))))
+        if (len(op.inputs) != 1 or not self.renormalises_output(op) or over.groups != 1 or len(set(dims)) != len(dims)
+                or executed != over.extents):
+            return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
+        return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
     def floored(self, op):
-        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""
+        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
+        The builder refuses eps < 0, so not floored is exactly eps = 0, the exact scale invariance `rescaling` reads."""
         return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
 
     def eps_moment(self, op, ins):
@@ -285,8 +313,29 @@ class Norm(Primitive):
         sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
+    def eps_statistic(self, op, xs, w, ctx):
+        import torch
+
+        from ..torch_ops import per_group
+        reduction = op.attrs["over"]
+
+        def per_statistic(t, reduce):       # one entry per statistic
+            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
+        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op), 0.0
+        if kind == "layer":
+            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
+            # that squared, a statistic is indistinguishable from a constant row's zero
+            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
+            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
+            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
+        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
+        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
+
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
+
+    def odd_slots(self, op):
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     def constants(self, op, step):
         import torch

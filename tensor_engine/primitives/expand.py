@@ -6,7 +6,7 @@ output dim larger than its source repeats each feature, as torch.repeat_interlea
 read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import lineage, rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -67,6 +67,12 @@ class Expand(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def lineage(self, op, ins, sweep):
+        # x's pieces, the new axes copies of them; an axis larger than its source repeats it
+        linked = {link[0][1] for link in self.axis_links(op)}
+        sources = op.attrs["sources"]
+        return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the

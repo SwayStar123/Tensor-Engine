@@ -38,7 +38,7 @@ def _linear(x, weight, factor=1.0):
 @pytest.mark.parametrize("alpha", ALPHAS)
 def test_two_matrix_identity_graph_sgd_rates(alpha):
     graph, derivation = _engine(alpha)
-    assert derivation.issues == []
+    assert derivation.unresolved == []
     assert derivation.lazy() == ({"W1": Mono.of(depth=alpha - 1), "W2": Mono.of(depth=alpha - 1)}
                                  if alpha < 1 else {})
     assert [op.kind for op in graph.ops] == ["linear", "stream", "linear", "linear", "residual", "linear"]
@@ -69,7 +69,7 @@ def test_registered_claims_match_generated_statements():
 @pytest.mark.parametrize("alpha", ALPHAS)
 def test_formal_hidden_only_step_has_the_same_engine_rates(alpha):
     _, derivation = _engine(alpha, frozen_boundaries=True)
-    assert derivation.issues == []
+    assert derivation.unresolved == []
     rules = parameterize(derivation, SGD)
     assert rules["U"].lr is None and rules["v"].lr is None
     for name in ("W1", "W2"):
