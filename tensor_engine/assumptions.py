@@ -1351,6 +1351,12 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "norm eps dominance beyond the sample",
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
+# The TP limit's reading of a clamped L2 norm at Theta(1) (`Norm.limit`): its particles are checked, this is the rest
+CLAMPED_NORM_LAW = Stated(
+    "clamped norm law",
+    "in the width limit a clamped L2 norm's Theta(1) input law puts no mass at or below the clamp beyond its particles, "
+    "nor enough near the origin to move a kept order: with a bounded density over d normalised entries the clamp moves "
+    "an order-k term by O(eps^(d - k)), so the kept orders are k < d.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

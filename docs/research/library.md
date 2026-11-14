@@ -50,7 +50,7 @@ tell a copy from a rotation, every RoPE model; needs coordinate covariances). Op
 Remove opt-outs after exact execution is supported.
 Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
 and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
-clamp may bind, `F.normalize` over a position axis without runtime lineage (unknown count), and first-step
+clamp binds on a particle, vanishes with width or normalises one entry, `F.normalize` over a position axis without runtime lineage (unknown count), and first-step
 coefficients of any l2 norm.
 Selection first-step coefficients reject: the sparse gradient moments (a selection's gradient is zero off its
 support) are not derived for index-table multiplicity (duplicate indices) or for a selection overlapping another

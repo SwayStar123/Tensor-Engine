@@ -29,15 +29,15 @@ DECAY_PATH = {"f_down", "f_up", "decay"}
 W = Mono.of(width=1)
 
 
-def mixer(channel: bool) -> Graph:
+def mixer(channel: bool, clamp: bool = False) -> Graph:
     """`DeltaRule.conformance_graph`'s read with heads growing at fixed head dims; the decay through KDA's fixed-rank
-    bottleneck (``channel``) or GDN's per-head projection."""
+    bottleneck (``channel``) or GDN's per-head projection; q and k clamped as `F.normalize` (``clamp``)."""
     g = Graph()
     d_in, d, heads = g.dim("in"), g.dim("d", width=1), g.dim("heads", width=1)
     dk, dv, hv, out, rank = g.dim("dk"), g.dim("dv"), g.dim("hv", width=1), g.dim("out"), g.dim("rank")
     h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
-    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
-    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2", clamp=clamp)
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2", clamp=clamp)
     v = g.linear(h, (heads, dv), "W_v")
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     pre = g.linear(g.linear(h, rank, "f_down"), (heads, dk), "f_up") if channel else g.linear(h, (heads,), "a_proj")
@@ -156,3 +156,11 @@ def test_the_gdn_gate_is_hidden_class_and_agrees_with_the_limit():
     assert d.unresolved == [] and d.issues == []
     assert coefficients(rules["a_proj"]) == coefficients(rules["W_q"])
     assert real(engine_rows(False, ADAM)) == []
+
+
+def test_the_gdn_mixer_with_f_normalize_has_the_unclamped_limit_rows():
+    """q and k clamped at Theta(1) (`F.normalize`, `norm._clamp_threshold`): the limit runs and every row is the
+    added-eps mixer's, the two maps one above the clamp."""
+    rows = limit(derive_for(mixer(False, clamp=True), ADAM), ADAM)
+    assert rows and [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in rows] == \
+        [(r.quantity, r.name, r.step, r.kind, r.engine, r.tp) for r in engine_rows(False, ADAM)]

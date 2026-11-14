@@ -450,6 +450,9 @@ ASSUMPTION_DISPOSITIONS = {
                                       "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
                                       "through a reduction, is an RMS estimate reading the summed coordinates as "
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
+    "clamped norm law": ("limit-calculator assumption, not a derivation rule — the TP limit checks every particle's "
+                         "leading norm above a clamped L2 norm's eps; the input law's mass at or near the clamp beyond "
+                         "the particles is stated, O(eps^(d - k)) on an order-k term under a bounded density"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -755,6 +758,7 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "clamped norm law",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
