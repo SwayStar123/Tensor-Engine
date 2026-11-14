@@ -43,6 +43,13 @@ class SpatialTransform(Gather, Primitive):
             return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
+    def layout_map(self, op, layout):
+        # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
+        # axes (and which grow with the input) stay; runtime amounts (`count_value`) leave the extent unknown
+        transform = op.attrs["transform"]
+        fixed = transform[0] != "pad" or all(type(amount) is int for amount in transform[1])
+        return layout if fixed else None
+
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
