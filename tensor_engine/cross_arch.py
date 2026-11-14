@@ -438,10 +438,32 @@ def _coefficients(rule) -> tuple:
             rule.exposure, rule.status, rule.update)
 
 
+def _init_difference(source, target, pairs: list[tuple]) -> str | None:
+    """The first GraphModel field shaping the init function or values that differs over the op bijection ``pairs``."""
+    if source.init_law != target.init_law:
+        return "init_law"
+    if source.unit != target.unit:
+        return "unit"
+    layers = [((a, layer), (b, layer)) for a, b in pairs
+              for layer in range(source.shape.blocks(source.graph, source.in_block[a]) if a in source.in_block else 1)]
+    keyed = (
+        ("base_std", [(a.param.name, b.param.name) for a, b in pairs if a.param is not None]),
+        ("base_multiplier", pairs),
+        ("op_scale", layers),
+        ("factors", [(a.output.name, b.output.name) for a, b in pairs]),
+        ("factor_scales", [(a.output.name, b.output.name) for a, b in pairs]),
+        ("numeric_scales", [((a.output.name, k), (b.output.name, k)) for a, b in pairs for k in a.attrs]))
+    for attribute, keys in keyed:
+        x, y = getattr(source, attribute), getattr(target, attribute)
+        if any(x.get(a) != y.get(b) for a, b in keys):
+            return attribute
+    return None
+
+
 def _rescale_map(source, target) -> dict[str, str] | str:
     """Source -> target parameter names under which the two models are one function at init up to inert multipliers
     (`_inert`): equal shapes and inputs, an op bijection keeping kinds, attributes, declarations, wiring and the loss,
-    equal rule coefficients. Each group's first step is then its image's with the Jacobian scaled by the inert factors
+    equal rule coefficients and init (`_init_difference`). Each group's first step is then its image's with the Jacobian scaled by the inert factors
     on its paths: Theorem S's Jacobian-only rescale, its kappa ratio s^(1+d), as exact as the transform's degree d
     and the engine's eps handling (eps not binding). Inputs pair in declaration order by name and type. Else why
     not."""
@@ -456,6 +478,7 @@ def _rescale_map(source, target) -> dict[str, str] | str:
         return "the inputs differ"
     image = {id(x): y for x, y in zip(a_in, b_in)}
     names: dict[str, str] = {}
+    pairs: list[tuple] = []
     for op in a_ops:
         inputs = [image.get(id(_resolved(t))) for t in op.inputs]
 
@@ -470,12 +493,15 @@ def _rescale_map(source, target) -> dict[str, str] | str:
         if found is None:
             return f"no counterpart of {op.kind} {op.output.name}"
         b_ops.remove(found)
+        pairs.append((op, found))
         image[id(op.output)] = found.output
         if op.param is not None:
             names[op.param.name] = found.param.name
     if not all(image.get(id(_resolved(x))) is _resolved(y)
                for x, y in zip(source.graph.loss_inputs, target.graph.loss_inputs)):
         return "the loss differs"
+    if differing := _init_difference(source, target, pairs):
+        return f"the models' init differs: {differing}"
     unlike = next((a for a, b in names.items() if _coefficients(source.rules[a]) != _coefficients(target.rules[b])),
                   None)
     return f"the rules of {unlike} and {names[unlike]} differ" if unlike else names
