@@ -607,8 +607,26 @@ def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     with pytest.raises(NotImplementedError, match="loses"):
         model.tape.smooth(torch.tanh, [u], [None], (*u.axes[:2], e), name="renamed")
     with pytest.raises(ValueError, match="not a registered source"):
-        model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}),
-                                         frozenset({"e"}), "x")
+        model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}), "x")
+
+
+def test_a_drop_that_is_no_sum_is_refused_and_sums_and_broadcasts_are_not():
+    """A smooth map or bilinear that loses a growing dim a source varies along, outside its `moment`, would be read as
+    summed out (`Layout._masks`): refused (without `_keeps_axes` the first call returns). The same ops keeping the axes,
+    or summing the dim in their `moment`, are not (the depth_read keys / mix bilinears run in `test_attnres_limit`)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d = graph.dim("scalar"), graph.dim("d", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(NotImplementedError, match="without summing"):
+        model.tape.smooth(lambda a: a.sum(-1), [u], [None], u.axes[:2], name="dropped")
+    model.tape.smooth(torch.tanh, [u], [None], u.axes, name="kept")
+    model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], moment=(d,), shift=-1, name="summed")
 
 
 def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
@@ -710,6 +728,20 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
         model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
         assert [i.startswith(expected) for i in model.refusals] == [True], (case, model.refusals)
+
+
+def test_a_selection_tied_in_every_kept_order_is_refused():
+    """Identical rows give identical scores, tied in every order: `select.TIED` is a refusal (were it a stated issue
+    again, `model.refusals` would lack it)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import TIED
+    g = _self_scores("direct")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0]] * 4], dtype=torch.float64)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=64)
+    model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
+    assert any(TIED in i for i in model.refusals), model.refusals
 
 
 def test_an_untracked_selector_yields_only_refused_rows():

@@ -14,11 +14,7 @@ from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.onset import REFUSED_RECURRENCE, init_forward, untrained
 from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
-
-
-def assert_decided(rows: dict) -> None:
-    """Some row is decided and none refused (a refused run would pass "no real rows" vacuously)."""
-    assert {"agree", "onset"} & set(rows.values()) and "refused" not in rows.values()
+from tests.tp_checks import assert_decided
 
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}

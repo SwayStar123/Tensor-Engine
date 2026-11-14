@@ -40,6 +40,13 @@ def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
     return tokens, targets, inputs
 
 
+def assert_decided(rows) -> None:
+    """Some row is decided and none refused (a refused run would pass "no real rows" vacuously). ``rows``: `Row`s, or a
+    {key: kind} dict."""
+    kinds = set(rows.values()) if isinstance(rows, dict) else {r.kind for r in rows}
+    assert kinds & {"agree", "real", "onset"} and "refused" not in kinds, kinds
+
+
 def assert_matches(cmp, ratio, names=None, at_least=3, slack: float = 0.0, refusals=()):
     """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
     were compared."""

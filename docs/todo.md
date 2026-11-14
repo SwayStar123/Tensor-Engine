@@ -393,9 +393,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - p31 / p32: trained transport along executed streams: P55.
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
-    joint CLT is open beyond the second moment; the particle-noise flags' boundary level is anti-conservative (11 of 120 at 128
-    per unit, 14 of 120 at 64, nominal 0.05; findings 2026-11-11), so no test asserts one. Replacement for the deleted `tests/test_tp_particle_level.py`: a boundary-level test
-    whose draws and threshold come from a stated level, chosen once a cloud run measures the per-draw rate.
+    joint CLT is open beyond the second moment; the particle-noise flags' boundary level is anti-conservative (11 of 120
+    at 128 per unit, 14 of 120 at 64, nominal 0.05; findings 2026-11-11), so no test asserts one. Replacement for the
+    deleted `tests/test_tp_particle_level.py`: a boundary-level test whose draws and threshold come from a stated level,
+    chosen once a cloud run measures the per-draw rate.
   - p34: row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION` for a fixed lr (Props 17–18) and
     frozen-program convergence stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.

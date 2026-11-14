@@ -25,12 +25,8 @@ from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, Inval
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+from tests.tp_checks import assert_decided
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
-
-def assert_decided(rows) -> None:
-    """The run produced decided rows and none is refused (a refused run would pass "no real rows" vacuously)."""
-    assert any(r.kind in ("agree", "real", "onset") for r in rows) and not [r for r in rows if r.kind == "refused"]
-
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
 
@@ -558,6 +554,53 @@ def test_reading_the_derivations_own_assumptions_reproduces_its_orders():
         assert [getattr(again, q) for q in ("grad", "update", "tensor_grad", "delta")] == \
             [getattr(ahead, q) for q in ("grad", "update", "tensor_grad", "delta")]
         assert again.stated == ahead.stated
+
+
+def test_merge_refusals_keeps_each_refusal_once_and_states_a_saturation():
+    from tensor_engine.tp.compare import _merge_refusals
+    from tensor_engine.tp.program import Trace
+    main, other = Trace(refusals=["shared"]), Trace(refusals=["shared", "tied"], saturated=1, saturation="grows")
+    _merge_refusals(main, other, "replica")
+    _merge_refusals(main, other, "replica")
+    assert main.refusals == ["shared", "tied", "replica: LIMIT SATURATES: grows"]
+
+
+@pytest.mark.parametrize("path", ["replica", "noisy limit", "saturated noisy limit"])
+def test_a_refusal_of_a_replica_or_the_noisy_limit_refuses_every_row(monkeypatch, path):
+    """The main run is clean, so every row is decided unless the refusal planted in the replica run (`robust`) or the
+    mask-drawing limit (`noise`) reaches `Trace.refusals` through `compare._merge_refusals`: without the merge the
+    rows below are "agree" and the asserts fail."""
+    import tensor_engine.tp.compare as module
+    kwargs = {**CHEAP, "robust": 2 if path == "replica" else 0, "noise": path != "replica"}
+    build, base, base_depth = GRAPHS["mlp"]
+    d = derive_for(build(), SGD)
+    clean = reference_rows(d, base, base_depth, **kwargs)
+    assert_decided(clean)
+    if path == "replica":
+        real = module.limit_rows
+
+        def planted(*args, **kw):
+            model, trace, rows = real(*args, **kw)
+            if "seed" in kw:
+                trace.refusals.append("planted replica refusal")
+            return model, trace, rows
+        monkeypatch.setattr(module, "limit_rows", planted)
+    else:
+        real, calls = module.LimitModel.train, []
+
+        def planted(self, *args, **kw):
+            trace = real(self, *args, **kw)
+            calls.append(trace)
+            if len(calls) % 2 == 0:      # the second limit of `limit_rows` is the mask-drawing one
+                if path == "noisy limit":
+                    trace.refusals.append("planted noisy refusal")
+                else:
+                    trace.saturated, trace.saturation = 1, "planted"
+            return trace
+        monkeypatch.setattr(module.LimitModel, "train", planted)
+    rows = reference_rows(d, base, base_depth, **kwargs)
+    assert {r.kind for r in rows} <= {"refused", "real"} and not [r for r in rows if r.kind == "agree"]
+    assert any("planted" in r.verdict for r in rows if r.name == "refusal")
 
 
 def test_saturation_is_a_real_row(monkeypatch):

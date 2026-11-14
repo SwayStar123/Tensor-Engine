@@ -211,12 +211,12 @@ class Layout:
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
 
-    def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], gained: frozenset[str], name: str) -> None:
-        """Raise if a map onto other growing dims (``gained``: a slice, a rename) loses dims ``lost`` that a source in
-        ``value`` varies along: its keys are not mapped, and `_masks` would read it as summed out, which only a sum does.
+    def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], name: str) -> None:
+        """Raise if an op loses the growing dims ``lost`` that a source in ``value`` varies along without summing them:
+        its keys are not mapped, and `_masks` would read it as summed out, which only a sum does.
         Dims are matched by name, as everywhere in the layout (`along`, `_masks`: a name is one `Dim`, and a map that keeps
         the dim keeps its name). An unregistered key raises."""
-        if not (lost and gained):
+        if not lost:
             return
         for term in value.terms.values():
             for _, parity, _ in term.parts():
@@ -225,8 +225,8 @@ class Layout:
                         raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
                 hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
                 if hit:
-                    raise NotImplementedError(f"{name}: the map onto other growing dims {sorted(gained)} loses "
-                                              f"{sorted(lost)} that the sources {hit} vary along: they are not mapped")
+                    raise NotImplementedError(f"{name}: the op loses {sorted(lost)} without summing them, and the "
+                                              f"sources {hit} vary along them: they are not mapped")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
@@ -605,13 +605,14 @@ class Tape:
         maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
         none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
         rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
-        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`)."""
+        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
+        the selection above."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
-        self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - moved,
-                                        names(axes) - names(x.axes) - names(sums) - moved, name)
         dropped = names(x.axes) - names(axes) - moved
+        if names(axes) - names(x.axes) - names(sums) - moved:
+            self.layout.keeps_unmapped_axes(x.value, dropped, name)
         if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
             segments = (*segments, (dropped, frozenset()))
         out = self._regrouped(x.value.map(fn), segments)
@@ -657,12 +658,11 @@ class Tape:
         return node
 
     def _keeps_axes(self, xs, axes: tuple, name: str, summed=()) -> None:
-        """Refuse an op onto ``axes`` that gains growing dims no input has while losing, other than by ``summed``, dims
-        a source of an input varies along (`Layout.keeps_unmapped_axes`; `linear_map` states its own gained dims)."""
+        """Refuse an op onto ``axes`` that loses growing dims a source of an input varies along other than by ``summed``
+        (`Layout.keeps_unmapped_axes`): a drop that is no sum, whatever it gains."""
         names = self.layout._names
-        gained = names(axes) - frozenset().union(*(names(x.axes) for x in xs)) - names(summed)
         for x in xs:
-            self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - names(summed), gained, name)
+            self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - names(summed), name)
 
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
         """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
