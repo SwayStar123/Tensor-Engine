@@ -323,6 +323,7 @@ class LimitModel:
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self.stated: list = []                 # `Trace.stated`
+        self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined (`refuse_backward`)
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -614,6 +615,12 @@ class LimitModel:
         """Record something the limit could not determine (`Trace.issues`), once."""
         if message not in self.issues:
             self.issues.append(message)
+
+    def refuse_backward(self, tensor: str, message: str) -> None:
+        """Record that gradients flowing back through ``tensor`` are undetermined (`issue`, and `backward_refused`
+        for readers that can scope it)."""
+        self.issue(message)
+        self.backward_refused[tensor] = message
 
     def rests_on(self, where: str, stated: Stated) -> None:
         """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""

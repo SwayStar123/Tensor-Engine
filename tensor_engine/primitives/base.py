@@ -667,6 +667,11 @@ class Primitive:
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
         return ()
 
+    def vanishing_order(self, op: Op) -> int | None:
+        """k with P(|y| <= rho) ~ rho^k near 0 for the output y's law over a normaliser's fixed statistic, where the op
+        pins it below the statistic's entry count (`norm._tail_guard`); None: no claim."""
+        return None
+
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`)."""

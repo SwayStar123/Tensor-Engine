@@ -632,12 +632,22 @@ def _tail_guard(op, model, name) -> None:
     the leading gradient J(x)^T g by its RMS
     (gradients, SGD's updates, the next step's change): E ||x||^-2, d > 2; its particles (and a finite width's heads)
     estimate that mean square with a finite variance only if E ||x||^-4 is finite, d > 4. Uniform in a negligible eps,
-    which cuts the tail at ||x|| ~ sqrt(eps) (a clamp: eps), the variance then growing like eps^-((4 - d)/2)."""
+    which cuts the tail at ||x|| ~ sqrt(eps) (a clamp: eps), the variance then growing like eps^-((4 - d)/2). An input
+    whose producer pins a lower vanishing order k (`Primitive.vanishing_order`) needs k > 4: below it the gradient
+    flowing back through the normaliser is undetermined (`LimitModel.refuse_backward`), its forward value is not."""
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
     if entries <= 4:
         raise NotImplementedError(f"{name}: a normaliser over a fixed statistic of {entries} free entries: its "
                                   "gradient's mean square reads E ||x||^-2 and the particles' estimate of it a variance "
                                   "E ||x||^-4, finite under a density at 0 only over more than 4 entries")
+    from . import of
+    producer = op.inputs[0].producer
+    order = None if producer is None else of(producer).vanishing_order(producer)
+    if order is not None and order <= 4:
+        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name} vanishes with order {order} "
+                              f"({producer.kind}): the gradient through it reads E ||x||^-2 and its particle estimate "
+                              "E ||x||^-4, eps-dominated below order 5 and not sampled by the particles")
+        return
     model.rests_on(op.output.name, NORMALISER_TAIL)
 
 
