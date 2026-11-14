@@ -1,15 +1,20 @@
-"""Theorem S's architecture part: structural matches, init kappa, exposures, shares and gates; no fitted constants.
+"""Theorem S's architecture part: structural matches, init kappa and its ratios, exposures, shares and gates; no fitted
+constants.
 
 Role matching requires equal `MATCHED_FIELDS`, transform, manifold and forward exponents on common scaling axes.
 Writes align by feeding structure (`_align`); paths into them rank candidates (`AGREEMENTS`, `_embedded`). Lone pairs
-match; interchangeable units pair in graph order; ambiguity is reported. Factor chains match through their composite
-under `FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences. Axes match by name; a symmetric
-product cannot distinguish value from gate (reported). See `docs/research/cross_arch_conversion.md` for Theorem S.
+match; units interchangeable by structure pair in graph order only where the units on each side are equivalent in
+everything compared, first steps included (`_paired`), so deep models with non-identical layers do not match layer
+by layer; ambiguity is reported. The ratio kappa_g / kappa_h is given only where the two models are one function at
+init up to a Jacobian-only rescale (`_rescale_map`). Factor chains match through their composite under
+`FACTORISED_RATE_SPLIT`. Step exponents and member counts are differences. Axes match by name; a symmetric product
+cannot distinguish value from gate (reported). See `docs/research/cross_arch_conversion.md` for Theorem S.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from itertools import count
 
@@ -17,8 +22,11 @@ from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .calculus import update_descriptor
 from .errors import FirstStepRefused
 from .exponents import Envelope, Mono, normal
+from .graph import Param, Tensor
 from .param_geometry import param_geometry
-from .parameterization import Status
+from .primitives import of
+from .primitives.base import PARAM
+from .parameterization import PRODUCT_COEFFICIENTS, Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
 from .step_constants import step_constants
@@ -31,19 +39,25 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 
 @dataclass(frozen=True)
 class SourceMatch:
-    """One matched source group: its kappa and the exposure ratio e_h / e_g of the target group to it."""
+    """One matched source group: its kappa and cosine (`GroupPart`), the exposure ratio e_h / e_g of the target group to
+    it, and ``ratio`` kappa_g / kappa_h (`_kappa_ratio`: only under a certified Jacobian-only rescale)."""
     name: str
     kappa: float | Undetermined
+    cosine: float | Undetermined
     exposure: Exposure
+    ratio: float | Undetermined
 
 
 @dataclass(frozen=True)
 class GroupPart:
-    """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`. To first order kappa c = ``share`` x the sum
-    of the matches' kappa_g c_g; ``share`` is None without matches. ``factors``: the target chain it is a factor of;
-    ``agreement``: `AGREEMENTS`."""
+    """A target group's architecture part. ``kappa``: `KAPPA_AT_INIT`, b / a of the loss's quadratic model along its
+    first step per unit base constant; ``cosine``: that step's alignment with -dL/df, a diagnostic (it can exceed 1:
+    its rms is a lower bound). Conserving
+    kappa c, c = ``share`` x the sum of the matches' ``ratio`` x c_g; ``share`` is None without matches. ``factors``:
+    the target chain it is a factor of; ``agreement``: `AGREEMENTS`."""
     name: str
     kappa: float | Undetermined
+    cosine: float | Undetermined
     exposure: Exposure
     matches: tuple[SourceMatch, ...] = ()
     share: Fraction | None = None
@@ -78,7 +92,8 @@ class _Reach:
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, None for a composite (not compared)."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, ``first_step`` its (kappa, cosine);
+    the three None for a composite (not compared)."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
@@ -86,6 +101,7 @@ class _Unit:
     stepping: tuple | None
     paths: tuple[_Reach, ...]
     group: str
+    first_step: tuple | None
 
 
 def _on_axes(x, axes: set[str]):
@@ -99,9 +115,9 @@ def _on_axes(x, axes: set[str]):
 
 class _Model:
     """One model's stepped groups (graph order) as units, its factor chains' composites and its shares; ``roles`` and
-    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids."""
+    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids, ``steps`` its groups' (kappa, cosine)."""
 
-    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int]):
+    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int], steps: dict):
         graph = model.graph
         self.graph, self.rules, self.roles = graph, model.rules, roles
         self.reaches = {name: tuple(sorted(
@@ -124,7 +140,7 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, self.reaches[name], role.geometry["group"])
+                                     stepping, self.reaches[name], role.geometry["group"], steps[name])
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
@@ -140,7 +156,8 @@ class _Model:
         steps = {self.units[name].step for name in chain}
         groups = {self.units[name].group for name in chain}
         return _Unit(chain, tuple(geometry[f] for f in MATCHED_FIELDS), steps.pop() if len(steps) == 1 else None,
-                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const")
+                     None, None, self.reaches[chain[0 if reads else -1]], groups.pop() if len(groups) == 1 else "const",
+                     None)
 
 
 def _compatible(a: _Unit, b: _Unit) -> bool:
@@ -222,18 +239,44 @@ def _components(edges: set) -> list[tuple[set, set]]:
     return list(found.values())
 
 
+def _same(x, y) -> bool:
+    """Two compared fields agree: equal, floats to rounding; an undetermined value agrees with nothing."""
+    if isinstance(x, tuple) and isinstance(y, tuple):
+        return len(x) == len(y) and all(_same(a, b) for a, b in zip(x, y))
+    if isinstance(x, float) and isinstance(y, float):
+        return math.isclose(x, y, rel_tol=1e-9)
+    return not isinstance(x, Undetermined) and x == y
+
+
+UNIT_FIELDS = ("geometry", "step", "paths", "group", "forward", "stepping", "first_step")
+
+
+def _unlike(units: list[_Unit]) -> str | None:
+    """The first field (`UNIT_FIELDS`) in which units of one side are not shown equivalent: they differ, or it is
+    undetermined (a composite's None fields not compared)."""
+    return next((f for f in UNIT_FIELDS for u in units if getattr(u, f) is not None
+                 and getattr(units[0], f) is not None and not _same(getattr(u, f), getattr(units[0], f))), None)
+
+
 def _paired(edges: set, left: dict, right: dict) -> tuple[list, list]:
-    """A level's candidate pairs split by component: one candidate each, or interchangeable units (equal counts, every
-    pair a candidate, one geometry and paths) paired in graph order (``left``, ``right``: units in that order); the
-    others returned as ambiguous (lefts, rights)."""
+    """A level's candidate pairs split by component: one candidate each, or (equal counts, every pair a candidate)
+    units equivalent within each side in everything, first steps determined (`_unlike`), paired in graph order
+    (``left``, ``right``: units in that order), since every pairing then hands the conversion the same numbers; the
+    others returned as ambiguous (lefts, rights, why)."""
     pairs, ambiguous = [], []
     for lefts, rights in _components(edges):
-        units = [left[a] for a in lefts] + [right[b] for b in rights]
+        ordered = (sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index))
+        if len(lefts) == len(rights) == 1:
+            pairs += zip(*ordered)
+            continue
         complete = len(lefts) == len(rights) and all((a, b) in edges for a in lefts for b in rights)
-        if len(units) == 2 or (complete and len({(u.geometry, u.paths) for u in units}) == 1):
-            pairs += zip(sorted(lefts, key=list(left).index), sorted(rights, key=list(right).index))
+        unlike = [(side, _unlike([units[n] for n in names]))
+                  for side, units, names in (("sources", left, ordered[0]), ("targets", right, ordered[1]))]
+        unlike = [f"the {side} are not shown equivalent in {f}" for side, f in unlike if f]
+        if complete and not unlike:
+            pairs += zip(*ordered)
         else:
-            ambiguous.append((lefts, rights))
+            ambiguous.append((lefts, rights, "; ".join(unlike) if complete else "not every pair a candidate"))
     return pairs, ambiguous
 
 
@@ -262,8 +305,9 @@ class _Matcher:
             for s, t in pairs:
                 self.matched[t] = (s,)
                 self.agreement[t] = level
-            for sources, targets in ambiguous:
-                why = f"ambiguous at its {AGREEMENTS[level]}: sources {sorted(sources)} <-> targets {sorted(targets)}"
+            for sources, targets, cause in ambiguous:
+                why = (f"ambiguous at its {AGREEMENTS[level]} ({cause}): sources {sorted(sources)} <-> targets "
+                       f"{sorted(targets)}")
                 self._ambiguous("t", targets, why)
                 self._ambiguous("s", sources, why)
 
@@ -282,8 +326,9 @@ class _Matcher:
             pairs, ambiguous = _paired(edges, singles, units)
             for single, chain in pairs:
                 self._bind(single, chain, level, factorised_target)
-            for names, chain_set in ambiguous:
-                why = f"ambiguous at its {AGREEMENTS[level]}: groups {sorted(names)} <-> chains {sorted(chain_set)}"
+            for names, chain_set, cause in ambiguous:
+                why = (f"ambiguous at its {AGREEMENTS[level]} ({cause}): groups {sorted(names)} <-> chains "
+                       f"{sorted(chain_set)}")
                 self._ambiguous(single_side, names, why)
                 self._ambiguous(member_side, [member for chain in chain_set for member in chain], why)
 
@@ -335,22 +380,118 @@ class _Matcher:
         return "no candidate"
 
 
-def _kappas(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, float | Undetermined], tuple]:
-    """Each group's kappa (`GroupPart`), or why it is undetermined, and what the step constants state."""
+def _first_step(constants, name: str) -> tuple:
+    """A group's (kappa, cosine) (`GroupPart`) from its `StepConstants.function_space`, or why they are undetermined."""
+    try:
+        step = constants.function_space({name})
+    except FirstStepRefused as error:
+        refused = Undetermined(f"first-step constants refused: {error}")
+        return refused, refused
+    if not (step["gain"] > 0 and step["curvature"] > 0):
+        none = Undetermined(f"no quadratic optimum along its first step (gain {step['gain']:g}, curvature "
+                            f"{step['curvature']:g})")
+        return none, none
+    norm = step["rms"] * math.sqrt(constants.uses * constants.classes)          # ||Delta f|| over the batch
+    return step["curvature"] / step["gain"], step["aligned"] / norm
+
+
+def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple]:
+    """Each group's (kappa, cosine), or why they are undetermined, and what the step constants state."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
     except FirstStepRefused as error:
         refused = Undetermined(f"first-step constants refused: {error}")
-        return {name: refused for name in model.graph.params}, ()
+        return {name: (refused, refused) for name in model.graph.params}, ()
     stepped = {name for name, _ in constants.params}
     absent = Undetermined("no first step at init (its gradient is zero there, or it is not stepped)")
-    kappas = {}
-    for name in model.graph.params:
-        try:
-            kappas[name] = constants.function_space({name})["aligned"] if name in stepped else absent
-        except FirstStepRefused as error:
-            kappas[name] = Undetermined(f"first-step constants refused: {error}")
-    return kappas, constants.stated
+    return ({name: _first_step(constants, name) if name in stepped else (absent, absent)
+             for name in model.graph.params}, constants.stated)
+
+
+def _zero_at_init(t: Tensor) -> bool:
+    """Exactly zero at init: the output of an op homogeneous in a zero-initialised parameter (`linear_inputs`), or an
+    inert multiplier of one."""
+    op = t.producer
+    return op is not None and (op.param is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+                               or _inert(op))
+
+
+def _inert(op) -> bool:
+    """A fixed multiplier on a tensor zero at init: it changes no value at init, only the Jacobian of the
+    zero-initialised parameters behind it."""
+    return op.kind == "scale" and op.attrs.get("factor") is not None and _zero_at_init(op.inputs[0])
+
+
+def _resolved(t: Tensor) -> Tensor:
+    """``t`` through its inert multipliers."""
+    while t.producer is not None and _inert(t.producer):
+        t = t.producer.inputs[0]
+    return t
+
+
+def _declared(p: Param) -> tuple:
+    return tuple(getattr(p, f.name) for f in fields(Param) if f.name != "name")
+
+
+def _coefficients(rule) -> tuple:
+    return (*(getattr(rule, c) for c in PRODUCT_COEFFICIENTS), rule.one_minus_beta1, rule.one_minus_beta2,
+            rule.exposure, rule.status, rule.update)
+
+
+def _rescale_map(source, target) -> dict[str, str] | str:
+    """Source -> target parameter names under which the two models are one function at init up to inert multipliers
+    (`_inert`): equal shapes and inputs, an op bijection keeping kinds, attributes, declarations, wiring and the loss,
+    equal rule coefficients. Each group's first step is then its image's with the Jacobian scaled by the inert factors
+    on its paths: Theorem S's Jacobian-only rescale, its kappa ratio s^(1+d), as exact as the transform's degree d
+    and the engine's eps handling (eps not binding). Inputs pair in declaration order by name and type. Else why
+    not."""
+    if source.shape != target.shape:
+        return "the shapes differ"
+    a_ops, b_ops = ([op for op in graph.ops if not _inert(op)] for graph in (source.graph, target.graph))
+    a_in, b_in = ([t for t in graph.tensors.values() if t.producer is None] for graph in (source.graph, target.graph))
+    if len(a_ops) != len(b_ops):
+        return f"{len(a_ops)} source ops, {len(b_ops)} target ops beside inert multipliers"
+    if len(a_in) != len(b_in) or any((x.name, x.dims, x.encoding, x.origin) != (y.name, y.dims, y.encoding,
+                                                                         y.origin) for x, y in zip(a_in, b_in)):
+        return "the inputs differ"
+    image = {id(x): y for x, y in zip(a_in, b_in)}
+    names: dict[str, str] = {}
+    for op in a_ops:
+        inputs = [image.get(id(_resolved(t))) for t in op.inputs]
+
+        def same(o) -> bool:
+            if (o.param is None) != (op.param is None) or op.param is not None and (
+                    _declared(op.param) != _declared(o.param) or names.get(op.param.name, o.param.name) != o.param.name
+                    or op.param.name not in names and o.param.name in names.values()):
+                return False
+            return (o.kind == op.kind and o.attrs == op.attrs and o.output.dims == op.output.dims
+                    and len(o.inputs) == len(inputs) and all(_resolved(x) is y for x, y in zip(o.inputs, inputs)))
+        found = next((o for o in b_ops if same(o)), None)
+        if found is None:
+            return f"no counterpart of {op.kind} {op.output.name}"
+        b_ops.remove(found)
+        image[id(op.output)] = found.output
+        if op.param is not None:
+            names[op.param.name] = found.param.name
+    if not all(image.get(id(_resolved(x))) is _resolved(y)
+               for x, y in zip(source.graph.loss_inputs, target.graph.loss_inputs)):
+        return "the loss differs"
+    unlike = next((a for a, b in names.items() if _coefficients(source.rules[a]) != _coefficients(target.rules[b])),
+                  None)
+    return f"the rules of {unlike} and {names[unlike]} differ" if unlike else names
+
+
+def _kappa_ratio(source: tuple, target: tuple, refused: str | None) -> float | Undetermined:
+    """kappa_g / kappa_h (`KAPPA_AT_INIT`) where `_rescale_map` certifies the match a Jacobian-only rescale (s^(1+d),
+    `_rescale_map`); else undetermined with ``refused``, why it is not."""
+    if refused:
+        return Undetermined(f"alignment not derived equal ({refused}): kappa = aligned / cosine^2 needs ||Delta f||, "
+                            "whose rms omits use correlations (exact ||Delta f|| is open), so the ratio is given only "
+                            "under a Jacobian-only rescale")
+    for side, x in (("source", source[0]), ("target", target[0])):
+        if isinstance(x, Undetermined):
+            return Undetermined(f"{side} kappa: {x.reason}")
+    return source[0] / target[0]
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -376,6 +517,13 @@ def _differences(source: _Unit, target: _Unit, source_products: frozenset[str],
                       zip(STEP_COEFFICIENTS, source.stepping, target.stepping) if x != y))
 
 
+def _refused(rescale: dict[str, str] | str, source: str, target: str) -> str | None:
+    """Why `_rescale_map` does not certify ``source`` -> ``target``, or None."""
+    if isinstance(rescale, str):
+        return rescale
+    return None if rescale.get(source) == target else f"the rescale maps {source} to {rescale.get(source)}"
+
+
 def _ratio(h: Exposure, g: Exposure) -> Exposure:
     return Exposure(h.scale - g.scale, h.constant / g.constant)
 
@@ -386,7 +534,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     graph with its rules at a shape: what the step constants run on) rendered for ``optimizer``. ``betas``, ``batch``,
     ``seq_len``, ``data``: the first step's (`step_constants.step_constants`). A model whose first-step constants refuse
     gets every kappa undetermined with the refusal; a function-space refusal affects only its group. Matching,
-    exposures and shares are reported regardless. Loaded rules have no recorded optimizer and are refused, as is an
+    exposures and shares are reported regardless, except that units interchangeable by structure pair only on
+    determined, agreeing first steps (`_paired`). Loaded rules have no recorded optimizer and are refused, as is an
     optimizer differing from the rules' recorded update. The optimizer must be the same object or have value-equal
     resolved descriptors."""
     source_axes, target_axes = source.graph.scaling_axes, target.graph.scaling_axes
@@ -394,16 +543,17 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a)
-    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b)
+    steps_a, stated_a = _first_steps(source, optimizer, betas, batch, seq_len, data)
+    steps_b, stated_b = _first_steps(target, optimizer, betas, batch, seq_len, data)
+    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
+    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)
-    kappa_a, stated_a = _kappas(source, optimizer, betas, batch, seq_len, data)
-    kappa_b, stated_b = _kappas(target, optimizer, betas, batch, seq_len, data)
+    rescale = _rescale_map(source, target)
     groups = {}
     for name, rule in target.rules.items():
         role = b.roles[name]
-        common_fields = {"name": name, "kappa": kappa_b[name], "exposure": rule.exposure, "gates": role.gates,
-                         "shares": b.shares.get(name, ())}
+        common_fields = {"name": name, "kappa": steps_b[name][0], "cosine": steps_b[name][1],
+                         "exposure": rule.exposure, "gates": role.gates, "shares": b.shares.get(name, ())}
         if name not in matcher.matched:
             groups[name] = GroupPart(**common_fields, unmatched=matcher.why(name, "t"))
             continue
@@ -411,9 +561,11 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
         chain = matcher.factors.get(name, ())
         mine = b.units[name] if not chain else next(u for u in b.chains if u.names == chain)
         theirs = a.units[sources[0]] if len(sources) == 1 else next(u for u in a.chains if u.names == sources)
+        matches = tuple(SourceMatch(s, *steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
+                                    _kappa_ratio(steps_a[s], steps_b[name], _refused(rescale, s, name)))
+                        for s in sources)
         groups[name] = GroupPart(
-            **common_fields, matches=tuple(SourceMatch(s, kappa_a[s], _ratio(rule.exposure, source.rules[s].exposure))
-                                           for s in sources),
+            **common_fields, matches=matches,
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
             agreement=AGREEMENTS[matcher.agreement[name]],
             differences=_differences(theirs, mine, a.products, b.products))
