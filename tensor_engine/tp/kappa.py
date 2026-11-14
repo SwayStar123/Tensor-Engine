@@ -321,3 +321,63 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
                 raise
             found[h] = Undetermined(str(e))
     return found
+
+
+@dataclass(frozen=True)
+class Executed:
+    """The executed first step's quadratic model at one finite width: ``kappa`` = E[b] / E[a] with standard error
+    ``se``, ``a`` = E[a] with ``a_se``."""
+    kappa: float
+    se: float
+    a: float
+    a_se: float
+
+
+def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
+             data: DataLaw | None = None) -> Executed:
+    """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
+    seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init and probe batch, ``group`` alone
+    stepped at base constant 1, a and b by central differences at h (`MOVE`, from a pilot) and h / 2,
+    Richardson-extrapolated; refused (ValueError) without a quadratic optimum."""
+    from ..torch_model import GraphModel, param_groups
+    from ..torch_optim import EngineOptimizer
+    a, b = [], []
+    for seed in seeds:
+        torch.manual_seed(seed)
+        net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
+        tokens, targets, inputs = probe(model.graph, model.shape.base, batch, seq_len, data or DataLaw(),
+                                        torch.Generator().manual_seed(seed))
+
+        def logits(c: float | None = None) -> list[torch.Tensor]:
+            if c is not None:
+                for k, p in net.params.items():
+                    p.copy_(before[k] + c * step[k])
+            return net(tokens, inputs=inputs or None)[0]
+
+        def at(c: float) -> torch.Tensor:
+            with torch.no_grad():
+                return _flat(logits(c))
+
+        def loss(c: float) -> float:
+            with torch.no_grad():
+                return mean_loss(model.graph, logits(c), targets, batch).item()
+        mean_loss(model.graph, logits(), targets, batch).backward()
+        before = {k: p.detach().clone() for k, p in net.params.items()}
+        EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)
+                         if g["name"].rsplit("__", 1)[0] == group]).step()
+        step = {k: net.params[k].detach() - before[k] for k in before}
+        f0 = at(0.0)
+        h = MOVE / _rms(at(1.0) - f0)
+        h *= MOVE / _rms(at(h) - f0)
+        zero, rows = loss(0.0), []
+        for c in (h, h / 2):
+            plus, minus = loss(c), loss(-c)
+            rows.append(((minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2))
+        a.append((4 * rows[1][0] - rows[0][0]) / 3)
+        b.append((4 * rows[1][1] - rows[0][1]) / 3)
+    a, b = torch.tensor(a, dtype=torch.float64), torch.tensor(b, dtype=torch.float64)
+    try:
+        kappa, psi = _ratio(a, b)
+    except _Refused as e:
+        raise ValueError(str(e)) from None
+    return Executed(kappa, _se(psi), a.mean().item(), a.std().item() / math.sqrt(len(a)))

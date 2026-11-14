@@ -5,24 +5,21 @@ import math
 from dataclasses import replace
 
 import pytest
-import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from tensor_engine.tp.kappa import MOVE, FirstStep, first_steps, probe
-from tensor_engine.validate import mean_loss, _ratios_of
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.tp.kappa import FirstStep, executed, first_steps
+from tensor_engine.validate import _ratios_of
 
-from .tp_models import attention_graph, mlp_zero_readout
+from .tp_models import mlp_zero_readout
 
 BATCH, SEQ = 2, 3
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
-ATTENTION_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
 def mlp() -> Graph:
@@ -40,50 +37,11 @@ def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphM
                       Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
 
 
-def _flat(logits) -> torch.Tensor:
-    return torch.cat([x.reshape(-1) for x in logits])
-
-
-def _ratio(a: torch.Tensor, b: torch.Tensor) -> tuple[float, float]:
-    kappa = (b.mean() / a.mean()).item()
-    return kappa, ((b - kappa * a) / a.mean()).std().item() / math.sqrt(len(a))
-
-
 def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=None) -> tuple[float, float]:
-    """E[b] / E[a] and its standard error of the executed first step of ``group`` alone (float64), over init seeds and
-    probe batches, by `tp.kappa`'s estimator: central differences at h (`MOVE`) and h / 2, Richardson-extrapolated."""
-    a, b = [], []
-    for seed in seeds:
-        torch.manual_seed(seed)
-        model = _model(graph, optimizer, base, width, rules).double()
-        tokens, targets, inputs = probe(graph, base, BATCH, SEQ, DataLaw(), torch.Generator().manual_seed(seed))
-
-        def logits():
-            return model(tokens, inputs=inputs or None)[0]
-
-        def loss(f) -> float:
-            return mean_loss(graph, f, targets, BATCH).item()
-        mean_loss(graph, logits(), targets, BATCH).backward()
-        before = {k: p.detach().clone() for k, p in model.params.items()}
-        EngineOptimizer([g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=DEFAULT_BETAS)
-                         if g["name"].rsplit("__", 1)[0] == group]).step()
-        step = {k: model.params[k].detach() - before[k] for k in before}
-
-        def at(c: float):
-            with torch.no_grad():
-                for k, p in model.params.items():
-                    p.copy_(before[k] + c * step[k])
-                return logits()
-        f0 = _flat(at(0.0))
-        h = MOVE / (_flat(at(1.0)) - f0).pow(2).mean().sqrt().item()
-        h *= MOVE / (_flat(at(h)) - f0).pow(2).mean().sqrt().item()
-        rows = []
-        for c in (h, h / 2):
-            plus, minus, zero = loss(at(c)), loss(at(-c)), loss(at(0.0))
-            rows.append(((minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2))
-        a.append((4 * rows[1][0] - rows[0][0]) / 3)
-        b.append((4 * rows[1][1] - rows[0][1]) / 3)
-    return _ratio(torch.tensor(a, dtype=torch.float64), torch.tensor(b, dtype=torch.float64))
+    """`tp.kappa.executed`'s kappa and standard error at width ratio ``width``."""
+    found = executed(_model(graph, optimizer, base, width, rules), optimizer, group, betas=DEFAULT_BETAS, batch=BATCH,
+                     seq_len=SEQ, seeds=seeds)
+    return found.kappa, found.se
 
 
 def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
