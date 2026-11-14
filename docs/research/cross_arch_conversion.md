@@ -56,14 +56,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   only at equal cosines and loss factors.
 - *What the engine gives.* $A$ is exact to first order; $\|\Delta f\|$ comes from the rms closure, which omits use
   correlations, so within the model above $\kappa=$ curvature / gain is a lower bound and equal cosines are never
-  derived; a group reaching the loss through several paths has them read as independent. `architecture_part` gives
-  $\kappa_g/\kappa_h$ only where structure certifies Theorem S's premise: the two models are one function at init up
-  to fixed scalar multipliers on tensors exactly zero there (behind a zero-initialised parameter), and each group's
-  whole Jacobian to the loss, every path, is one $c$ times its source's (paths through another zero-initialised op
-  vanish at init; slots of one symmetric op add), so the ratio is $|c|^{-(1+d)}$ (or 1) in closed form, not the
-  kappas' quotient, as exact as the transform's degree $d$ and the engine's $\epsilon$ handling ($\epsilon$ not
-  binding). Everywhere else it is undetermined: exact $\|\Delta f\|$ is open (`KAPPA_AT_INIT`). The reported cosine
-  can exceed 1 (its rms is a lower bound).
+  derived; several paths of one group are read as independent. `architecture_part` gives $\kappa_g/\kappa_h$ only
+  where structure certifies Theorem S's premise, each group's whole Jacobian to the loss rescaled by one $c$
+  (`cross_arch._rescale_map`): $|c|^{-(1+d)}$ in closed form, as exact as the transform's degree $d$ and the engine's
+  $\epsilon$ handling ($\epsilon$ not binding). Everywhere else it is undetermined: exact $\|\Delta f\|$ is open
+  (`KAPPA_AT_INIT`). The reported cosine can exceed 1 (its rms is a lower bound).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
   from the composition / concatenation rules (`:24,27`), and Proposition `prop:character` *bounds* atom $k$'s

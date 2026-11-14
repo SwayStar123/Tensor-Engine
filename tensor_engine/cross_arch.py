@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from itertools import count
 
@@ -23,7 +23,7 @@ from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .calculus import update_descriptor
 from .errors import FirstStepRefused
 from .exponents import Envelope, Mono, normal
-from .graph import Param, Tensor
+from .graph import Op, Param, Tensor
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import PARAM
@@ -41,7 +41,7 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 @dataclass(frozen=True)
 class SourceMatch:
     """One matched source group: its kappa and cosine (`GroupPart`), the exposure ratio e_h / e_g of the target group to
-    it, and ``ratio`` kappa_g / kappa_h (`_kappa_ratio`: only under a certified Jacobian-only rescale)."""
+    it, and ``ratio`` kappa_g / kappa_h in closed form under a certified Jacobian-only rescale (`_kappa_ratio`)."""
     name: str
     kappa: float | Undetermined
     cosine: float | Undetermined
@@ -396,17 +396,21 @@ def _first_step(constants, name: str) -> tuple:
     return step["curvature"] / step["gain"], step["aligned"] / norm
 
 
-def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple]:
-    """Each group's (kappa, cosine), or why they are undetermined, and what the step constants state."""
+NO_FIRST_STEP = "no first step at init (its gradient is zero there, or it is not stepped)"
+
+
+def _first_steps(model, optimizer, betas, batch, seq_len, data) -> tuple[dict[str, tuple], tuple, frozenset | str]:
+    """Each group's (kappa, cosine), or why they are undetermined; what the step constants state; the groups with a
+    first step at init, or why they are unknown."""
     try:
         constants = step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data)
     except FirstStepRefused as error:
         refused = Undetermined(f"first-step constants refused: {error}")
-        return {name: (refused, refused) for name in model.graph.params}, ()
-    stepped = {name for name, _ in constants.params}
-    absent = Undetermined("no first step at init (its gradient is zero there, or it is not stepped)")
+        return {name: (refused, refused) for name in model.graph.params}, (), refused.reason
+    stepped = frozenset(name for name, _ in constants.params)
+    absent = Undetermined(NO_FIRST_STEP)
     return ({name: _first_step(constants, name) if name in stepped else (absent, absent)
-             for name in model.graph.params}, constants.stated)
+             for name in model.graph.params}, constants.stated, stepped)
 
 
 def _vanishing(op) -> bool:
@@ -449,7 +453,7 @@ def _init_difference(source, target, pairs: list[tuple]) -> str | None:
     if source.unit != target.unit:
         return "unit"
     layers = [((a, layer), (b, layer)) for a, b in pairs
-              for layer in range(source.shape.blocks(source.graph, source.in_block[a]) if a in source.in_block else 1)]
+              for layer in range(source.copies(a))]
     keyed = (
         ("base_std", [(a.param.name, b.param.name) for a, b in pairs if a.param is not None]),
         ("base_multiplier", pairs),
@@ -464,6 +468,21 @@ def _init_difference(source, target, pairs: list[tuple]) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class _Edge:
+    """Where a group's output meets the rest of the model through inert multipliers (`_edge_weights`): ``consumer``
+    the op (None: the loss), ``slots`` its slot's `symmetric_inputs` orbit or the slot (the loss input's index),
+    ``layer`` the layer it runs at."""
+    consumer: Op | None
+    slots: tuple[int, ...]
+    layer: int
+
+    def __str__(self) -> str:
+        if self.consumer is None:
+            return f"the loss input {self.slots[0]}"
+        return f"{self.consumer.output.name} slots {self.slots} at layer {self.layer}"
+
+
 def _consumers(graph) -> dict[int, list[tuple]]:
     found: dict[int, list[tuple]] = {}
     for op in graph.ops:
@@ -472,60 +491,75 @@ def _consumers(graph) -> dict[int, list[tuple]]:
     return found
 
 
-def _edge_weights(model, consumers, z: Tensor, layer: int) -> dict[tuple, float] | str:
-    """dL/dz at init as sum_e w_e J_e over z's edges e: a loss slot ("loss", i), or a consumer's slot reached through
-    inert multipliers, keyed (op, the slot's `symmetric_inputs` orbit or the slot); w_e the product of the executed
-    factors on the way (`GraphModel.factor` times the layer's `op_scale`). Edges into one orbit carry equal values at
-    init (zero behind an inert multiplier, else z), so one J_e: their weights add. Edges into a `_vanishing` op have
-    J_e = 0 and are dropped. Else why not: an inert multiplier that is not a scalar."""
-    found: dict[tuple, float] = {}
+def _final(model, at: tuple[str, int] | None) -> bool:
+    """A tensor computed at ``at`` ((stream, layer); None: once, outside blocks) is what ops after the blocks read."""
+    return at is None or at[1] == model.shape.blocks(model.graph, at[0]) - 1
 
-    def walk(t: Tensor, w: float) -> str | None:
-        for i, end in enumerate(model.graph.loss_inputs):
-            if end is t:
-                found[("loss", i)] = found.get(("loss", i), 0.0) + w
+
+def _at(model, op, layer: int) -> tuple[str, int] | None:
+    stream = model.in_block.get(op)
+    return None if stream is None else (stream, layer)
+
+
+def _runs(model, op, at: tuple[str, int] | None) -> list[tuple[int, tuple[str, int] | None]] | str:
+    """The layers ``op`` reads a tensor computed at ``at`` (`_final`) in, each with where its output is computed: every
+    layer of its block for a tensor computed once, the same layer within one block, none or the last for an op after
+    the blocks; why not across two streams."""
+    stream = model.in_block.get(op)
+    if stream is None:
+        return [(0, None)] if _final(model, at) else []
+    if at is None:
+        return [(layer, (stream, layer)) for layer in range(model.copies(op))]
+    return [(at[1], at)] if at[0] == stream else f"{op.output.name} in stream {stream} reads stream {at[0]}'s block"
+
+
+def _edge_weights(model, consumers, z: Tensor, at: tuple[str, int] | None) -> Counter | str:
+    """dL/dz at init as sum_e w_e J_e (`_rescale_map`): w_e by `_Edge`, the product of the executed factors on its
+    way (`GraphModel.factor` times the layer's `op_scale`); else why not."""
+    found: Counter = Counter()
+    stack = [(z, 1.0, at)]
+    while stack:
+        t, w, at = stack.pop()
+        found.update({_Edge(None, (i,), 0): w for i, end in enumerate(model.graph.loss_inputs)
+                      if end is t and _final(model, at)})
         for op, i in consumers.get(id(t), ()):
-            if _inert(op):
-                if of(op).scalar_function(op) != ():
-                    return f"the inert multiplier {op.output.name} is not a scalar"
-                scale = model.op_scale.get((op, layer if op in model.in_block else 0), 1.0)
-                if why := walk(op.output, w * model.factor(op) * scale):
-                    return why
-            elif not _vanishing(op):
-                slots = of(op).symmetric_inputs(op)
-                key = (op, slots if i in slots else (i,))
-                found[key] = found.get(key, 0.0) + w
-        return None
-    return walk(z, 1.0) or found
+            runs = _runs(model, op, at)
+            if isinstance(runs, str):
+                return runs
+            if _inert(op) and of(op).scalar_function(op) != ():
+                return f"the inert multiplier {op.output.name} is not a scalar"
+            for layer, out in runs:
+                if _inert(op):
+                    stack.append((op.output, w * model.factor(op) * model.op_scale.get((op, layer), 1.0), out))
+                elif not _vanishing(op):
+                    slots = of(op).symmetric_inputs(op)
+                    found[_Edge(op, slots if i in slots else (i,), layer)] += w
+    return found
 
 
 def _jacobian_scales(source, target, pairs: list[tuple]) -> dict[str, float] | str:
-    """Each source group's c: its image's Jacobian to the loss at init is c times its own; else why not. Inert
-    multipliers sit only on tensors zero at init, behind `_vanishing` ops, and a path entering one of those through a
-    tensor input has zero Jacobian at init: so beside a group's own edges (`_edge_weights`) the two models' Jacobians
-    at init are equal, and the group's is c times its source's iff every edge sum, over its uses and layers, is (an
-    edge zero on both sides adds nothing)."""
+    """Each source group's c (`_rescale_map`), else why not."""
     image = {id(a): b for a, b in pairs}
     consumers = (_consumers(source.graph), _consumers(target.graph))
-    found: dict[str, list] = {}
+    sums: dict[str, list[tuple[_Edge, float, float]]] = {}
     for a, b in pairs:
         if a.param is None:
             continue
-        for layer in range(source.shape.blocks(source.graph, source.in_block[a]) if a in source.in_block else 1):
-            x = _edge_weights(source, consumers[0], a.output, layer)
-            y = _edge_weights(target, consumers[1], b.output, layer)
+        for layer in range(source.copies(a)):
+            x = _edge_weights(source, consumers[0], a.output, _at(source, a, layer))
+            y = _edge_weights(target, consumers[1], b.output, _at(target, b, layer))
             if isinstance(x, str) or isinstance(y, str):
                 return x if isinstance(x, str) else y
-            x = {key if key[0] == "loss" else (image[id(key[0])], key[1]): w for key, w in x.items()}
-            found.setdefault(a.param.name, []).extend(
-                (key, x.get(key, 0.0), y.get(key, 0.0), layer) for key in x.keys() | y.keys())
+            x = Counter({e if e.consumer is None else replace(e, consumer=image[id(e.consumer)]): w
+                         for e, w in x.items()})
+            sums.setdefault(a.param.name, []).extend((e, x[e], y[e]) for e in sorted(x.keys() | y.keys(), key=str)
+                                                     if x[e] or y[e])
     scales = {}
-    for name, edges in found.items():
-        edges = [e for e in edges if e[1] or e[2]]
-        c = next((t / s for _, s, t, _ in edges if s), 1.0)
-        if not all(s and math.isclose(t, c * s, rel_tol=1e-12) for _, s, t, _ in edges):
-            shown = "; ".join(f"into {'the loss' if key[0] == 'loss' else key[0].output.name} slots {key[1]} at layer "
-                              f"{layer}: {t:g} (target), {s:g} (source)" for key, s, t, layer in edges)
+    for name, edges in sums.items():
+        c = next((t / s for _, s, t in edges if s), 1.0)
+        # one c up to the rounding of the factor products
+        if not all(s and math.isclose(t, c * s, rel_tol=1e-12) for _, s, t in edges):
+            shown = "; ".join(f"into {e}: {t:g} (target), {s:g} (source)" for e, s, t in edges)
             return f"{name}'s paths to the loss are not one rescale: {shown}"
         scales[name] = c
     return scales
@@ -533,9 +567,16 @@ def _jacobian_scales(source, target, pairs: list[tuple]) -> dict[str, float] | s
 
 def _rescale_map(source, target) -> dict[str, tuple[str, float]] | str:
     """Source -> (target name, c) under which the two models are one function at init and each group's Jacobian to
-    the loss is c times its source's (`_jacobian_scales`): equal shapes and inputs, an op bijection beside inert
-    multipliers (`_inert`) keeping kinds, attributes, declarations, wiring and the loss, equal rule coefficients and
-    init (`_init_difference`). Inputs pair in declaration order by name and type. Else why not."""
+    the loss is c times its source's; else why not. Structure: equal shapes and inputs (paired in declaration order by
+    name and type), an op bijection beside inert multipliers (`_inert`) keeping kinds, attributes, declarations, wiring
+    and the loss, equal rule coefficients and init (`_init_difference`). Jacobian (`_jacobian_scales`): inert
+    multipliers sit only on tensors zero at init, behind `_vanishing` ops, and a path entering one of those through a
+    tensor input has zero Jacobian at init; so off a group's output z the two models' Jacobians at init are equal, and
+    dL/dz = sum_e w_e J_e over z's edges through its inert multipliers (`_edge_weights`), J_e alike on both sides.
+    Edges into one `symmetric_inputs` orbit carry equal values at init (zero behind an inert multiplier, else z), so
+    one J_e: their weights add. The group's Jacobian is c times its source's iff every edge sum, over its uses and the
+    layers each edge runs at, is, for one c (an edge zero on both sides adds nothing); an inert multiplier that is not
+    a scalar is not certified."""
     if source.shape != target.shape:
         return "the shapes differ"
     a_ops, b_ops = ([op for op in graph.ops if not _inert(op)] for graph in (source.graph, target.graph))
@@ -579,19 +620,21 @@ def _rescale_map(source, target) -> dict[str, tuple[str, float]] | str:
     return scales if isinstance(scales, str) else {a: (b, scales[a]) for a, b in names.items()}
 
 
-def _kappa_ratio(source: tuple, target: tuple, scale: float | str, degree) -> float | Undetermined:
+def _kappa_ratio(scale: float | str, first_step: str | None, degree) -> float | Undetermined:
     """kappa_g / kappa_h (`KAPPA_AT_INIT`) where `_rescale_map` certifies the target's Jacobian c times the source's
-    (``scale``; else why not), ``degree`` d the transform's (`noise_powers`, odd in the gradient). g -> c g moves the
-    first step u -> sign(c) |c|^d u (c != 1 only on zero-initialised groups: no decay), so a = -g.u -> |c|^(1+d) a and
-    b = |J u|_H^2 -> c^2 |c|^(2d) b at the same H: the ratio is |c|^-(1+d), as exact as the degree d (eps not
-    binding). Not the kappas' quotient, which reads a group's several paths as independent."""
+    (``scale``; else why not) and the source group has a first step at init (``first_step``: else why not), in closed
+    form: with ``degree`` d the transform's (`noise_powers`, odd in the gradient), g -> c g moves the first step
+    u -> sign(c) |c|^d u (c != 1 only on zero-initialised groups: no decay), so a = -g.u -> |c|^(1+d) a and
+    b = |J u|_H^2 -> c^2 |c|^(2d) b at the same H: |c|^-(1+d), as exact as d (eps not binding). Not the kappas'
+    quotient, which reads a group's several paths as independent."""
     if isinstance(scale, str):
         return Undetermined(f"alignment not derived equal ({scale}): kappa = aligned / cosine^2 needs ||Delta f||, "
                             "whose rms omits use correlations (exact ||Delta f|| is open), so the ratio is given only "
                             "under a Jacobian-only rescale")
-    for side, x in (("source", source[0]), ("target", target[0])):
-        if isinstance(x, Undetermined):
-            return Undetermined(f"{side} kappa: {x.reason}")
+    if first_step:
+        return Undetermined(first_step)
+    if scale == 0:
+        return Undetermined("the target's Jacobian is zero at init: no first step there")
     if degree is None:
         return Undetermined("the update is not homogeneous in the gradient")
     return float(abs(scale) ** -(1 + degree))
@@ -647,13 +690,13 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a, stated_a = _first_steps(source, optimizer, betas, batch, seq_len, data)
-    steps_b, stated_b = _first_steps(target, optimizer, betas, batch, seq_len, data)
+    steps_a, stated_a, moving = _first_steps(source, optimizer, betas, batch, seq_len, data)
+    steps_b, stated_b, _ = _first_steps(target, optimizer, betas, batch, seq_len, data)
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)
     rescale = _rescale_map(source, target)
-    geometry = param_geometry(target.graph)
+    geometry = param_geometry(target.graph) if isinstance(rescale, dict) else {}
     groups = {}
     for name, rule in target.rules.items():
         role = b.roles[name]
@@ -666,12 +709,17 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
         chain = matcher.factors.get(name, ())
         mine = b.units[name] if not chain else next(u for u in b.chains if u.names == chain)
         theirs = a.units[sources[0]] if len(sources) == 1 else next(u for u in a.chains if u.names == sources)
-        degree = optimizer.noise_powers(target.graph.params[name], geometry[name])[0]
-        matches = tuple(SourceMatch(s, *steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
-                                    _kappa_ratio(steps_a[s], steps_b[name], _scale(rescale, s, name), degree))
-                        for s in sources)
+        matches = []
+        for s in sources:
+            scale = _scale(rescale, s, name)
+            degree = None if isinstance(scale, str) else optimizer.noise_powers(target.graph.params[name],
+                                                                                 geometry[name])[0]
+            first_step = (f"whether {s} has a first step at init is unknown: {moving}" if isinstance(moving, str)
+                          else None if s in moving else NO_FIRST_STEP)
+            matches.append(SourceMatch(s, *steps_a[s], _ratio(rule.exposure, source.rules[s].exposure),
+                                       _kappa_ratio(scale, first_step, degree)))
         groups[name] = GroupPart(
-            **common_fields, matches=matches,
+            **common_fields, matches=tuple(matches),
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
             agreement=AGREEMENTS[matcher.agreement[name]],
             differences=_differences(theirs, mine, a.products, b.products))

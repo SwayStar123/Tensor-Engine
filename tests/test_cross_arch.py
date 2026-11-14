@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
+from tensor_engine.cross_arch import _rescale_map
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.param_geometry import param_geometry
@@ -546,7 +547,8 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
 
 
 def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch):
-    """The refused group's kappa, cosine and ratio are undetermined with the refusal; its neighbour's are not."""
+    """The refused group's kappa and cosine are undetermined with the refusal, its neighbour's are not; its ratio, a
+    closed form under the certificate (here c = 1), does not read them."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     original = StepConstants.function_space
     reason = "templates need the loss's positions"
@@ -560,7 +562,7 @@ def test_a_function_space_refusal_only_marks_its_group_undetermined(monkeypatch)
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1)
     refused = Undetermined(f"first-step constants refused: {reason}")
     assert (part.groups["W_in"].kappa, part.groups["W_in"].cosine) == (refused, refused)
-    assert part.groups["W_in"].matches[0].ratio == Undetermined(f"source kappa: {refused.reason}")
+    assert part.groups["W_in"].matches[0].ratio == 1.0
     assert isinstance(part.groups["W"].kappa, float)
     assert part.groups["W"].matches[0].kappa == part.groups["W"].kappa and part.groups["W"].matches[0].ratio == 1
 
@@ -596,7 +598,8 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
             assert group.agreement == "exact key" and group.share == 1
             assert group.matches[0].exposure == Exposure()
             assert isinstance(group.matches[0].kappa, Undetermined) and reason in group.matches[0].kappa.reason
-            assert group.matches[0].ratio == Undetermined(f"source kappa: {group.matches[0].kappa.reason}")
+            assert group.matches[0].ratio == Undetermined(
+                f"whether {name} has a first step at init is unknown: {group.matches[0].kappa.reason}")
         else:
             assert group.matches == () and group.share is None and group.unmatched
 
@@ -657,7 +660,7 @@ def test_kappa_ratio_is_given_under_a_jacobian_only_rescale_and_refused_elsewher
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0)):
         (match,) = part.groups[name].matches
-        assert match.ratio == pytest.approx(scale ** -(1 + d), rel=1e-12)
+        assert match.ratio == pytest.approx(abs(scale) ** -(1 + d), rel=1e-12)
     part = architecture_part(model(_readout()), model(_readout(factor=s)), optimizer, betas=DEFAULT_BETAS, batch=2,
                              seq_len=1)
     for name in ("W_in", "W"):
@@ -683,9 +686,9 @@ def _two_paths(form: str, factor: float) -> Graph:
 
 
 def _executed_kappa(graph, optimizer, seed: int) -> float:
-    """Z's b / a on the shipped model (`validate.backward_pass`) along its first `EngineOptimizer` step at unit base lr,
-    eps 1e-300 (not binding): a = -g.u; f is linear in Z, so Delta f is exact and b, d^2 L / dt^2 along it, is its
-    Gauss-Newton term."""
+    """Z's b / a on the shipped model (`validate.backward_pass`) along its first `EngineOptimizer` step at unit base lr
+    and eps 1e-300, so only the eps-not-binding regime is tested: a = -g.u; f is linear in Z, so Delta f is exact and
+    b, d^2 L / dt^2 along it, is its Gauss-Newton term."""
     model, inputs, logits, _, _ = backward_pass(graph, optimizer, {"in": 8, "hidden": 32, "out": 8}, {"width": 1.0},
                                                 batch=4, seq=1, seed=seed, base_depth=None, data=None,
                                                 derivation=None, init_independent_of=("depth",))
@@ -707,13 +710,15 @@ def _executed_kappa(graph, optimizer, seed: int) -> float:
     return float(b) / a
 
 
+def _two_paths_model(graph, optimizer):
+    derivation = derive_for(graph, optimizer)
+    return GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                      Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {}))
+
+
 def _two_paths_part(source, target, optimizer):
-    models = []
-    for graph in (source, target):
-        derivation = derive_for(graph, optimizer)
-        models.append(GraphModel(graph, derivation, parameterize(derivation, optimizer),
-                                 Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})))
-    return architecture_part(*models, optimizer, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+    return architecture_part(_two_paths_model(source, optimizer), _two_paths_model(target, optimizer), optimizer,
+                             betas=DEFAULT_BETAS, batch=2, seq_len=1)
 
 
 def _closed_form_against_executed(source, target, optimizer, scale: float) -> None:
@@ -721,7 +726,7 @@ def _closed_form_against_executed(source, target, optimizer, scale: float) -> No
     part = _two_paths_part(source, target, optimizer)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     (match,) = part.groups["Z"].matches
-    assert match.ratio == pytest.approx(scale ** -(1 + d), rel=1e-12)
+    assert match.ratio == pytest.approx(abs(scale) ** -(1 + d), rel=1e-12)
     for seed in range(3):
         executed = _executed_kappa(source, optimizer, seed) / _executed_kappa(target, optimizer, seed)
         assert executed == pytest.approx(match.ratio, rel=1e-9)
@@ -731,14 +736,54 @@ def _closed_form_against_executed(source, target, optimizer, scale: float) -> No
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_a_factor_on_one_of_a_groups_paths_is_no_rescale_and_on_all_of_them_is(optimizer):
     """s z + Wb z has Jacobian s I + Wb, no multiple of the source's I + Wb: refused naming the paths. s on z before
-    both paths is a rescale by s: certified, s^-(1+d), the executed ratio."""
+    both paths is a rescale by s: certified, |s|^-(1+d), the executed ratio, negative s included."""
     s = 2.0
     (match,) = _two_paths_part(_two_paths("split", 1.0), _two_paths("split", s), optimizer).groups["Z"].matches
     assert isinstance(match.ratio, Undetermined)
     assert ("Z's paths to the loss are not one rescale: " in match.ratio.reason
             and "slots (0, 1) at layer 0: 2 (target), 1 (source)" in match.ratio.reason
             and "into Wb slots (0,) at layer 0: 1 (target), 1 (source)" in match.ratio.reason)
-    _closed_form_against_executed(_two_paths("uniform", 1.0), _two_paths("uniform", s), optimizer, s)
+    for scale in (s, -s):
+        _closed_form_against_executed(_two_paths("uniform", 1.0), _two_paths("uniform", scale), optimizer, scale)
+
+
+def _stream_reading_z() -> Graph:
+    """A zero-initialised Z computed once before a stream, read in every block through an inert multiplier."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.linear(g.input("tok", vocab), d, "embed")
+    z = g.linear(e, d, "Z", zero_init=True)
+    h = g.stream(e, "stream", depth=Mono.of(depth=1))
+    branch = g.add(g.linear(g.norm(h, "ln"), d, "W"), g.scale(z, Mono.of(), "scaled_z", base_factor=1.0), "branch")
+    h = g.residual(h, branch, "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+def test_an_edge_run_in_every_block_is_checked_at_every_layer():
+    """Z (outside the blocks) reaches the loss through the multiplier at each of 2 layers: an executed output scale on
+    layer 1 alone is no rescale (refused); the same scale on both layers is one, c = 3 (its ratio stays undetermined:
+    the step constants refuse this model, so whether Z moves at init is unknown)."""
+    def models(scales: dict[int, float]):
+        source, target = (_model(_stream_reading_z(), {"vocab": 16, "d": 16}, depth={"stream": 2}) for _ in range(2))
+        op = target.graph.tensors["scaled_z"].producer
+        target.op_scale.update({(op, layer): value for layer, value in scales.items()})
+        return source, target
+    refused = _rescale_map(*models({1: 3.0}))
+    assert refused.startswith("Z's paths to the loss are not one rescale: ")
+    assert "branch slots (0, 1) at layer 1: 3 (target), 1 (source)" in refused
+    assert _rescale_map(*models({0: 3.0, 1: 3.0}))["Z"] == ("Z", pytest.approx(3.0, rel=1e-12))
+
+
+def test_a_table_multiplier_on_a_zero_tensor_is_not_certified():
+    """An inert multiplier by a fixed table scales each entry by its own factor: no scalar c, refused."""
+    graphs = [_two_paths("uniform", 1.0), _two_paths("uniform", 1.0)]
+    models = [_two_paths_model(graph, SGD) for graph in graphs]
+    scale = next(op for op in graphs[1].ops if op.kind == "scale")
+    scale.attrs["table_value"] = [0.5] * 8
+    (match,) = architecture_part(*models, SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1).groups["Z"].matches
+    assert match.ratio.reason.startswith(
+        f"alignment not derived equal (the inert multiplier {scale.output.name} is not a scalar)")
 
 
 @pytest.mark.parametrize("s", [2.0, 8.0])

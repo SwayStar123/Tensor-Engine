@@ -40,7 +40,7 @@ class Mul(Primitive):
         return (0, 1)           # a b = b a
 
     def symmetric_inputs(self, op):
-        return (0, 1)
+        return (0, 1)           # a b = b a as executed; concat, contract only up to a permuted output
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
