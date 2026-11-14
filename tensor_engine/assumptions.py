@@ -563,8 +563,10 @@ KAPPA_AT_INIT = Stated(
     "gain, = (1 - E|p|^2) aligned / (K V ||dL/df|| cosine^2), every factor at the init logits. An approximation: b "
     "keeps the Gauss-Newton term only (the dropped dL/df . d2f[u, u] has either sign; its size at init is unproven) "
     "for a change isotropic over the classes; within that model the rms closure (use correlations omitted) makes "
-    "kappa a lower bound. The ratio kappa_g / kappa_h is given only where the two models are one function at init up "
-    "to fixed multipliers on tensors zero there (a Jacobian-only rescale: s^(1+d), as exact as the transform's "
+    "kappa a lower bound, and it reads a group reaching the loss through several paths as independent paths (their "
+    "coherent part omitted). The ratio kappa_g / kappa_h is given only where the two models are one function at init "
+    "up to fixed scalar multipliers on tensors zero there and every path from each group to the loss carries one "
+    "common rescale c (a Jacobian-only rescale: |c|^-(1+d), not the kappas' quotient, as exact as the transform's "
     "gradient degree d and the engine's eps handling, eps not binding); elsewhere undetermined. The reported cosine "
     "can exceed 1 (its rms is a lower bound). "
     "Not Theorem S's kappa at a trained checkpoint: the ratio holds while each group keeps its init alignment.",

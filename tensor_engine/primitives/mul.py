@@ -39,6 +39,9 @@ class Mul(Primitive):
     def exchangeable_inputs(self, op):
         return (0, 1)           # a b = b a
 
+    def symmetric_inputs(self, op):
+        return (0, 1)
+
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         """Elementwise product of two activations (e.g. a GLU gate)."""

@@ -35,6 +35,9 @@ class Add(Primitive):
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
 
+    def symmetric_inputs(self, op):
+        return (0, 1)
+
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)

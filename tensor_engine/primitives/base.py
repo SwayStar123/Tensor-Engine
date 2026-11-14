@@ -672,6 +672,11 @@ class Primitive:
         (`Graph.automorphism`)."""
         return ()
 
+    def symmetric_inputs(self, op: Op) -> tuple[int, ...]:
+        """Operand slots any permutation of which leaves the executed output (`run`) unchanged, so at equal operands
+        their Jacobians are equal (`cross_arch`); unlike `exchangeable_inputs`, not up to a permuted output."""
+        return ()
+
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``."""
         return ()

@@ -6,6 +6,7 @@ from fractions import Fraction
 import math
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
@@ -19,9 +20,11 @@ from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.step_constants import FirstStepRefused, StepConstants, step_constants
-from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import _ratios_of
+from tensor_engine.primitives import PRIMITIVES, of
+from tensor_engine.primitives.base import Primitive
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.validate import _mean_loss, _ratios_of, backward_pass
 
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
 
@@ -661,6 +664,105 @@ def test_kappa_ratio_is_given_under_a_jacobian_only_rescale_and_refused_elsewher
         (match,) = part.groups[name].matches
         assert match.ratio.reason.startswith(
             "alignment not derived equal (3 source ops, 4 target ops beside inert multipliers): kappa = aligned")
+
+
+def _two_paths(form: str, factor: float) -> Graph:
+    """`_zero_branch`'s Z reaching the loss twice: ``split`` W h + s z + Wb z (s on one path), ``uniform`` W h + z' +
+    Wb z' with z' = s z (s on both), ``double`` W h + (s z + z) (one add's two slots)."""
+    g = Graph()
+    x, out = g.input("x", g.dim("in")), g.dim("out")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu")
+    z = g.linear(h, out, "Z", zero_init=True)
+    sz = g.scale(z, Mono.of(), base_factor=factor)
+    w = g.linear(h, out, "W")
+    if form == "double":
+        g.loss(g.add(w, g.add(sz, z)))
+    else:
+        g.loss(g.add(g.add(w, sz), g.linear(z if form == "split" else sz, out, "Wb")))
+    return g
+
+
+def _executed_kappa(graph, optimizer, seed: int) -> float:
+    """Z's b / a on the shipped model (`validate.backward_pass`) along its first `EngineOptimizer` step at unit base lr,
+    eps 1e-300 (not binding): a = -g.u; f is linear in Z, so Delta f is exact and b, d^2 L / dt^2 along it, is its
+    Gauss-Newton term."""
+    model, inputs, logits, _, _ = backward_pass(graph, optimizer, {"in": 8, "hidden": 32, "out": 8}, {"width": 1.0},
+                                                batch=4, seq=1, seed=seed, base_depth=None, data=None,
+                                                derivation=None, init_independent_of=("depth",))
+    (key,) = [key for key in model.params if key.startswith("Z__")]
+    z = model.params[key]
+    grad, before = z.grad.detach().clone(), z.detach().clone()
+    groups = param_groups(model, 1.0, 1e-300, optimizer=optimizer, base_betas=DEFAULT_BETAS)
+    for group in groups:
+        group["lr"] = group["lr"] if group["name"] == key else 0.0
+    EngineOptimizer(groups).step()
+    a = -float((grad * (z.detach() - before)).sum())
+    with torch.no_grad():
+        (after,), _ = model(None, inputs=inputs)
+    t = torch.zeros((), dtype=torch.float64, requires_grad=True)
+    targets = torch.zeros(logits.shape[:-1], dtype=torch.long)       # the Gauss-Newton term does not read them
+    (slope,) = torch.autograd.grad(_mean_loss(graph, [logits.detach() + t * (after - logits.detach())], targets, 4),
+                                   t, create_graph=True)
+    (b,) = torch.autograd.grad(slope, t)
+    return float(b) / a
+
+
+def _two_paths_part(source, target, optimizer):
+    models = []
+    for graph in (source, target):
+        derivation = derive_for(graph, optimizer)
+        models.append(GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                                 Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})))
+    return architecture_part(*models, optimizer, betas=DEFAULT_BETAS, batch=2, seq_len=1)
+
+
+def _closed_form_against_executed(source, target, optimizer, scale: float) -> None:
+    """Z's certified ratio is |c|^-(1+d) and the executed kappa ratio, exact per seed; W_in and W keep 1."""
+    part = _two_paths_part(source, target, optimizer)
+    d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
+    (match,) = part.groups["Z"].matches
+    assert match.ratio == pytest.approx(scale ** -(1 + d), rel=1e-12)
+    for seed in range(3):
+        executed = _executed_kappa(source, optimizer, seed) / _executed_kappa(target, optimizer, seed)
+        assert executed == pytest.approx(match.ratio, rel=1e-9)
+    assert [part.groups[name].matches[0].ratio for name in ("W_in", "W")] == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_factor_on_one_of_a_groups_paths_is_no_rescale_and_on_all_of_them_is(optimizer):
+    """s z + Wb z has Jacobian s I + Wb, no multiple of the source's I + Wb: refused naming the paths. s on z before
+    both paths is a rescale by s: certified, s^-(1+d), the executed ratio."""
+    s = 2.0
+    (match,) = _two_paths_part(_two_paths("split", 1.0), _two_paths("split", s), optimizer).groups["Z"].matches
+    assert isinstance(match.ratio, Undetermined)
+    assert ("Z's paths to the loss are not one rescale: " in match.ratio.reason
+            and "slots (0, 1) at layer 0: 2 (target), 1 (source)" in match.ratio.reason
+            and "into Wb slots (0,) at layer 0: 1 (target), 1 (source)" in match.ratio.reason)
+    _closed_form_against_executed(_two_paths("uniform", 1.0), _two_paths("uniform", s), optimizer, s)
+
+
+@pytest.mark.parametrize("s", [2.0, 8.0])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_two_paths_into_one_add_rescale_by_their_sum(optimizer, s):
+    """s z + z against z + z: one add, its two slots alike at init, so Jacobian (1 + s) J against 2 J: c = (1 + s) / 2
+    for both paths together, which per-path kappas read as independent paths miss."""
+    _closed_form_against_executed(_two_paths("double", 1.0), _two_paths("double", s), optimizer, (1 + s) / 2)
+
+
+def test_symmetric_inputs_leave_the_executed_output_unchanged():
+    """`Primitive.symmetric_inputs`, which the rescale certificate sums over, is a symmetry of `run`; every declaring
+    primitive is checked."""
+    g = Graph()
+    d = g.dim("d")
+    a, b = g.input("a", d), g.input("b", d)
+    ops = [g.add(a, b).producer, g.mul(a, b).producer]
+    declaring = {kind for kind, p in PRIMITIVES.items()
+                 if type(p).symmetric_inputs is not Primitive.symmetric_inputs}
+    assert declaring == {op.kind for op in ops}
+    x, y = torch.randn(3, 4, dtype=torch.float64), torch.randn(3, 4, dtype=torch.float64)
+    for op in ops:
+        assert of(op).symmetric_inputs(op) == (0, 1)
+        assert torch.equal(of(op).run(op, [x, y], None, None), of(op).run(op, [y, x], None, None))
 
 
 @pytest.mark.parametrize("change", [{"base_std": {"W_in": 3.0}}, {"init_law": "orthogonal"}, {"unit": True}],
