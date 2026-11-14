@@ -649,6 +649,11 @@ ASSUMPTION_DISPOSITIONS = {
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
+    "delta-rule first-step draw": ("conditional modelling approximation, no error bound — the delta rule's first step "
+                                   "read on one fixed-seed draw of its inputs' stated laws through the executed scan "
+                                   "(`primitives.delta_rule.scan_law`; relative standard errors reported); distinct "
+                                   "sources drawn independent (P52) and the output gradient independent of the inputs; "
+                                   "a draw is not formalised"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

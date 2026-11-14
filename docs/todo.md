@@ -22,8 +22,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
-    (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
-    gaps pinned at 1/32 seeds' resolution.
+    (refused). GDN / KDA: no first step for `normalize` (L2); `delta_rule` reads a draw (findings 2026-11-14), which
+    exposed two upstream gaps: the norm's backward ignores `Stat.radial`, an activation reads a shifted input as
+    zero-mean. Route (stacked on #225): low-exposure gaps pinned at 1/32 seeds' resolution.
   - The demo arm (d) needs a per-group lr field in the runner.
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture

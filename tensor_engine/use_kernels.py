@@ -220,21 +220,40 @@ def cross_shared(a: Block, b: Block, b_sm: Block, uses: float) -> float:
     return float(uses * (a @ bt).trace() / (ta * tb)) if ta > 0 and tb > 0 else 1.0
 
 
-def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:
-    """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``: every
-    sequence shares one vector (weight across) and adds its own colouring of independent noise (the within-sequence
-    correlation less the shared part, clipped to be positive semidefinite). ``spectrum`` (one entry per row, mean 1): the
-    rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
-    Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
-    t = u.seq
+@dataclass(frozen=True)
+class Colouring:
+    """Factors that colour independent standard normals into a `Uses` structure: ``shared`` (t x t, or a scalar for a
+    constant between-sequence part) for the part every sequence shares, ``own`` for each sequence's rest (the
+    within-sequence correlation less the shared part, clipped to be positive semidefinite)."""
+    shared: np.ndarray | float
+    own: np.ndarray
+
+    def sample(self, rows: int, batch: int, rng: np.random.Generator) -> np.ndarray:
+        """(rows x batch t) Gaussians, sequence-major: one shared draw per row, then each sequence's own."""
+        t = len(self.own)
+        if np.ndim(self.shared) == 0:
+            shared = rng.standard_normal((rows, 1)) * self.shared
+        else:
+            shared = rng.standard_normal((rows, t)) @ self.shared.T
+        return np.concatenate([shared + rng.standard_normal((rows, t)) @ self.own.T for _ in range(batch)], axis=1)
+
+
+def colouring(u: Uses) -> Colouring:
+    """The `Colouring` of ``u``."""
     across = (u.across_matrix + u.across_matrix.T) / 2
     inner = u.within - across
     w, v = np.linalg.eigh((inner + inner.T) / 2)
-    colour = v * np.sqrt(np.clip(w, 0.0, None))
-    if np.all(across == across[0, 0]):      # one shared scalar per row (the draw stream of a constant between-sequence part)
-        shared = rng.standard_normal((rows, 1)) * np.sqrt(max(float(across[0, 0]), 0.0))
-    else:
-        wa, va = np.linalg.eigh(across)
-        shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
-    out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
+    own = v * np.sqrt(np.clip(w, 0.0, None))
+    if np.all(across == across[0, 0]):
+        return Colouring(float(np.sqrt(max(float(across[0, 0]), 0.0))), own)
+    wa, va = np.linalg.eigh(across)
+    return Colouring(va * np.sqrt(np.clip(wa, 0.0, None)), own)
+
+
+def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:
+    """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``
+    (`colouring`). ``spectrum`` (one entry per row, mean 1): the rows' variances, the eigenvalues of the feature
+    covariance in its own basis (None: independent unit-variance rows). Correlated draws materialize all K uses:
+    O(rows * K) memory, with no large-K independence fallback."""
+    out = colouring(u).sample(rows, batch, rng)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

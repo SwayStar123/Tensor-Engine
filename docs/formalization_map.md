@@ -303,7 +303,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (251):
+*(c) Explicit assumption, nothing proved* (252):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -363,6 +363,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - declared momentum filter — conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution. At `calculus.DECLARED_MOMENTUM_FILTER`, `sde.DECLARED_MOMENTUM_FILTER`
 - declared transform response — conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived. At `sde.DECLARED_RESPONSE`
 - degenerate eigenbasis — conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation. At `calculus.DEGENERATE_EIGENBASIS`
+- delta-rule first-step draw — conditional modelling approximation, no error bound — the delta rule's first step read on one fixed-seed draw of its inputs' stated laws through the executed scan (`primitives.delta_rule.scan_law`; relative standard errors reported); distinct sources drawn independent (P52) and the output gradient independent of the inputs; a draw is not formalised. At `primitives.delta_rule.DELTA_RULE_DRAW`
 - dense input law — input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived. At `step_constants.StepConstants.stated.input_statement`
 - depth residual-support share — conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived; `claims.CAPTURE_DESCENT` proves only the per-block descent it is combined with. At `capture.DEPTH_RESIDUAL_SHARE`
 - depth-tied blocks — conditional modelling assumption — tied layers' inputs are read as near-identical, so their sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical is not derived. At `solve._tied_stated`
