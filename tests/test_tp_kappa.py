@@ -104,8 +104,8 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups():
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_the_limit_kappa_bounds_the_executed_one_at_growing_width(optimizer):
-    """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) approaches the limit's kappa: at
-    width ratio 16 within the limit's error bound plus Z of its own standard errors, and nearer than at ratio 1."""
+    """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
+    limit's error bound plus Z of its own standard errors."""
     graph = mlp()
     for group in ("W_h", "W_out"):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
@@ -160,6 +160,11 @@ def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
         "the limit does not run this model: op scan prefix has no limit rule"))
 
 
+def _not_crossing(found) -> bool:
+    """Determined, or refused only by the estimate (too few replicas here), not for a crossed backward."""
+    return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum"))
+
+
 def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and_one_downstream_is_not():
     """The delta rule's output vanishes with order 1 (`Primitive.vanishing_order`): its per-head RMS norm's backward
     reads E ||o||^-2, eps-dominated, which the particles do not sample. The projections upstream are refused with it;
@@ -175,4 +180,24 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and
     for name in ("W_in", "W_q", "W_k", "W_v"):
         assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
                                              "o: it vanishes with order 1:"), name
-    assert "flows back" not in getattr(found["W_out"], "reason", ""), found["W_out"]
+    assert _not_crossing(found["W_out"]), found["W_out"]
+
+
+def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():
+    """Two layers of one block: W_m sits after the delta rule's output norm in its layer, but feeds the next layer's
+    copy of it through the stream, so its gradient crosses it; the readout after the blocks does not."""
+    g = Graph()
+    heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,))
+    h = g.residual(h, g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), d, "W_m"), "res",
+                   scale=Mono.of(depth=-1))
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+    derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
+                                                                             {"stream": 2}))
+    found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=8, groups={"W_m", "W_out"})
+    assert found["W_m"].reason.startswith("its gradient flows back through what the limit refuses"), found["W_m"]
+    assert _not_crossing(found["W_out"]), found["W_out"]

@@ -171,15 +171,16 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
-    def vanishing_order(self, op, order):
-        """A Gaussian matrix's image: given its input x, Gaussian with covariance |x|^2 sigma^2 I, nondegenerate over
-        any statistic; small only where |x| is, which concentrates over a growing fan-in, else vanishes with x's order
-        over the fan-in (a lower bound: the input's)."""
+    def vanishing_order(self, op, orders, n):
+        """A Gaussian matrix's image: given its input x, its rows are independent N(0, |x|^2 sigma^2), so over n of them
+        P(|y_S| <= rho) = E P(|g| <= rho / |x|): min(n, x's order over the fan-in). Not where x may read the weight."""
         from ..claims.core import growing
-        if op.param is None or op.param.zero_init:
+        if op.param is None or op.param.zero_init or op.param.tied:
             return None
         fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
-        return math.inf if any(growing(d.size) for d in fan_in) else order(op.inputs[0])
+        count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
+        x = orders.of(op.inputs[0], count)
+        return None if x is None else min(n, x)
 
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)

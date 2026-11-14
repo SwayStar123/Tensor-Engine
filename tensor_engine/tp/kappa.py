@@ -45,7 +45,7 @@ from .updates import take_unreached
 REPLICAS = 8        # replicas per virtual width
 VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
-TAIL = 0.00135      # each Student-t bound's one-sided tail (3 sigma's)
+TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
 
 
@@ -181,6 +181,15 @@ class _Replica:
     logits: list
 
 
+def _behind(limit: LimitModel, name: str) -> set[str]:
+    """The parameters whose gradient flows back through tensor ``name``: those upstream of it, and in a repeated block
+    every parameter of the block (the next layer's copy reads them through the stream)."""
+    op = limit.graph.tensors[name].producer
+    stream = limit.in_block.get(op)
+    block = limit.blocks[stream].ops if stream is not None and limit.blocks_of(stream) > 1 else ()
+    return upstream_params([limit.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
+
+
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat), loss
     and gradient; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
@@ -196,8 +205,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise _Refused(f"the init forward saturates a bounded map: {e}") from None
-    through = [why for name, why in limit.backward_refused.items()
-               if group in upstream_params([limit.graph.tensors[name]])]
+    through = [why for name, whys in limit.backward_refused.items() if group in _behind(limit, name) for why in whys]
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
     zero = _zero_norm_inputs(limit)
@@ -236,7 +244,8 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, ste
         pair = [line.forward(s) for s in (c, -c)]
         losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
         logits.append([_flat(x) for x in pair])
-    issues = [i for i in limit.issues if i not in limit.backward_refused.values()]
+    scoped = {why for whys in limit.backward_refused.values() for why in whys}
+    issues = [i for i in limit.issues if i not in scoped]
     issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
@@ -324,6 +333,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     onwards (2 ``replicas``), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
+    probe(model.graph, model.shape.base, batch, seq_len, data or DataLaw(), torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
     unrun = [f"op {op.kind} {op.output.name} has no limit rule" for op in model.graph.ops
@@ -341,8 +351,12 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
             found[h] = _group(model, h, optimizer, betas, batch, seq_len, data or DataLaw(), replicas, virtual, seed)
         except _Refused as e:
             found[h] = Undetermined(str(e))
-        except (NotImplementedError, DerivationError) as e:
+        except (NotImplementedError, ValueError, DerivationError) as e:
             found[h] = Undetermined(f"the limit refuses ({type(e).__name__} at {_where(e)}): {e}")
+        except RuntimeError as e:   # growing logits (`LimitModel.backward`)
+            if "grow like" not in str(e):
+                raise
+            found[h] = Undetermined(f"the limit refuses: {e}")
     return found
 
 

@@ -4,14 +4,13 @@ Each case is a normaliser over a fixed statistic of 8 entries whose input vanish
 executed model: P(||x|| <= rho) ~ rho^k, `test_vanishing_order.order`) behind a producer that is not the delta rule
 (a gated product, a sum, a reshape, an act): the order is derived along the producers, so the gradient through the
 normaliser is refused. The control (a plain projection, Gaussian over 8 entries) stays stated only."""
-import math
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import NORMALISER_TAIL
-from tensor_engine.primitives.norm import vanishing_order
+from tensor_engine.primitives.norm import Orders
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import first_steps
@@ -62,9 +61,9 @@ def build(variant: str, kind: str = "rms", clamp: bool = False) -> tuple[Graph, 
     return g, x.name
 
 
-def measured_order(graph: Graph, name: str, heads: int = BASE["heads"]) -> tuple[float, float]:
+def measured_order(graph: Graph, name: str) -> tuple[float, float]:
     """The executed model's order of the normaliser's input (positions = 1: the delta rule's first read)."""
-    base = {**BASE, "heads": heads, "hv": 8 * heads, "hv_out": 8 * heads}
+    base = {**BASE, "hv_out": 32}
     model = _model(graph, ADAM, base)
     net = GraphModel(graph, model.derivation, model.rules, model.shape).double()
     gen = torch.Generator().manual_seed(0)
@@ -82,7 +81,10 @@ def limit_of(graph: Graph) -> LimitModel:
 
 
 CASES = [("gated", "rms", False), ("gated", "l2", False), ("gated", "l2", True), ("gated_sum", "rms", False), ("gated_reshape", "rms", False),
-         ("delta_act", "rms", False), ("delta_reshape", "rms", False)]
+         ("delta_act", "rms", False), ("delta_linear", "rms", False), ("delta_reshape", "rms", False)]
+# the order `Orders` derives: none behind a product or a sum, the delta rule's 1 through an act, a map, a reshape
+DERIVED = {"gated": None, "gated_sum": None, "gated_reshape": None, "delta_act": 1, "delta_linear": 1,
+           "delta_reshape": 1}
 
 
 @pytest.mark.parametrize("variant, kind, clamp", CASES, ids=[f"{v}-{k}{'-clamp' if c else ''}" for v, k, c in CASES])
@@ -94,6 +96,7 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     graph, name = build(variant, kind, clamp)
     k, se = measured_order(graph, name)
     assert k + 3 * se <= 4, (k, se)
+    assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
     limit = limit_of(graph)
     assert "on" in limit.backward_refused, (limit.backward_refused, [s.name for _, s in limit.stated])
 
@@ -109,9 +112,8 @@ def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
 
 
 def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
-    """The kappa of a group whose gradient flows back through the undeclared low-order normaliser is refused for that
-    reason (`its gradient flows back through what the limit refuses`), as the delta rule's is
-    (`test_tp_kappa`); here the gated product's W_v is refused, if at all, for an unrelated statistical reason."""
+    """The kappa of a group whose gradient flows back through the low-order normaliser is refused for that reason, as
+    the delta rule's is (`test_tp_kappa`)."""
     graph, _ = build("gated")
     found = first_steps(_model(graph, ADAM, {**BASE, "in": 8, "hv_out": 32}), ADAM, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
@@ -119,12 +121,25 @@ def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
     assert reason is not None and reason.startswith("its gradient flows back through what the limit refuses"), found
 
 
-def test_a_growing_fan_in_map_of_a_low_order_input_is_full_order_in_the_limit():
-    """Not a counterexample: a matrix over the heads x dv fan-in mixes the per-head low-order reads, whose norm over the
-    growing fan-in concentrates, so its image is a nondegenerate Gaussian in the limit (`Linear.vanishing_order`,
-    stated). Executed, its order rises with the heads toward the statistic's count (3.2 at 4 heads)."""
-    graph, name = build("delta_linear")
-    assert vanishing_order(graph.tensors[name], None) == math.inf
-    (few, few_se), (many, many_se) = (measured_order(graph, name, heads) for heads in (4, 32))
-    assert many - few > 3 * math.hypot(few_se, many_se), (few, many)
-    assert ("on", NORMALISER_TAIL) in limit_of(graph).stated
+def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
+    """A Gaussian matrix over a fixed fan-in of 4 Gaussian entries into 8 outputs: P(|Wx| <= rho) ~ rho^4 (|x| over 4
+    entries, not the 8 outputs'), measured on the executed model; derived 4, so the gradient through the norm is
+    refused. Over a growing fan-in the same map is stated (the control above)."""
+    g = Graph()
+    heads, four, dv = g.dim("heads", width=1), g.dim("four"), g.dim("dv")
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, four), "W_x")
+    y = g.linear(x, dv, "xn", over=(four,))
+    o = g.norm(y, "on", gain=False, over=(dv,))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    base = {**BASE, "four": 4, "hv_out": 32}
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), _model(g, ADAM, base).shape).double()
+    _, recorded = model(None, record=True, inputs={"x": torch.randn(ROWS // 4, 1, BASE["in"], dtype=torch.float64,
+                                                                     generator=torch.Generator().manual_seed(2))})
+    k, se = order(recorded["xn"][0].norm(dim=-1).flatten(), 0.1, 2.0)
+    assert k + 3 * se < 5, (k, se)     # not above 4 (the asymptotic rho^4 sets in below this quantile)
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0)
+    assert Orders(limit.ctx).of(y, 8) == 4
+    tokens, _, inputs = data(positions=4, dense=8)
+    limit.forward(tokens, inputs=inputs)
+    assert "on" in limit.backward_refused

@@ -82,8 +82,9 @@ class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
 
-    def vanishing_order(self, op, order):
-        return order(op.inputs[0])     # linear and invertible on its input's span: a full image stays full
+    def vanishing_order(self, op, orders, n):
+        """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
+        return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # the weight (*x.dims, kernel)

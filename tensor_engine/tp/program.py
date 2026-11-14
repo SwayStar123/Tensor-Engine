@@ -323,7 +323,7 @@ class LimitModel:
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self.stated: list = []                 # `Trace.stated`
-        self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined (`refuse_backward`)
+        self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined, per layer
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -621,7 +621,8 @@ class LimitModel:
         """Record that gradients flowing back through ``tensor`` are undetermined (`issue`, and `backward_refused`
         for readers that can scope it)."""
         self.issue(message)
-        self.backward_refused[tensor] = message
+        if message not in self.backward_refused.setdefault(tensor, []):
+            self.backward_refused[tensor].append(message)
 
     def rests_on(self, where: str, stated: Stated) -> None:
         """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""
@@ -729,13 +730,16 @@ class LimitModel:
         the cross-entropy over its visible keys against a uniformly random visible key per row; the loss is their sum
         divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
         `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
-        loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
-        distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
-        its distinct ones. ``release``: the activations' gradients are dropped as consumed (`Tape.backward`); the
+        loss is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss
+        input reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
+        examples given by their counts, at the cost of its distinct ones; not with ``loss_grads`` or a pairwise input.
+        ``release``: the activations' gradients are dropped as consumed (`Tape.backward`); the
         parameters' stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
+        if weights is not None and loss_grads is not None:
+            raise ValueError("position weights apply to the cross-entropy seed, not to explicit loss gradients")
         seeds, counts = [], set()
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
@@ -750,6 +754,8 @@ class LimitModel:
                 if grad.shape != base.shape:
                     raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
             elif "K" in node.axes:
+                if weights is not None:
+                    raise NotImplementedError(f"position weights on the pairwise loss input {t.name!r}")
                 batch, positions = self._loss_rows(node)
                 counts.add(positions)
                 grad = self._objective_seed(node, base) / (batch * positions)
@@ -776,7 +782,8 @@ class LimitModel:
                     if weights.ndim != len(expected) or any(have < want for have, want in zip(weights.shape, expected)):
                         raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
                                          f"physical target shape {tuple(expected)}")
-                    grad = (probabilities - dist) * weights[slices].to(self.dtype).unsqueeze(-1)
+                    read = weights[slices].to(self.dtype)
+                    grad = (probabilities - dist) * (read / read.sum()).unsqueeze(-1)
                 else:
                     batch, positions = self._loss_rows(node)
                     counts.add(positions)

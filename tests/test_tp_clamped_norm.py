@@ -84,10 +84,12 @@ def test_a_particle_at_zero_norm_refuses():
 @pytest.mark.parametrize("dk", [1, 2, 4])
 def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     """Over dk <= 4 entries (the review's counterexamples: dk = 2's gradient RMS has no limit, dk = 4's misses finite
-    width at data seeds 1, 2, 4), clamped or with eps added: the same tail."""
+    width at data seeds 1, 2, 4), clamped or with eps added: the same tail, so the gradient through q is refused (its
+    forward stands)."""
     tokens, _, inputs = data(positions=4, dense=8)
-    with pytest.raises(NotImplementedError, match=f"fixed statistic of {dk} free entries: its gradient's mean square"):
-        limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk}).forward(tokens, inputs=inputs)
+    model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
+    model.forward(tokens, inputs=inputs)
+    assert model.backward_refused["q"][0].startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
 
 
 def test_a_growing_clamped_norm_with_a_zero_row_refuses():

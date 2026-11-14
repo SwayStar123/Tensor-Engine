@@ -94,8 +94,12 @@ class Reshape(Gather, Primitive):
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
-    def vanishing_order(self, op, order):
-        return order(op.inputs[0])     # linear and invertible on its input's span: a full image stays full
+    def vanishing_order(self, op, orders, n):
+        """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
+        derived."""
+        plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
+                     "slice"} & set(op.attrs)
+        return orders.of(op.inputs[0], n) if plain else None
 
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,

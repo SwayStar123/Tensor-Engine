@@ -117,6 +117,11 @@ class Norm(Primitive):
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)     # every norm variant (with or without a gain)
 
+    def vanishing_order(self, op, orders, n):
+        """Over its whole statistic the output's norm is near its root count except at the eps scale: infinite (eps
+        stated); over fewer entries, scaled by a bounded factor: the input's order there."""
+        return math.inf if n >= reduction_count(op, orders.ctx) else orders.of(op.inputs[0], n)
+
     def axis_links(self, op):
         links = same_axes(op, [0])
         if op.param is None:
@@ -655,22 +660,14 @@ def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
 
 
 def _tail_guard(op, model, name) -> None:
-    """Refuse a normaliser over a fixed statistic, its rows particles of a law (a growing row axis), whose input-law tail
-    the limit cannot read; state the rest. Over d entries (d - 1 centred) its k-th derivative is of size ||x||^-k, so
-    under a bounded input density near 0 (stated, `NORMALISER_TAIL`) E ||x||^-m is finite iff m < d. The limit reads
-    the leading gradient J(x)^T g by its RMS
-    (gradients, SGD's updates, the next step's change): E ||x||^-2, d > 2; its particles (and a finite width's heads)
-    estimate that mean square with a finite variance only if E ||x||^-4 is finite, d > 4. Uniform in a negligible eps,
-    which cuts the tail at ||x|| ~ sqrt(eps) (a clamp: eps), the variance then growing like eps^-((4 - d)/2). An input
-    whose producer pins a lower vanishing order k (`Primitive.vanishing_order`) needs k > 4: below it the gradient
-    flowing back through the normaliser is undetermined (`LimitModel.refuse_backward`), its forward value is not; so
-    is it where no order is derived along the producers (`vanishing_order`)."""
+    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
+    derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
+    particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
+    the tail cut at ||x|| ~ sqrt(eps), and not sampled). The order is derived along the producers (`Orders`), at most
+    d; at most 4 or underived, the gradient through the normaliser is refused (`LimitModel.refuse_backward`; its
+    forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`)."""
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
-    if entries <= 4:
-        raise NotImplementedError(f"{name}: a normaliser over a fixed statistic of {entries} free entries: its "
-                                  "gradient's mean square reads E ||x||^-2 and the particles' estimate of it a variance "
-                                  "E ||x||^-4, finite under a density at 0 only over more than 4 entries")
-    order = vanishing_order(op.inputs[0], model.ctx)
+    order = Orders(model.ctx).of(op.inputs[0], entries)
     if order is None or order <= 4:
         why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
         model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
@@ -680,21 +677,23 @@ def _tail_guard(op, model, name) -> None:
     model.rests_on(op.output.name, NORMALISER_TAIL)
 
 
-def vanishing_order(t: Tensor, ctx) -> float | None:
-    """A lower bound on the order of ``t``'s law at 0 over a statistic (`Primitive.vanishing_order` along its
-    producers); a graph input: ids never vanish (one-hot), a dense one is standard normal over its entries at ``ctx``'s
-    shape (a growing dim: concentrated); None where no rule derives one."""
-    from . import of
-    from ..claims.core import growing
-    from ..torch_ops import ENCODINGS
+class Orders:
+    """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
+    along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
+    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
 
-    def order(x: Tensor) -> float | None:
-        if x.producer is not None:
-            return of(x.producer).vanishing_order(x.producer, order)
-        if ENCODINGS[x.encoding].from_ids or any(growing(d.size) for d in x.dims):
-            return math.inf
-        return ctx.numel(list(x.dims))
-    return order(t)
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    def numel(self, dims) -> int:
+        return self.ctx.numel(list(dims))
+
+    def of(self, t: Tensor, n: float) -> float | None:
+        from . import of
+        from ..torch_ops import ENCODINGS
+        if t.producer is not None:
+            return of(t.producer).vanishing_order(t.producer, self, n)
+        return math.inf if ENCODINGS[t.encoding].from_ids else n
 
 
 def _held_eps(op, model, x, axes, dims, name, held):
