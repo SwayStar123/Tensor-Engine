@@ -408,7 +408,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - p33 soundness holes (`tp/tape.py`): a `linear_map` whose fn sums is read as a coordinate selection (its pure drop is
     unguarded), and `Tape.reduce` does not check that `over` matches the dropped axes.
   - p34: formalise Theorem 8 (then two-scale selection may replace boundary avoidance, now a failed `Decided`
-    record); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
+    record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
+    read; retractions mixing rows, spectral balls, matrix-sphere tangent steps and SOAP break it); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
     17–18; joint field convergence; Lemmas 5.1, 5.5) stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.
   - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare

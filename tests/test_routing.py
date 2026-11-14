@@ -1709,6 +1709,25 @@ def test_a_late_auxiliary_loss_on_the_logits_drops_two_scale_selection():
     assert BOUNDARY_AVOIDANCE in d.stated and TWO_SCALE_SELECTION not in d.stated and not _replaced(d)
 
 
+@pytest.mark.parametrize("tied", [False, True], ids=["per layer", "depth-tied"])
+def test_a_depth_tied_router_keeps_boundary_avoidance_alone(tied):
+    """A router tied across depth is one matrix read by every layer's route: a row one layer never selects moves through
+    another layer's selection, so its rows are not kept at init and two-scale selection is not stated."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    members, top = g.dim("members", base_size=8), g.dim("top", base_size=2)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln")
+    z = g.linear(a, members, "U")
+    routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(a, members, n, "V"), members, top, "routed")
+    g.loss(g.linear(g.residual(h, routed, "res"), g.dim("out", base_size=8), "head"))
+    if tied:
+        g.tie_depth("U")
+    d = derive_for(g, ADAM, init={"U": Mono.of(width=-1)})
+    assert (row_keeping_use(routed.producer, g) is None) == tied
+    assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) != tied
+
+
 @pytest.mark.parametrize("coupled", [False, True], ids=["no l2", "gradient-coupled l2"])
 def test_gradient_coupled_l2_keeps_boundary_avoidance_alone(coupled):
     """Gradient-coupled L2 gives a never-selected row the gradient lambda w (p34 Lemma 5 fails), read from the

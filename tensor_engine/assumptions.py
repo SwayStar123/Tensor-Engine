@@ -1189,7 +1189,8 @@ TWO_SCALE_SELECTION = Stated(
     "frozen selection history (worked out for router SGD only); the never-selected rows' init entries are iid "
     "Gaussian, independent of the rest (Lemma 5.1); a zero-state optimizer, whose state and step stay 0 on a row "
     "with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; "
-    "Lemma 5.5); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
+    "Lemma 5.5; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral "
+    "ball, a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
     "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale",))
 

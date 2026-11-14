@@ -153,7 +153,7 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
     reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
     axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
-    or output reads a tensor on that chain, and no other op uses the parameter. A coupling map (a softmax's shared
+    or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
     denominator) or another reader gives the unselected rows a gradient."""
     from . import of                    # cycle: the registry imports this module
     readers: dict[int, list[Op]] = {}
@@ -172,7 +172,8 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
             return None
         t, reader = p.inputs[0], p
     kept = (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
-            and t.dims[-1] not in p.inputs[0].dims and sum(o.param is p.param for o in graph.ops) == 1)
+            and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
+            and sum(o.param is p.param for o in graph.ops) == 1)
     return p if kept else None
 
 
