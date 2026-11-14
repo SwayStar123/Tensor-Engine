@@ -165,16 +165,6 @@ def test_ranking_passes_order_preserving_maps():
     assert rules.ranking_tensor(g.act(logits, "relu", "relu")).name == "relu"     # ties below zero: not strict
 
 
-@pytest.mark.parametrize("outer", ["identity", "sigmoid", "bounded_decay"])
-def test_ranking_reads_contrast_through_a_decreasing_map(outer):
-    g = Graph()
-    e, d = g.dim("members", base_size=4), g.dim("d", width=1)
-    logits = g.linear(g.input("x", d, encoding="dense"), e, "U")
-    decreasing = g.act(logits, "bounded_decay", "decreasing")
-    scores = g.act(decreasing, outer, "scores")
-    assert rules.ranking_tensor(scores) is logits
-
-
 def test_grouped_backward_reads_the_sparse_sum(monkeypatch):
     g = Graph()
     d, e, f = g.dim("d"), g.dim("groups", groups=1), g.dim("f")

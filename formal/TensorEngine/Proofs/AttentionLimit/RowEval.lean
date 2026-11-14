@@ -9,7 +9,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
 
 set_option linter.deprecated false
-set_option linter.unusedVariables false
 set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -41,7 +40,7 @@ def bil (c c' : Tag → ℝ) : ℝ := ∑ a, ∑ b, c a * c' b * Gt N sp a b
 variable {N sp}
 
 lemma jointPL_phiF (hR : Regular (N := N) sp) : JointPL (phiF N sp) :=
-  jointPL_phiFrozen (pMat N sp) (pTr N sp) (fun _ => 1) (fun k _ => msStab_phi sp hR.cst hR.inp _)
+  jointPL_phiFrozen (pMat N sp) (pTr N sp) (fun _ => 1) (fun _ _ => msStab_phi sp hR.cst hR.inp _)
 
 section Eval
 

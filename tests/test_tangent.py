@@ -384,9 +384,9 @@ def test_tangent_rules_are_the_raw_steps_lr_undamped(optimizer, manifold):
         assert tangent.records_for(param, g)[1] is None
         assert tangent.normalises_after_filter(param, g)
         assert tangent.memory_class_for(param, g) is MemoryClass.FIXED
-        assert TANGENT_STEP in tangent.assumptions_for(param, g, 1)
-        assert ATTAINED_STEP_MAGNITUDE not in tangent.assumptions_for(param, g, 1)     # undamped: nothing to attain
-        assert TANGENT_STEP not in raw.assumptions_for(param, g, 1)
+        assert TANGENT_STEP in tangent.assumptions_for(param, g)
+        assert ATTAINED_STEP_MAGNITUDE not in tangent.assumptions_for(param, g)     # undamped: nothing to attain
+        assert TANGENT_STEP not in raw.assumptions_for(param, g)
 
 
 def test_a_tangent_step_refuses_a_direction_that_is_no_lmo():
@@ -573,7 +573,7 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     assert (rules["embed"].lr, rules["embed"].eps, rules["embed"].weight_decay) == (n, None, None)
     assert rules["embed"].lr == parameterize(derive_for(graph, raw), raw)["embed"].lr
     geometry = param_geometry(graph)["embed"]
-    assert TANGENT_STEP in tangent.assumptions_for(graph.params["embed"], geometry, 1)
+    assert TANGENT_STEP in tangent.assumptions_for(graph.params["embed"], geometry)
     shape = Shape({"vocab": 64, "d_model": 4, "heads": 2, "head_dim": 2, "d_ff": 8}, {"width": 2.0, "depth": 1.0},
                   {"stream": 1})
     torch.manual_seed(3)

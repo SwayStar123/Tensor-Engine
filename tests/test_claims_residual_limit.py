@@ -245,7 +245,7 @@ def test_engine_sgd_rules_are_this_networks_gauge(alpha):
     learning rate L^(2 alpha - 1) (u, v: depth-free), widths as the program: u lr n, W (init n^-1/2) lr 1, v (init n^-1)
     lr n^-1. A torch run with these rules (engine gauge: W' = W / sqrt(n), v' = v / n) is the program's run."""
     g, d, rules = _engine_rules(alpha)
-    assert not d.issues
+    assert not d.unresolved
     res = next(op for op in g.ops if op.kind == "residual")
     assert res.attrs["factor"].get("depth") == -alpha
     U, W, V = rules["U"], rules["W"], rules["v"]

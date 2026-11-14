@@ -9,6 +9,7 @@ current, every certificate verifies in exact arithmetic, the certified optima ar
 and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
 checked in tests/test_uniqueness.py."""
 import dataclasses
+from collections import Counter
 import re
 from fractions import Fraction
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import Mono
-from tensor_engine import solve
+from tensor_engine import frozen_reads, solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
@@ -44,8 +45,38 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Pruning.lean"} | {path.relative_to(sc.CERT_DIR).as_posix() for path in files()}
+    expected = {"Check.lean", "Pruning.lean", "FixedPoint.lean"}
+    expected |= {path.relative_to(sc.CERT_DIR).as_posix() for path in files()}
     assert {path.relative_to(sc.CERT_DIR).as_posix() for path in sc.CERT_DIR.rglob("*.lean")} == expected
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_certificate_cli_removes_only_stale_modules_under_write(tmp_path, monkeypatch, write):
+    from tools import solver_certificates as generator
+
+    protected = [tmp_path / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")]
+    stale = [tmp_path / "Old.lean", *(tmp_path / "Old" / p.name for p in protected)]
+    changed = tmp_path / "Current.lean"
+    unchanged = tmp_path / "Kept.lean"
+    other = tmp_path / "notes.txt"
+    for path in [*protected, *stale, changed, unchanged, other]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("old", encoding="utf-8")
+    timestamp = unchanged.stat().st_mtime_ns
+    new = tmp_path / "New" / "Solve.lean"
+    monkeypatch.setattr(generator, "CERT_DIR", tmp_path)
+    monkeypatch.setattr(generator, "files", lambda: {changed: "new", unchanged: "old", new: "generated"})
+    monkeypatch.setattr("sys.argv", ["solver_certificates", *(["--write"] if write else [])])
+
+    generator.main()
+
+    assert changed.read_text(encoding="utf-8") == ("new" if write else "old")
+    assert new.exists() == write
+    if write:
+        assert new.read_text(encoding="utf-8") == "generated"
+    assert all(path.exists() == (not write) for path in stale)
+    assert all(path.read_text(encoding="utf-8") == "old" for path in [*protected, unchanged, other])
+    assert unchanged.stat().st_mtime_ns == timestamp
 
 
 def test_every_certified_derivation_is_proved_in_lean():
@@ -65,6 +96,11 @@ def test_every_certified_derivation_is_proved_in_lean():
         "accepts_form_shifted_split", "unshifted_search_passes_all_but_shiftedOk",
         "rejects_merged_split_of_unshifted_disjunctions", "repeated_search_passes_all_but_shiftedOk",
         "rejects_repeated_split_member"))
+    expected += ("Solver.lower_feasible",) + tuple(f"Solver.Controls.{name}" for name in (
+        "accepts_fixed_point", "rejects_shrinking_piece", "rejects_loosening_row"))
+    with_fixed_points = tuple(name for name in CERTIFIED if f"{name}/FixedPoint.lean" in lean_modules(name))
+    expected += tuple(f"Solver.{name}.{theorem}" for name in with_fixed_points
+                      for theorem in ("fixed_point_greatest", "fixed_point_rejects_flipped"))
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
@@ -74,6 +110,8 @@ def test_every_certified_derivation_is_proved_in_lean():
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
         assert (re.search(rf"theorem Solver\.{name}\.searches_sound : ∀ s ∈ Solver\.{name}\.searches,", proofs)
                 is not None) == (name in with_searches)
+        assert (re.search(rf"theorem Solver\.{name}\.fixed_point_greatest : Solver\.{name}\.fixedPoint\.Sound :=",
+                          proofs) is not None) == (name in with_fixed_points)
 
 
 def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
@@ -414,7 +452,7 @@ def test_perturbed_certificates_are_rejected(name):
 
 
 def _one_variable_lp(coef: int, const: int):
-    """max mu[x] s.t. coef * mu[x] - const <= 0 (as a row of `solve._build`, over the width axis)."""
+    """max mu[x] s.t. coef * mu[x] - const <= 0 (as a row of `solve.build`, over the width axis)."""
     x = Var("mu", "x")
     rows = [(Affine(Mono.of(width=-const), ((x, F(coef)),)), "test row")]
     solution = solve._solve_axis(rows, [x], [x], "width", {})
@@ -476,3 +514,100 @@ def test_selected_piece_is_not_a_union_optimum():
     assert any("maximality" in problem for problem in sc.verify(cert, bogus))
     assert sc.verify(dataclasses.replace(cert, label="other"), bogus) == [
         "union proof is not about the given certificate"]
+
+
+def _fixed_point(name):
+    """(certificate, formal system, final build) of one certified derivation's previous-solve fixed point, or None."""
+    _, _, calls, _ = certificates(name)
+    if calls[0].fixed_point is None:
+        return None
+    return (sc.fixed_point(*calls[0].fixed_point), *calls[0].fixed_point)
+
+
+def _frow(cert, expr):
+    """``expr <= 0`` as `sc.FRow` over the certificate's indices (translated independently of `sc.fixed_point`)."""
+    index = {name: i for i, name in enumerate(cert.names)}
+    form = {index[f"{v.kind}[{v.owner}]"]: F(c) for v, c in expr.coeffs}
+    if not isinstance(expr.const, Mono):
+        return sc.FRow(form, {}, {}, {cert.kappa.index(str(expr.const)): F(1)})
+    powers = {a: expr.const.get(a) for a in expr.const.axes}
+    return sc.FRow(form, {cert.axes.index(a): e for a, e in powers.items() if a in cert.axes},
+                   {cert.reads.index(a): e for a, e in powers.items() if a in cert.reads}, {})
+
+
+def _assert_formal_at_zero(system, built, call):
+    """The call's returned point is the formal system's lexicographic maximum at t = 0 (each touched minimum at its
+    first piece, the least there): the system is not vacuous."""
+    rows, splits = frozen_reads._at_one(system.build, system.axes, system.touched, frozen_reads.splits(system.build))
+    variables = sorted({v for e in (*rows, *(a for d in splits for a in d)) for v, _ in e.coeffs}
+                       | set(call.solution), key=str)
+    desiderata = tuple(solve.Desideratum("formal", tuple(d), "formal") for d in splits)
+    point = solve._enforce([*call.rows, *((e, "formal") for e in rows)], variables, call.order, call.axis, call.pinned, desiderata)
+    assert all(point[v] == x for v, x in call.solution.items())     # the formal set is inside the call's: equal iff it holds x
+
+
+@pytest.mark.parametrize("name", CERTIFIED)
+def test_fixed_point_certificates_are_greatests(name):
+    """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
+    point), the emitted data is its formal build and final build, the checker Lean runs accepts it, the data is the
+    certified LP's rows and splits, the lowered minimums are no solve's variables, and the returned point is in the
+    formal system at t = 0."""
+    _, derivation, calls, _ = certificates(name)
+    assert not any(s.name == "previous-solve fixed point" for s in derivation.stated)
+    found = _fixed_point(name)
+    assert (found is not None) == (name in solver._WITH_FIXED_POINTS)
+    if found is None:
+        return
+    cert, system, built = found
+    assert frozen_reads.holds(system, built) and sc.fixed_point_problems(cert) == []
+    owner = {piece for pieces in system.touched.values() for piece in pieces}
+    own = {frozenset(-p for p in pieces) for pieces in system.touched.values()}
+    assert cert.rows == [_frow(cert, e) for e, _ in system.build.rows if e not in owner]
+    assert [cert.names[m] for m in cert.vars] == [sc._name(m) for m in system.touched]
+    assert [q for _, pieces, _ in cert.minima for q in pieces] == [
+        _frow(cert, p) for pieces in system.touched.values() for p in pieces]
+    formal_splits = frozen_reads.splits(system.build)
+    assert cert.splits == [[_frow(cert, a) for a in d.alternatives] for d in formal_splits
+                           if frozenset(d.alternatives) not in own]
+    assert len(cert.splits) + len(cert.minima) == len(formal_splits)
+    assert [r for r, _ in cert.solved_rows] == [_frow(cert, e) for e, _ in built.rows]
+    assert cert.solved_splits == [[_frow(cert, a) for a in d.alternatives] for d in frozen_reads.splits(built)]
+    assert any(q.reads for _, pieces, _ in cert.minima for q in pieces)     # the reads move something
+    lowered = {cert.names[m] for m in cert.vars}
+    assert not lowered & {sc._name(v) for call in calls for v in call.variables}
+    solved = Counter(map(repr, (r for r, _ in cert.solved_rows)))
+    solved_splits = Counter(frozenset(map(repr, d)) for d in cert.solved_splits)
+    for call in calls:      # the Lean data is the certified LP: its rows, and splits among its desiderata
+        assert Counter(repr(_frow(cert, e)) for e, _ in call.rows) == solved
+        assert not solved_splits - Counter(frozenset(repr(_frow(cert, a)) for a in d.alternatives)
+                                           for d in call.desiderata)
+        _assert_formal_at_zero(system, built, call)
+    assert "theorem fixed_point_check : fixedPointCheck fixedPoint = true := by decide +kernel" in lean_modules(name)[
+        f"{name}/FixedPoint.lean"]
+
+
+@pytest.mark.parametrize("name", ["AttentionScaledAdam", "AdapterPinnedAdam"])
+def test_a_flipped_read_sign_is_rejected(name):
+    """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the checker Lean runs
+    (Lean: `fixed_point_rejects_flipped`); so does a solved row pointed at the wrong formal row."""
+    cert, system, _ = _fixed_point(name)
+    formal, axes = system.build, system.axes
+    m, pieces = next((m, pieces) for m, pieces in system.touched.items()
+                     if any(frozen_reads._moves(p, axes) for p in pieces))
+    p = next(p for p in pieces if frozen_reads._moves(p, axes))
+    flipped = p - Mono.of(**{a: 2 * p.const.get(a) for a in axes if a in p.const.axes})
+    assert frozen_reads._moves(flipped, axes) == [-e for e in frozen_reads._moves(p, axes)]
+    touched = {**system.touched, m: tuple(flipped if q == p else q for q in pieces)}
+    rows = [(flipped if e == p else e, why) for e, why in formal.rows]
+    splits = [solve.Desideratum(d.family, tuple(-flipped if a == -p else a for a in d.alternatives), d.why)
+              for d in frozen_reads.splits(formal)]
+    assert frozen_reads._monotone(formal.rows, frozen_reads.splits(formal), axes, system.touched)
+    assert not frozen_reads._monotone(rows, splits, axes, touched)
+    k = next(k for k, (v, _, _) in enumerate(cert.minima) if cert.names[v] == sc._name(m))
+    v, qs, s = cert.minima[k]
+    bad = (v, [dataclasses.replace(q, reads={i: -e for i, e in q.reads.items()}) for q in qs], s)
+    assert any("shrinks" in problem for problem in sc.fixed_point_problems(
+        dataclasses.replace(cert, minima=cert.minima[:k] + [bad] + cert.minima[k + 1:])))
+    r, index = next((r, i) for r, i in cert.solved_rows if i is not None)
+    wrong = [(s, i + 1) if (s, i) == (r, index) else (s, i) for s, i in cert.solved_rows]
+    assert sc.fixed_point_problems(dataclasses.replace(cert, solved_rows=wrong))

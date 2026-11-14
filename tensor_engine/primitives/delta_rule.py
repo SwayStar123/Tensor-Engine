@@ -15,9 +15,11 @@ output (*lead, dv). Positions are implicit (the executor scans them).
 Theory (claims in `tensor_engine.claims.recurrence`). Unrolled exactly (claims.DELTA_RULE_UNROLL) the read is
 o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s: a contraction over dk (q . k, like `contract`) followed by an
 unnormalised sum over the effective memory of positions (like `attend` without the softmax normalisation). At init
-both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
-op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`effective_memory`);
-an erasing scan whose memory grows, default or declared, is refused (`UNVALIDATED_ERASING_MEMORY`).
+both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; the memory's coherent where P52 says,
+`UNCORRELATED_SCORES`), read aligned once trained (over a growing memory an upper bound, `TRAINED_MEMORY`). The
+memory is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
+(`effective_memory`); an erasing scan whose memory grows, default or declared, is refused
+(`UNVALIDATED_ERASING_MEMORY`).
 With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
 an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
@@ -26,6 +28,7 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
@@ -37,28 +40,42 @@ from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
+                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
+                   rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
-    "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
-    "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis; keys and values of one input are read coherent, "
-    "`Dependence.across`); once trained they are read aligned. With q and k one tensor the key sum is read aligned at "
-    "every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the others while the keys' Gram across "
-    "positions is Theta(1), an upper bound for keys reading only inputs whose features grow")
+    "at init the scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they weight and the "
+    "sums over key and value channels are sums of independent mean-zero terms: CLT sums (claims.DELTA_RULE_READOUT_MOMENT). "
+    "Keys and values of one input meet across positions (P52, tests/test_recurrence.py): for Gaussian projections "
+    "independent of each other and of the inputs, a fixed unit probe and nonnegative weights, the memory sum's mean "
+    "square is n mu, mu = H2 + f (H1^2 - H2) (H1, H2 the weights' sum and sum of squares, f = tr(E[u u^T]^2) over the "
+    "input directions u), so the CLT reading is exact in exponent iff (N - 1) f = O(1), N = H1^2 / H2: at a fixed "
+    "memory, or for diffuse inputs (f ~ 1/d) over a memory of at most d (d >= 9). A fixed-rank signal under spherical "
+    "noise tau has f = 1/d + (||Sigma_z||_F^2 + o(1)) / tau^4: diffuse only while m_tau = O(1/d), i.e. tau^4 >~ d. "
+    "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (i.i.d. "
+    "spherical rows, i.i.d. ids, the table independent of the ids: f = pi + (1 - pi) / d, pi the ids' collision "
+    "chance) it is coherent, read so "
+    "from the graph (`Dependence.across`). A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
+    "Once trained they are read aligned (`TRAINED_MEMORY`). With "
+    "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
+    "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
+    "whose features grow")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
-    "the delta rule's state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` "
-    "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
-    "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
-    "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
-    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2; trained keys are read at that horizon, not derived (aligned "
-    "keys erase faster)",
+    "the state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
+    "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
+    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
+    "(P54, tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
+    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
+    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
+    "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
+    "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
+    "read at the init horizon",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -71,14 +88,34 @@ FIRST_ORDER_CHANGE = Stated(
 UNVALIDATED_ERASING_MEMORY = (
     "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "
     "same sequence, one step's value and read changes fall below the rules' readings, where a non-erasing scan's "
-    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width). Keep the memory fixed: give the scan a "
-    "decay without declaring a growing memory, or keep its sequence or key dim fixed")
+    "conform (tests/test_recurrence.py::test_a_growing_memory_along_width); the dk / h horizon such a memory reads is "
+    "certified only for i.i.d. centred keys (`EFFECTIVE_MEMORY`). Keep the memory fixed: give the scan a decay "
+    "without declaring a growing memory, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
     "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
-    "independent of its state and scores at init (CLT sums) and completely aligned with them in training; a real "
-    "backward pass computes the gradient from a forward pass that used them")
+    "independent of its state and scores at init (CLT sums) and completely aligned with them in training (over a "
+    "growing memory an upper bound, `TRAINED_MEMORY`); a real backward pass computes the gradient from a forward pass "
+    "that used them")
+
+TRAINED_MEMORY = Stated(
+    "trained memory alignment",
+    "the sum over a growing memory is read aligned in training (`activation_alignment`): the count H1 of its weights, "
+    "the Cauchy-Schwarz upper bound, not derived. P53 certifies a trained memory sum only for deterministic weights "
+    "and an L2 projection of its terms onto one common component whose size and the residual sum's second moment are "
+    "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
+    "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
+    "averaged-loss classification is open")
+
+CHANNEL_DECAY_ENERGY = Stated(
+    "per-channel decay energy",
+    "a per-channel decay's init state energy (`DeltaRule.predict`, the init RMS constant) is read at the channels' "
+    "pooled E[alpha^2], exact for channels of one law drawn afresh at each position; with unequal or persistent "
+    "channel laws (Kimi Delta Attention's) the energy is not computed (P54: no rank law) and the constant can be low: "
+    "without erasure the pooled geometric law sum_t E[alpha^2]^t underestimates the channels' mean energy by "
+    "convexity (Jensen); with erasure no direction is proved (one point measured above it, "
+    "tests/test_delta_rule_memory_laws.py::test_f_channel_decay_breaks_the_isotropic_rank_law)")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -114,7 +151,8 @@ def _gain(size, how) -> Term:
 
 
 def _memory_gain(how) -> If:
-    return If(str_eq(how, "aligned"), Term(MOMENT, 0, 2), Term(MOMENT, 1, 2))
+    """The memory's sum at coherence ``how``; aligned, over a growing memory, under `TRAINED_MEMORY`."""
+    return If(str_eq(how, "aligned"), Under((TRAINED_MEMORY,), Term(MOMENT, 0, 2), over=MEMORY), Term(MOMENT, 1, 2))
 
 
 def _contraction(beta: Expr, k: Expr) -> Require:
@@ -176,10 +214,10 @@ CHANGE = Let("key", activation_gain(KEY_SIZE),
 DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
-# the decay has no key channel (one per head): its size falls below the query's
-SCALAR_DECAY = Not(Le(Item("size", "q"), Item("size", "decay")))
+# the decay carries the key channel axis (its dims are q's, recorded by the builder as attrs[per]); else one per head
+CHANNEL_DECAY = str_eq(Str("per"), "channel")
 # the count of each sum a gradient claim's argument reads
-SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(SCALAR_DECAY, KEY_SIZE, ONE_))
+SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(CHANNEL_DECAY, ONE_, KEY_SIZE))
 
 
 def _summed(name: str, paths: int) -> Expr:
@@ -216,7 +254,7 @@ GRADIENT = Let("key", If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, S
                            (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
                            (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
                            (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
+                                               channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
 
 
 WRITE_ERASURE_NONCANCELLATION = Stated(
@@ -301,15 +339,17 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
-        bounded = op.attrs["erase"] or "decay" in op.attrs["slots"]
-        return (tuple(a for a in self.assumes if bounded or a is not EFFECTIVE_MEMORY)
-                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ()))
+        decay = "decay" in op.attrs["slots"]
+        channels = decay and semantics.condition(CHANNEL_DECAY, op)
+        return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
+                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+                + ((CHANNEL_DECAY_ENERGY,) if channels else ()))
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
         (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
         memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
-        G^T k, the write strength's and the erasure's k^T G over dk, a scalar decay's (`SCALAR_DECAY`) over dk x dv.
+        G^T k, the write strength's and the erasure's k^T G over dk, a per-head decay's (not `CHANNEL_DECAY`) over dk x dv.
         The shipped executor (`torch_ops.delta_rule`) runs the scan in at least float32: these describe a kernel
         accumulating in the run's format."""
         key_size, value_size, memory = (semantics.quantity(e, op) for e in (KEY_SIZE, VALUE_SIZE, MEMORY))
@@ -318,18 +358,22 @@ class DeltaRule(Primitive):
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
         positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d), _read_sum("read", key_size, keys, op, d))
+        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)),
+                _read_sum("read", key_size, keys, op, d))
         if erase:
             sums += (_read_sum("erasure", key_size, keys, op, d),)
         if not any(slots.values()):
             return sums
-        scalar = "decay" in slots and semantics.condition(SCALAR_DECAY, op)
+        scalar = "decay" in slots and not semantics.condition(CHANNEL_DECAY, op)
         value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
         key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
-        gradients = (("state gradient", memory, True), ("value-channel gradient", value_size, value_channels),
+        gradients = (("value-channel gradient", value_size, value_channels),
                      ("key-channel gradient", key_size, key_channels),
                      ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
-        return sums + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
+        state = backward_sum("state gradient", memory, d)
+        if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
+            state = replace(state, assumes=state.assumes + (TRAINED_MEMORY,))     # as `_read_sum`
+        return sums + (state,) + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -355,7 +399,7 @@ class DeltaRule(Primitive):
         lead = q.dims[:-1]
         if not v.dims or v.dims[:-1] != lead:
             raise ValueError(f"delta_rule {name}: v {v.dims} must be (*{lead}, dv)")
-        inputs, slots = [q, k, v], ["q", "k", "v"]
+        inputs, slots, per = [q, k, v], ["q", "k", "v"], {}
         if beta is not None:
             if beta.dims != lead:
                 raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
@@ -367,6 +411,7 @@ class DeltaRule(Primitive):
                                  "(per head)")
             inputs.append(decay)
             slots.append("decay")
+            per = {"per": "channel" if decay.dims == q.dims else "head"}
         derived = effective_memory(graph.seq, q.dims[-1].size, decay is not None, erase)
         if memory is None:
             memory = derived
@@ -382,13 +427,13 @@ class DeltaRule(Primitive):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
-                         erase=bool(erase), slots=tuple(slots))
+                         erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
     claims = rule_set.claims()
 
-    def issues(self, op):
+    def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def _self_read_issues(self, op):
@@ -570,7 +615,7 @@ class DeltaRule(Primitive):
         T = q.shape[1]
         lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
         key_moment = (dk,) if model.layout.grows(dk) else ()
-        zero = lambda shape, axes: Node(Series(), axes, shape)       # noqa: E731
+        zero = lambda shape, axes: Node.leaf(Series(), axes, shape)       # noqa: E731
         slot_shape = (q.shape[0], T) + tuple(q.shape[2:])
         state = zero(slot_shape, ("B", "S") + lead_axes + (dk,))
 
@@ -602,10 +647,13 @@ class DeltaRule(Primitive):
         channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
         lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
         E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
-        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. The sigma recursion is verified in Lean for
-        random gates and a fixed key norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic
-        unit-key directions, inputs independent across positions, centred values, one E[A^2] per channel); the
-        iterated mean and the aggregation are not. g > 1 (a state growing with T) is refused."""
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. For fixed gates g is P54's gamma =
+        rho^2 (1 - h / r) at r = dk. One E[alpha^2] is read for every channel: exact for a scalar decay (P54's
+        D = rho I); a per-channel decay's energy is the pooled law's (`CHANNEL_DECAY_ENERGY`).
+        The sigma recursion is verified in Lean for random gates and a fixed key
+        norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs
+        independent across positions, centred values, one E[A^2] per channel); the iterated mean and the aggregation
+        are not. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
@@ -700,15 +748,15 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono, init: Coherence, op, d) -> Accumulation:
+def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
     """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
-    changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`): the output's scale difference gives
-    only their product (key x memory), not each sum's gain."""
+    changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
+    the output's scale difference gives only their product (key x memory), not each sum's gain."""
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
     change = rules.aligned_gain(length, d.assumptions.activation_alignment)
-    aligned = (ACTIVATION_ALIGNMENT,) if claim_registry.core.growing(length) else ()
+    aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
     return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
 
 

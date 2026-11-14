@@ -15,15 +15,15 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import STATED_DESIDERATA, Checked, Verdict, previous_solve_fixed_point
+from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
-from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourglass, mlp, mlp_with_positions,
-                                           readout_into_stack, transformer)
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
+                                           mlp_with_positions, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 from tests.test_stream_fixed_point import CAPPED, capped_stream
@@ -33,7 +33,7 @@ A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
 
 
 def _rows(rows):
-    """'sum coef * var <= bound' over the width axis, as the rows of `solve._build` (expr <= 0)."""
+    """'sum coef * var <= bound' over the width axis, as the rows of `solve.build` (expr <= 0)."""
     return [(Affine(Mono.of(width=-bound), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
             for k, (coefs, bound) in enumerate(rows)]
 
@@ -448,7 +448,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
-    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
     def evaluated(g, scales, assumptions, factors, unsettled=False):
@@ -507,7 +507,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         value = d.params["weight"].mu.get(next(iter(weights)))
         return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()
 
-    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
     monkeypatch.setattr(solve, "along_graph", along)
@@ -517,7 +517,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
                                                      couplings=True))
     assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
     assert bool(d.enforced) is adopted and set(d.enforced) <= {"non_lazy"}
-    assert (STATED_DESIDERATA["non_lazy"] in d.param_stated.get("weight", ())) is adopted
+    assert ("weight" in d.bound.get("non_lazy", ())) is adopted
     for label in d.enforced.get("non_lazy", ()):
         rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
         assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
@@ -1203,9 +1203,16 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
-    crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its issues are lower
+    bounds only: the held init below its joint bound (recorded bounded) and the peak-sized SGD steps' gaps."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)
-    assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
+    assert d.params["W_router"].sigma == Mono.of(width=-1)
+    assert all(isinstance(issue, NotMaximal) for issue in d.issues)
+    (held,) = [issue for issue in d.issues if "init is held" in issue]
+    assert held.params == ("W_router",)
+    assert ("crossed-fan inits held", "bounded") in {(o.name, o.outcome.value) for o in d.decided}
+    gaps = [issue for issue in d.issues if issue is not held]
+    assert gaps and all("linear in its gradient" in issue for issue in gaps)
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
@@ -1227,7 +1234,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
     g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
     d = derive(g)
-    assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
+    assert d.unresolved == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
     assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note.reason]
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
@@ -1329,16 +1336,17 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
 
 
 def test_previous_solve_reads_are_stated():
-    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point,
-    naming each read, on itself and on the parameters those rows bound; one without such a row states nothing."""
-    graph = transformer()
-    d = derive_for(graph, ADAM)
+    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point
+    where `frozen_reads.greatest` does not certify it (here the desiderata are enforced), naming each read, on itself
+    and on the parameters those rows bound; one without such a row states nothing."""
+    graph = attention_block()
+    d = derive_for(graph, ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
     zero = {name for name, p in graph.params.items() if p.zero_init}
     built = solve._built(graph, d.assumptions, solve._known(graph, d), zero, {})     # the final solve's build
     assert any(isinstance(why, solve.Frozen) for _, why in built.rows) and built.frozen_reads
     reads = [sorted(v.owner for v in built.frozen_reads if v.kind == kind) for kind in ("F", "T")]
     assert set(reads[0]) <= built.divided           # a saturation's held divisor is one the rules divide by
-    fixed_point = previous_solve_fixed_point(*reads)
+    fixed_point = previous_solve_fixed_point(*reads, {})
     assert [s for s in d.stated if s.name == fixed_point.name] == [fixed_point]
     assert built.frozen_params and all(fixed_point in d.param_stated[name] for name in built.frozen_params)
     assert all(fixed_point not in stated for name, stated in d.param_stated.items() if name not in built.frozen_params)

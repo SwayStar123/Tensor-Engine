@@ -103,9 +103,9 @@ def main():
             except Exception as e:     # report and continue with the zoo
                 print(f"== {name} / {opt}: FAILED {type(e).__name__}: {e}")
                 continue
-            bad = [r for r in rows if r.verdict not in ("agree",) and not r.verdict.startswith("noise")]
-            noise = sum(r.verdict.startswith("noise") for r in rows)
-            print(f"== {name} / {opt}: {sum(r.verdict == 'agree' for r in rows)}/{len(rows)} agree, {noise} noise, "
+            bad = [r for r in rows if r.kind != "agree"]
+            unresolved = sum(r.kind == "unresolved" for r in rows)
+            print(f"== {name} / {opt}: {sum(r.kind == 'agree' for r in rows)}/{len(rows)} agree, {unresolved} unresolved, "
                   f"{len(d.issues)} engine issues  ({time.time() - t0:.0f}s)")
             for r in bad:
                 print("   " + str(r))

@@ -3,6 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.UpdateActions.AdamHorizon
 import TensorEngine.Proofs.UpdateActions.SignGaussian
 import TensorEngine.Proofs.UpdateActions.Witness
 
@@ -27,6 +28,37 @@ theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
     fun b1 b2 ε hb1 hb1' hb2 hb2' hε g t ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht,
     fun b ε hb hb' hε g t ht => Rules.Actions.abs_adamDir_le_one_of_eq hb hb' hε g ht,
     fun b1 b2 g s => Rules.Actions.abs_lionDir_le b1 b2 g s, fun b g s => Rules.Actions.sgdBuf_eq b g s⟩
+
+theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
+  ⟨Rules.Actions.adamDir_eq_adamUpdate, Rules.Actions.adamDirS_const, fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
+    fun _ _ _ _ hb0 hb1 hlam _ ht => Rules.Actions.adamDir_extremal hb0 hb1 hlam ht,
+    fun _ _ _ hb0 hb1 hε _ ht _ hδ => Rules.Actions.adamCS_exact hb0 hb1 hε ht hδ,
+    fun _ _ ha0 ha1 hb0 hb1 _ ht => Rules.Actions.adamCS_sq_eq ha0 ha1 hb0 hb1 ht,
+    fun _ _ _ ha0 hab hb1 hε g _ ht => Rules.Actions.abs_adamDir_le_K ha0 hab hb1 hε g ht,
+    fun _ _ ha0 hab hb1 => Rules.Actions.adamCS_sq_tendsto ha0 hab hb1,
+    fun _ _ ha0 ha1 hb0 hb1 hba M => Rules.Actions.adamDir_unbounded ha0 ha1 hb0 hb1 hba M,
+    fun κ h hh hκ => Rules.Actions.adamK_clock κ h hh hκ,
+    fun _ _ _ _ hm0 hmp hh1 hph hst hε _ _ _ ht hhi hκi g =>
+      Rules.Actions.abs_adamDirS_box_le hm0 hmp hh1 hph hst hε ht hhi hκi g,
+    fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
+    Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample⟩
+
+theorem adam_horizon_bound_identity_holds : adam_horizon_bound_identity := by
+  refine ⟨fun x c hx0 hx1 t ht htx k => ⟨Rules.Actions.adamW_le_horizon hx0 hx1 ht htx k,
+    Rules.Actions.adamW_ge_horizon hx0 hx1 ht htx k⟩, fun c1 c2 h ε hc1 hc2 hh h1 h2 hε g t ht hth => ?_,
+    fun h ε M hh hh1 hε hM => ?_⟩
+  · rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - c1 * h) (1 - c2 * h) ε g t]
+    exact Rules.Actions.abs_adamDir_horizon_le hc1 hc2 hh h1 h2 hε g ht hth
+  · obtain ⟨t, g, hth, hgt⟩ := Rules.Actions.adamDir_past_horizon hh hh1 hε hM
+    exact ⟨t, g, hth, by rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - 1 * h) (1 - 2 * h) ε g t]; exact hgt⟩
+
+theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
+  ⟨Rules.Actions.ademamixDir_eq,
+    fun _ _ _ hc0 hc1 hb0 hb1 hε _ ht => Rules.Actions.slowDir_exact hc0 hc1 hb0 hb1 hε ht,
+    fun _ _ _ hμ hκ hh hhμ hκh => Rules.Actions.slowDir_clock hμ hκ hh hhμ hκh,
+    fun _ _ _ _ _ hc0 hc1 hb0 hb1 hε ht hg => Rules.Actions.slowDir_latest_le hc0 hc1 hb0 hb1 hε ht hg,
+    fun _ _ _ _ _ ha0 hc0 hab hcb hb1 hα hε g _ ht => Rules.Actions.ademamixDir_bound ha0 hc0 hab hcb hb1 hα hε g ht,
+    Rules.Actions.ademamix_defaults_unbounded⟩
 
 theorem sign_row_action_identity_holds : sign_row_action_identity := by
   intro Ω _ _ n X W b P hP hX hWm hW hind hcoh

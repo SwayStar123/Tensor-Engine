@@ -304,6 +304,26 @@ theorem lower_of_pointwise {φ : ℝ → ℝ} {m₀ : ℝ} (hm : 0 ≤ m₀)
   rw [← ENNReal.ofReal_mul hm]
   exact ENNReal.ofReal_le_ofReal (h v)
 
+/-- A two-sided witness from a symmetric-law pairing bound `E z²/4 ≤ E φ(Z)² ≤ E z²/2` (act_silu_lower,
+    act_gelu_lower, act_gelu_tanh_lower, act_hardswish_lower), read on each Gaussian: `v/4 ≤ E φ(Z)² ≤ v/2`, so
+    lower moment `1/4` on any mixing law. -/
+noncomputable def pairMoments {fn : String} {φ : ℝ → ℝ} (exec : actOp fn = some φ) (meas : Measurable φ)
+    (sq_le : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2)
+    (h : ∀ μ : Measure ℝ, μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+      1 / 4 * ∫ z, z ^ 2 ∂μ ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ 1 / 2 * ∫ z, z ^ 2 ∂μ) : ActMoments fn where
+  φ := φ
+  exec := exec
+  meas := meas
+  hi := 1 / 2
+  upper v := ⟨(ActLower.gauss_sq_le meas sq_le v).1, (ActLower.gauss_of_sym h v).2⟩
+  lip := 1
+  lip_nonneg := zero_le_one
+  lip_sq := sq_le
+  lo := some fun _ => 1 / 4
+  lower m hm _ _ := by
+    cases hm
+    exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num) (fun v => (ActLower.gauss_of_sym h v).1) ρ⟩
+
 /-- ReLU, exact: `E relu(Z)² = v/2` (claims.ACT_RELU_FORWARD), on any mixing law. -/
 noncomputable def reluMoments : ActMoments "relu" where
   φ := Ops.relu
@@ -379,36 +399,12 @@ noncomputable def tanhMoments : ActMoments "tanh" where
     exact ⟨by positivity, fun ρ hfin hmix => tanh_mix_lower hT (hmix (by simp [actBoundedFns, Gen.act])) hfin⟩
 
 /-- SiLU: `v/4 ≤ E silu(Z)² ≤ v/2` on any mixing law (claims.ACT_SILU_LOWER). -/
-noncomputable def siluMoments : ActMoments "silu" where
-  φ := Ops.silu
-  exec := by simp
-  meas := measurable_silu
-  hi := 1 / 2
-  upper v := ⟨(ActLower.gauss_sq_le measurable_silu silu_sq_le v).1, (act_silu_lower_identity_holds.{0}.1 v).2⟩
-  lip := 1
-  lip_nonneg := zero_le_one
-  lip_sq := silu_sq_le
-  lo := some fun _ => 1 / 4
-  lower m hm _ _ := by
-    cases hm
-    exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
-      (fun v => (act_silu_lower_identity_holds.{0}.1 v).1) ρ⟩
+noncomputable def siluMoments : ActMoments "silu" :=
+  pairMoments (by simp) measurable_silu silu_sq_le act_silu_lower_identity_holds.{0}.1
 
 /-- Exact GELU: `v/4 ≤ E gelu(Z)² ≤ v/2` on any mixing law (claims.ACT_GELU_LOWER). -/
-noncomputable def geluMoments : ActMoments "gelu" where
-  φ := Ops.gelu
-  exec := by simp
-  meas := Gelu.measurable_gelu
-  hi := 1 / 2
-  upper v := ⟨(ActLower.gauss_sq_le Gelu.measurable_gelu gelu_sq_le v).1, (act_gelu_lower_identity_holds.{0}.1 v).2⟩
-  lip := 1
-  lip_nonneg := zero_le_one
-  lip_sq := gelu_sq_le
-  lo := some fun _ => 1 / 4
-  lower m hm _ _ := by
-    cases hm
-    exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
-      (fun v => (act_gelu_lower_identity_holds.{0}.1 v).1) ρ⟩
+noncomputable def geluMoments : ActMoments "gelu" :=
+  pairMoments (by simp) Gelu.measurable_gelu gelu_sq_le act_gelu_lower_identity_holds.{0}.1
 
 /-- The identity activation, exact: `E Z² = v`. -/
 noncomputable def identityMoments : ActMoments "identity" where

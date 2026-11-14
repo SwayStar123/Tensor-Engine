@@ -254,8 +254,10 @@ ROUTE_FLIP_PROBABILITY = Claim(
 # why the flip reading is an upper bound only (`Claim.unattained`): its readings read upper_only whatever their role,
 # which the margin exponent scales (`attainment.Table`)
 _UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
-               "under route_flip_rms's Gram hypothesis (`expert contrast`, not checked; impossible where the value "
-               "dimension D < |A u B| - 1) and the crossing's lower side (`route crossing`)")
+               "under route_flip_rms's Gram hypothesis (the post-step members' Gram form at least lambda > 0 on "
+               "zero-sum weights over A u B, p22 eq. 13: not checked, impossible where the value dimension "
+               "D < |A u B| - 1) and the crossing's lower side (a step within the margin reverses the cutoff pair "
+               "with probability bounded below, p22 eq. 19: not proved)")
 
 ROUTE_FLIP = Claim(
     name="route_flip",
@@ -273,8 +275,8 @@ ROUTE_FLIP = Claim(
                "below), beta the stated margin law's (`route margin`: route_flip_probability's b). The jump = the "
                "routed sum over the swapped members (route_forward's when all k swap) is a stated reading "
                "(`uncorrelated selected members`), not proved: route_flip_rms bounds the conditional jump above by "
-               "the Gram form, below only under its Gram hypothesis (`expert contrast`). Stated, not proved: the "
-               "margin law, the crossing (the probability's lower side) and that jump scale."),
+               "the Gram form, below only under its Gram hypothesis. Stated, not proved: the margin law and that "
+               "jump scale; the lower sides (the Gram hypothesis, the crossing) are not read (`Claim.unattained`)."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
     regime=ROUTE_MARGIN,
     unattained=_UNATTAINED,

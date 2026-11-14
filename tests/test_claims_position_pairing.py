@@ -4,7 +4,7 @@ import math
 import pytest
 import torch
 
-from tensor_engine.torch_precond import chain_direction
+from tensor_engine.calculus import transform_named
 
 
 DT = torch.float64
@@ -12,7 +12,7 @@ DT = torch.float64
 
 def _action(delta, x, eps):
     gradient = delta.T @ x
-    update = chain_direction("adam", gradient, {}, 1, (0.9, 0.99), eps)
+    update = transform_named("adam").execute(gradient, {}, 1, (0.9, 0.99), eps)
     action = x @ update.T
     return gradient, update, action
 

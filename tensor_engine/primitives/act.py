@@ -14,6 +14,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
+from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
                    bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian, same_axes)
@@ -66,7 +67,7 @@ def subgaussian_read(op) -> bool:
     return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
 
 
-def _capped(x: Tensor) -> bool:
+def capped(x: Tensor) -> bool:
     """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
     and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
     op = x.producer
@@ -235,11 +236,11 @@ class Act(Primitive):
 
     def entry_floor(self, op, floors):
         # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
-        # activation bounds by M at every step, `_capped`), else nonnegative as declared; sqrt keeps its input's floor
+        # activation bounds by M at every step, `capped`), else nonnegative as declared; sqrt keeps its input's floor
         a = ACTIVATIONS[op.attrs["fn"]]
         if a.floored:
             return floors[0]
-        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and _capped(op.inputs[0]):
+        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and capped(op.inputs[0]):
             return POSITIVE
         return NONNEGATIVE if a.nonnegative else None
 
@@ -266,11 +267,11 @@ class Act(Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_increasing
+    def overlap_carry(self, op, i):
+        return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 
-    def order_reversing(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_decreasing
+    def order_preserving(self, op, dim):
+        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
@@ -322,6 +323,9 @@ class Act(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
+
+    def odd_slots(self, op):
+        return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
 
     # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
     def lipschitz_layouts(self, op):
