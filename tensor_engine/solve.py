@@ -67,11 +67,10 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import absorption, copies, crossover, parts, primitives, rule_memo, rules
+from . import absorption, copies, crossover, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .roles import refresh_weight_reads
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
@@ -1264,10 +1263,12 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
-    """The ops' decided obligations (`Primitive.decided`), one per name and outcome, their reasons joined."""
+    """The ops' decided obligations (`Primitive.decided`, and the readings `measurable` certifies), one per name and
+    outcome, their reasons joined."""
+    facts = measurable.analyse(graph)
     reasons: dict[tuple[str, Decision], set[str]] = {}
     for op in graph.ops:
-        for item in primitives.of(op).decided(op, assumptions):
+        for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
             reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
     return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
 
@@ -3058,10 +3059,11 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for name, stated in readings.items():
         by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
+    facts = measurable.analyse(graph)
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
+                by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
@@ -3282,10 +3284,10 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
     def degrees(t: Tensor) -> frozenset[int]:
         return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
 
-    found = []
+    found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
-        stated = primitives.of(op).stated(op, d.assumptions) + (capture.stated if capture is not None else ())
+        stated = measurable.stated(op, facts, d.assumptions) + (capture.stated if capture is not None else ())
         found += [Rise(s, op, degrees) for s in dict.fromkeys(stated) if s.rise is not None]
     return tuple(found)
 
@@ -3534,7 +3536,6 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
-    refresh_weight_reads(graph)
     absorption.refresh(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
@@ -5367,7 +5368,6 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    refresh_weight_reads(graph)
     absorption.refresh(graph)
     with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)
@@ -6386,7 +6386,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
     ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+    facts = measurable.analyse(graph)
+    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]

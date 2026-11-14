@@ -1016,14 +1016,14 @@ def test_one_derivation_sweeps_the_graph_once(monkeypatch):
 def test_a_pretrained_zero_initialised_matrix_is_a_random_source():
     """Its grown part is not zero: its output is odd in it and its use rests on the random-matrix readings
     (VANISHING_Z_DOT), unlike a fresh zero-initialised matrix."""
+    from tensor_engine import measurable
     from tensor_engine.assumptions import VANISHING_Z_DOT
-    from tensor_engine.primitives import of
 
     def reading(*setup, **options):
         graph = _trace(lambda m, x: m.a(x), *setup, **options).graph
         (op,) = [op for op in graph.ops if op.param is not None and op.param.name == "a.weight"]
         parity = provenance.init_provenance(graph).parity[op.output.name]
-        return "a.weight" in parity, VANISHING_Z_DOT in of(op).stated(op)
+        return "a.weight" in parity, VANISHING_Z_DOT in measurable.stated(op, measurable.analyse(graph))
     assert reading(_frozen_zero, pretrained=True) == (True, True)
     assert reading(_zero) == (False, False)
 

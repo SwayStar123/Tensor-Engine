@@ -210,6 +210,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
+  or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
+  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
+  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
+  atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
+  bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
+  Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
+  logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
+  The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
+  (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
 - **Copy-axis coherence: open cases (findings 2026-11-12 'One weight along a prefix axis is a copy...').** Under-stated:
   `contract` over a copy axis, an rms norm over a fixed head of copies, a broadcast random bias. Over-stated: a
   partly correlated prefix axis, expand as a spread piece, copy times centred factor, cancelling means. A sum over

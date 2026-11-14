@@ -535,8 +535,8 @@ VALUE_CHANGE_COHERENCE = Stated(
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
-    "(`docs/papers/tp3.md` 9b). Stated where x may depend on W (`linear.input_may_depend_on_weight`); elsewhere "
-    "the reading is exact.",
+    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
+    "(`measurable.independent_of_weight`): there the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -1378,9 +1378,11 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
-    "hardswish and hardsigmoid pair phi(z) with phi(-z) (relu6: E relu(z)^2 = v/2), so a skewed or shifted input (a "
-    "bias, a mean) can put the output below the bound")
+    "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
+    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
+    "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
+    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

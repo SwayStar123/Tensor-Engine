@@ -23,7 +23,7 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine import solve, validate
+from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -227,7 +227,7 @@ def test_mlp_width(opt, init_law):
 
 
 def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
-    """Every weight of the mlp is used once and nothing upstream reads it (`linear.input_may_depend_on_weight`), so the
+    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
     derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
     GraphModel across widths."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
@@ -249,7 +249,7 @@ def _gain_slope(tied: bool) -> float:
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
-    """Negative control for `linear.input_may_depend_on_weight`: Wf reads W^T c (another use of W upstream), so its
+    """Negative control for `measurable.independent_of_weight`: Wf reads W^T c (another use of W upstream), so its
     Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
     input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
@@ -278,7 +278,7 @@ def _stream_read(read: str, crossed: bool) -> Graph:
 
 @pytest.mark.parametrize("crossed", [False, True], ids=["one_stream", "crossed_streams"])
 def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
-    """Negative control for `linear.input_may_depend_on_weight` through streams (`roles.refresh_weight_reads`): B reads
+    """Negative control for `measurable.independent_of_weight` through streams: B reads
     the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
     Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
     and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
@@ -294,7 +294,9 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
                                            base={"vocab": 16, "d_model": 64, "code": 8},
                                            base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
                     if (c.quantity, c.name) == ("forward", "B"))
-        return VANISHING_Z_DOT in of(b).stated(b) and VANISHING_Z_DOT in d.stated, bool(of(b).decided(b)), check
+        facts = measurable.analyse(d.graph)
+        stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
+        return stated, bool(measurable.decided(b, facts)), check
     start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
@@ -2195,6 +2197,21 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
     assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))
 
 
+def test_declared_entry_floors_hold_on_every_executed_op():
+    """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
+    positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
+    whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
+    from tests.test_measurable import case_tapes
+    from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
+    floored = set()
+    for _, _, tape in case_tapes():
+        for op, _, _, out in tape:
+            floor = entry_floor(op.output)
+            if floor is None:
+                continue
+            floored.add(op.kind)
+            assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
+    assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
 def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with
     blocks of 8 counts, never building an array of more than `SCAN_BLOCK` counts; an allowance needing more than 2^53
