@@ -78,8 +78,10 @@ def test_tested_use_bound_needs_unit_inputs():
     ratios = [float(action_ratio(u, x, math.inf)) ** 2 for u, (x, _) in zip(updates, draws)]
     assert math.isclose(sum(ratios) / len(ratios), 1.0)
     text = TESTED_USE_NONCANCELLATION.statement
-    assert -1 < text.find("E x_j^2 = 1") < text.find("G_j = c x_j + R_j") < text.find("P_eff = infinity")
-    assert "uniform in width" in text
+    for phrase in ("E x_j^2 = 1", "G = c x + R", "P_sign = infinity"):   # unordered: the counterexample precedes the proof
+        assert phrase in text
+    assert "P_eff = infinity" not in text                                                # P_sign, not the covariance P_eff
+    assert "cancel with probability 1/2" in text and "uniform in width" in text
 
 
 def _positions(g):
@@ -94,7 +96,9 @@ def test_comparable_contributions_are_sufficient_only():
         assert math.isclose(_positions([1 / p] + [1.0] * (p - 1)), 1 + p ** 2 * (p - 1), rel_tol=1e-14)
         assert math.isclose(_positions([1.0] * (p // 2) + [1 / p] * (p // 2)), p / 2 + 1 / (2 * p), rel_tol=1e-14)
     text = declared_positions(Mono()).statement
-    assert "sufficient, not necessary" in text and "only while" not in text
+    assert "if the contributions |g_p| sigma_p stay comparable" in text                  # sufficient condition
+    assert "only if" not in text and "only while" not in text                           # never necessary
+    assert "nor does vanishing covariance" in text                                      # insufficient on its own
 
 
 def test_damped_entry_share_is_the_bias_corrected_step():
@@ -107,7 +111,7 @@ def test_damped_entry_share_is_the_bias_corrected_step():
     assert "bias-corrected first step" in DAMPED_ENTRY_SHARE.statement
 
 
-def test_band_criterion_is_proved_not_open():
+def test_band_criterion_is_labelled_unformalised_gpt_pro_answer():
     """Finite form of P40 2(c): G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the damped
     G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
     at least |G x|^2 / s_max^2 >= m^T A m / |G|_F^2 and 0 when m^T A m = 0: a positive band exactly when m^T A m > 0."""
@@ -127,4 +131,7 @@ def test_band_criterion_is_proved_not_open():
             assert energy <= 1e-28
         outcomes.add(criterion > 0)
     assert outcomes == {True, False}
-    assert "band criterion is not formalised (the reconciliation proves it)" in ATTAINED_STEP_MAGNITUDE.statement
+    text = ATTAINED_STEP_MAGNITUDE.statement
+    assert "band criterion is an unformalised gpt-pro answer (P40" in text
+    assert "band criterion is not formalised (the reconciliation proves it)" not in text   # old, wrong status
+    assert "`entry_attainment_criterion`" in text

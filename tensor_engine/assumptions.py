@@ -509,11 +509,13 @@ def declared_positions(positions: Mono) -> Stated:
     return Stated("declared P_eff",
                   f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
                   "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
-                  "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions P_eff = "
-                  "Q S_ii / (S g)_i^2; content partly independent along a growing axis (value_independence > 0 "
-                  "along seq) makes it Theta(P) there if the positions' contributions |g_p| sigma_p stay comparable "
-                  "under diagonal covariance (sufficient, not necessary; vanishing covariance alone does not). For "
-                  "non-Gaussian coordinates the sign response's mu^-2, not covariance, is what the gain reads.")
+                  "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions the "
+                  "covariance count is Q S_ii / (S g)_i^2, where S is the positions' covariance matrix, g their backward "
+                  "coefficients and Q = g^T S g the summed gradient's variance; mu^-2 is pi/2 times that count. "
+                  "Diagonal S makes it Theta(P) if the contributions |g_p| sigma_p stay comparable; partial "
+                  "independence (value_independence > 0 along seq) alone does not establish this, nor does "
+                  "vanishing covariance. In general the gain reads mu^-2 for the actual sign response "
+                  "mu = E[x sign G], with E x^2 = 1, rather than the covariance count.")
 
 
 ACTIVATION_ALIGNMENT = Stated(
@@ -971,12 +973,14 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
     "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
     "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
-    "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T) the width-limit entry share 1 - F(0) is positive exactly "
-    "when tr(A B_x) > 0 (given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in "
+    "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T, F the limiting CDF of |G_ij| / rms(G), "
+    "weighted by x_j^2 / E x^2) the width-limit entry share 1 - F(0) is positive exactly "
+    "when tr(A B_x) > 0 (P40, unformalised gpt-pro answer; given rms(G) -> s > 0, E x^2 > 0 and converging moments; "
+    "uniform over small thresholds in "
     "probability, not almost surely): only its finite form is formalised (`entry_attainment_criterion`), whose "
     "witness has a nonzero gradient on a training input (tr(A B) > 0) and zero share. Spectral attainment implies it "
-    "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is not formalised (the reconciliation "
-    "proves it). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
+    "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is an unformalised gpt-pro answer "
+    "(P40's reconciliation). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
@@ -1022,14 +1026,16 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for pairs (x_j, G_j) independent across j with E x_j^2 = 1, "
     "a common mu and G_j != 0 almost surely, `sign_response_sum`; ties, zero-gradient atoms with sign(0) = 0, lower "
     "the n term). The "
-    "covariance-based P_eff gives mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated "
+    "covariance-based P_eff satisfies P_sign = (pi/2) P_eff for conditionally Gaussian coordinates; for activated "
     "coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance "
     "included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong "
     "sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, "
     "E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| <= q_2 |c| / sqrt(v) holds for R "
-    "conditionally symmetric with small-ball bounds, or median zero and log-concave (not formalised); a nonzero median "
+    "conditionally symmetric with small-ball bounds, or median zero and log-concave (P41, unformalised gpt-pro "
+    "answer); a nonzero median "
     "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). Uniformly over a "
-    "class of conditional remainder laws (every normalised x), that order with sign mu = sign c holds iff every law's "
+    "class of conditional remainder laws (every normalised x), P41's unformalised gpt-pro answer says that order "
+    "with sign mu = sign c holds iff every law's "
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
     "a tail-energy bound.",
@@ -1049,32 +1055,35 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
+    "Assume a common mean mu = E Z_j across the n terms Z_j = x_j sign G_j. "
     "A sign-like matrix update U acting on a tested input x (fan-in n, coordinates normalised to E x_j^2 = 1, "
-    "P_eff = (c^2 + v)/c^2 from each gradient entry's split G_j = c x_j + R_j) has an action whose root second "
+    "P_sign = mu^-2, infinite at mu = 0) has an action whose root second "
     "moment over the joint law is at least a fixed "
-    "fraction of the rule's diluted prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and "
-    "exceeds a fixed fraction of it with fixed probability (kappa, C, a, b, tau uniform in width). Not on every "
+    "fraction of the response prediction rms(U) rms(x) sqrt(n + n^2/P_sign), fluctuation term included, and "
+    "exceeds a fixed fraction of it with fixed probability (kappa, tau uniform in width). Not on every "
     "draw: independent Rademacher inputs at "
-    "P_eff = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
-    "`sign_sum_small_ball`, `sign_sum_coherent`) for coordinates independent across the fan-in with common c and v, R "
-    "conditionally symmetric given x with small-ball (or log-concave, constant C) bounds, E x^4 <= kappa, and the "
-    "response mu aligned with sign c within a rho <= |mu| <= b rho (that scalar bound is not formalised): E y^2 >= "
-    "tau n + a^2 n (n - 1) rho^2 (tau = 1 for atomless laws, else 1/2), and Pr(y^2 >= lambda A_* D) >= "
-    "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 rho^2, A_* = min(tau/2, a^2), K_0 = (kappa + 3)/tau^2 and "
-    "K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). Probability 1 - delta needs the "
-    "coherent regime n/P_eff >= 4/(a^2 delta). Under dependence it needs a conditional-independence or aggregate "
-    "covariance / fourth-moment certificate: scalar marginals, P_eff and a nonzero aggregate gradient do not imply "
+    "P_sign = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, "
+    "`sign_sum_small_ball`, `sign_sum_coherent`) for independent Z_j = x_j sign G_j with tau <= E Z_j^2 <= 1, "
+    "E Z_j^4 <= kappa, E Z_j E Z_j^3 >= 0 and tau > 0: take s in {-1, 1} with s mu = |mu|, rho := s mu = |mu| "
+    "and a = b = 1. Then E y^2 >= tau n + n (n - 1) mu^2 and Pr(y^2 >= lambda A_* D) >= "
+    "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 mu^2, A_* = min(tau/2, 1), K_0 = (kappa + 3)/tau^2 and "
+    "K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). For 0 < delta <= 1, "
+    "Pr(y^2 >= D/8) >= 1 - delta holds in the "
+    "coherent regime n/P_sign >= 4/delta. For G = c x + R, the prose steps from conditional symmetry to "
+    "E Z E Z^3 >= 0, and from atomless conditional laws to tau = 1 (or small-ball bounds to tau = 1/2), are "
+    "not formalised. Under dependence the bound holds in a conditional-independence setting or with an aggregate "
+    "covariance / fourth-moment certificate: scalar marginals, P_sign and a nonzero aggregate gradient do not imply "
     "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
-    "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
-    "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
+    "Conditional on the realised selector, each member of a top-k selection (a router's expert, a key mask's "
+    "selected key) has selection probability k / N, independently across positions (queries), so its gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
-    "probability is assumed k / N; no shipped balancer establishes it (realised loads can differ by O(1) under a "
+    "each member's gradient the exposure k / N. No shipped balancer establishes it (realised loads can differ by "
+    "O(1) under a "
     "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; exact "
     "population calibration, or a rule without the sign obstruction (not shipped), can). Symmetry gives only E p_e = k / N. "
     "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
@@ -1133,7 +1142,8 @@ ROUTE_MARGIN = Stated(
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
     "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
     "init only: after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
-    "contrast can have no power modulus at all, p25); a part common to the members makes sigma over-read",
+    "contrast can have no power modulus at all, p25, an unverified gpt-pro answer); a part common to the members "
+    "makes sigma over-read",
     consequence=("route_flip",))
 
 ROUTER_MAXIMALITY = Stated(
@@ -1146,8 +1156,10 @@ BOUNDARY_AVOIDANCE = Stated(
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, neither "
     "established nor refuted in general (training can collapse the scores onto a boundary, Counterexample A). Known "
     "evidence: where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by two "
-    "vanishing-score members, measured with gap slopes -0.46 SGD / -0.50 Adam against -1/2 (task 95); fixed member "
-    "values, a shared softmax denominator or a loss before a ranking transform keep an uncontested cutoff there "
+    "vanishing-score members, measured on the engine's own router (task 86's addendum) with gap slopes "
+    "-0.46 SGD / -0.50 Adam against -1/2 (task 95). After one step, fixed member values with sigmoid scores, "
+    "a shared softmax denominator, a bias after raw scores with an auxiliary loss on those scores, or raw scores "
+    "with an auxiliary loss on them keep an uncontested cutoff there "
     "(`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across the members at any query "
     "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
     "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
@@ -1155,7 +1167,8 @@ BOUNDARY_AVOIDANCE = Stated(
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
-    "boundary avoidance and the margin reading take the base constants off p25's resonances, each a choice of base "
+    "boundary avoidance and the margin reading take the base constants off p25's resonances (an unverified gpt-pro "
+    "answer), each a choice of base "
     "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 where decoupled weight "
     "decay is on (1 - lr lambda annihilates the scores' initial random component), a router lr at which a trained "
     "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
@@ -1209,21 +1222,25 @@ SPREAD_ATTENTION = Stated(
     "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with "
     "eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
     "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
-    "Training over a growing key count need not preserve it. For ordinary attention on frozen tokens under "
+    "Training over a growing key count need not preserve it. In P49/P42's setting (one head, iid N(0,1) "
+    "initialization, averaged-loss score-rate exponent beta > 0), for ordinary attention on frozen tokens under "
     "simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, "
     "rank <= width), losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', and keys ~ width^gamma below a "
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
-    special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
+    consequence=("softmax_derivative_noncancellation",),
+    special_cases=("softmax_uniform_init",))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
     "a normalisation of exp-logits (softmax, pooling, Sinkhorn, depth read) over a growing count whose logits are "
     "trained: the lr of the parameters the logits are computed from is undetermined along the count in general, since "
     "the logits' change depends on the input Gram and the loss, which per-op exponents do not see; the derived rate "
-    "rests on that reading (P42's evidence is attention scores, confirmed only for equicorrelated tokens under a "
-    "linear loss; the other normalisations follow by the same structure)")
+    "rests on that reading. Aggregate spread alone can hold at any scores for repeated key classes of "
+    "positive frequency (`softmax_repeated_key_spread`); this gives no per-weight lower bound. "
+    "P42's rate evidence is attention scores, confirmed only for equicorrelated tokens under a "
+    "linear loss; the other normalisations follow by the same structure")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
@@ -1281,7 +1298,7 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "stated where `solve._concat_built` does not decide those slices")
 
 
-# stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)
+# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
 CONTRACTED_CONCAT_AXIS = Stated(
     "contracted concat axis",
     "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
@@ -1340,6 +1357,12 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
 
+FIXED_NORM_GROUP_ENTRIES = Stated(
+    "fixed norm group entries",
+    "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
+    "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
+    "is a declared count, which the engine reads as zero, never this premise.")
+
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
     "the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 "
@@ -1353,7 +1376,8 @@ SOFTPLUS_RARE_STRADDLE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "at every interpolation point of a fixed number of optimizer steps, initialization included, evaluated at the "
+    "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, "
+    "initialization included, evaluated at the "
     "streams the training inputs execute: the operator norm of every stream Jacobian D h_m / D h_l (where it exists, "
     "else the Lipschitz constant of the block composition: ReLU kinks are crossed along the interpolation), "
     "restricted from the tangent space at h_l to the tangent space at h_m, is at most K for all l < m; the block "
@@ -1364,10 +1388,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open. Scope: over the whole sphere, or trained, the bound can fail polynomially in width for "
-    "activations whose derivative grows polynomially (p32 Thm 4.1, Thm 5.1: auxiliary loss, one Adam step, fixed "
-    "large L); it is stated for bounded-derivative activations and a loss that is a prescribed function of the "
-    "output, plausible but not established (p32 section 9)",
+    "that average is open. Risks: over the whole sphere, or trained, the bound can fail polynomially in width for "
+    "activations whose derivative grows polynomially (p32, unverified gpt-pro answer, Thm 4.1, Thm 5.1: auxiliary "
+    "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
+    "limit with bounded phi' and phi'' "
+    "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
+    "joint width-depth limits. The engine enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
