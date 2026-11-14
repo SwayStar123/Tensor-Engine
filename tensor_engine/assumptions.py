@@ -1281,7 +1281,7 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "stated where `solve._concat_built` does not decide those slices")
 
 
-# stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)
+# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
 CONTRACTED_CONCAT_AXIS = Stated(
     "contracted concat axis",
     "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
@@ -1339,6 +1339,12 @@ NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
     "norm eps dominance beyond the sample",
     "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
     "least epsilon: an input's change does not cancel its init part below it.")
+
+FIXED_NORM_GROUP_ENTRIES = Stated(
+    "fixed norm group entries",
+    "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
+    "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
+    "is a declared count, which the engine reads as zero, never this premise.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
