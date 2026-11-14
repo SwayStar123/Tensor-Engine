@@ -1,4 +1,4 @@
-"""Coordinate algebra for sources moved, copied over new feature axes or gathered along an axis."""
+"""Coordinate algebra for sources permuted, copied over new feature axes or read at fixed rows of a table."""
 from fractions import Fraction
 
 import pytest
@@ -13,7 +13,7 @@ def _piece(read):
 
 def _broadcast(read, rank: int, out_rank: int):
     """``read`` (``rank`` axes) copied over ``out_rank - rank`` new leading axes."""
-    return lineage.moved(read, tuple(range(out_rank - rank, out_rank)), out_rank)
+    return lineage.copied(read, (None,) * (out_rank - rank) + tuple(range(rank)))
 
 
 def test_broadcast_lineage_repeats_only_on_new_axes():
@@ -39,7 +39,7 @@ def test_broadcast_lineage_slices_source_axes_without_slicing_shared_entries():
     last = lineage.sliced(read, {1: (Fraction(1, 2), Fraction(1))})
     assert _piece(copied).image == (lineage.WHOLE,)
     assert _piece(first).image == (half,)
-    assert lineage.meet(_piece(copied), _piece(first))
+    assert lineage.meet(_piece(copied), _piece(read))
     assert not lineage.meet(_piece(first), _piece(last))
     contracted = lineage.spread(first, ("k", "n"))
     assert lineage.meet(_piece(first), _piece(contracted))
@@ -59,44 +59,48 @@ def test_broadcast_lineage_keeps_scalar_and_spread_sharing():
     assert lineage.repeated_along(read, 1, None) == ["b"]
 
 
-@pytest.mark.parametrize("to", [(0, 0), (2,), (-1,)])
-def test_a_move_refuses_shared_or_missing_axes(to):
-    with pytest.raises(ValueError, match="lineage move requires distinct axes"):
-        lineage.moved(lineage.source("b", ("n",) * len(to)), to, 2)
-
-
-def test_a_gathered_axis_reads_its_whole_image_and_keeps_the_other_coordinates():
+def test_a_gathered_frame_reads_any_row_and_keeps_the_other_coordinates():
     """A (rows, heads) table read at fixed rows into (heads,): distinct heads read disjoint columns (no repeat along
-    heads), every entry may read any row, so two pieces meet only where their head columns do."""
-    table = lineage.source("b", ("rows", "heads"))
-    read = lineage.moved(table, (None, 0), 1)
-    assert _piece(read).axes == (None, 0) and _piece(read).region == (lineage.WHOLE,)
+    heads), every entry may read any row, so two reads meet only where their head columns and their rows' blocks do."""
+    rows, heads = "rows", "heads"
+    read = lineage.source("b", (heads,), gathered=(rows,))
+    assert _piece(read).frame == lineage.Frame((heads,), lineage.WHOLE, (rows,))
     assert lineage.repeated_along(read, 0, None) == []
     half, rest = (Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1))
-    first, last = (lineage.sliced(lineage.moved(lineage.sliced(table, {1: cut}), (None, 0), 1), {0: lineage.WHOLE})
-                   for cut in (half, rest))
-    assert not lineage.meet(_piece(first), _piece(last))
-    top, bottom = (lineage.moved(lineage.sliced(table, {0: cut}), (None, 0), 1) for cut in (half, rest))
+    first, last = (lineage.sliced(read, {0: cut}) for cut in (half, rest))
+    assert not lineage.meet(_piece(first), _piece(last))         # disjoint head columns
+    top, bottom = (lineage.source("b", (heads,), block=cut, gathered=(rows,)) for cut in (half, rest))
     assert not lineage.meet(_piece(top), _piece(bottom))        # disjoint rows
     assert lineage.meet(_piece(read), _piece(top))
-    assert lineage.meet(_piece(read), _piece(lineage.spread(table, ("heads",))))
-    copied = lineage.moved(read, (1,), 2)                       # then copied over a new leading axis
+    assert lineage.meet(_piece(read), _piece(lineage.spread(lineage.source("b", (rows, heads)), (heads,))))
+    copied = lineage.copied(read, (None, 0))                    # then copied over a new leading axis
     assert lineage.repeated_along(copied, 0, 4) == ["b"] and lineage.repeated_along(copied, 1, None) == []
-    regrouped = lineage.regrouped(read, ("heads",), ("flat",))
-    assert not _piece(regrouped).own
+
+
+def test_a_gathered_frame_regroups_only_whole_rows():
+    """Regrouping keeps a gathered frame whose rows it reads whole (its block unchanged); a column slice of them is no
+    contiguous block of the table (each row holds a part), so it is spread and meets a slice of other rows."""
+    read = lineage.source("b", ("heads",), gathered=("rows",))
+    regrouped = lineage.regrouped(read, ("heads",), ("h", "d"))
+    assert _piece(regrouped).own and _piece(regrouped).frame == lineage.Frame(("h", "d"), lineage.WHOLE, ("rows",))
+    half = (Fraction(0), Fraction(1, 2))
+    columns = lineage.regrouped(lineage.sliced(read, {0: half}), ("heads",), ("h", "d"))
+    assert not _piece(columns).own
+    second_rows = lineage.source("b", ("h", "d"), block=(Fraction(1, 2), Fraction(1)), gathered=("rows",))
+    assert lineage.meet(_piece(columns), _piece(second_rows))
 
 
 def test_permutation_moves_broadcast_axes_regions_and_source_intersections():
     half = (Fraction(0), Fraction(1, 2))
     read = lineage.sliced(_broadcast(lineage.source("b", ("n",)), 1, 2), {1: half})
-    moved = lineage.permuted(read, (1, 0))
+    moved = lineage.copied(read, (1, 0))
     assert _piece(moved).axes == (0,)
     assert _piece(moved).image == (half,)
     assert lineage.repeated_along(moved, 0, None) == []
     assert lineage.repeated_along(moved, 1, None) == ["b"]
-    assert lineage.permuted(moved, (1, 0)) == read
+    assert lineage.copied(moved, (1, 0)) == read
     other = lineage.sliced(lineage.source("b", ("n",)), {0: (Fraction(1, 2), Fraction(1))})
-    other = lineage.permuted(_broadcast(other, 1, 2), (1, 0))
+    other = lineage.copied(_broadcast(other, 1, 2), (1, 0))
     assert not lineage.meet(_piece(moved), _piece(other))
     regrouped = lineage.regrouped(moved, ("n", "n"), ("flat",))
     assert not _piece(regrouped).own
@@ -108,12 +112,6 @@ def test_permutation_moves_spread_regions_without_creating_own_coordinates():
                           {0: (Fraction(0), Fraction(1, 2))})
     # Place a proper subregion, since slicing rescales its region to the whole output.
     read = lineage.placed(read, 0, (Fraction(0), Fraction(1, 2)))
-    moved = lineage.permuted(read, (1, 0))
+    moved = lineage.copied(read, (1, 0))
     assert _piece(moved).region == (lineage.WHOLE, (Fraction(0), Fraction(1, 2)))
     assert not _piece(moved).own and _piece(moved).axes is None
-
-
-@pytest.mark.parametrize("order", [(0, 0), (1,), (0, 2)])
-def test_permutation_refuses_a_non_bijection(order):
-    with pytest.raises(ValueError, match="lineage permutation requires a bijection"):
-        lineage.permuted({}, order)

@@ -149,6 +149,8 @@ def run(graph: str, opt_name: str, seed: int, steps: int, pre_steps: int) -> dic
         rules = parameterize(d, opt)
         model = limit_model(d, rules, opt, base, base_depth, seed, LR[opt_name], tokens, pre_targets, pre_steps)
         trace = model.train(tokens, targets, steps)
+        if trace.refusals:
+            raise NotImplementedError(f"{label}: the limit refused: {trace.refusals}")
         is_convention = conventions(d)
         rows = [r for r in verdicts(tp_orders(trace, steps), engine_orders(d)) if not is_convention(r)]
         out[label] = {"issues": d.issues,
