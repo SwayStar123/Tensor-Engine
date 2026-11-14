@@ -39,7 +39,7 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 | **Engine** | `trace` with bases d 128, L 1 → `derive` → `parameterize(…, ADAM)` (default gauge `MultiplierFree()`); `scale` = the condition's {width, depth}; `Traced.init_`, `Traced.apply_multipliers(…, factors=derivation.factors)` | `Traced.param_groups(…, base_eps=1e-8, base_weight_decay=0.1, base_betas=(0.9, 0.95))` into `torch.optim.AdamW` | none |
 
 - μP deviates from `experiments/release/arms.py`, whose μP keeps hidden std constant and divides output variance by
-  ñ only: relative to a constant-std SP, Table 3 needs hidden variance ÷ ñ and output variance ÷ ñ² (tp5.md:72, 83).
+  ñ only: relative to a constant-std SP, Table 3 needs hidden variance ÷ ñ and output variance ÷ ñ² (docs/papers/tp5.md:72, 83).
   `arms.py` was then corrected to this form (PROTOCOL.md change log, 2026-10-31).
 - Hidden / output / input are found by comparing parameter shapes of two builds (the `mup` package's method), never
   names: both dims width-scaled = hidden; only fan-in width-scaled = output; otherwise input / vector.
@@ -154,7 +154,7 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   μP runs seed 1 only, and SP- / μP-transfer use 1 seed. Engine and tuned SP keep 3 seeds; nothing gated changes.
 - During the first sweep (code unchanged; it was in place before the first run), from the code review:
   - The shape rule calls a token-embedding table (an `nn.Embedding`) input, not output: its shape alone cannot tell
-    it from a readout, and TP5 App. B makes the word embedding an input weight (tp5.md:118). Tensors with more than
+    it from a readout, and TP5 App. B makes the word embedding an input weight (docs/papers/tp5.md:118). Tensors with more than
     two dims whose only width-scaled dim is trailing (`pos_embed`, `cls_token`) are vector-like, so input.
   - Weight decay differs by arm, as specified: SP and μP decay every ≥2-D tensor (including `pos_embed` and
     `cls_token`) and no 1-D one; the engine decays per its rules, which include norm gains and biases. A stated

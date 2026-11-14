@@ -1,4 +1,4 @@
-"""P42 (pro_answers_compare/P42.md, pro_answers_open/P42.md) against the engine's softmax readings.
+"""P42 (external derivation P42) against the engine's softmax readings.
 
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and

@@ -35,7 +35,7 @@ reason.
 
 ## The upgrade from p9 / p15 (roadmap, 2026-11-05)
 
-From the gpt-6-pro answers P9–P15 (`origin/pro-answers`, unverified until formalised). P9–P13 all refute their targets:
+From the gpt-6-pro answers P9–P15 (unverified until formalised). P9–P13 all refute their targets:
 scalar exponents and invariants don't compose; the exact objects are the tangent law (optimizers) and joint-law
 summaries (architectures). The formulation-first follow-ups P14 (architectures) and P15 (optimizers) don't overlap.
 The upgrade, with the fuzzer's optimizer side as the check (status after task 79):
@@ -57,7 +57,7 @@ Laurent-polynomial exactness for polynomial programs.
 
 ## Accumulated covariance α and fixed-β certificates (task 79, items 2 and 4; 2026-11-06)
 
-*Derived here* = ours, unreviewed. `[p15 (n)]`, `[p9 Thm n]`: `origin/pro-answers` p15.txt, p9.txt (unverified). Checked
+*Derived here* = ours, unreviewed. `[p15 (n)]`, `[p9 Thm n]`: answers p15, p9 (unverified). Checked
 by hand: p15 (4.2), (4.4)–(4.6), (7.19)–(7.20); not Theorem 7.3's proof. h = B/D; weak force A/b = h^1/2 (b = σB^-1/2).
 
 **Rule.** Lemma 4: U = s_B h^u (h^s b + V), lr = s_B^-1 h^r; finite drift and covariance force r = (1+α)/2 − u

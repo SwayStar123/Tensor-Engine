@@ -624,6 +624,19 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
         assert kinds[name] == expected, name
 
 
+def test_axis_rule_diff_width_classes_agree_with_the_arms_shapes():
+    """`tools/axis_rule_diff.width_classes` (a graph parameter's class from its fans along width) equals the muP arm's
+    `_width_scaled_shapes` (from the shapes of two builds) on the release Llama, for every traced parameter."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    from axis_rule_diff import width_classes
+    from experiments.release import arms
+    cfg = _classification_config("llama")
+    traced, _, _ = arms._engine(cfg)
+    graph_classes = width_classes(traced.graph)
+    shapes = _width_scaled_shapes(cfg)
+    assert {traced.engine_name(name): kind for name, kind in shapes.items()} == graph_classes
+
+
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 @pytest.mark.parametrize("ntilde", [1, 4])
 def test_mup_init_and_lr_follow_tp5_table_3_base_width_form(arch, ntilde):
@@ -1111,7 +1124,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms._engine(cfg)
-    findings = lint(traced, ADAM, training=arms.engine_training(traced, derivation), derivation=derivation)
+    findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "starved", "not_maximal"}, "\n".join(map(str, findings))
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
@@ -1151,7 +1164,7 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
                           **({"experts": 8} if arch == "deepseek" else {}))
     traced, derivation, rules = arms._engine(cfg)
-    unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(traced, derivation))
+    unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
     mup_model, mup_groups, _ = build(cfg)
     monkeypatch.setattr(arms, "_engine", lambda _: (traced, derivation, unit_rules))
     unit_model, unit_groups, _ = build(cfg)

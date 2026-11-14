@@ -370,7 +370,7 @@ def _cached_engine(key):
     derivation = derive_for(traced.graph, ADAM)
     if derivation.unresolved:
         raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(traced, derivation))
+    rules = parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
     for name, rule in rules.items():
         for coefficient in (
             "lr",
@@ -384,9 +384,9 @@ def _cached_engine(key):
     return traced, derivation, rules
 
 
-def engine_training(traced, derivation):
+def engine_training(derivation):
     """The batch / duration assumptions the engine arm derives its coefficients under."""
-    exposures = parameter_exposures(traced.graph, derivation.trained_uses)
+    exposures = parameter_exposures(derivation.graph, derivation.trained_uses)
     axes = {axis for exposure in exposures.values() for axis in exposure.scale.axes}
     return TrainingScale.weak_force(*sorted(axes))
 

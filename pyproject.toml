@@ -7,6 +7,8 @@ name = "tensor-engine"
 dynamic = ["version"]
 description = "Derive hyperparameter scaling rules (muP-family) from a network's structure"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates record HiGHS pivots; 1.16 changes them
 

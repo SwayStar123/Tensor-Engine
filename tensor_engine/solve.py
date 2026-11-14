@@ -492,7 +492,9 @@ class Derivation(DesiderataReport):
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
         """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
         if axis not in self.reach:
-            self.reach[axis] = _reach(self, axis)
+            from .provenance import zero_set     # cycle: provenance imports solve
+            with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
+                self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
 
     @property
