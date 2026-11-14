@@ -178,7 +178,7 @@ class DepthRead(Primitive):
         return sums
 
     def gradient_positions(self, op, graph):
-        return op.attrs.get("positions", ONE)
+        return op.attrs["positions"]
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""

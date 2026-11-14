@@ -81,8 +81,8 @@ from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPD
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
-                          GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
@@ -91,13 +91,15 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
-from .graph import CountAnalysis, Graph, Op, Param, Tensor, along_scale, count_scale, scale_grows, total_size
+from .counts import CountAnalysis, count_scale, scale_grows
+from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
+from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -3333,8 +3335,10 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
 
 
 def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
-    """The counts one use sums its weight gradient over: the op's hard uses and the P_eff its primitive gives its
-    weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads)."""
+    """The counts a parameter's gradient sums over across its uses: the op's hard uses and the P_eff its primitive gives
+    its weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads). Not `weight_gradient`'s
+    ``within`` terms (a depth read's sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`,
+    not across uses; its ``share`` and routed fractions only shrink the count."""
     return op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph)
 
 
@@ -3345,10 +3349,14 @@ def _grows_per_example(scale) -> bool:
 
 
 def _layout_lead(t: Tensor) -> tuple | None:
-    """The per-example position entries of ``t``'s recorded layout: remove one leading example axis and each feature dim
+    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
+    producer's input's): remove one leading example axis and each feature dim
     (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
     None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
-    lead = list(t.physical_layout)
+    layout = layout_of(t)
+    if layout is None:
+        return None
+    lead = list(layout)
     if lead and lead[0] == "batch":
         del lead[0]
     for dim in t.dims:
@@ -3364,7 +3372,7 @@ def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     scales = {}
     analysis = CountAnalysis(graph)
     for t in graph.tensors.values():
-        entries = None if t.physical_layout is None else _layout_lead(t)
+        entries = _layout_lead(t)
         scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
     return scales
 

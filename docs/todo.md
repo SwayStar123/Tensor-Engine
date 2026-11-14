@@ -204,9 +204,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Reach: exact head-split reshapes (row-major regroups with the maps' contracted coordinates tracked) would let real
     models certify; each needs its own exact carry, not a path patch.
   - The TP calculator does not reach seq growth (`attend.limit` at a fixed count).
-- **(C) Delta-rule diffuse read (p29).** P52 is refereed (`UNCORRELATED_SCORES`): keys and values of one diffuse input
-  (f ~ 1/d) over a memory M > d read max(√M, M/√d) (p29 Lemma 9); the engine reads M, coherent (an issue). Needs f
-  derived per input from the graph (the score-scale floor's Gram width part, item above).
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

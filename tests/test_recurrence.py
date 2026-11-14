@@ -27,6 +27,7 @@ from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
+from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
@@ -816,25 +817,25 @@ def _scan_gradient_ratios(signs, T=16, d=32):
     return [float(a.norm() / b.norm()) for a, b in zip(mean, one)], allowance
 
 
-def _use_sum_carriers(graph, derivation):
-    """The trained parameters one of whose uses sums over a count that may grow: its primitive's weight-gradient
-    counts (`gradient_positions`, `uses`) or an input's or output's position count (`solve._lead_scales`), read through
-    `graph.scale_grows`."""
-    from tensor_engine import primitives
-    from tensor_engine.graph import scale_grows
-    from tensor_engine.solve import _lead_scales
-    leads = _lead_scales(graph)
-    carriers = set()
-    for op in graph.ops:
-        if op.param is None or not op.param.trainable or derivation.grad.get(op.output.name) is None:
-            continue
-        counts = (op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph))
-        counted = [Mono.from_dict({a: p for a, p in m.powers if a != "batch"}) if isinstance(m, Mono) else m
-                   for m in counts]
-        if any(scale_grows(leads[t.name]) for t in (*op.inputs, op.output)) or any(
-                scale_grows((m,)) if isinstance(m, Mono) else True for m in counted):
-            carriers.add(op.param.name)
-    return carriers
+def _executed_uses(graph, seq):
+    """Each trained parameter's executed uses per example at base sequence length ``seq``: the entries its first input
+    holds per feature slot when `GraphModel` runs the measured graph (batch 1)."""
+    from tensor_engine import validate
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    base = SEQUENCE_KWARGS["base"]
+    measured = validate.at_measurement(graph, base, {}, batch=1, seq=seq)
+    d = derive_for(measured, ADAM)
+    shape = Shape(base, AxisRatios({}), {})
+    model = GraphModel(measured, d, parameterize(d, ADAM), shape)
+    inputs = validate._inputs(measured, shape, 1, seq)
+    _, recorded = model(None, record=True, inputs=inputs)
+    uses = {}
+    for op in measured.ops:
+        if op.param is not None and op.param.trainable:
+            x = op.inputs[0]
+            (value,) = recorded[x.name] if x.name in recorded else (inputs[x.name],)
+            uses[op.param.name] = value.numel() // math.prod(dim.base_size for dim in x.dims)
+    return uses
 
 
 def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
@@ -852,7 +853,13 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            assert carriers == _use_sum_carriers(graph, derivation)
+            small, large = _executed_uses(graph, 8), _executed_uses(graph, 16 if seq != ONE else 8)
+            grows = {name for name in small if large[name] > small[name]}
+            assert grows <= carriers      # never an under-statement
+            unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
+                          and any(layout_of(t) is None for t in (*op.inputs, op.output))}
+            assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
+            assert grows or seq == ONE        # the executed oracle fires where positions grow
 
 
 @pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
@@ -1147,7 +1154,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    from tensor_engine.graph import count_scale
+    from tensor_engine.counts import count_scale
     from tensor_engine.solve import _layout_lead
     from tensor_engine.torch_ops import Context
 
@@ -1218,7 +1225,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     """max(1, round(64/r)) * r grows as r; unit per-use gradients can have mean only 2/r."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    from tensor_engine.graph import positive_count_scale, raw_scale
+    from tensor_engine.counts import positive_count_scale, raw_scale
     from tensor_engine.torch_ops import Context
 
     g = Graph()
@@ -1265,7 +1272,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
 @pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
 def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
     """Thirty identical two-term factors have 31 distinct powers; do not enumerate 2^30 choices."""
-    from tensor_engine.graph import positive_count_scale, raw_scale
+    from tensor_engine.counts import positive_count_scale, raw_scale
 
     g = Graph()
     length = g.dim("length", base_size=1, seq=1)
@@ -1291,7 +1298,7 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
 @pytest.mark.parametrize("reading", ["upper bound", "positive scale", "layouts", "derivation"])
 def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, reading):
     """Thirty slices take linear work, including cross-calls between upper bounds and attained scales."""
-    import tensor_engine.graph as graph_module
+    import tensor_engine.counts as counts_module
     import tensor_engine.solve as solve
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
@@ -1325,13 +1332,13 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
         return read
 
     with monkeypatch.context() as patch:
-        patch.setattr(graph_module, "raw_scale", bounded(graph_module.raw_scale))
-        patch.setattr(graph_module, "positive_count_scale", bounded(graph_module.positive_count_scale))
+        patch.setattr(counts_module, "raw_scale", bounded(counts_module.raw_scale))
+        patch.setattr(counts_module, "positive_count_scale", bounded(counts_module.positive_count_scale))
         expected = {ONE, Mono.of(seq=1)}
         if reading == "upper bound":
-            assert set(graph_module.raw_scale(g, count)) == expected
+            assert set(counts_module.raw_scale(g, count)) == expected
         elif reading == "positive scale":
-            scale = graph_module.positive_count_scale(g, count)
+            scale = counts_module.positive_count_scale(g, count)
             if start == 1:
                 assert scale is None             # dropping a prefix need not leave a positive count
             else:
@@ -1376,7 +1383,7 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
     """Distinct powers beyond the expansion cap remain unresolved on both count-analysis paths."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    from tensor_engine.graph import MAX_COUNT_TERMS, positive_count_scale, raw_scale
+    from tensor_engine.counts import MAX_COUNT_TERMS, positive_count_scale, raw_scale
 
     g = Graph()
     d = g.dim("d")
@@ -1483,7 +1490,7 @@ def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_posi
 
 def test_an_unknown_count_atom_is_refused():
     """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
-    from tensor_engine.graph import count_scale
+    from tensor_engine.counts import count_scale
     with pytest.raises(ValueError, match="unknown count 'rows'"):
         count_scale(Graph(), "rows")
 
