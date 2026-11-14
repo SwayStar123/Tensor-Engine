@@ -52,13 +52,14 @@ class _Refused(Exception):
 
 @dataclass(frozen=True)
 class FirstStep:
-    """A group's first-step quadratic model at virtual width 2V: ``a``, ``b`` the replica means, ``kappa`` = b / a with
-    standard error ``se`` (Richardson-extrapolated in the step); ``cosine`` = E[a] / sqrt(E|dL/df|^2 E|f'(0)|^2), a
-    diagnostic; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa at h/2 minus at h)
-    / 3, the h^2 term the extrapolation removed."""
+    """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
+    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``cosine`` = E[a] /
+    sqrt(E|dL/df|^2 E|f'(0)|^2), a diagnostic; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
+    ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed."""
     kappa: float
     se: float
     a: float
+    a_se: float
     b: float
     cosine: float
     bias: float
@@ -215,20 +216,33 @@ def _differences(runs: list[_Replica], i: int) -> tuple[torch.Tensor, torch.Tens
     return torch.tensor(a, dtype=torch.float64), torch.tensor(b, dtype=torch.float64)
 
 
-def _ratio(a: torch.Tensor, b: torch.Tensor) -> tuple[float, float]:
-    """(E[b] / E[a], its delta-method standard error over the replicas); refused without a quadratic optimum."""
+def _ratio(a: torch.Tensor, b: torch.Tensor) -> tuple[float, torch.Tensor]:
+    """(E[b] / E[a], its influence per replica: the delta method's linearisation); refused without a quadratic
+    optimum."""
     mean_a, mean_b = a.mean().item(), b.mean().item()
     if not (mean_a > 0 and mean_b > 0):
         raise _Refused(f"no quadratic optimum along its first step (E[a] {mean_a:g}, E[b] {mean_b:g})")
     kappa = mean_b / mean_a
-    return kappa, ((b - kappa * a) / mean_a).std().item() / math.sqrt(len(a))
+    return kappa, (b - kappa * a) / mean_a
+
+
+def _se(influence: torch.Tensor) -> float:
+    return influence.std().item() / math.sqrt(len(influence))
 
 
 def _estimate(runs: list[_Replica]) -> tuple:
-    """(kappa, se, a, b per replica, the step error) Richardson-extrapolated from h and h/2."""
+    """(kappa, se, a, b per replica, the step error) Richardson-extrapolated from h and h/2; refused where the h^2 term
+    it removes, (kappa at h/2 - kappa at h) / 3, exceeds kappa's standard error (the step is then not small against the
+    loss's own scale in c, so the extrapolation is no smaller than the stated error)."""
     (a0, b0), (a1, b1) = _differences(runs, 0), _differences(runs, 1)
     a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
-    return (*_ratio(a, b), a, b, (_ratio(a1, b1)[0] - _ratio(a0, b0)[0]) / 3)
+    kappa, psi = _ratio(a, b)
+    step_error = (_ratio(a1, b1)[0] - _ratio(a0, b0)[0]) / 3
+    if abs(step_error) > _se(psi):
+        raise _Refused(f"the step's h^2 term ({step_error:.3g} on kappa {kappa:.6g}) exceeds kappa's standard error "
+                       f"({_se(psi):.2g}): the loss is not quadratic at the step h (a feature at an eps scale, e.g. a "
+                       "normaliser of a vanishing input)")
+    return kappa, _se(psi), a, b, step_error
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
@@ -250,19 +264,22 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
               for r in runs]          # f'(0) per replica, Richardson-extrapolated
     norm_sq = sum(s.pow(2).sum().item() for s in slopes) / len(slopes)
     cosine = a.mean().item() / math.sqrt(sum(r.grad_sq for r in runs) / len(runs) * norm_sq)
-    return FirstStep(kappa, se, a.mean().item(), b.mean().item(), cosine, k_v - kappa, step_error)
+    return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(), cosine,
+                     k_v - kappa, step_error)
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw | None = None,
-                replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0) -> dict[str, FirstStep | Undetermined]:
-    """Every stepped group's `FirstStep` (module docstring) of a `torch_model.GraphModel` rendered for ``optimizer``,
-    or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the
-    limit: vanishing, held or dominating by its width exponent against the gradient's). ``batch`` x ``seq_len``: the
-    probe batch, drawn from ``data`` (default uniform) per replica; replica seeds ``seed`` onwards (2 ``replicas``),
-    shared by the model's groups."""
+                replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
+                groups=None) -> dict[str, FirstStep | Undetermined]:
+    """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
+    rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
+    times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
+    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` (default uniform) per replica; replica seeds ``seed``
+    onwards (2 ``replicas``), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
-    groups = [name for name, rule in model.rules.items() if rule.status is Status.STEPPED]
+    groups = [name for name, rule in model.rules.items()
+              if rule.status is Status.STEPPED and (groups is None or name in groups)]
     unrun = [f"op {op.kind} {op.output.name} has no limit rule" for op in model.graph.ops
              if not has_limit_rule(op.kind)]
     if model.derivation is None:
