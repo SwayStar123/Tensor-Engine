@@ -94,6 +94,9 @@ class Reshape(Gather, Primitive):
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
+    def vanishing_order(self, op, order):
+        return order(op.inputs[0])     # linear and invertible on its input's span: a full image stays full
+
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
         keeping its end axes of identical extent) reads the recorded layout, or, unrecorded, the canonical (batch,

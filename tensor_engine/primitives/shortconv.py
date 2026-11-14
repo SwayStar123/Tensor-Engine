@@ -82,6 +82,9 @@ class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
 
+    def vanishing_order(self, op, order):
+        return order(op.inputs[0])     # linear and invertible on its input's span: a full image stays full
+
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # the weight (*x.dims, kernel)
         return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]

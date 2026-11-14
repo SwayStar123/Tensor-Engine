@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import Graph
-from tensor_engine.primitives import of
+from tensor_engine.primitives.norm import vanishing_order
 from tensor_engine.torch_ops import delta_rule
 
 N, DK, DV = 400_000, 8, 8
@@ -36,7 +36,7 @@ def test_the_delta_rules_output_vanishes_with_its_declared_order():
     beta = torch.sigmoid(torch.randn(N, 1, 1, generator=gen, dtype=torch.float64))
     norms = delta_rule(q, k, v, None, beta)[:, 0, 0].norm(dim=-1)
     measured, se = order(norms, 1e-2, 4.0)
-    assert abs(measured - of(delta_op()).vanishing_order(delta_op())) <= 3 * se + 0.1, (measured, se)
+    assert abs(measured - vanishing_order(delta_op().output, None)) <= 3 * se + 0.1, (measured, se)
 
 
 def test_a_gaussian_image_of_the_statistics_size_vanishes_with_order_above_four():

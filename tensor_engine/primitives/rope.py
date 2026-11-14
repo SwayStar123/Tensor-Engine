@@ -29,6 +29,9 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
+    def vanishing_order(self, op, order):
+        return order(op.inputs[0])     # linear and invertible on its input's span: a full image stays full
+
     def axis_links(self, op):
         return same_axes(op, [0])
 

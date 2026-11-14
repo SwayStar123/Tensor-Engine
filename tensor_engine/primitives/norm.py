@@ -663,21 +663,38 @@ def _tail_guard(op, model, name) -> None:
     estimate that mean square with a finite variance only if E ||x||^-4 is finite, d > 4. Uniform in a negligible eps,
     which cuts the tail at ||x|| ~ sqrt(eps) (a clamp: eps), the variance then growing like eps^-((4 - d)/2). An input
     whose producer pins a lower vanishing order k (`Primitive.vanishing_order`) needs k > 4: below it the gradient
-    flowing back through the normaliser is undetermined (`LimitModel.refuse_backward`), its forward value is not."""
+    flowing back through the normaliser is undetermined (`LimitModel.refuse_backward`), its forward value is not; so
+    is it where no order is derived along the producers (`vanishing_order`)."""
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
     if entries <= 4:
         raise NotImplementedError(f"{name}: a normaliser over a fixed statistic of {entries} free entries: its "
                                   "gradient's mean square reads E ||x||^-2 and the particles' estimate of it a variance "
                                   "E ||x||^-4, finite under a density at 0 only over more than 4 entries")
-    from . import of
-    producer = op.inputs[0].producer
-    order = None if producer is None else of(producer).vanishing_order(producer)
-    if order is not None and order <= 4:
-        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name} vanishes with order {order} "
-                              f"({producer.kind}): the gradient through it reads E ||x||^-2 and its particle estimate "
-                              "E ||x||^-4, eps-dominated below order 5 and not sampled by the particles")
+    order = vanishing_order(op.inputs[0], model.ctx)
+    if order is None or order <= 4:
+        why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
+        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
+                              "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below order 5 and "
+                              "not sampled by the particles")
         return
     model.rests_on(op.output.name, NORMALISER_TAIL)
+
+
+def vanishing_order(t: Tensor, ctx) -> float | None:
+    """A lower bound on the order of ``t``'s law at 0 over a statistic (`Primitive.vanishing_order` along its
+    producers); a graph input: ids never vanish (one-hot), a dense one is standard normal over its entries at ``ctx``'s
+    shape (a growing dim: concentrated); None where no rule derives one."""
+    from . import of
+    from ..claims.core import growing
+    from ..torch_ops import ENCODINGS
+
+    def order(x: Tensor) -> float | None:
+        if x.producer is not None:
+            return of(x.producer).vanishing_order(x.producer, order)
+        if ENCODINGS[x.encoding].from_ids or any(growing(d.size) for d in x.dims):
+            return math.inf
+        return ctx.numel(list(x.dims))
+    return order(t)
 
 
 def _held_eps(op, model, x, axes, dims, name, held):

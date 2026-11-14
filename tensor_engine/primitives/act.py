@@ -164,6 +164,17 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
+    def vanishing_order(self, op, order):
+        """The input's order where the function's one zero is a sign change at 0 (as fast as its input), the
+        statistic's count where it has none; else not derived (a zero interval, as ReLU's, puts mass at 0)."""
+        import torch
+        from .. import torch_ops
+        values = torch_ops.act(torch.linspace(-30, 30, 6001, dtype=torch.float64), executed(op))
+        crossings = (values[:-1] * values[1:] < 0).sum().item() + (values == 0).sum().item()
+        if crossings == 0:
+            return math.inf
+        return order(op.inputs[0]) if crossings == 1 and values[3000] == 0 else None
+
     def axis_links(self, op):
         return same_axes(op, [0])
 
