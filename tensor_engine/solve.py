@@ -82,7 +82,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
                           NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          UNREACHED_PARAMETER, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked,
+                          Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
@@ -92,7 +93,8 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
                         sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
-from .counts import CountAnalysis, count_scale, scale_grows
+from .counts import (POSITION_FREE, CountAnalysis, Positions, count_scale, layout_lead, position_counts,
+                     scale_grows)
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -100,7 +102,6 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -3321,31 +3322,13 @@ def _grows_per_example(scale) -> bool:
     return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
 
 
-def _layout_lead(t: Tensor) -> tuple | None:
-    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
-    producer's input's): remove one leading example axis and each feature dim
-    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
-    None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
-    layout = layout_of(t)
-    if layout is None:
-        return None
-    lead = list(layout)
-    if lead and lead[0] == "batch":
-        del lead[0]
-    for dim in t.dims:
-        if dim not in lead:
-            return None
-        lead.remove(dim)
-    return ("mul", *lead)
-
-
 def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
     the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
     scales = {}
     analysis = CountAnalysis(graph)
     for t in graph.tensors.values():
-        entries = _layout_lead(t)
+        entries = layout_lead(t)
         scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
     return scales
 
@@ -3364,6 +3347,39 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
         if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
             result[op.param.name] = (USE_SUM_NONCANCELLATION,)
     return result
+
+
+def mean_shares(graph: Graph) -> dict[str, Mono | None]:
+    """Each parameter use's (by output) positions per example over the loss's (`counts.position_counts`): the mean
+    loss's gradient is the mean over its uses (`rules.param_activation`) times this, e.g. r before an r-fold pool;
+    None where not derived, or for a position-free use where some position-free tensor is broadcast over positions
+    (its per-use gradient is then per broadcast position, a count not derived)."""
+    counts = position_counts(graph)
+    broadcasts = any(POSITION_FREE in ins and set(ins) - {POSITION_FREE}
+                     for op in graph.ops if (ins := [counts[x.name] for x in op.inputs]))
+    losses = {counts[t.name] for t in graph.loss_inputs}
+    loss = _absolute(losses.pop()) if len(losses) == 1 else None
+    shares = {}
+    for op in graph.ops:
+        if op.param is not None:
+            use = counts[op.output.name]
+            known = loss is not None and use is not None and not (broadcasts and use == POSITION_FREE)
+            use = _absolute(use) if known else None
+            shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
+    return shares
+
+
+def _absolute(count: Positions | None) -> Positions | None:
+    """A position-free count as the absolute one it is (one position)."""
+    return Positions(None, ONE) if count == POSITION_FREE else count
+
+
+def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived."""
+    shares = mean_shares(graph)
+    return {op.param.name: (USE_POSITIONS,) for op in graph.ops
+            if op.param is not None and op.param.trainable and d.grad.get(op.output.name) is not None
+            and shares[op.output.name] is None}
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -3448,8 +3464,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                                    for name in dict.fromkeys([*graph.params, *regimes, *solved])
                                    if name in regimes or name in solved}
-        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items(),
+                            *_use_positions_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', uses'
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
@@ -5331,6 +5348,10 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
+    @cached_property
+    def mean_shares(self) -> dict[str, Mono | None]:
+        return mean_shares(self.graph)
+
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
@@ -6107,7 +6128,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, {})[op.output.name] = g + activation + tied.get(op.param.name, ONE)
+            share = ctx.mean_shares[op.output.name]       # not derived: `USE_POSITIONS` stated, read as one
+            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
+                                                                  + (ONE if share is None else share))
     return uses
 
 

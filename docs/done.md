@@ -1,4 +1,8 @@
 # Done
+- **Position-count lineage (GA2-Q-1, 2026-11-15).** Each tensor carries its positions per example
+  (`counts.position_counts`: inputs' layouts, `Primitive.position_count`, a recorded layout); a parameter's gradient is
+  its uses' mean times their positions over the loss's (`solve.mean_shares`), `USE_POSITIONS` stated where not
+  derived. A pre-pool weight's gradient is compression^0 as executed; the pool case's hand offsets are gone.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

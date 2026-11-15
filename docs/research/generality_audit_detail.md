@@ -4,13 +4,9 @@ Per-finding detail behind `generality_audit.md` (ranks, efforts and closed items
 in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
-- **narrow**: a pool shrinks positions by `compression`, but the hand offsets (`pool.py:259-277`) read an upstream
-  parameter's per-use gradient at the loss's per-position size: gradient compression^-1 (executed ^0), eps / SGD lr
-  follow.
-- **replacement**: a per-tensor position count (the IR's per-position lineage); each use reads its own count.
-- **covers**: compressors (CSA / HCA), token merging, strided or set pooling; fuzzer A2 (task 77); Q-2.
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block` (asserts the gradient exponent only).
-- **files**: `primitives/pool.py`, IR lineage.
+- **fixed**: per-tensor position counts (`counts.position_counts`); a use's gradient is scaled by its positions over the
+  loss's (`solve.mean_shares`). The pool case keeps one derived deviation: its biases' init gradient is noise-dominated.
+- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block` and its sum-loss / lineage-off control.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1

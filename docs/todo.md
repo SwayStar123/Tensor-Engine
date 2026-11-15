@@ -53,9 +53,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     KDA's per-channel decay energy stated, not computed (P54).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
-  - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
-    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
-    (`test_position_reduce.py:287`; read #242's data parity).
+  - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); the
+    position mean of relu(data) T^-½ against Θ(1) (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
     never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
     and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.

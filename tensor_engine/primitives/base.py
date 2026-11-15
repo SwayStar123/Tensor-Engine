@@ -422,6 +422,12 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
+    def position_count(self, op: Op, counts: list):
+        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
+        (`counts.broadcast`) where the op keeps them (`PositionMap.changes`), else not derived (None)."""
+        from ..counts import broadcast
+        return None if self.position_map(op).changes else broadcast(counts)
+
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient

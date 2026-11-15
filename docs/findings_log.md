@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A parameter's gradient is its uses' mean times their positions over the loss's
+
+The mean loss averages over the loss's positions, a parameter's gradient over its own uses' positions: before an
+r-fold pool every use carries g / T, so W_v's gradient is compression^0 (executed, float64), not the per-use mean's
+compression^-1. `counts.position_counts` derives each tensor's positions; `solve.mean_shares` scales each use by its
+positions over the loss's, `USE_POSITIONS` stated where not derived (HDiT's token fold). The pool case's hand +1 offsets
+are gone; its biases keep a derived +1/2 deviation: at init their centred-value gradient has no coherent part, so its
+mean over the T / r blocks is noise, P_eff^-1/2 above the coherent reading.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

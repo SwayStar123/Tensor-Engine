@@ -1131,6 +1131,12 @@ USE_SUM_NONCANCELLATION = Stated(
     "`TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law "
     "cancels it, so the derived step is a bound.")
 
+USE_POSITIONS = Stated(
+    "use positions",
+    "A parameter's uses sit at as many positions per example as the loss averages over: its positions or the loss's "
+    "are not derived (`counts.position_counts`), so the mean loss's gradient is read as the mean over its uses "
+    "(`rules.param_activation`), off by their ratio where they differ.")
+
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
