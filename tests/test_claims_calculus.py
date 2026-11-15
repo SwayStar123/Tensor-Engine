@@ -16,9 +16,10 @@ from tensor_engine import Mono, calculus
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import Envelope, mono_min
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
-from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
+from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, ENTRY_FROBENIUS,
+                                  FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING, ENTRY_FROBENIUS,
+                                  MAX_NORM_STEP, NEWTON_SCHULZ_BAND, ORTHOGONAL_DAMPING,
                                   ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual

@@ -6,11 +6,12 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), which has the same exponent when D >= B). Exponent reading: K = D^1 B^-1.
+/-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis). Lean: for D >= B > 0 the executed ceil(D / B) lies between D / B and 2 D / B, so it has the same exponent. Exponent reading: K = D^1 B^-1.
     Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step).
     Read by (generated): sde.schedule. -/
 def sde_steps_identity : Prop :=
-  ∀ (B D : ℝ), 0 < B → D / B * B = D
+  (∀ (B D : ℝ), 0 < B → D / B * B = D) ∧
+  ∀ (B D : ℝ), 0 < B → B ≤ D → D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
 
 /-- Exponent reading of `sde_steps_identity` (coefficients generated from the engine). -/
 def sde_steps_scaling : Prop :=

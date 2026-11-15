@@ -45,8 +45,8 @@ def _pair(a: str, b: str) -> str:
 ENTRY_FROBENIUS = Claim(
     name="entry_frobenius",
     bounds=Bounds.EXACT,
-    used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam "
-             "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), "
+    used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus._frobenius "
+             "(the exponent of ||G||_F, which Kronecker._lam reads for a rank-one block), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), "
              "calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), "
              "update_norms (||Sign(M)||_F, a unit-entry block)"),
     statement=("Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has "
@@ -447,7 +447,7 @@ FLAT_SINGULAR_VALUE = Claim(
 
 # ------------------------------------------------------------------------------------------------ Kronecker
 
-_OWN_GRAMS = ("Shampoo's statistics the current gradient's own Grams (exact at step 1; executed: EMA statistics, "
+_OWN_GRAMS = ("Shampoo's statistics are the current gradient's own Grams (exact at step 1; executed: EMA statistics, "
               "inverse roots refreshed every `Kronecker.every` steps, applied to the momentum)")
 
 GRAM_EIGENVALUE = Claim(
@@ -738,12 +738,12 @@ KRONECKER_DAMPING = Claim(
     statement=("Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue "
                "lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be "
                "of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e "
-               "f_eps(lambda) (exact, c > 0, lambda + eps > 0: torch's root of a negative or zero base is NaN or "
+               "f_eps(lambda) (exact, any real c, lambda + eps > 0: torch's root of a negative or zero base is NaN or "
                "inf), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling "
                "reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam."),
     terms=((("lam", F(1)),),),
     lean_identity="""
-∀ (c lam ε e : ℝ), 0 < c → 0 < lam + ε →
+∀ (c lam ε e : ℝ), 0 < lam + ε →
   (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
 """,
     lean_scaling="""

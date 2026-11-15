@@ -113,7 +113,7 @@ def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
 
-/-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t), so the count is T / r up to a constant. Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
+/-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t), so the count is T / r up to a constant for the later half of queries. Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
     Used by: the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend rules read (block causality: T / r, i.e. seq - ratio in exponents).
     Read by (generated): primitives.keymask.Keymask.keymask. -/
 def keymask_visible_counts_identity : Prop :=

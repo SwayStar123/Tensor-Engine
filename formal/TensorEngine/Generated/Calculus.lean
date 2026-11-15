@@ -6,7 +6,7 @@ import TensorEngine.OpsReal.Updates
 namespace TensorEngine
 
 /-- Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has ||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op.
-    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), update_norms (||Sign(M)||_F, a unit-entry block).
+    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus._frobenius (the exponent of ||G||_F, which Kronecker._lam reads for a rank-one block), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), update_norms (||Sign(M)||_F, a unit-entry block).
     Read by (generated): calculus._frobenius. -/
 def entry_frobenius_identity : Prop :=
   ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ), ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2 →
@@ -411,11 +411,11 @@ def orthogonal_damping_scaling : Prop :=
   ∀ (N Fr x ε₀ : ℝ), 0 < N →
     N ^ Fr * x + N ^ ((1 : ℝ) * Fr) * ε₀ = N ^ Fr * (x + ε₀)
 
-/-- Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e f_eps(lambda) (exact, c > 0, lambda + eps > 0: torch's root of a negative or zero base is NaN or inf), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam.
+/-- Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e f_eps(lambda) (exact, any real c, lambda + eps > 0: torch's root of a negative or zero base is NaN or inf), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam.
     Used by: calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, `calculus.Kronecker.inverse_root`; exponent = lambda's).
     Read by (generated): calculus.Kronecker.eps. -/
 def kronecker_damping_identity : Prop :=
-  ∀ (c lam ε e : ℝ), 0 < c → 0 < lam + ε →
+  ∀ (c lam ε e : ℝ), 0 < lam + ε →
     (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
 
 /-- Exponent reading of `kronecker_damping_identity` (coefficients generated from the engine). -/

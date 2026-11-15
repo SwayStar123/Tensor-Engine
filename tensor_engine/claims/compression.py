@@ -216,7 +216,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
                "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
                "r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: "
                "at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t), "
-               "so the count is T / r up to a constant. Exponent reading with T = N^seq, r = "
+               "so the count is T / r up to a constant for the later half of queries. Exponent reading with T = N^seq, r = "
                "N^ratio: seq - ratio (the window's count is its own size)."),
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""

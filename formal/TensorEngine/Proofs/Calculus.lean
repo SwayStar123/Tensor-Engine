@@ -485,7 +485,7 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e _ hz
+  intro c lam ε e hz
   rw [← mul_add, Real.mul_rpow (sq_nonneg c) hz.le]
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
