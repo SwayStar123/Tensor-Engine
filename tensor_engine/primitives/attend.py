@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
@@ -305,15 +306,20 @@ class Attend(Primitive):
         return model.reduce(model.onto(p, pairs) * model.paired(v, pairs, "K"), model.axes(op.output)).merged()
 
     def kernel_backward(self, op, model, xs, g, layer):
-        """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) its CLT fluctuation
-        (`Recursion.fluctuation`), whose order decides where it reaches a gain."""
+        """A^T g into v; sum_d g(t, d) v(u, d) into A: its LLN part, else (zero) its CLT fluctuation at its order, a
+        placeholder (`Recursion.underived`): the sum's finite-width mean correction is of that order and not derived."""
         p, v = xs
         pairs = _kernel_pairs(op, model, p, f"{op.output.name}@{layer}")
         gp = model.paired(g, pairs, "P")
         gv = model.reduce(model.onto(p, pairs) * gp, ("B", "K", *pairs[3:])).renamed("K", "P").merged()
         x = gp * model.paired(v, pairs, "K")
         ga = model.lln(x, p.axes)
-        return [model.fluctuation(x, p.axes) if ga is None else ga, gv]
+        if ga is None:
+            ga = model.underived(p.axes, x.exp + Fraction(1, 2), (
+                f"attend {op.output.name}@{layer}: its weights' gradient sum_d g v' has a zero LLN part, so its CLT "
+                f"fluctuation (order r^{x.exp + Fraction(1, 2)}) leads, beside the sum's finite-width mean correction "
+                "of that order, not derived"))
+        return [ga, gv]
 
 
 def _kernel_pairs(op, model, p, name: str) -> tuple:

@@ -151,14 +151,13 @@ def _product(fns: list[Fn], where: str) -> Fn:
 
 class Family:
     """Jointly Gaussian leaves along one growing dim's coordinates, independent of every other family, ``cov`` over its
-    rows (coefficients); another use of its matrix appends rows (`extend`). ``fluctuation``: it is, or is an image of,
-    a CLT fluctuation of a sum over a growing axis (`Recursion.fluctuation`), whose order's coefficient also has the
-    sum's undetermined finite-width mean: read for its order only."""
+    rows (coefficients); another use of its matrix appends rows (`extend`). ``why``: a placeholder for a part whose
+    order is derived and whose law is not (why not): any covariance of it refuses (`Recursion.underived`)."""
 
-    def __init__(self, fluctuation: bool = False):
+    def __init__(self, why: str | None = None):
+        self.why = why
         self.cov = Num.of(np.zeros((0, 0)))
         self.sources: list = []         # what each block of rows is the image of, for the next block's cross terms
-        self.fluctuation = fluctuation
 
     def extend(self, block: Num, cross: Num) -> np.ndarray:
         """Append rows with covariance ``block`` and ``cross`` (new rows x old rows); their indices."""
@@ -200,7 +199,10 @@ class Gauss:
         return self._gathered[key]
 
     def cov(self, o: Gauss, diagonal: bool = False) -> Num:
-        """Cov(self(i), o(j)) over rows (``diagonal``: i = j only)."""
+        """Cov(self(i), o(j)) over rows (``diagonal``: i = j only); refused on a placeholder."""
+        why = next((f.why for f in (*self.parts, *o.parts) if f.why), None)
+        if why is not None:
+            raise KernelRefused(why)
         out = None
         for f, a in self.parts.items():
             if f not in o.parts:
@@ -220,6 +222,10 @@ class Gauss:
     @property
     def families(self) -> set:
         return set(self.parts)
+
+    @property
+    def underived(self) -> str | None:
+        return next((f.why for f in self.parts if f.why), None)
 
 
 def _pad_add(a: Num, b: Num) -> Num:
@@ -326,14 +332,9 @@ class Law:
 
     @cached_property
     def gaussian(self) -> Gauss | None:
-        """The centred Gaussian i.i.d. along its particle this is (every term one identity factor, no fluctuation
-        family), else None; one object: one argument."""
-        if self.grow is None or self.reads_fluctuation:
-            return None
-        return self._identity_sum()
-
-    def _identity_sum(self) -> Gauss | None:
-        if self.exp is None or any(len(t.factors) != 1 or t.factors[0][0] is not IDENTITY for t in self.terms):
+        """The centred Gaussian this is (every term one identity factor), else None; one object: one argument."""
+        if self.grow is None or self.exp is None or any(len(t.factors) != 1 or t.factors[0][0] is not IDENTITY
+                                                        for t in self.terms):
             return None
         out = None
         for t in self.terms:
@@ -343,14 +344,14 @@ class Law:
 
     def merged(self) -> Law:
         """Terms of one identity factor each as one term (a linear mix of Gaussian rows is one Gaussian)."""
-        g = self._identity_sum()
-        if g is None or len(self.terms) == 1:
+        if len(self.terms) < 2 or self.exp is None or any(len(t.factors) != 1 or t.factors[0][0] is not IDENTITY
+                                                          for t in self.terms):
             return self
+        g = None
+        for t in self.terms:
+            part = t.factors[0][1].scale(t.coef)
+            g = part if g is None else g + part
         return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)), ((IDENTITY, g),)),))
-
-    @property
-    def reads_fluctuation(self) -> bool:
-        return any(f.fluctuation for t in self.terms for _, g in t.factors for f in g.families)
 
     def renamed(self, old, new) -> Law:
         """The axis ``old`` called ``new`` (same rows)."""
@@ -359,6 +360,19 @@ class Law:
     def ones(self) -> Law:
         """The constant 1 on this law's rows and particle."""
         return Law(self.axes, self.sizes, self.grow, Fraction(0), (Term(Num.of(np.ones(self.rows))),))
+
+    @property
+    def underived(self) -> str | None:
+        """Why its leading coefficient is not derived where it holds a placeholder (`Recursion.underived`), else None."""
+        return next((g.underived for t in self.terms for _, g in t.factors if g.underived), None)
+
+    def generic(self, why: str | None = None) -> Law:
+        """A Gaussian of this law's shape and order, its rows independent (a fresh family, a placeholder's where ``why``
+        is given): where only the order is read, it stands for any law of it."""
+        family = Family(why)
+        columns = family.extend(Num.of(np.eye(self.rows)), Num.of(np.zeros((self.rows, 0))))
+        return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)),
+                                                                     ((IDENTITY, Gauss.leaf(family, columns)),)),))
 
     @property
     def constant_terms(self) -> bool:
@@ -617,11 +631,18 @@ class Recursion:
     def image(self, key: tuple, dim: Dim, x: Law, over: tuple, variance: float, exp: Fraction, axes: tuple) -> Law:
         """The image of ``x`` under a Gaussian matrix (entry variance ``variance`` r^(2 ``exp``)) contracted over its
         ``over`` axes: family ``key`` (its new coordinates along ``dim``) extended by these rows, jointly Gaussian with
-        its earlier images; a tensor on ``axes``."""
+        its earlier images; a tensor on ``axes`` (``x``'s other rows, then the matrix's fixed output axes, whose
+        entries are independent matrices: covariance kron(gram, I)). A placeholder's image is one at its order."""
         if x.exp is None or variance == 0:
             return self.zero(axes)
+        grow, sizes = self.shaped(axes)
+        rows, kept = [a for a in axes if a != grow], [a for a in x.row_axes if a not in over]
+        if grow != dim or rows[:len(kept)] != kept or set(rows[len(kept):]) & set(x.row_axes):
+            raise ValueError(f"{key[0]}: an image of rows {x.row_axes} less {over} onto {axes}")
+        if x.underived is not None:
+            return self.underived(axes, exp + x.exp + Fraction(int(x.grow is not None), 2), x.underived)
+        eye = np.eye(math.prod(sizes[len(kept):]))
         family = self.families.setdefault(key, Family())
-        family.fluctuation |= x.reads_fluctuation       # an image of a fluctuation's mixture law
         block, e = self.gram(x, x, over)
         crosses = []
         for source, e_source in family.sources:
@@ -631,13 +652,16 @@ class Recursion:
             crosses.append(self.gram(x, source, over)[0])
         cross = Num(np.concatenate([c.v for c in crosses], 1), np.concatenate([c.e for c in crosses], 1)) \
             if crosses else Num.of(np.zeros((block.v.shape[0], 0)))
-        columns = family.extend(block * variance, cross * variance)
+        columns = family.extend(*(Num(np.kron(m.v, eye), np.kron(m.e, eye)) * variance for m in (block, cross)))
         family.sources.append((x, e))
-        grow, sizes = self.shaped(axes)
-        if grow != dim or [a for a in axes if a != grow] != [a for a in x.row_axes if a not in over]:
-            raise ValueError(f"{key[0]}: an image of rows {x.row_axes} less {over} onto {axes}")
         return Law(tuple(axes), sizes, dim, exp + e / 2, (Term(Num.of(np.ones(len(columns))),
                                                            ((IDENTITY, Gauss.leaf(family, columns)),)),))
+
+    def underived(self, axes: tuple, exp: Fraction, why: str) -> Law:
+        """A placeholder on ``axes`` at order (at most) r^``exp`` whose law is not derived (``why``): it keeps its order
+        through the recursion, is dropped beside a higher order, and refuses where a covariance reads it."""
+        grow, sizes = self.shaped(axes)
+        return Law(tuple(axes), sizes, grow, Fraction(exp)).generic(why)
 
     def vector(self, op, layer: int, axes: tuple) -> Law:
         """A parameter read without a matrix (a gain, a bias) at init on ``axes``: zero, a Gaussian draw (one family),
@@ -715,7 +739,7 @@ class Recursion:
 
     def lln(self, law: Law, axes: tuple) -> Law | None:
         """``law`` summed onto ``axes`` (`reduce`: its particle's sum n E at r^(exp + 1)); None where that mean is exactly
-        zero over every row, so its CLT fluctuation (`fluctuation`) leads; refused within its error bound of zero."""
+        zero over every row, so its CLT fluctuation, at r^(exp + 1/2), leads; refused within its error bound of zero."""
         out = self.reduce(law, axes)
         if law.grow is None or law.grow in axes or out.exp is None:
             return out
@@ -726,32 +750,6 @@ class Recursion:
             raise KernelRefused(f"a sum over {law.grow.name} whose mean is within its error bound of zero: whether it "
                                 "or its CLT fluctuation leads is undetermined")
         return None
-
-    def fluctuation(self, law: Law, axes: tuple) -> Law:
-        """The CLT fluctuation of ``law`` summed onto ``axes`` (without its particle): sqrt(n) times a centred Gaussian
-        of covariance Cov(law(i), law(j)) over its coordinates, at r^(exp + 1/2), a random fixed tensor; one
-        `Family.fluctuation` per particle, its sums' cross covariances n Cov."""
-        grow = law.grow
-        y = self.reduce(law, tuple(a for a in law.axes if a in axes or a == grow))
-        family = self.families.setdefault(("fluctuation", grow.name), Family(fluctuation=True))
-        mean = self.expect(y, y.ones(), diagonal=True)
-
-        def cov(source: Law, source_mean: Num) -> Num:
-            return self.expect(y, source) + -(mean.map(lambda m: m[:, None]) * source_mean.map(lambda m: m[None, :]))
-        crosses = []
-        for source, e_source, source_mean in family.sources:
-            if e_source != y.exp:
-                raise KernelRefused(f"sums over {grow.name} of different orders r^{e_source}, r^{y.exp}: one "
-                                    "family's leaves are normalised at one order")
-            crosses.append(cov(source, source_mean))
-        n = self.limit.layout.base[grow.name]
-        cross = Num(np.concatenate([c.v for c in crosses], 1), np.concatenate([c.e for c in crosses], 1)) \
-            if crosses else Num.of(np.zeros((y.rows, 0)))
-        columns = family.extend(cov(y, mean) * n, cross * n)
-        family.sources.append((y, y.exp, mean))
-        out = Law(y.row_axes, y.sizes, None, y.exp + Fraction(1, 2),
-                  (Term(Num.of(np.ones(len(columns))), ((IDENTITY, Gauss.leaf(family, columns)),)),))
-        return self.onto(out, axes)
 
     def split(self, law: Law, axes: tuple, copies: int) -> Law:
         """``law`` with its growing axis split into a growing one and a fixed one of ``copies`` entries (a reshape
@@ -776,7 +774,7 @@ class Recursion:
         if key not in self._splits:
             parts = {}
             for f, a in g.parts.items():
-                family = self._splits.setdefault((id(f), copies), Family(f.fluctuation))
+                family = self._splits.setdefault((id(f), copies), Family(f.why))
                 if not family.cov.v.size:
                     eye = np.eye(copies)
                     family.extend(Num(np.kron(eye, f.cov.v), np.kron(eye, f.cov.e)),
