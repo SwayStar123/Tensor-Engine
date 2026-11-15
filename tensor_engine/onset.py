@@ -25,13 +25,14 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation,
+                          Stated)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
+from .primitives.base import ANY, FEATURES, KEYS, LOCAL, PARAM, gets_gradient, pairwise_contractions, passes
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
@@ -252,12 +253,15 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     its normalising moment above its eps; ``finite``: as `invariant_params`'."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
+    relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
     for t in graph.loss_inputs:
-        uses[t.name].append(frozenset())
+        seed = loss_invariance(t)
+        uses[t.name].append(seed)
+        if seed:
+            relies[t.name][CROSS_ENTROPY_SHIFT] = None
     kinds_of: dict[str, frozenset] = {}
     null: dict[str, bool] = {}
     null_uses: set[str] = set()
-    relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
     reliance: dict[str, dict[Stated, None]] = {}
     for op in reversed(graph.ops):
         out = _joined(uses[op.output.name])
@@ -284,6 +288,12 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     for name, kinds in uses.items():
         kinds_of.setdefault(name, _joined(kinds))
     return Invariances(kinds_of, null, frozenset(null_uses), reliance)
+
+
+def loss_invariance(t) -> frozenset:
+    """The shifts of loss input ``t`` its cross-entropy ignores (`CROSS_ENTROPY_SHIFT`): along the keys of a pairwise
+    one, the same at every class of one with one feature dim."""
+    return frozenset({KEYS} if pairwise_contractions(t) else {FEATURES} if len(t.dims) == 1 else ())
 
 
 def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
