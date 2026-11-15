@@ -51,8 +51,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     1200 s on master.
   - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
     KDA's per-channel decay energy stated, not computed (P54).
-  - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
-    most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
+  - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
+    (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
+    resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
@@ -68,10 +69,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
     shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).
-  - **O12 Generated aggregates and pool waste.** 1094 master merges and 589 regenerations since 10-01; each map
-    regeneration costs a Lean build. Generate aggregates once per train on master, outside PR diffs; shard the
-    derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
-    stalled or stopped).
+  - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
+    or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
     non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
     zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable

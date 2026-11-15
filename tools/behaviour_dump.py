@@ -1,11 +1,13 @@
 """Behaviour dump: golden outputs that behaviour-preserving refactors must reproduce byte for byte.
 
-Two sections, each compared with its golden file by `tests/test_behaviour_dump.py`:
+Two sections, compared with their golden files by `tests/test_behaviour_dump.py`:
 
-* ``derivation`` (tests/golden/derivation.txt): derived exponents and rendered rules for many graphs x
-  optimizers x assumption sets x gauges x training scales, the optimizer calculus on its own, the
-  batch / duration schedules and the rule helpers. Changes whenever a rule changes (rules.py,
-  calculus.py, solve.py): regenerate it after an intended change.
+* ``derivation`` (tests/golden/derivation/, one file per shard): per derivation-grid graph
+  (`tests/derivation_grid.py`, ``<graph>.txt``), derived exponents and rendered rules for its optimizers x
+  assumption sets x gauges x training scales; ``calculus.txt``, the optimizer calculus on its own, the
+  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases. Changes whenever a
+  rule changes (rules.py, calculus.py, solve.py): regenerate it after an intended change. A change shows which
+  models moved, and changes to different models never conflict.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
   every direction x sphere x per / side x step combination, every kind's settings), the transforms' momentum
@@ -14,7 +16,7 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
   tests/golden/execution_rules.json (rewritten only by ``--freeze-rules``), so a rule change does not
   move it.
 
-    python tools/behaviour_dump.py derivation [--update]
+    python tools/behaviour_dump.py derivation [--update] [--only SHARD ...]
     python tools/behaviour_dump.py execution [--update] [--freeze-rules]
     python tools/behaviour_dump.py execution --format-rules
 
@@ -25,7 +27,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import sys
 from dataclasses import replace
 from fractions import Fraction
@@ -36,6 +37,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 GOLDEN = REPO / "tests" / "golden"
+DERIVATION = GOLDEN / "derivation"
 FROZEN_RULES = GOLDEN / "execution_rules.json"
 
 
@@ -43,13 +45,18 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
-def derivation() -> str:
-    from tensor_engine import Mono, TrainingScale, UnitInit, derive_for, format_table, parameterize
-    from tensor_engine import rules, sde
+def derivation_shards() -> dict:
+    """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
+    from functools import partial
+    from tests.derivation_grid import GRAPHS
+    shards = {name: partial(_graph_dump, name) for name in GRAPHS}
+    assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
+    return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+
+
+def _graph_dump(graph: str) -> str:
+    from tensor_engine import derive_for, format_table, parameterize
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-    from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
-                                        Sphere)
-    from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
     def show(d):
@@ -73,13 +80,24 @@ def derivation() -> str:
 
     buf = []
     for label, make, opt, a, _ in derivation_cases():
-        head = f"=== {label}"
+        if label.split(" / ", 1)[0] != graph:
+            continue
         d = derive_for(make(), opt, a)
-        buf.append(head + "\n" + show(d))
+        buf.append(f"=== {label}\n" + show(d))
         for gauge, ts in RULE_SETTINGS:
             t = format_table(parameterize(d, opt, gauge, ts))
             buf.append(f"--- rules {gauge.name} {ts}\n{t}")
-    # the optimizer calculus on its own
+    return "\n".join(buf) + "\n"
+
+
+def _calculus_dump() -> str:
+    """The optimizer calculus alone: transforms' entries and eps, their batch / duration schedules, rule helpers."""
+    from tensor_engine import Mono, TrainingScale
+    from tensor_engine import rules, sde
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
+    from tensor_engine.update_norms import Clipped
+
+    buf = []
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
                   "adafactor": Clipped(Elementwise(power=2, moment="factored")),
@@ -127,11 +145,10 @@ def derivation() -> str:
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
-    buf += _rank_auto_lines()
     return "\n".join(buf) + "\n"
 
 
-def _rank_auto_lines() -> list[str]:
+def _rank_auto_dump() -> str:
     """rank="auto" (`calculus.read_rank`) at declared base counts: each matrix's reading, the derivation's update ranks
     and rank crossovers, and the lr / eps they give, for Muon (determined lag lift) and Shampoo (undetermined)."""
     from tensor_engine import Mono, derive_for, format_table, parameterize
@@ -154,7 +171,7 @@ def _rank_auto_lines() -> list[str]:
         out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
                 if c.claim == RANK_READING.name and c.tensor == tensor]
         out.append(format_table(parameterize(d, opt)))
-    return out
+    return "\n".join(out) + "\n"
 
 
 # ======================================================================================================
@@ -582,17 +599,18 @@ def execution() -> str:
     return "\n".join(lines) + "\n"
 
 
-SECTIONS = {"derivation": derivation, "execution": execution}
-
-
-def golden_path(section: str) -> Path:
-    return GOLDEN / f"{section}.txt"
+def golden_files(section: str) -> dict:
+    """Each golden file of ``section`` -> the dump it pins."""
+    if section == "execution":
+        return {GOLDEN / "execution.txt": execution}
+    return {DERIVATION / f"{name}.txt": dump for name, dump in derivation_shards().items()}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("section", choices=sorted(SECTIONS))
-    ap.add_argument("--update", action="store_true", help="rewrite the golden file")
+    ap.add_argument("section", choices=("derivation", "execution"))
+    ap.add_argument("--update", action="store_true", help="rewrite the golden files")
+    ap.add_argument("--only", nargs="+", metavar="SHARD", help="(derivation) only these shards")
     ap.add_argument("--freeze-rules", action="store_true", help="(execution) re-derive the frozen rule tables first")
     ap.add_argument("--format-rules", action="store_true", help="(execution) reformat frozen rules without deriving")
     args = ap.parse_args()
@@ -602,12 +620,21 @@ def main():
         format_frozen_rules()
         if not args.update and not args.freeze_rules:
             return
-    text = SECTIONS[args.section]()
-    if args.update:
-        GOLDEN.mkdir(parents=True, exist_ok=True)
-        golden_path(args.section).write_text(text, encoding="utf-8", newline="\n")
-    else:
-        sys.stdout.write(text)
+    files = golden_files(args.section)
+    if args.only:
+        if unknown := set(args.only) - {path.stem for path in files}:
+            ap.error(f"unknown shards: {sorted(unknown)}")
+        files = {path: dump for path, dump in files.items() if path.stem in args.only}
+    elif args.update and args.section == "derivation":
+        for orphan in set(DERIVATION.glob("*.txt")) - set(files):
+            orphan.unlink()
+    for path, dump in files.items():
+        text = dump()
+        if args.update:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        else:
+            sys.stdout.write(text)
 
 
 if __name__ == "__main__":
