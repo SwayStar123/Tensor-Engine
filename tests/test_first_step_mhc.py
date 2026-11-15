@@ -25,13 +25,15 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
-from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
+from tensor_engine import latent as latent_module
+from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import PointMass, Stat, StepContext, step_constants
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, Stat, StepContext,
+                                          dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Uses
@@ -558,7 +560,7 @@ def _at_mean(monkeypatch):
         self, op, [dataclasses.replace(x, gated=False, atom=None) for x in xs], y, sc))
 
 
-POSITIVE = r"a per-use factor its op does not keep positive"
+POSITIVE = r"a per-use factor that can vanish or change sign"
 RADIAL = r"orthogonality.* is not derived"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
 # of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
@@ -613,6 +615,61 @@ def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_mi
     every gain is within budget, where the at-mean reading misses W_post (0.60 SGD, 0.79 Adam:
     `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`)."""
     assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
+
+
+def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
+    """`SCALED_ROWS`: W_post reads the embedding's i.i.d. Gaussian rows, so its outputs are Gaussian of a variance a
+    chi^2_d / d scales, kurtosis 3 (1 + 2 / d) = 3.19 at d = 32: the conditioned draws have it within 2%, as the
+    executed outputs over 64 seeds do; without the scale (mutant) they have a Gaussian's 3."""
+    model, _ = _model("written_sharp", ADAM)
+    op = model.graph.tensors["W_post"].producer
+    sc = StepContext(model.ctx, batch=8, seq_len=16)
+    source, row = Stat(1.0, along=Along(0.0), row=SCALED_ROWS), Stat(1.0, row=GAUSSIAN_ROWS)
+    normals = np.random.default_rng(0).standard_normal((20000, 5))
+
+    def kurtosis(stat):
+        values = np.concatenate([Latent({0: 0}, 4, {"e": 4}, z, np.zeros(4)).condition(0, op, [row], stat, sc,
+                                                                                         "e").value for z in normals])
+        return float(np.mean(values ** 4) / np.mean(values ** 2) ** 2)
+    executed = []
+    for seed in hashed_seeds(64, SEED_BLOCK):
+        torch.manual_seed(seed)
+        _, recorded = _model("written_sharp", ADAM)[0].double()(torch.randint(0, BASE["vocab"], (8, 16)), record=True)
+        executed.append(recorded["W_post"][0].detach().numpy().ravel())
+    executed = np.concatenate(executed)
+    measured = float(np.mean(executed ** 4) / np.mean(executed ** 2) ** 2)
+    assert kurtosis(source) == pytest.approx(3 * (1 + 2 / BASE["d"]), rel=0.02)
+    assert measured == pytest.approx(3 * (1 + 2 / BASE["d"]), rel=0.02)
+    assert kurtosis(dataclasses.replace(source, row=GAUSSIAN_ROWS)) == pytest.approx(3.0, rel=0.02)
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
+    """Draw pairs of a two-point signal scale (0.5, 1.5), 8 uses of Gaussian signals and inputs: the mixed law's
+    E ||G||_F^2 is the draws' mean exactly; its sign gain matches Monte Carlo of the uses' process within the Gamma
+    match's error (independent draws per use: 0.2%; one draw shared by every use: 3.4%, measured)."""
+    k, size = 8, 4
+
+    def law(scale):
+        x = Stat(1.0)
+        return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x)
+    scales = (0.5, 1.5)
+    laws = [law(scale) for a in scales for b in scales for scale in ((a, a) if shared else (a, b))]
+    mixed = mixed_law(laws)
+    rng = np.random.default_rng(0)
+    draws = rng.choice(scales, size=(400000, 1 if shared else k))
+    sampled = float(np.abs((draws * rng.standard_normal((400000, k)) * rng.standard_normal((400000, k))).sum(1)).mean())
+    assert mixed.grad_f2() == pytest.approx(np.mean([law.grad_f2() for law in laws]), rel=1e-12)
+    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.04 if shared else 0.005)
+
+
+def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch):
+    """The quadrature doubles its points up to `MAX_POINTS`, then refuses a gain whose standard error stays above the
+    tolerance (here one no finite sample meets)."""
+    monkeypatch.setattr(latent_module, "TOLERANCE", 1e-9)
+    monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
+    with pytest.raises(FirstStepRefused, match="the latent quadrature's relative standard error .* exceeds 1e-09"):
+        _predict("written_whole", "adam")
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])

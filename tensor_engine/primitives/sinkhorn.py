@@ -349,8 +349,8 @@ class Sinkhorn(Primitive):
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
                         atom=None, row_atom=None)   # positive entries: no atom at 0
 
-    def positive_values(self, op):
-        return True                         # exp of the logits, then positive normalisations
+    def noncancelling(self, op):
+        return True                         # positive entries: exp of the logits, then positive normalisations
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

@@ -265,9 +265,6 @@ class Act(Primitive):
             return POSITIVE
         return NONNEGATIVE if a.nonnegative else None
 
-    def positive_values(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive
-
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry); |phi(x)| <= a + b |x|
         # keeps the input's tail; an on-range phi keeps only a bounded range (exp of a sub-Gaussian entry is

@@ -393,6 +393,13 @@ def gamma_root_var(k: float, nu: float) -> float:
     return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
 
 
+def shared_root(k: float, nu: float, shared: float) -> float:
+    """E sqrt(Sum_{u <= k} w_u) for unit-mean energies w of variance ``nu`` whose conditional mean m, given a part every
+    use shares, has variance ``shared``: Gamma-matched at both levels (`gamma_root_var`), E sqrt(m) times the root of k
+    i.i.d. energies of relative variance (1 + nu) / (1 + shared) - 1 given m."""
+    return gamma_root_var(1.0, shared) * gamma_root_var(k, max((1.0 + nu) / (1.0 + shared) - 1.0, 0.0))
+
+
 def varies(x: Stat) -> bool:
     """Whether ``x``'s entries vary per use: rms^2 (1 - mean^2) > 0 (an underived along or mean: read as varying); a
     value conditioned on the latent (`Stat.value`) does not."""
@@ -558,6 +565,9 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
+    # the relative variance of the part of the per-use energies every use shares (a latent part common to the uses,
+    # `latent.mixed_law`); 0: none
+    shared_energy: float = 0.0
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -651,8 +661,8 @@ def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
-    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1, a part
+    shared by the uses split off by `shared_root`), whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
     (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
@@ -667,8 +677,8 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
-    return rows * law.cols * k * c * d.rms * x.rms * gamma_root_var(law.effective_uses, nu)
+    return rows * law.cols * k * c * d.rms * x.rms * shared_root(law.effective_uses, d.kurt * x.kurt / 3.0 - 1.0,
+                                                                  law.shared_energy)
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -1489,6 +1499,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
              latent) -> _Composition:
     """The forward statistics, the backward sweep and every parameter use's gradient law (`step_constants`), the per-use
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
+    from .latent import row_origin
     from .primitives import of
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
@@ -1520,7 +1531,9 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 latent.admit(op, xs)
             rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
             if latent is not None and iid in latent.sources:
-                stat = latent.condition(iid, op, xs, stat, sc)
+                (i,) = [i for t, i in zip(op.inputs, ins) if any(d.size.powers for d in t.dims)]
+                origin = op.inputs[ins.index(i)].name if i is None else row_origin(i, instances, stats, ctx)
+                stat = latent.condition(iid, op, xs, stat, sc, origin)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)

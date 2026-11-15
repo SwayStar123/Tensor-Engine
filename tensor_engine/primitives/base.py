@@ -742,11 +742,6 @@ class Primitive:
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
         return None
 
-    def positive_values(self, op: Op) -> bool:
-        """Whether every output entry is positive whatever the inputs (a per-use factor the latent conditions on keeps a
-        normalisation's statistic away from 0: `latent`)."""
-        return False
-
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none."""
