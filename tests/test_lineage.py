@@ -1764,8 +1764,8 @@ def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b()
 def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
     """a, b: maps to k ~ width^1/2 entries each repeated n / k times along n ~ width (repeat_interleave), contracted
     over n: sum_j (n / k) u_j v_j is n / sqrt(k), not the CLT sqrt(n) (each term correlates with the n / k terms of its
-    repeat). `copies_along` takes a repeat as a copy only for a fixed-size frame axis; the derived growth of
-    rms(summed) / rms(a) bounds the executed one (width 4 -> 64, k 8 -> 32: integer repeats)."""
+    repeat; a repeat of any frame axis shares its entries along the axis, `lineage.repeated_along`); the derived
+    growth of rms(summed) / rms(a) bounds the executed one (width 4 -> 64, k 8 -> 32: integer repeats)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
@@ -1798,10 +1798,9 @@ def test_a_partly_coherent_contract_states_the_premises_of_its_clt_part():
     from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS
     from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
     assert ORTHOGONAL_TERMS in derive_for(_over_two("mix", "copy_c"), ADAM).stated
-    clt = derive_for(_over_two("contract", "centred"), ADAM).stated
-    partly = derive_for(_over_two("contract", "copy_c"), ADAM).stated
-    assert {CONTRACT_FORWARD_MOMENTS, GIVEN_INPUT} <= set(clt)
-    assert {CONTRACT_FORWARD_MOMENTS, GIVEN_INPUT} <= set(partly)
+    names = {CONTRACT_FORWARD_MOMENTS.name, GIVEN_INPUT.name}     # GIVEN_INPUT is labelled with its ops (`stated_for`)
+    for case in ("centred", "copy_c"):
+        assert names <= {s.name for s in derive_for(_over_two("contract", case), ADAM).stated}
 
 def _data_map(case: str):
     """mean_c y[c, b] of a map y of dense data x[c, b] (c growing): relu(x), x * x, relu(x + B[c, b]) (B a random

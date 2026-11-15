@@ -203,16 +203,36 @@ def repeated_dims(read: dict, t: Tensor, dims) -> dict[Dim, list[str]]:
     return {d: lineage.repeated_along(read, axis, d.base_size, axes) for d, axis in zip(dims, axes)}
 
 
-def copies_along(operands, dims, out) -> frozenset:
-    """The sources every operand that reads them reads only as copies along one of feature ``dims``
-    (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
-    renames them."""
-    reads = [out.lineage[t.name] for t in operands]
-    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
-              for t, read in zip(operands, reads)]
-    names = frozenset(name for name in frozenset().union(*copied)
-                      if all(name in c or name not in read for c, read in zip(copied, reads)))
-    return names | {APART + name for name in names}
+def product_coherence(operands, lineages, parities, axes: dict, out) -> tuple[tuple[Dim, ...], dict, frozenset]:
+    """Per summed dim of a sum of the ``operands``' products (``axes``: each dim's axis in the one layout of their
+    ``lineages``), whether it is read coherent: CLT only where the product (``parities``: the operands' `summed_parity`,
+    the second's sources `apart` from the first renamed, in its lineage too where they read disjoint entries,
+    `apart_read`) stays odd under a source no two terms differing along the dim read one entry of (flipping one term's
+    entries is then a symmetry fixing the other). Dropped along a dim: the sources the operands together read one entry
+    of at two such terms (`lineage.repeated_along`), those no lineage reads (a Gaussian product reads its input only
+    through its Gram), and every key of an operand whose lineage reads such a shared source its own parity omits (its
+    oddness may rest on a joint flip with it, as `Bias.init_parity` records a draw read once). Returns the coherent
+    dims, the shared sources per dim, and the unread ones."""
+    read = lineage.merged(lineages)
+
+    def name(key):          # an `apart` key the lineage does not rename reads the source's entries
+        k = key.removesuffix(OWN)
+        return k if k in read else k.removeprefix(APART)
+    unread = frozenset(name(k) for p in parities for k in p if name(k) not in read)
+    silent = []
+    for t, read_t in zip(operands, lineages):
+        keys = {key.removesuffix(OWN) for key in out.parity[t.name]}
+        silent.append({k for k in read_t if k.removeprefix(APART) not in keys} - out.inputs)
+    free = tuple(axes.values())
+    coherent, shared = [], {}
+    for d, axis in axes.items():
+        shared[d] = frozenset(lineage.repeated_along(read, axis, d.base_size, free))
+        dropped = shared[d] | unread
+        kept = [par_generic(p) if quiet & shared[d] else {k: v for k, v in p.items() if name(k) not in dropped}
+                for p, quiet in zip(parities, silent)]
+        if not odd_product(*kept):
+            coherent.append(d)
+    return tuple(coherent), shared, unread
 
 
 def shared_sources(p: Mapping, q: Mapping) -> list[str]:
@@ -610,9 +630,23 @@ def apart(a: Tensor, b: Tensor, pb: dict, out: InitProvenance) -> dict:
     at each coordinate, flipping the entries of it that ``a`` reads is an init symmetry that fixes ``b`` (the rows of a
     packed projection), so a moment of the two is odd where ``a`` or ``b`` is odd in that source. A pretrained
     weight's rows are not independent: it is never renamed."""
-    la, lb = out.lineage[a.name], out.lineage[b.name]
-    distinct = (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+    distinct = _apart_sources(a, b, out)
     return {(APART + k if k.removesuffix(OWN) in distinct else k): v for k, v in pb.items()}
+
+
+def _apart_sources(a: Tensor, b: Tensor, out: InitProvenance) -> set[str]:
+    """The random sources ``a`` and ``b`` both read but never at one coordinate (`apart`)."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    return (la.keys() & lb.keys()) - set(met_sources(a, b, la, lb)) - out.pretrained
+
+
+def apart_read(a: Tensor, b: Tensor, out: InitProvenance) -> dict:
+    """``b``'s lineage with the sources `apart` renames in its parity renamed alike where ``a`` and ``b`` read disjoint
+    entries of them (`lineage.read_overlap`): a flip of the entries one reads then never touches the other's."""
+    la, lb = out.lineage[a.name], out.lineage[b.name]
+    disjoint = {k for k in _apart_sources(a, b, out)
+                if not any(lineage.read_overlap(p, q) for p in la[k] for q in lb[k])}
+    return {APART + k if k in disjoint else k: pieces for k, pieces in lb.items()}
 
 
 NONCANCELLING = Stated(
@@ -717,6 +751,10 @@ class Correlated:
         raise NotImplementedError(self.refusal(what))
 
 
+def _dim_names(dims) -> str:
+    return ", ".join(d.name for d in dims)
+
+
 def _names(sources) -> str:
     return ", ".join(map(repr, sources))
 
@@ -745,7 +783,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
-        coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
+        coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
+                    for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -846,8 +885,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
-    found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
-                         derived=True) for c in prov.contractions if c.coherent]
+    found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
+                                        f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
+                                        f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
+              for c in prov.contractions if c.coherent]
     if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))

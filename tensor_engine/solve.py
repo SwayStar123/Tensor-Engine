@@ -52,6 +52,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
@@ -109,7 +110,7 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          broadcast_parameter_means, coherent_averages, copy_common, correlated_operands,
-                         damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
+                         damp_propagation, derive_propagation, extrapolate_propagation, grows, init_coherence,
                          nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
@@ -4273,16 +4274,26 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, or a dim its producer cannot sum
-    over (`rules.summable_dims`)."""
+    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
+    (or more often than it does, `rules.coherent_size`), or only part of the growing summed dims of a contraction
+    whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores)."""
+    from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     for output, dims in assumptions.init_coherent or ():
         if not isinstance(output, Tensor) or output.source not in outputs:
             name = getattr(output, "name", repr(output))
             raise DerivationError(f"init_coherent {name!r}: tensor does not belong to this graph")
-        known = rules.summable_dims(output.producer) if output.producer else {}
-        if unknown := sorted(set(dims) - known.keys()):
-            raise DerivationError(f"init_coherent {output.name!r}: {unknown} are no dims of its inputs or parameter")
+        if output.producer is None:
+            raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
+        op = output.producer
+        rules.coherent_size(op, assumptions)
+        rule_set = primitives.of(op).rule_set
+        uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
+                                              for n in rulelang.walk(rule_set.forward))
+        growing = sorted(d.name for d in rules.summed_dims(op) if grows((d,)))
+        if uniform and Counter(growing) - Counter(dims):
+            raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
+                                  f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
 
 
 def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:

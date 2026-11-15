@@ -1,4 +1,7 @@
 # Done
+- **Per-dim product test (O16 review, 2026-11-15).** A contract's or mix's dim reads CLT only under a source no two
+  terms differing along it share (`provenance.product_coherence`): repeats of a growing frame, read-once biases'
+  joint flips and mixes of shared sources no longer under-state; supplied `init_coherent` dims are checked.
 - **Rope pair rotation (O16, 2026-11-15).** `Rope.lineage` reads each entry and its pair i ± d/2 (`lineage.paired`),
   not a spread: a fixed-head norm after rope over independent heads sums CLT (0.5, executed 0.5; was 1).
 - **Crossover constants from Lean (O16, 2026-11-15).** A claim template's `{t<i>}` is its term constant, so a Lean

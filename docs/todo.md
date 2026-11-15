@@ -310,7 +310,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
-    Cov(y_c, y_c') = Var b): it needs that convention replaced first.
+    Cov(y_c, y_c') = Var b): it needs that convention replaced first, or the guard `provenance.product_coherence`
+    now applies (an operand reading a shared source its parity omits is not read odd along that axis).
+  - A partly coherent contract (`coherent_size < over`) has no AbsInt obligation: `Pre.contractCoherent` requires
+    `coherentSizeOf = over`, so its forward is checked by the rule model only.
   - O16 rope break-it (pre-existing): a sum over the rotary axis itself reads coherent (+1 vs +0.49: each entry is
     read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
     pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
