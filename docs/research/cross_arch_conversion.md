@@ -142,8 +142,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
   at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
   (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated: `KAPPA_PARTICLE_BIAS`) with its paired
-  $t$-quantile SE (not extrapolated in $V$: measured $\kappa_V$ is not $O(1/V)$ at small $V$, findings log
-  2026-11-15), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
+  $t$-quantile SE (measured $\kappa_V=\kappa_\infty+c/V$ from $V\ge4$, findings log 2026-11-15, so the term is exact
+  there; extrapolating in $V$, $2\kappa_{2V}-\kappa_V$, was rejected on noisy evidence and is viable under that law),
+  the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
