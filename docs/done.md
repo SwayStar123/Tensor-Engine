@@ -1,4 +1,9 @@
 # Done
+- **O6 batch 1: engine-read claims credited (2026-11-15).** 28 → 47 of 179: bounds declared where the Lean conclusion
+  pins every reader's reading and each hypothesis is a construction fact; `linear_lookup`, `unit_rms_rescale`,
+  `keymask_visible_counts` made total; `max_norm_step` gains its zero-padding converse; `rank_one_frobenius` →
+  `entry_frobenius` (any rank, as read). Unstated premises found and linked instead (conditional, honest):
+  Shampoo's own-Gram statistics, Gaussian coordinates, per-sample noise, step diffusion, iso-horizon, effective memory.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
