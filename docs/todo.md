@@ -16,8 +16,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and is read per slice, an over-statement.
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
-  - `DeltaRule.predict` derives a gate's channel law along Gaussian maps from a dense input (`channel_law`); a norm on
-    the chain (every repo KDA / GDN graph) leaves it pooled (`pooled gate energy`): derive the norm's sphere law.
+  - `DeltaRule.predict` derives a gate's channel law along Gaussian maps and norms from a dense input (`channel_law`);
+    a one-hot embedding or bias table on the chain (the traced LMs) leaves it pooled (`pooled gate energy`).
   - Fixed-rank keys' erasure horizon is r/h, not dk/h (measured), but it explains neither shortfall
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
@@ -47,7 +47,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master.
-  - **O5 Deferred root causes.** A norm on a gate's chain leaves its channel law pooled (R1 above).
+  - **O5 Deferred root causes.** An embedding or bias table on a gate's chain leaves its channel law pooled (R1 above).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),

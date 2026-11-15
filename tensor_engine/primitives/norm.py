@@ -428,6 +428,17 @@ class Norm(Primitive):
     def run(self, op, xs, w, ctx):
         return _normalise(op, xs[0], w, ctx)
 
+    def channel_law(self, op, inner):
+        """A statistic over trailing feature dims, its gain absent or ones at init, passes a widened chain's law through
+        its width limit (`channel_law.ChannelLaw.normed`)."""
+        over = op.attrs["over"]
+        ones = op.param is None or (not op.param.zero_init and op.param.init_law is None
+                                    and unknown_value(op) is None)
+        if _not_feature_statistics(op) or not all(isinstance(e, Dim) for e in over.extents) or not ones:
+            return None
+        law = inner()
+        return None if law is None else law.normed(over.extents)
+
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
         if kind != "l2" and (why := _not_feature_statistics(op)):
