@@ -10,8 +10,8 @@ from .. import lineage, rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
-                   backward_coherence, own_first, rescaled)
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
+                   backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
@@ -82,6 +82,11 @@ class Expand(Gather, Primitive):
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
+
+    def invariance(self, op, out, copies):
+        # copies keep a shift the same at every feature one; one input entry per position: every change is one
+        single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
+        return [passes(out, {FEATURES}) | ({ANY} if single else set())]
 
     def hidden_after(self, op, hidden):
         return KEPT                         # copies feature entries only: each (query, key) keeps its entries

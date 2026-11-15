@@ -240,7 +240,7 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-FEATURES = "features"      # adding a value constant along the features an op normalises: a LayerNorm's centring
+FEATURES = "features"      # adding one value per position, the same at every feature: a LayerNorm's or softmax's shift
 ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 

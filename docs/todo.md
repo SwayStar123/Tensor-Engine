@@ -58,7 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
     never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
-    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+    read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -334,10 +334,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Buffer regressions are not null-calibrated.** `tests/test_depth_tied.py`'s buffered-sum slope tests use 1-4 seeds
   and fixed 0.1 / 0.4 allowances at depths 16-256 (review pr169_s1): use the calibrated slope machinery (`validate.gate`)
   or derive finite-sample bounds with power against the competing exponent.
-- **A parameter only absorbed is live.** A trained scalar broadcast over the features into a gain-free LayerNorm (centring
-  removes it) and into the logits as a class-constant shift (logsumexp ignores it) has an exactly zero gradient, yet
-  `onset.invariant_params` keeps it live: the backward sweep follows no `FEATURES` shift (`absorption` reads it forward
-  only). Reproducer: `tests/test_desiderata.py` `_feature_shift_into_layer_norm` with its side path a shift of the logits.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them over 195 models: 7087 unchecked with
   #155 on master (after #214), 7373 after #167 / #164 / #168 / #169 (7564 with #186's 191 `decay step stationarity`).
   The desiderata are now stated wherever they apply (never decided: four break-it rounds kept refuting the absorption

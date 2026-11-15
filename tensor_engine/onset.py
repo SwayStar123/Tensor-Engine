@@ -30,7 +30,7 @@ from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_labe
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
+from .primitives.base import ANY, FEATURES, KEYS, LOCAL, PARAM, gets_gradient, pairwise_contractions, passes
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -242,7 +242,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
-        uses[t.name].append(frozenset())
+        uses[t.name].append(loss_invariance(t))
     kinds_of: dict[str, frozenset] = {}
     null: dict[str, bool] = {}
     null_uses: set[str] = set()
@@ -273,6 +273,12 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     for name, kinds in uses.items():
         kinds_of.setdefault(name, _joined(kinds))
     return Invariances(kinds_of, null, frozenset(null_uses), reliance)
+
+
+def loss_invariance(t) -> frozenset:
+    """The shifts of a loss input the cross-entropy ignores (logsumexp): along its keys if pairwise (over the keys,
+    `validate._objective`), else the same at every feature (over its classes)."""
+    return frozenset({KEYS} if pairwise_contractions(t) else {FEATURES} if t.dims else ())
 
 
 def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:

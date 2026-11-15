@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
-from tensor_engine import desiderata as desiderata_module
+from tensor_engine import desiderata as desiderata_module, onset
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, Coherence, Decision
 from tensor_engine.exponents import ONE, Affine, Var
@@ -383,6 +383,33 @@ def test_a_change_a_norm_absorbs_is_not_derived_non_lazy(build, optimizer):
     d = derive_for(build(), optimizer)
     assert "non-lazy tensors" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["z"]
     assert "non-lazy tensors" in {s.name for s in d.stated}
+
+
+def _scalar_shifts(kind: str = "layer", per_feature: bool = False, side_shift: bool = True) -> Graph:
+    """A trained per-position scalar "w" broadcast over the features into a gain-free norm of ``kind`` (``per_feature``:
+    one value per feature instead) and, through a shared weight, into the logits as a class-constant shift
+    (``side_shift``) or through a trained readout."""
+    g = Graph()
+    d_in, n, d_out, one = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("one", base_size=1)
+    x = g.input("x", d_in, encoding="dense")
+    shift = g.linear(x, n, "w") if per_feature else g.expand(g.linear(x, one, "w"), (n,), "a", new=())
+    z = g.norm(g.add(g.linear(x, n, "W_in"), shift, "shifted"), "z", gain=False, kind=kind)
+    w_side = g.linear(x, n if per_feature else one, "w_side", shared="w")
+    side = g.expand(w_side, (d_out,), "side", new=()) if side_shift else g.linear(w_side, d_out, "W_s")
+    g.loss(g.add(g.linear(z, d_out, "W_out"), side, "logits"))
+    g.freeze("W_in")
+    return g
+
+
+def test_a_parameter_every_use_of_which_is_absorbed_is_invariant():
+    """A LayerNorm's centring and the cross-entropy's logsumexp absorb every change of "w": its gradient is zero."""
+    assert "w" in onset.invariant_params(_scalar_shifts())
+
+
+@pytest.mark.parametrize("kwargs", [{"kind": "rms"}, {"per_feature": True}, {"side_shift": False}],
+                         ids=["rms_norm", "per_feature", "readout"])
+def test_a_parameter_with_a_use_not_absorbed_stays_live(kwargs):
+    assert "w" not in onset.invariant_params(_scalar_shifts(**kwargs))
 
 
 def _lerp_of_equal_operands() -> Graph:

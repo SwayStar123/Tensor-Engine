@@ -1,4 +1,6 @@
 # Done
+- **Absorbed-only parameters (O8 e, 2026-11-15).** The reverse invariance sweep follows a shift the same at every
+  feature (add, expand, centring norm, the cross-entropy's logsumexp): a scalar whose every use is absorbed is invariant.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
