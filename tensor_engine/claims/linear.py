@@ -112,8 +112,8 @@ LINEAR_LOOKUP = Claim(
                "selects one column, exactly: y_i = k W_iJ, for every W (so also for an update dW and a grown W + dW: "
                "the output change is k dW_iJ). Hence a rank-one update built from this very input, dW = a x^T "
                "(SGD, and any first-step rank-one rule), acts with gain exactly 1, not fan_in: dW x = a (since "
-               "sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, sign(a_i x_j) = 0 for "
-               "j != J (sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. "
+               "sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, row i is sign(a_i) e_J "
+               "(sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. "
                "The input's own size: sum_j x_j^2 = 1, so its mean square over V = n entries is 1/V (RMS V^(-1/2)). "
                "The dense reading of `linear_init_forward` (sigma + fan_in/2 + x) with fan_in = V and that RMS gives "
                "sigma again, which the exponent reading states: it equals the reading with the sum's one term (constant "
@@ -130,13 +130,15 @@ LINEAR_LOOKUP = Claim(
     terms=(),
     constants=(("fan_in", F(0)),),
     lean_identity="""
-∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n) (i : Fin m),
-  Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
-  Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
-  Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
-  (∀ j, j ≠ J → ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ) = 0) ∧
-  Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
-    (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ) ∧
+∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n),
+  (∀ i : Fin m,
+    Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
+    Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
+    Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
+    (fun j => ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
+      = Pi.single J ((SignType.sign (a i) : SignType) : ℝ) ∧
+    Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
+      (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ)) ∧
   (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 ∧
   (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ)
 """,

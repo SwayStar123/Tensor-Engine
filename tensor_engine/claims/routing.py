@@ -187,13 +187,13 @@ SPARSE_RMS = Claim(
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
              "the others)"),
-    statement=("A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is "
-               "(1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. "
+    statement=("A vector in R^n vanishing outside a set T of k coordinates (stated as a masked to T, "
+               "a_i [i in T], for every a): its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. "
                "Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2."),
     terms=((("x", F(1)), ("active", F(1, 2)), ("total", F(-1, 2))),),
     lean_identity="""
-∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
-  (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
+∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ),
+  (∑ i, (if i ∈ T then a i else 0) ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
 """,
     lean_scaling="""
 ∀ (N ξ κ ν : ℝ), 0 < N →
@@ -367,6 +367,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
                "ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper "
                "bound, attained where the derivative is bounded below on the input's range (an O(1) input)."),
     terms=((("g", F(1)),),),
+    terms_kind="bound",
     lean_identity="""
 (∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
     HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧

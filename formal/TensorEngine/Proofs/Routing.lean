@@ -591,10 +591,9 @@ theorem route_weights_split_scaling_holds : route_weights_split_scaling := by
 /-! ### sparse_rms -/
 
 theorem sparse_rms_identity_holds : sparse_rms_identity := by
-  intro n T a ha
-  have hsum : ∑ i, a i ^ 2 = ∑ i ∈ T, a i ^ 2 := by
-    refine (Finset.sum_subset (Finset.subset_univ T) fun i _ hi => ?_).symm
-    simp [ha i hi]
+  intro n T a
+  have hsum : ∑ i, (if i ∈ T then a i else 0) ^ 2 = ∑ i ∈ T, a i ^ 2 := by
+    simp [ite_pow, Finset.sum_ite_mem]
   rw [hsum]
   by_cases hk : T.card = 0
   · rw [Finset.card_eq_zero.mp hk]
