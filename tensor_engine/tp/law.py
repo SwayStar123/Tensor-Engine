@@ -148,22 +148,40 @@ def _product(fns: list[Fn], where: str) -> Fn:
 
 # ----- Gaussian leaves and expressions --------------------------------------------------------------------------------
 
-class Family:
-    """Jointly Gaussian leaves along one growing dim's coordinates, independent of every other family, ``cov`` over its
-    rows (coefficients); another use of its matrix appends rows (`extend`). ``why``: a placeholder for a part whose
-    order is derived and whose law is not (why not): any covariance of it refuses (`Recursion.underived`)."""
+@dataclass(frozen=True)
+class Regroup:
+    """A growing axis ``fine`` read as ``coarse`` x ``copies`` (a reshape or a repeat): coordinate i of ``fine`` is
+    entry k of coordinate b of ``coarse``, i = b copies + k where ``inner`` (the growing axis outer), else
+    i = k |coarse| + b."""
+    fine: Dim
+    coarse: Dim
+    copies: int
+    inner: bool
 
-    def __init__(self, why: str | None = None):
-        self.why = why
-        self.cov = Num.of(np.zeros((0, 0)))
+
+class Family:
+    """Jointly Gaussian leaves at each coordinate of the growing axis ``dim``, independent of every other family,
+    ``cov`` over its rows (coefficients); another use of its matrix appends rows (`extend`). ``why``: a placeholder for
+    a part whose order is derived and whose law is not (why not): any covariance of it refuses (`Recursion.underived`).
+    ``source``, ``relation``: ``source``'s leaves read across a `Regroup` (its covariance, live): ("copy", regroup, k)
+    at entry k of each coarse coordinate; ("neighbour", regroup, j) at entry j of the group of a fine coordinate that
+    is entry 0 (a merge's representative); ("lift", regroup, None) at a fine coordinate's coarse one (its group's)."""
+
+    def __init__(self, dim, why: str | None = None, source: Family | None = None, relation: tuple | None = None):
+        self.dim, self.why, self.source, self.relation = dim, why, source, relation
+        self._cov = Num.of(np.zeros((0, 0)))
         self.sources: list = []         # what each block of rows is the image of, for the next block's cross terms
+
+    @property
+    def cov(self) -> Num:
+        return self._cov if self.source is None else self.source.cov
 
     def extend(self, block: Num, cross: Num) -> np.ndarray:
         """Append rows with covariance ``block`` and ``cross`` (new rows x old rows); their indices."""
-        old = self.cov.v.shape[0]
-        top = Num(np.concatenate((self.cov.v, cross.v.T), 1), np.concatenate((self.cov.e, cross.e.T), 1))
+        old = self._cov.v.shape[0]
+        top = Num(np.concatenate((self._cov.v, cross.v.T), 1), np.concatenate((self._cov.e, cross.e.T), 1))
         bottom = Num(np.concatenate((cross.v, block.v), 1), np.concatenate((cross.e, block.e), 1))
-        self.cov = Num(np.concatenate((top.v, bottom.v)), np.concatenate((top.e, bottom.e)))
+        self._cov = Num(np.concatenate((top.v, bottom.v)), np.concatenate((top.e, bottom.e)))
         return np.arange(old, old + block.v.shape[0])
 
 
@@ -368,7 +386,7 @@ class Law:
     def generic(self, why: str | None = None) -> Law:
         """A Gaussian of this law's shape and order, its rows independent (a fresh family, a placeholder's where ``why``
         is given): where only the order is read, it stands for any law of it."""
-        family = Family(why)
+        family = Family(self.grow, why)
         columns = family.extend(Num.of(np.eye(self.rows)), Num.of(np.zeros((self.rows, 0))))
         return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)),
                                                                      ((IDENTITY, Gauss.leaf(family, columns)),)),))
@@ -508,7 +526,8 @@ class Recursion:
     def __init__(self, limit: LimitModel, batch: int, positions: int, backend=QUADRATURE):
         self.limit, self.batch, self.positions, self.backend = limit, batch, positions, backend
         self.families: dict[tuple, Family] = {}
-        self._splits: dict = {}                   # `split`'s family copies and arguments
+        self._readings: dict = {}                 # families and arguments read across a `Regroup`
+        self._merges: list = []                   # (regroup, arguments, slices) of each merge
         self.records: dict[str, list] = {}       # parameter -> per use: its gradient factors, or why refused
         self.values: dict[tuple, Law | KernelRefused] = {}
         self.ran: list = []                       # (op, layer, block) in forward order
@@ -646,7 +665,7 @@ class Recursion:
         if x.underived is not None:
             return self.underived(axes, exp + x.exp + Fraction(int(x.grow is not None), 2), x.underived)
         eye = np.eye(math.prod(sizes[len(kept):]))
-        family = self.families.setdefault(key, Family())
+        family = self.families.setdefault(key, Family(dim))
         block, e = self.gram(x, x, over)
         crosses = []
         for source, e_source in family.sources:
@@ -686,7 +705,7 @@ class Recursion:
             if sizes:
                 raise KernelRefused(f"parameter {op.param.name}: a random init on fixed axes {sizes} (a random fixed "
                                     "tensor at r^0: an integral over its entries)")
-            family = self.families.setdefault(("init", key), Family())
+            family = self.families.setdefault(("init", key), Family(grow))
             if not family.cov.v.size:
                 family.extend(Num.of([[weight_std(op, self.limit.ctx) ** 2]]), Num.of(np.zeros((1, 0))))
             leaf = Gauss.leaf(family, np.array([0]))
@@ -757,46 +776,94 @@ class Recursion:
 
     def split(self, law: Law, axes: tuple, copies: int) -> Law:
         """``law`` with its growing axis split into a growing one and a fixed one of ``copies`` entries (a reshape
-        [n] -> [n / copies, copies]; the result on ``axes``): a new coordinate carries ``copies`` independent
-        coordinates of the old law, each family copied once per entry (covariance kron(I, cov))."""
+        [n] -> [n / copies, copies]; the result on ``axes``): entry k of a new coordinate is the old coordinate it
+        regroups (`Regroup`), its families read as their copy k (`_coarse`)."""
         grow, sizes = self.shaped(axes)
         rows = [a for a in axes if a != grow]
         new = next(a for a in rows if a not in law.row_axes)
         if law.grow is None or grow is None or sorted(map(str, rows)) != sorted(map(str, (*law.row_axes, new))) \
                 or self.size(new) != copies:
             raise ValueError(f"a split of {law.axes} onto {axes}")
+        regroup = Regroup(law.grow, grow, copies, axes.index(grow) < axes.index(new))
         grid = np.indices(sizes).reshape(len(sizes), -1)
         old = np.ravel_multi_index([grid[rows.index(a)] for a in law.row_axes], law.sizes)
         k = grid[rows.index(new)]
-        terms = tuple(Term(t.coef.map(lambda c: c[old]), tuple((f, self._copied(g, old, k, copies)) for f, g in
+        terms = tuple(Term(t.coef.map(lambda c: c[old]), tuple((f, self._coarse(g, old, k, regroup)) for f, g in
                                                                t.factors)) for t in law.terms)
         return Law(tuple(axes), sizes, grow, law.exp, terms)
 
-    def _copied(self, g: Gauss, old: np.ndarray, k: np.ndarray, copies: int) -> Gauss:
-        """g's row old[i] read in copy k[i] of its families (memoised: one family and one argument per split)."""
-        key = (id(g), old.tobytes(), k.tobytes())
-        if key not in self._splits:
+    def _derived(self, source: Family, kind: str, regroup: Regroup, index: int | None) -> Family:
+        """``source``'s leaves read across ``regroup`` as `Family.relation` (kind, regroup, index) (memoised: one
+        family per reading)."""
+        key = (id(source), kind, regroup, index)
+        if key not in self._readings:
+            dim = regroup.coarse if kind == "copy" else regroup.fine
+            self._readings[key] = (source, Family(dim, source.why, source, (kind, regroup, index)))
+        return self._readings[key][1]
+
+    def _coarse(self, g: Gauss, old: np.ndarray, k: np.ndarray, regroup: Regroup) -> Gauss:
+        """g's fine row old[i] read at entry k[i] of a coarse coordinate (memoised: one argument per reading): a fine
+        family as its copy k[i], a lift across ``regroup`` as its source (the coarse coordinate's own); refused for
+        leaves shared or mixed across fine coordinates otherwise (their copies would not be independent)."""
+        key = (id(g), old.tobytes(), k.tobytes(), regroup)
+        if key not in self._readings:
             parts = {}
             for f, a in g.parts.items():
-                family = self._splits.setdefault((id(f), copies), Family(f.why))
-                if not family.cov.v.size:
-                    eye = np.eye(copies)
-                    family.extend(Num(np.kron(eye, f.cov.v), np.kron(eye, f.cov.e)),
-                                  Num.of(np.zeros((copies * f.cov.v.shape[0], 0))))
-                width = f.cov.v.shape[0]
-                v, e = (np.zeros((len(old), copies * width)) for _ in range(2))
-                for i, (r, c) in enumerate(zip(old, k)):
-                    v[i, c * width:c * width + a.v.shape[1]] = a.v[r]
-                    e[i, c * width:c * width + a.v.shape[1]] = a.e[r]
-                parts[family] = Num(v, e)
-            self._splits[key] = Gauss(parts)
-        return self._splits[key]
+                rows = a.map(lambda m: m[old])
+                kind = f.relation[0] if f.relation else None
+                if kind == "lift" and f.relation[1] == regroup:
+                    parts[f.source] = rows
+                    continue
+                if f.dim != regroup.fine or kind in ("lift", "neighbour"):
+                    raise KernelRefused(
+                        f"a regroup of {regroup.fine.name} into {regroup.coarse.name} x {regroup.copies}: its tensor "
+                        + ("mixes the coordinates of a group of an earlier merge, and which coordinate each mixed one "
+                           "is, is not tracked" if kind == "neighbour" else "holds leaves shared by groups of its "
+                           "coordinates (a repeat or merge of another axis or layout)")
+                        + ", so its copies are not independent")
+                for c in np.unique(k):
+                    keep = (k == c)[:, None]
+                    parts[self._derived(f, "copy", regroup, int(c))] = rows.map(lambda m: np.where(keep, m, 0.0))
+            self._readings[key] = (g, Gauss(parts))
+        return self._readings[key][1]
+
+    def _fine(self, g: Gauss, regroup: Regroup, merged: bool) -> Gauss:
+        """g's coarse row read at a fine coordinate (memoised): every family lifted (shared by the coordinate's group)
+        but copies across ``regroup``, which a merge (``merged``, read at entry 0) reads as their source (copy 0) or a
+        neighbour; refused for those in a repeat (each fine coordinate is another copy) or across another layout."""
+        key = (id(g), regroup, merged)
+        if key not in self._readings:
+            parts = {}
+            for f, a in g.parts.items():
+                if f.relation is None or f.relation[0] != "copy" or f.source.dim != regroup.fine:
+                    parts[self._derived(f, "lift", regroup, None)] = a
+                    continue
+                if f.relation[1] != regroup or not merged:
+                    raise KernelRefused(
+                        f"a regroup of {regroup.coarse.name} x {regroup.copies} into {regroup.fine.name}: its tensor "
+                        "holds copies of " + (f"{regroup.fine.name}'s coordinates split in another layout"
+                                              if merged else "its coordinates, a different one at each repeat")
+                        + ", so the fine coordinates are a mixture of laws, not one i.i.d. law")
+                index = f.relation[2]
+                parts[f.source if index == 0 else self._derived(f.source, "neighbour", regroup, index)] = a
+            self._readings[key] = (g, Gauss(parts))
+        return self._readings[key][1]
+
+    def _read_fine(self, law: Law, regroup: Regroup, merged: bool) -> Law:
+        """``law``'s arguments each read at a fine coordinate (`_fine`)."""
+        return Law(law.axes, law.sizes, regroup.fine, law.exp, tuple(
+            Term(t.coef, tuple((f, self._fine(g, regroup, merged)) for f, g in t.factors)) for t in law.terms))
+
+    def repeated(self, law: Law, coarse: Dim, copies: int) -> Law:
+        """``law`` (rows already on the fine axis) with each coordinate of ``coarse`` repeated ``copies`` times along
+        its growing axis (torch.repeat_interleave: fine coordinate b copies + k is coarse b), its families lifted."""
+        return self._read_fine(law, Regroup(law.grow, coarse, copies, True), merged=False)
 
     def merge(self, law: Law, axes: tuple) -> Law:
         """``law`` with one fixed row axis folded into its growing axis (a reshape [n, k] -> [n k]; the result on
-        ``axes``), exact where every slice along the folded axis has one pair law: the folded coordinates (n, k) are
-        then identically distributed, and sums over them (n k) E are `split`'s transpose. Else refused: the merged
-        coordinates are a mixture of the slices' laws, not one term."""
+        ``axes``), exact where every entry along the folded axis has one joint law with the fine axis's tensors
+        (`_unlike`): the fine coordinates are then identically distributed, entry 0 represents them (`_fine`), and sums
+        over them (n k) E are `split`'s transpose. Else refused: the merged coordinates are a mixture of laws."""
         grow, sizes = self.shaped(axes)
         rows = [a for a in axes if a != grow]
         gone = [a for a in law.row_axes if a not in rows]
@@ -806,36 +873,61 @@ class Recursion:
         gone, copies = gone[0], self.size(gone[0])
         if self.limit.layout.base[grow.name] != self.limit.layout.base[law.grow.name] * copies:
             raise ValueError(f"a merge of {law.grow.name} x {copies} onto {grow.name} of another base size")
+        regroup = Regroup(grow, law.grow, copies, law.axes.index(law.grow) < law.axes.index(gone))
         grid = np.indices(sizes).reshape(len(sizes), -1)
         slices = [np.ravel_multi_index([np.full(grid.shape[1], k) if a == gone else grid[rows.index(a)]
                                         for a in law.row_axes], law.sizes) for k in range(copies)]
-        if not self._alike(law, slices):
-            raise KernelRefused(f"a merge of the fixed axis {gone} into the growing axis {grow.name}: its slices have "
-                                "different pair laws (e.g. a rotation, mask or coefficient per slice), so the merged "
-                                "coordinates are a mixture of laws, not one i.i.d. law")
-        return law.gather(slices[0], tuple(axes), sizes, grow)
+        gausses = list({id(g): g for t in law.terms for _, g in t.factors}.values())
+        why = self._unlike(law, gausses, slices, regroup)
+        if why is not None:
+            raise KernelRefused(f"a merge of the fixed axis {gone} into the growing axis {grow.name}: {why}, so the "
+                                "merged coordinates are a mixture of laws, not one i.i.d. law")
+        self._merges.append((regroup, gausses, slices))
+        return self._read_fine(law.gather(slices[0], tuple(axes), sizes, grow), regroup, merged=True)
 
-    @staticmethod
-    def _alike(law: Law, slices: list) -> bool:
-        """Whether every slice's coefficients and Gaussian pair covariances equal the first's (up to the round-off of
-        the same sums: a few ulps relative to the largest entry)."""
+    def _unlike(self, law: Law, gausses: list, slices: list, regroup: Regroup) -> str | None:
+        """Why the slices along the folded axis differ in joint law (None: alike, up to the round-off of the same sums,
+        a few ulps relative to the largest entry): their coefficients, their arguments' covariances with each other and
+        with earlier merges' across ``regroup``, or their copies' sources read (slice k's copy k is its coordinate's
+        own: a Gaussian's covariance with its source's leaves)."""
         def same(a, b) -> bool:
             return np.allclose(a, b, rtol=0.0, atol=1e-13 * max(1.0, float(np.abs(a).max(initial=0.0))))
-        first = slices[0]
-        if not all(same(t.coef.v[first], t.coef.v[s]) for t in law.terms for s in slices[1:]):
-            return False
-        gausses = list({id(g): g for t in law.terms for _, g in t.factors}.values())
-        covs = [g.cov(h).v for g in gausses for h in gausses]
-        return all(same(c[np.ix_(first, first)], c[np.ix_(s, s)]) for c in covs for s in slices[1:])
+
+        def joint(g: Gauss, sg: list, h: Gauss, sh: list) -> bool:
+            if not g.families & h.families:
+                return True
+            c = g.cov(h).v
+            return all(same(c[np.ix_(sg[0], sh[0])], c[np.ix_(sg[k], sh[k])]) for k in range(1, len(sg)))
+        if not all(same(t.coef.v[slices[0]], t.coef.v[s]) for t in law.terms for s in slices[1:]) \
+                or not all(joint(g, slices, h, slices) for i, g in enumerate(gausses) for h in gausses[i:]):
+            return "its slices have different pair laws (e.g. a rotation, mask or coefficient per slice)"
+        for g in gausses:
+            for source in {f.source for f in g.parts if f.relation and f.relation[:2] == ("copy", regroup)}:
+                own = [self._own(g, source, regroup, k, slices[k]) @ source.cov.v for k in range(len(slices))]
+                if not all(same(own[0], o) for o in own[1:]):
+                    return ("its slices read the coordinates they regroup differently, so the merged coordinates are "
+                            "not identically distributed jointly with the tensor it was split from")
+        if not all(joint(g, slices, h, sh) for g in gausses for r, hs, sh in self._merges if r == regroup for h in hs):
+            return "its slices have different joint laws with an earlier merge across the same regroup"
+        return None
+
+    def _own(self, g: Gauss, source: Family, regroup: Regroup, k: int, rows: np.ndarray) -> np.ndarray:
+        """g's coefficients at ``rows`` on copy k of ``source`` (its coordinate's own leaves at slice k)."""
+        out = np.zeros((len(rows), source.cov.v.shape[0]))
+        a = g.parts.get(self._derived(source, "copy", regroup, k))
+        if a is not None:
+            out[:, :a.v.shape[1]] = a.v[rows]
+        return out
 
     def summed_copies(self, law: Law, axes: tuple, copies: int) -> Law:
-        """The sum of ``copies`` independent copies of ``law``'s coordinates (the transpose of repeating a growing
-        axis ``copies`` times: a source coordinate's gradient sums its repeats' independent coordinates), on ``axes``."""
+        """The sum over a coarse coordinate's ``copies`` repeats (torch.repeat_interleave) of ``law``'s fine coordinates
+        (the transpose of `repeated`), on ``axes``: each read across the regroup (`_coarse`)."""
         grow, _ = self.shaped(axes)
+        regroup = Regroup(law.grow, grow, copies, True)
         rows = np.arange(law.rows)
         out = None
         for k in range(copies):
-            terms = tuple(Term(t.coef, tuple((f, self._copied(g, rows, np.full(law.rows, k), copies))
+            terms = tuple(Term(t.coef, tuple((f, self._coarse(g, rows, np.full(law.rows, k), regroup))
                                              for f, g in t.factors)) for t in law.terms)
             part = Law(tuple(axes), law.sizes, grow, law.exp, terms)
             out = part if out is None else out + part

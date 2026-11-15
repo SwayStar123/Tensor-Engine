@@ -195,9 +195,10 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
       backward with $m$ below $\epsilon$'s order; $\epsilon$-dominated at the base shape above it; a binding clamp.
     - **Norm over a fixed axis** (QK-norm, $\ell_2$ over $d_k$): refused, joint laws of $2d$ and more entries.
     - **Fixed linear maps** (RoPE, short conv, reshape, expand): Gaussian image; a non-Gaussian input refused (a mix of
-      rows is not a term); a growing axis split carries independent copies, folded back one law only if every slice
-      has the same pair law (else a mixture: refused, e.g. RoPE's frequencies); a mapped parameter only as a bijection
-      of its entries.
+      rows is not a term); a growing axis split carries independent copies (copy 0 the old coordinate), folded back one
+      law only if every slice has the same joint law with the unsplit tensor and earlier folds (else a mixture:
+      refused, e.g. RoPE's frequencies); a repeat shares the law per group of repeats (backward: the sum of copies); a
+      mapped parameter only as a bijection of its entries.
     - **Scores** $f\sum_Dqk$, $D$ growing: LLN part $fn\mathbb E[qk']$; where 0, the CLT fluctuation (order
       $f+e_q+e_k+\frac12$) dropped below $r^0$, refused at $r^0$ (a softmax over a Gaussian score vector of dimension
       up to $P$) and above. $D$ fixed (heads as particles): refused, dimension $d_{\rm head}(2P+2)$.
