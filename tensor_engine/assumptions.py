@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono, Var
+from .exponents import Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -212,8 +212,8 @@ class Stated:
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
     attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank).
 
-    ``consequence``: claims (`Claim.name`) from which the rule's reading follows given this assumption (as a
-    hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
+    ``consequence``: claims (`Claim.name`) whose engine reading rests on this assumption (as a hypothesis, or as the
+    value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
@@ -534,11 +534,21 @@ VALUE_CHANGE_COHERENCE = Stated(
     "without shrinking, so the change is under-estimated; activation_alignment=\"aligned\" covers that case.")
 
 
+RANDOM_FORWARD_INDEPENDENCE = Stated(
+    "random forward independence",
+    "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
+    "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
+    "fluctuations: even functions of a reused weight can retain dependence. Decided at a use whose W is a random "
+    "draw x does not depend on (`measurable.independent_of_weight`).",
+    consequence=("linear_init_forward",),
+)
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
     "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
     "(`measurable.independent_of_weight`): there the reading is exact.",
+    consequence=("linear_init_forward",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -566,6 +576,37 @@ BACKWARD_ALIGNMENT = Stated(
     "side does not relate to g as its input side relates to the tested input.",
 )
 
+MULTIPLIER_SCALE_BOUNDS = Stated(
+    "multiplier scale bounds",
+    "For every vector to which the multiplier exponent sigma is applied (activations, input changes and "
+    "backward gradients), its entrywise multiplier w satisfies c N^(2 sigma) <= w_i^2 <= C N^(2 sigma), "
+    "with 0 < c <= C < infinity independent of coordinate and scale N. These bounds give the claimed "
+    "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
+    "support. Stated for learned gains, loaded tables, and a zero or non-finite factor or recorded entry; a "
+    "constant or derived factor times nonzero finite recorded entries meets them by construction (`Scale.stated`).",
+    consequence=("gain_forward", "gain_backward"),
+)
+
+CONTRACT_FORWARD_PRODUCT_LAW = Stated(
+    "contraction forward product law",
+    "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "
+    "where the common input x and the two sources p and w are mutually independent. All dependence between the "
+    "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
+    "(off their common upstream, unknown at init) are random draws independent of their inputs and of the other "
+    "operand (`contract._distinct_sources`); stated elsewhere.",
+    consequence=("contract_init_forward",),
+)
+
+CONTRACT_FORWARD_MOMENTS = Stated(
+    "contraction forward moments",
+    "Given each common input x, both contraction rows are in L2, the first row has second-moment matrix "
+    "sa(x)^2 I, and the second row's second-moment trace is d sb(x)^2. The product sa^2 sb^2 is integrable. "
+    "For the exponent reading, sa(x)^2 and sb(x)^2 have positive lower and finite upper bounds uniform in x, "
+    "of orders N^(2a) and N^(2b) with constants independent of N. Marginal RMS scales alone imply neither "
+    "these conditional moments nor these two-sided bounds. The engine leaves these premises stated.",
+    consequence=("contract_init_forward",),
+)
+
 CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "gradient independence",
     "a contraction's score gradient dS is independent of its operands' noise, and their common part is repeated "
@@ -579,7 +620,8 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry, an attention probability, a "
     "routing weight), a sum over a growing number of coordinates, is read with the output gradient fixed, independent "
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
-    "reading takes as complete alignment")
+    "reading takes as complete alignment",
+    consequence=("coefficient_gradient", "attend_backward_probs"))
 
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
@@ -622,7 +664,8 @@ VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
     "queries) is read with the gradients independent of the weights at init (attention: a common part per "
-    "value_independence) and completely aligned with them in training")
+    "value_independence) and completely aligned with them in training",
+    consequence=("attend_backward_values",))
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -986,6 +1029,7 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is an unformalised gpt-pro answer "
     "(P40's reconciliation). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
+    consequence=("adam_step_bound",),
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
 DECAY_EQUILIBRIUM = Stated(
@@ -1002,6 +1046,7 @@ DECAY_EQUILIBRIUM = Stated(
     "a = 1 - Theta(1/N)) or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous "
     "|<W_t,u_t>| / (|W_t| |u_t|) is not the criterion; c_eff (expectations) or the signed radius-weighted time "
     "average is.",
+    consequence=("weight_decay_equilibrium",),
     special_cases=("decay_tangent_momentum",),
 )
 
@@ -1043,7 +1088,7 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, "
     "t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under "
     "a tail-energy bound.",
-    consequence=("sign_response_sum",),
+    consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
 
@@ -1262,7 +1307,8 @@ SPREAD_ATTENTION = Stated(
     "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
-    consequence=("softmax_derivative_noncancellation",),
+    consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
+                 "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -1321,7 +1367,8 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
     "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
-    "not proved, not exact at a fixed number of uses.")
+    "not proved, not exact at a fixed number of uses.",
+    consequence=("step_function_space_coherent", "readout_coherence"))
 
 
 # stated by the concat primitive (its training backward)
@@ -1441,7 +1488,8 @@ SYMMETRIC_ACT_INPUT = Stated(
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
     "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
-    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)")
+    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
+    consequence=("act_hardsigmoid_forward",))
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -1747,7 +1795,7 @@ class Assumptions:
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
-        if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
+        if not is_mono(self.sinkhorn_defect_decay) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
         for name in ("across_overlaps", "broadcast_means"):     # one entry per output (Python and Lean read alike)
             names = [output for output, _ in getattr(self, name) or ()]

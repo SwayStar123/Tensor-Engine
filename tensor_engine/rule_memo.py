@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
                           log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
-from .exponents import Envelope, Mono, exact_key, maxes_hooked
+from .exponents import exact_key, is_envelope, is_mono, maxes_hooked
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
 
@@ -59,7 +59,7 @@ def _pooled(key, value):
     return value if pool is None else pool.setdefault(key, value)
 
 
-_ATOMS = (str, int, Fraction, Mono, type(None))       # (`Choice`, `Beta` are str; bool is int)
+_ATOMS = (str, int, Fraction, type(None))       # (`Choice`, `Beta` are str; bool is int)
 
 
 class _Unkeyable(TypeError):
@@ -83,11 +83,11 @@ class _Unkeyable(TypeError):
 
 def _exact(value):
     """``value`` as a key of its representation: `exact_key` on envelopes, tuples and frozen value dataclasses item by
-    item, atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything else raises,
-    naming the field."""
-    if isinstance(value, Envelope):
+    item, monomials and atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything
+    else raises, naming the field."""
+    if is_envelope(value):
         return exact_key(value)
-    if isinstance(value, _ATOMS):
+    if is_mono(value) or isinstance(value, _ATOMS):
         return type(value), value
     if isinstance(value, tuple):
         try:

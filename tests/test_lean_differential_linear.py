@@ -1,6 +1,7 @@
-"""Differential test for area Linear: the executable Lean backward map `Ops.linearT` (the shared exe `primcheck`,
-op `linearT`; formal/TensorEngine/Ops.lean) against the vector-Jacobian product torch autograd computes for
-`torch_ops.linear` w.r.t. its input x.
+"""Differential tests for area Linear: the executable Lean backward maps `Ops.linearT` (input VJP) and
+`Ops.linearWeightVjp` (weight VJP) (the shared exe `primcheck`, ops `linearT`, `linearWeightVjp`;
+formal/TensorEngine/Ops.lean) against the vector-Jacobian products torch autograd computes for `torch_ops.linear`
+w.r.t. its input x and its weight w.
 
 `linear_backward_adjoint` (Lean) proves `linearT` is the exact adjoint of `linear`; this test ties `linearT` to what
 the engine's graph executes in the backward pass. The torch side is `torch.autograd.grad` of the torch_ops function
@@ -81,3 +82,43 @@ def test_linear_backward_distinguishes_the_transpose(lean):
     (out,) = lean([["linearT", "5", "5", *floats(1.0), *floats(w), *floats(g)]])
     assert (out - w @ g).abs().max() > 1e-3
     assert (out - w.T @ g).abs().max() < 1e-12
+
+
+def _weight_vjp(w, x, g, n_out, n_in, factor):
+    """torch autograd: the gradient w.r.t. w of <g, linear(x, w)>, for torch_ops.linear (the executed forward)."""
+    w = w.clone().requires_grad_(True)
+    y = torch_ops.linear(x, w, n_out, n_in, factor)
+    (grad,) = torch.autograd.grad(y, w, grad_outputs=g)
+    return grad
+
+
+def test_linear_weight_vjp_is_autograd_of_linear(lean):
+    gen = torch.Generator().manual_seed(12)
+    cases, refs = [], []
+    for p, m, n in [(1, 1, 1), (1, 3, 5), (4, 8, 3), (7, 2, 9), (5, 6, 6)]:
+        w, x, g, k = _randn(gen, m, n), _randn(gen, 1, p, n), _randn(gen, 1, p, m), _randn(gen, 1).item()
+        cases.append(["linearWeightVjp", str(p), str(m), str(n), *floats(k), *floats(g[0]), *floats(x[0])])
+        refs.append(_weight_vjp(w, x, g, 1, 1, k))
+    # multi-dim weights flattened row-major: out dims (2, 3), in dims (4, 2), three positions
+    w, x, g = _randn(gen, 2, 3, 4, 2), _randn(gen, 1, 3, 4, 2), _randn(gen, 1, 3, 2, 3)
+    cases.append(["linearWeightVjp", "3", "6", "8", *floats(0.5), *floats(g[0]), *floats(x[0])])
+    refs.append(_weight_vjp(w, x, g, 2, 2, 0.5))
+    # out dims (3,), in dims (2, 2), two positions
+    w, x, g = _randn(gen, 3, 2, 2), _randn(gen, 1, 2, 2, 2), _randn(gen, 1, 2, 3)
+    cases.append(["linearWeightVjp", "2", "3", "4", *floats(-1.5), *floats(g[0]), *floats(x[0])])
+    refs.append(_weight_vjp(w, x, g, 1, 2, -1.5))
+    _check(lean(cases), refs, "linear weight VJP (linearWeightVjp vs autograd of torch_ops.linear)")
+
+
+def test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum(lean):
+    """The comparison can see a transposition, a dropped factor and a dropped position: each differs at O(1)."""
+    gen = torch.Generator().manual_seed(13)
+    p, d, k = 3, 5, 2.0
+    g, x = _randn(gen, p, d), _randn(gen, p, d)
+    (out,) = lean([["linearWeightVjp", str(p), str(d), str(d), *floats(k), *floats(g), *floats(x)]])
+    out = out.reshape(d, d)
+    expected = k * g.T @ x
+    assert (out - expected).abs().max() < 1e-12
+    assert (out - expected.T).abs().max() > 1e-3
+    assert (out - expected / k).abs().max() > 1e-3
+    assert (out - k * torch.outer(g[0], x[0])).abs().max() > 1e-3

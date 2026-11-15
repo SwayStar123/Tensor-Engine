@@ -24,6 +24,7 @@ from typing import Literal, get_args
 from .. import rulelang, rules
 from ..assumptions import Stated
 from ..capture import averaged
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
@@ -225,7 +226,7 @@ class Dropout(Primitive):
             return x
         if f.exp < 0 and op.attrs["per"] == "example":
             if 2 * f.exp < -WINDOW:
-                raise NotImplementedError(
+                raise LimitRefusal(
                     f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
                     f"series window r^-{WINDOW}"
                 )
@@ -235,8 +236,8 @@ class Dropout(Primitive):
             return _masked(model, x, mask, shape, name)
         if f.exp != 0:
             case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
-            raise NotImplementedError(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                                      f"fixed-particle series limit for {case}")
+            raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
+                               f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)

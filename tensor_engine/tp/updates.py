@@ -29,6 +29,7 @@ from fractions import Fraction
 import torch
 
 from ..calculus import Transform
+from ..errors import LimitRefusal
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
@@ -66,11 +67,11 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         if norm > ROUNDING * scale:
             break
         if not _exact_cancellation(orders[best]):
-            raise NotImplementedError(f"gradient_cancellation_unproved: the gradient at r^{best} is within rounding "
-                                      "of zero, but exact cancellation is not established")
+            raise LimitRefusal(f"gradient_cancellation_unproved: the gradient at r^{best} is within rounding "
+                               "of zero, but exact cancellation is not established")
     else:
-        raise NotImplementedError(f"the gradient cancels in every order from r^{top} to r^{top - WINDOW}: "
-                                  "its leading order is below the kept window")
+        raise LimitRefusal(f"the gradient cancels in every order from r^{top} to r^{top - WINDOW}: "
+                           "its leading order is below the kept window")
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
     for td, tx in orders[best]:
         ds.append(td.coef)
@@ -199,7 +200,7 @@ def representable(coefficient: torch.Tensor, what: str) -> torch.Tensor:
     damped regime's expansion in powers of sqrt(v) / eps (or |G| / eps) whose coefficients leave the float range starts
     beyond any reachable width, and inf or nan must not enter a move."""
     if not bool(torch.isfinite(coefficient).all()):
-        raise NotImplementedError(f"{what}: a coefficient beyond the float range (its crossover is beyond REACH)")
+        raise LimitRefusal(f"{what}: a coefficient beyond the float range (its crossover is beyond REACH)")
     return coefficient
 
 

@@ -5,11 +5,12 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import Stated
+from ..assumptions import DEPTH_COHERENCE, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
@@ -22,6 +23,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+_COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_regimes`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
@@ -82,6 +84,23 @@ def claims_used():
 
 
 @contextmanager
+def claims_computed():
+    """The claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside the block,
+    nested `unlogged` analyses included: the runtime record `claim_readers` must cover (`tests/test_claims.py`)."""
+    log: set = set()
+    token = _COMPUTED.set(log)
+    try:
+        yield log
+    finally:
+        _COMPUTED.reset(token)
+
+
+def _computed(claim) -> None:
+    if (log := _COMPUTED.get()) is not None:
+        log.add(claim.name)
+
+
+@contextmanager
 def claim_reads():
     """Record the exponent readings evaluated inside the block with their inputs: (claim, ((input, exponent), ...))."""
     log: list = []
@@ -119,6 +138,8 @@ def log_claim_reads(used, inputs) -> None:
     for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
+    for claim in used:
+        _computed(claim)
 
 
 @contextmanager
@@ -241,13 +262,36 @@ def growing(count: Mono | None) -> bool:
 PROBABILITY_WEIGHTS = "probability_weights"
 TERMS_KINDS = ("identity", "bound", "alternatives", "lower")     # `Claim.terms_kind`
 
+
+class Bounds(Enum):
+    """What a claim's Lean conclusion pins (`Claim.bounds`)."""
+    EXACT = "exact"         # an identity, or a two-sided (Theta) bound
+    UPPER = "upper"
+    LOWER = "lower"
+
+
+TERMS_BOUNDS = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}     # the `bounds` a one-sided `terms_kind` declares
+
+
+class History(Enum):
+    """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
+    ZERO = "zero"                           # no step: every change identically zero
+    DRAW_INDEPENDENT = "draw-independent"   # nonzero, fixed in advance (a frozen or constant gradient)
+    GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
+
+
+# hypotheses of a claim that its use does not discharge (`Claim.conditional_on`): a `Stated`'s name where one exists
+GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
+DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
+DEPTH_SUM = DEPTH_COHERENCE.name            # HDEPTH and HORTH
+
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"
 
 
 @dataclass(frozen=True)
 class Claim:
-    """One exact finite-size identity the engine uses, with its exponent reading.
+    """One finite-size statement the engine uses, with its exponent reading.
 
     ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
     claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
@@ -274,8 +318,14 @@ class Claim:
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
-    ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim declares it proves
-    (`Stated.references`); none of its `premises`.
+    ``crossover`` reads these.
+    ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
+    bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
+    read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
+    ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
+    its `premises`.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -300,6 +350,9 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    bounds: Bounds | None = None
+    conditional_on: tuple[str, ...] = ()
+    witness: History | None = None
     discharges: tuple[str, ...] = ()
 
     def __post_init__(self):
@@ -319,6 +372,9 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
+        sided = TERMS_BOUNDS.get(self.terms_kind)
+        if sided is not None and self.bounds is not sided:
+            raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -333,17 +389,22 @@ class Claim:
                 todo += item.entails
         return frozenset(out)
 
+    @property
+    def one_sided(self) -> bool:
+        return self.bounds in (Bounds.UPPER, Bounds.LOWER)
+
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         log = _USED.get()
         if log is not None:
             log.append(self)
+        _computed(self)
         self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
         # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
-        if not sweeping() and all(type(m) is Mono or type(m) is Envelope for m in inputs.values()):
+        if not sweeping() and all(type(m) in (Mono, Envelope) for m in inputs.values()):
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
@@ -358,6 +419,7 @@ class Claim:
         return _restricted(_ById(self), indices)
 
     def coef(self, term: int, name: str) -> Fraction:
+        _computed(self)
         self._read_regime(None)
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
@@ -373,6 +435,7 @@ class Claim:
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
     def value(self, name: str) -> Fraction:
+        _computed(self)
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.value(self, name)
         return dict(self.constants)[name]
@@ -380,6 +443,7 @@ class Claim:
     def evaluate(self, **inputs: Any) -> Any:
         if self.evaluator is None:
             raise ValueError(f"claim {self.name} has no executable reading")
+        _computed(self)
         return self.evaluator(dict(self.constants), **inputs)
 
     def theorems(self) -> list[str]:
@@ -401,9 +465,12 @@ class Claim:
         return _PLACEHOLDER.sub(sub, template)
 
     def lean(self) -> str:
-        from ..claim_readers import readers         # generated from the engine's registries (imports the engine)
-        read_by = readers().get(self.name)
-        read = f"\n    Read by (generated): {', '.join(read_by)}." if read_by else ""
+        from ..claim_readers import mentions, readers, unresolved     # generated from the engine's source
+        read = "".join(f"\n    {title} (generated): {', '.join(found[self.name])}."
+                       for title, found in (("Read by", readers()), ("Read into a store the reader loses, by",
+                                                                     unresolved()),
+                                            ("Mentioned, not read, by", mentions()))
+                       if self.name in found)
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:

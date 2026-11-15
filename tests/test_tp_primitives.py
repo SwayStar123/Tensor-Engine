@@ -21,6 +21,7 @@ from .tp_checks import assert_converges, assert_decided, assert_matches, data, l
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from .tp_models import lerp_offset, shared_kv_attention
+from tensor_engine.errors import LimitRefusal
 
 pytestmark = pytest.mark.slow
 
@@ -1265,7 +1266,8 @@ def test_unfold_limit_rejects():
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }
     for hook, (call, message) in calls.items():
-        with pytest.raises(NotImplementedError, match=re.escape(message)):
+        refusal = LimitRefusal if hook.startswith("limit") else NotImplementedError
+        with pytest.raises(refusal, match=re.escape(message)):
             call()
 
 
@@ -1302,7 +1304,7 @@ def test_position_reduce_lln_only_limit_rejects_unknown_fluctuation_covariance()
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 16, "hidden": 16, "out": 8}, virtual=16, fluctuations=False)
     tokens, _, inputs = data(positions=3, dense=8)
-    with pytest.raises(NotImplementedError, match="mean: position_reduce fluctuation requires position covariance"):
+    with pytest.raises(LimitRefusal, match="mean: position_reduce fluctuation requires position covariance"):
         model.forward(tokens, inputs=inputs)
 
 
@@ -1434,7 +1436,7 @@ def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
             fn, [source], [1], axes, name=name),
     )
 
-    with pytest.raises(NotImplementedError, match=rf"pool@0: {kind} TP series requires a unique leading winner"):
+    with pytest.raises(LimitRefusal, match=rf"pool@0: {kind} TP series requires a unique leading winner"):
         of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
 
     physical_leading = leading.permute(0, 2, 1).reshape(1, 1, 2, 2).requires_grad_()
@@ -1558,5 +1560,5 @@ def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
     tokens, _, inputs = data(positions=15, dense=16)
     message = ("pool@0: .*max TP series requires a unique leading winner" if "max" in kind
                else "pool: spatial_pool fluctuation requires position covariance")
-    with pytest.raises(NotImplementedError, match=message):
+    with pytest.raises(LimitRefusal, match=message):
         model.forward(tokens, inputs=inputs)

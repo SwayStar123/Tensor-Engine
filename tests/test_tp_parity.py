@@ -17,6 +17,7 @@ from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
 from tensor_engine.tp.series import Families, Scalar, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
+from tensor_engine.errors import LimitRefusal
 from tests.tp_checks import assert_decided
 
 
@@ -182,7 +183,7 @@ def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
     y, _ = _reduced(tape, i, j, (s, ps), (x, px))
     pair = Node(Series.of(s * x, 0, ps), (i, j), s.shape)
     copies = Node(y.value.map(lambda c: c[:, None].expand(16, 16)), (i, j), s.shape)
-    with pytest.raises(NotImplementedError, match=r"\['S', 'S@i'\]"):
+    with pytest.raises(LimitRefusal, match=r"\['S', 'S@i'\]"):
         tape.bilinear(lambda a, b: (a * b).sum(), pair, copies, (), moment=(i, j))
     square = tape.bilinear(lambda a, b: (a * b).sum(-1), pair, copies, (i,), moment=(j,)).value
     torch.testing.assert_close(square.coef(1), y.value.coef(Fraction(1, 2)).square())
@@ -229,7 +230,7 @@ def test_a_map_renaming_a_fluctuations_axes_is_refused():
     (s, ps), (x, px) = _laws(8, torch.Generator().manual_seed(3))["fresh"][0]
     tape.layout.add_source("S", (i, j))
     y, _ = _reduced(tape, i, j, (s, ps), (x, px))
-    with pytest.raises(NotImplementedError, match="S@i"):
+    with pytest.raises(LimitRefusal, match="S@i"):
         tape.linear_map(y, lambda c: c, (j,), "rename")
 
 
@@ -609,7 +610,7 @@ def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
         ("W", 0)]
-    with pytest.raises(NotImplementedError, match="loses"):
+    with pytest.raises(LimitRefusal, match="loses"):
         model.tape.smooth(torch.tanh, [u], [None], (*u.axes[:2], e), name="renamed")
     with pytest.raises(ValueError, match="not a registered source"):
         model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}), "x")
@@ -628,9 +629,9 @@ def test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not():
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
         ("W", 0)]
-    with pytest.raises(NotImplementedError, match="without summing"):
+    with pytest.raises(LimitRefusal, match="without summing"):
         model.tape.smooth(lambda a: a.sum(-1), [u], [None], u.axes[:2], name="dropped")
-    with pytest.raises(NotImplementedError, match="without summing"):
+    with pytest.raises(LimitRefusal, match="without summing"):
         model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], name="dropped bilinear")
     model.tape.smooth(torch.tanh, [u], [None], u.axes, name="kept")
     model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], moment=(d,), shift=-1, name="summed")
@@ -648,7 +649,7 @@ def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
     u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
         ("W", 0)]
-    with pytest.raises(NotImplementedError, match="loses"):
+    with pytest.raises(LimitRefusal, match="loses"):
         model.tape.linear_map(u, lambda c: c.clone(), (*u.axes[:2], e), "renamed")
 
 

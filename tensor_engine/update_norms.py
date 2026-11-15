@@ -40,8 +40,8 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError
-from .exponents import ONE, Mono, mono_max, mono_min
+from .errors import DerivationError, LimitRefusal
+from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype
 
@@ -69,7 +69,8 @@ CLIP_AS_MULTIPLIER = Stated(
     "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "
     "clip's factor (claims.QK_CLIP, (3)): exact for the forward at the step it fires, approximate for the dynamics "
     "after it (a normalising optimizer's steps keep their size while the clipped weights shrink, so the clipped "
-    "factors move relatively faster than under a multiplier).")
+    "factors move relatively faster than under a multiplier).",
+    consequence=("qk_clip",))
 
 
 @dataclass(frozen=True)
@@ -470,7 +471,7 @@ class SignOrthogonal(Orthogonal):
 
     def __post_init__(self):
         super().__post_init__()
-        if isinstance(self.rank, Mono) and self.rank != ONE:
+        if is_mono(self.rank) and self.rank != ONE:
             raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
                              "'auto'")
 
@@ -521,7 +522,7 @@ class SignOrthogonal(Orthogonal):
         return super().filtered(g, state, betas).sign()
 
     def limit_rule(self):
-        raise NotImplementedError("limit of Newton-Schulz of Sign(M): not derived")
+        raise LimitRefusal("limit of Newton-Schulz of Sign(M): not derived")
 
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =

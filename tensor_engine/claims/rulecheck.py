@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .core import Claim, claim_exports  # noqa: F401
+from .core import Bounds, Claim, GRADIENT_INDEPENDENCE, History, claim_exports  # noqa: F401
 
 AREA = "RuleCheck"
 
@@ -62,6 +62,8 @@ def extra_generated_files() -> dict[Path, str]:
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
+    conditional_on=("the per-op hypotheses no claim derives (update and grown actions)",),
+    bounds=Bounds.UPPER,
     used_by="solve.evaluate (the propagation of exponents through a graph, rule by rule, in graph order)",
     statement=(
         "Semantics of an exponent vector e: along a ray on which every axis a grows as N^(r_a) (r_a >= 0), e has the "
@@ -192,6 +194,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
 
 RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
     name="rule_model_forward_graph_from_claims",
+    bounds=Bounds.UPPER,
     used_by="solve.evaluate (the forward scales the engine reports, op by op in graph order)",
     statement=(
         "Forward graph soundness instantiated by the per-op theorems: in a graph of ops (each with its parameter "
@@ -237,6 +240,8 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
 
 RULE_LANGUAGE_SOUND = Claim(
     name="rule_language_sound",
+    conditional_on=("per-op inequalities taken as hypotheses, not derived from the claims",),
+    bounds=Bounds.UPPER,
     used_by="rulelang.semantics.evaluate (the rules written in the rule language: `Primitive.rule_set`)",
     statement=(
         "Soundness of the rule language once for every rule written in it (Rules/Lang.lean's eval, the rules generated "
@@ -261,6 +266,7 @@ RULE_LANGUAGE_SOUND = Claim(
 
 RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
     name="rule_language_forward_graph_sound",
+    bounds=Bounds.UPPER,
     used_by="solve.evaluate (the forward scales of ops whose primitive runs a generated rule set)",
     statement=(
         "Graph soundness of the generated forward rules: in a graph each of whose ops either has its per-op hypotheses "
@@ -295,6 +301,7 @@ RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
 
 RULE_MODEL_EVALUATE_SOUND = Claim(
     name="rule_model_evaluate_sound",
+    bounds=Bounds.UPPER,
     used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
     statement=(
         "solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, "
@@ -360,6 +367,9 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
 
 RULE_MODEL_MLP2_REAL = Claim(
     name="rule_model_mlp2_real",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
+    witness=History.ZERO,
     used_by="solve.evaluate (the derived exponents of a concrete network, its per-op claims discharged by the proven "
             "claim identities)",
     statement=(
@@ -409,6 +419,9 @@ RULE_MODEL_MLP2_REAL = Claim(
 
 RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
     name="rule_model_mlp2_real_nonvacuous",
+    bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
+    witness=History.ZERO,
     used_by="rule_model_mlp2_real (its hypotheses, the integer size law included, are satisfiable on a growing ray)",
     statement=(
         "A concrete network meets every hypothesis of rule_model_mlp2_real (`Mlp2Net.Claims`) on the ray along which "
@@ -443,6 +456,7 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
 
 RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
     name="rule_model_pretrained_head_nonvacuous",
+    bounds=Bounds.UPPER,
     used_by="rules.forward's grown-part term (the hypotheses of `FwdHyp.grown` are satisfiable on a growing ray, "
             "with a nonzero grown part)",
     statement=(

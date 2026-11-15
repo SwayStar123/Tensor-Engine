@@ -8,7 +8,8 @@ namespace TensorEngine
 
 /-- For a grid point w (t >= 1), a step d with |d| < stall u|w| leaves w the strictly nearest grid point to w + d (round to nearest returns w under any tie rule: the entry stalls, the term is absorbed). For a normal w (|w| >= 2^emin) the spacing lies in (u|w|, 2u|w|], so the half spacing lies in (u|w|/2, u|w|], and with |d| > move u|w| some grid point is strictly nearer than w (round to nearest moves). Overflow (w + d beyond the format's max) is outside the grid model.
     Used by: precision.stagnation.stagnation (the sure-stall crossing |d| < stall u|w|), precision.stagnation.fixes (the fixes' sure-stall bounds), precision.accumulation._error (swamping: no term t is absorbed into the partial sum s while |t| > move u|s|).
-    Read by (generated): precision.accumulation._error, precision.lint._stagnation, precision.lint._swamped, precision.stagnation.fixes, precision.stagnation.stagnation. -/
+    Read by (generated): precision.accumulation._error, precision.lint._swamped, precision.stagnation.fixes, precision.stagnation.stagnation.
+    Mentioned, not read, by (generated): precision.lint._stagnation. -/
 def round_nearest_stall_identity : Prop :=
   ∀ (t : ℕ) (emin : ℤ) (w d : ℝ), 1 ≤ t → Precision.OnGrid t emin w →
     let u : ℝ := ((2 : ℝ) ^ t)⁻¹
@@ -20,7 +21,8 @@ def round_nearest_stall_identity : Prop :=
 
 /-- Stochastic rounding of x as `rounding.stochastic_round` computes it: a = floor(|x| / h) h and b = a + h for h the spacing at |x| (`rounding.neighbours`), then sign(x) b when U < (|x| - a) / h and sign(x) a otherwise, for an exactly uniform draw U (P(U < c) = c on [0, 1]; the executed float64 `torch.rand` is uniform on a 2^-53 grid, so its up-probability is off by less than 2^-53). Every outcome is a grid point, a <= |x| < b with no grid magnitude strictly between, and SR is unbiased with variance (|x| - a)(b - |x|). For normal x (|x| >= 2^emin) and any grid point w, u|x| < b - a <= 2u|x| and the variance is at most linear u|x||x - w| and at most square u^2 |x|^2 (pointwise in x; `RoundingNoise` reads it at RMS values, `RMS_READING`).
     Used by: precision.rounding.sr_variance and rounding_variance (the exact variance), precision.rounding.RoundingNoise.variance and crossings (the bound).
-    Read by (generated): precision.lint._rounding, precision.rounding.sr_variance, precision.rounding.rounding_variance, precision.rounding.RoundingNoise._bound. -/
+    Read by (generated): precision.rounding.sr_variance, precision.rounding.rounding_variance, precision.rounding.RoundingNoise._bound.
+    Mentioned, not read, by (generated): precision.lint._rounding. -/
 def stochastic_rounding_variance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (t : ℕ) (emin : ℤ) (U : Ω → ℝ) (x w : ℝ), 1 ≤ t → Measurable U →

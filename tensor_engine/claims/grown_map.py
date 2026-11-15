@@ -7,7 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/GrownMap.lean`; p
 `formal/TensorEngine/Proofs/GrownMap.lean` (lemmas in `Proofs/GrownMap/Core.lean`)."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports
+from .core import F, Bounds, Claim, claim_exports
 
 AREA = "GrownMap"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv",
@@ -16,6 +16,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NORMALIZED_UPDATE_OPERATOR = Claim(
     name="normalized_update_operator",
+    bounds=Bounds.LOWER,
     used_by=("rules.grown_operator: a tested gain at the ceiling fan_in bounds the grown map's update operator, one below "
              "the floor is refuted as its operator scale"),
     statement=("Deterministic, every m x n matrix U with m, n > 0 and sum U_ij^2 = m n: (a) ||U u||^2 <= m n ||u||^2 for "

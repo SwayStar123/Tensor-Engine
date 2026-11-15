@@ -376,7 +376,7 @@ def test_coord_refuses_one_seed_unless_conformance_is_skipped(tmp_path, capsys):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "1"], **_ALL_PASS)
     assert exit_info.value.code == 2 and "module_conformance needs a standard error" in capsys.readouterr().err
     _, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--seeds", "1", "--skip-conformance"], **_ALL_PASS)
-    assert json.loads(out.read_text())["conformance_seeds"] is None
+    assert json.loads(out.read_text(encoding="utf-8"))["conformance_seeds"] is None
 
 
 def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
@@ -398,7 +398,7 @@ def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, ski
     seeding = ["--selector"] if selector else ["--gate"] if gate else ["--seeds", str(seeds)]
     seeding += ["--skip-conformance"] * skip_conformance
     code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
-    return code, json.loads(out.read_text())
+    return code, json.loads(out.read_text(encoding="utf-8"))
 
 
 # at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
@@ -2464,7 +2464,7 @@ def test_coord_skips_conformance_in_a_check_and_has_no_result(tmp_path, capsys):
     ran.clear()
     code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--gate", "--skip-conformance"],
                               WIDTHS={"llama": (128, 256, 512)}, STEPS=1, LOOKS=ONE_LOOK, **patches)
-    result = json.loads(out.read_text())
+    result = json.loads(out.read_text(encoding="utf-8"))
     assert code == 1 and not ran and result["kind"] == "check"
     assert result["skip_conformance"] is True and result["passed"] is None and result["verdict"] == "PASS"
     assert result["conformance_failures"] is None
@@ -2638,7 +2638,7 @@ def test_coord_runs_its_models_registered_widths_by_default(tmp_path):
         patch.setattr(coord, "ARMS", ("engine",))
         patch.setattr(coord.design, "refusal", lambda *refused, **options: None)    # two widths certify no law
         coord.main()
-    assert json.loads(out.read_text())["widths"] == [128, 256]
+    assert json.loads(out.read_text(encoding="utf-8"))["widths"] == [128, 256]
 
 
 def test_coord_needs_exactly_one_of_gate_selector_or_seeds(tmp_path):
@@ -2804,7 +2804,8 @@ def test_coord_resumes_a_killed_run_exactly(tmp_path):
     calls.clear()
     _invoke_coord(tmp_path / "resumed", "128,256", 1, seeding, measure=counted, **patches)
     assert len(calls) == 2 * 2 * len(coord.ARMS) - kill_after + 1 and not partial.exists()    # widths x seeds x arms
-    assert json.loads(out.read_text())["criteria"] == json.loads(whole.read_text())["criteria"]
+    whole_criteria = json.loads(whole.read_text(encoding="utf-8"))["criteria"]
+    assert json.loads(out.read_text(encoding="utf-8"))["criteria"] == whole_criteria
 
 
 @pytest.mark.parametrize("helper, before, after", [("git_commit", "aaaa111", "bbbb222"),
@@ -2850,7 +2851,7 @@ def test_coord_output_killed_while_published_is_not_taken_as_done(tmp_path, monk
     assert outputs == []
     monkeypatch.setattr(coord.os, "replace", real)
     code, out = _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "2", "--skip-conformance"])
-    assert json.loads(out.read_text())["criteria"] and not list(tmp_path.rglob("*.partial.jsonl"))
+    assert json.loads(out.read_text(encoding="utf-8"))["criteria"] and not list(tmp_path.rglob("*.partial.jsonl"))
 
 
 @pytest.mark.parametrize("header", ["", '{"arch": "ll'], ids=["empty", "cut-off"])

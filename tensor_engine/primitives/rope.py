@@ -5,6 +5,7 @@ import math
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -198,9 +199,9 @@ class Rope(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "buffer" in op.attrs:
-            raise NotImplementedError(f"rope {op.output.name}: its frequencies are the module buffer "
-                                      f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
-                                      "it at its virtual size")
+            raise LimitRefusal(f"rope {op.output.name}: its frequencies are the module buffer "
+                               f"{op.attrs['buffer']!r} loaded at each scale; the limit has no module to load "
+                               "it at its virtual size")
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

@@ -41,7 +41,7 @@ from typing import Mapping
 from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .graph import DENSE
 from .param_geometry import LOOKUP_ENCODINGS
 
@@ -607,7 +607,7 @@ def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     """The graph's scaling axes, and those that grow its positions (key counts, traced extents)."""
     fixed = set(graph.seq.axes) | {a for _, scale in graph.position_extents.values() if scale is not None
                                    for a in scale.axes}
-    fixed |= {a for op in graph.ops if isinstance(op.attrs.get("keys"), Mono) for a in op.attrs["keys"].axes}
+    fixed |= {a for op in graph.ops if is_mono(op.attrs.get("keys")) for a in op.attrs["keys"].axes}
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
 
 

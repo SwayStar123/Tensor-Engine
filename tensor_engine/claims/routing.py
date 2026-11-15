@@ -18,7 +18,7 @@ The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."
 from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -265,6 +265,7 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
 
 ACT_SOFTPLUS_FORWARD = Claim(
     name="act_softplus_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act: softplus, sqrt_softplus)",
     statement=("softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and "
                "sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: "
@@ -273,7 +274,10 @@ ACT_SOFTPLUS_FORWARD = Claim(
                "log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian "
                "entries included) has an O(1) output; for n > 0 entries bounded by R: "
                "log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
-               "log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: "
+               "log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). From the mean square alone (what the rule "
+               "reads: ms(x) <= M), at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so with "
+               "s = sqrt(2M + 1): ms(softplus x) >= log(1 + e^-s)^2 / 2 and ms(sqrt_softplus x) >= log(1 + e^-s) / 2. "
+               "For an O(1) input (the rule requires it: "
                "softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it "
                "does not shrink with a small input: softplus 0 = log 2. Deterministic."),
     terms=((),),
@@ -284,11 +288,14 @@ ACT_SOFTPLUS_FORWARD = Claim(
   (∀ (n : ℕ) (x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
     Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
     (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
     Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
-    (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)
+    (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)) ∧
+  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → Ops.meanSquare n x ≤ M →
+    Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.softplus (x i)) ∧
+    Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -350,6 +357,7 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 
 ACT_SOFTPLUS_BACKWARD = Claim(
     name="act_softplus_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
     statement=("The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else "
                "dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's "

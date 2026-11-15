@@ -12,6 +12,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NO
                            SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
@@ -430,8 +431,8 @@ class Norm(Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
-        if kind != "l2":
-            _feature_statistics(op)
+        if kind != "l2" and (why := _not_feature_statistics(op)):
+            raise NotImplementedError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -459,7 +460,8 @@ class Norm(Primitive):
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
-        _feature_statistics(op)
+        if why := _not_feature_statistics(op):
+            raise NotImplementedError(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -500,7 +502,8 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output)
-        _feature_statistics(op)
+        if why := _not_feature_statistics(op):
+            raise LimitRefusal(why)
         over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
         grows = [d for d in over if model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
@@ -508,8 +511,8 @@ class Norm(Primitive):
         # only: a row whose leading coefficient vanishes (structurally zero, masked) could still clamp.
         lead = xs[0].value.lead
         if clamp and (lead is None or lead + Fraction(power, 2) <= 0):
-            raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
-                                      "Theta(1) or smaller: not smooth at its threshold)")
+            raise LimitRefusal(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
+                               "Theta(1) or smaller: not smooth at its threshold)")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
@@ -554,14 +557,14 @@ def radial_share(op, x, eps):
     return eps / (ms + eps)
 
 
-def _feature_statistics(op) -> None:
-    """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
-    first-step coefficients, the TP limit)."""
+def _not_feature_statistics(op) -> str | None:
+    """Why the statistic is not one over the trailing feature dims (which init prediction, first-step coefficients and
+    the TP limit read), or None."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "
-        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
-                                  "statistic")
+        return f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one statistic"
+    return None
 
 
 def _normalise(op, x, w, ctx, eps=None):

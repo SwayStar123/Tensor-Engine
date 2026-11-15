@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "DepthMix"
 
@@ -42,6 +42,7 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
 
 DEPTHMIX_MEAN = Claim(
     name="depthmix_mean",
+    bounds=Bounds.UPPER,
     used_by=("the depth_read primitive's forward at a zero pseudo-query: the mean of its sources (the stack's entries "
              "and the in-block partial sum), pairwise uncorrelated at init"),
     statement=("The mean of m sources v_s in L^2 that are pairwise uncorrelated (E[v_s v_t] = 0 for s != t; no "
@@ -70,6 +71,7 @@ DEPTHMIX_MEAN = Claim(
 
 DEPTHMIX_SPREAD_WEIGHTS = Claim(
     name="depthmix_spread_weights",
+    bounds=Bounds.UPPER,
     used_by=("the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), "
              "and its weights with bounded logits (spread over the sources)"),
     statement=("Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has "
@@ -95,6 +97,7 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
 
 DEPTHMIX_CONVEX_BOUND = Claim(
     name="depthmix_convex_bound",
+    bounds=Bounds.UPPER,
     used_by=("the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the "
              "sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger "
              "than its largest source"),
