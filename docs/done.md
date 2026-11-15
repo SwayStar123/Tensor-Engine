@@ -1,4 +1,6 @@
 # Done
+- **Rope pair rotation (O16, 2026-11-15).** `Rope.lineage` reads each entry and its pair i ± d/2 (`lineage.paired`),
+  not a spread: a fixed-head norm after rope over independent heads sums CLT (0.5, executed 0.5; was 1).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — Rope reads each entry and its pair, not its whole input
+
+Executed rope (rotate-half) makes entry i of the rotary dim read i and i ± d/2 at its own coordinates elsewhere.
+`lineage.paired` says so (own pieces: halves placed onto each other; spread pieces widened to their pair's region),
+replacing the spread. `repeated_along` no longer counts two own pieces of one frame read along the axis by one map, or
+two spread pieces of one region and coupling, as a repetition (each alone reads distinct entries / reads as one does).
+Rope over independent heads, a fixed-head norm, then a sum over heads: 0.5 (executed 0.5; was 1); rotated copies stay
+1, a rotated self product over the rotary dim stays coherent, x + rope(x) still meets. Derivation golden unchanged.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
