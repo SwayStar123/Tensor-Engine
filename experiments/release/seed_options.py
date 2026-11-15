@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
-                    law_arguments, low_side, n_row_tests, pilot_seeds, reading, selector_seeds, slope_check,
-                    test_level)
+                    lack_of_fit_fails, law_arguments, low_side, n_row_tests, pilot_seeds, reading, selector_seeds,
+                    slope_check, test_level)
 from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, expected_count, in_null,
                     margin_power, pilot_size, record, region_gamma, seed_count)
 
@@ -145,7 +145,7 @@ def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, memo, gamma):
                     hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
                 for i, fit in enumerate(measured["low_side"]):
                     passed = fit_passes(fit, level)
-                    met = fit["D2_rejects"] if kind else passed
+                    met = lack_of_fit_fails(fit) if kind else passed
                     hits[f"{kind}{name} fit {i}"] = hits.get(f"{kind}{name} fit {i}", 0) + met
     return {test: hit / reps for test, hit in hits.items()}
 
@@ -279,7 +279,8 @@ def main():
                   f"count >= truth in {np.mean([n >= true for n in counts]):.3f}, undetermined in "
                   f"{1 - len(finite) / len(counts):.3f}; finite count / truth at 5 / 50 / 95 %: {spread}")
         classes = found["unpowered"]
-        print(f"unpowered decay tests: truth {classes['truth']}; pilots differing from it: "
+        print(f"undetectable decay tests (each fails the gate, undetermined): truth {classes['truth']}; pilots "
+              f"differing from it: "
               f"{np.mean([c != classes['truth'] for c in classes['pilots']]):.3f}")
         for reason in sorted(set(found["reasons"]))[:5]:
             print(f"  e.g. {reason}")

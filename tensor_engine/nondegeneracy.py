@@ -268,7 +268,7 @@ def _values(term, call: _Call) -> list[Affine]:
     out = []
     for hold in (True, False):
         exact, _, known = call.ctx.read_values(value, hold)
-        out.append(solve._substitute(value, {**exact, **known}))
+        out.append(solve.substitute(value, {**exact, **known}))
     return out
 
 

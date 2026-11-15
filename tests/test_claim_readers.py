@@ -353,7 +353,7 @@ def test_a_rule_language_node_reads_what_its_evaluators_engine_helpers_read():
     modules = {"rulelang.semantics": ast.parse(_SEMANTICS),
                "rulelang.internal": ast.parse("def inner(node): return LINEAR_INIT_FORWARD.exponent()"),
                "rules": ast.parse("def helper(node): return EQUICORRELATED_SUM.exponent(size=node)")}
-    read, _, flow, labels = _function_readings(modules)
+    read, _, flow, labels, _ = _function_readings(modules)
     assert _evaluator_claims(read, flow, labels) == {"A": {"EQUICORRELATED_SUM"}, "B": set(), "C": set()}
 
 
@@ -420,6 +420,46 @@ def test_readers_outside_any_listed_module_are_found():
     # `assumptions.READOUT_COHERENCE` is that module's own string (a `Stated` name), not the claim
     assert "assumptions.readout_coherence" not in found[claims.READOUT_COHERENCE.name] + mentions().get(
         claims.READOUT_COHERENCE.name, ())
+
+
+_HOLDER = """
+from dataclasses import dataclass
+@dataclass
+class Holder:
+    name: str
+    steps: object
+    memory: object
+@dataclass
+class Defaulted:
+    name: str
+    steps: object = None
+def make(x): return Holder("h", LINEAR_INIT_FORWARD.exponent(x=x), 0)
+def spread(x, parts): return Holder(*parts, LINEAR_INIT_FORWARD.exponent(x=x))
+def spread_defaulted(x, parts): return Defaulted(*parts, LINEAR_INIT_FORWARD.exponent(x=x))
+def stored(x, box): box.value = LINEAR_INIT_FORWARD.exponent(x=x)
+def drop(x, parts, box):                # each result dropped here: only its field loads elsewhere can read it
+    make(x)
+    spread(x, parts)
+    spread_defaulted(x, parts)
+    stored(x, box)
+"""
+
+
+@pytest.mark.parametrize("reader,function,found", [
+    ("from .m import make\ndef use(x): return make(x).steps + 1", "m.make", "read"),      # a field read elsewhere
+    ("def use(x): return x.steps + 1", "m.make", "unresolved"),       # elsewhere, with no import of the dataclass
+    ("from .m import spread\ndef use(x): return spread(x, ()).memory + 1", "m.spread", "read"),   # after a spread
+    ("from .m import spread\ndef use(x): return spread(x, ()).memory + 1", "m.spread_defaulted", "named"),
+    ("from .m import stored\ndef use(x): return 1", "m.stored", "unresolved"),     # an attribute store
+])
+def test_field_reads_across_modules_spreads_and_lost_stores(reader, function, found):
+    """A dataclass field's loads read it in its module and those importing from it; positional fields after a spread
+    count from the end only without defaults; a value the strict search loses (an attribute store, a field load in a
+    module importing nothing of it) is unresolved, not a mention."""
+    from tensor_engine.claim_readers import _function_readings
+    read, named, _, _, unresolved = _function_readings({"m": ast.parse(_HOLDER), "n": ast.parse(reader)})
+    outcome = {"read": read, "named": named, "unresolved": unresolved}
+    assert [k for k, v in outcome.items() if function in v.get("LINEAR_INIT_FORWARD", ())] == [found]
 
 
 def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field():

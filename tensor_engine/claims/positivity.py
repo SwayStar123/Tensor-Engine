@@ -631,14 +631,15 @@ def _renormalised_inputs(op, init) -> bool:
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
-def _three_centred_entries(op, init) -> bool:
-    """A centred norm's init constant 1 - 2/n is positive (n >= 3 entries per statistic); other norms centre nothing."""
-    from ..primitives.norm import three_centred_entries
-    return op.attrs.get("norm_kind", "rms") != "layer" or three_centred_entries(op)
+def _backward_entries(op, init) -> bool:
+    """The norm backward's init lower constant is positive: 1 - 2/n (centred) or 1 - 1/n."""
+    from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
+    return backward_entries(op, init.graph)
 
 
 STRUCTURAL = {
-    **{('norm', 'backward', 'layer_norm_backward', 0, role): {"three centred entries": _three_centred_entries}
+    **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
+       for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
@@ -723,6 +724,11 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
+# the score-value covariance sd(logits) P^1/2 (claims.ATTENTION_SCORE_SCALE_MOMENT)
+_SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded "
+               "scores; the linearised output's moment is proved (attention_score_scale_moment), the exact output's "
+               "comparison is its regime (SCORE_REMAINDER)")
+
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
@@ -800,6 +806,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
+    # the mean term read through attention_score_scale_moment (`Assumptions.across_overlaps`)
+    ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1+x2'): 'upper_only: its mean is ' + _SCORE_MEAN,
+    ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'):
+        'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
+    ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): 'upper_only: ' + _SCORE_MEAN,
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
@@ -1321,12 +1332,16 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the Gaussian lower bounds that pair phi(z) with phi(-z) (relu6: relu's half), so rest on a symmetric input
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+# the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
+# at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
+SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+                            and ATTAINS[key].removeprefix('lower: ') in _PAIRED - {ACT_RELU6_LOWER.name})
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

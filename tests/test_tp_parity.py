@@ -13,11 +13,12 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
-from tensor_engine.provenance import OWN, odd_product, source
-from tensor_engine.tp.series import Series, Term, bilinear, par_merge
+from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
+from tensor_engine.tp.series import Families, Scalar, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Node, Tape
+from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tensor_engine.errors import LimitRefusal
+from tests.tp_checks import assert_decided
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -45,6 +46,36 @@ def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
     merged = Series({Fraction(0): Term(g_u + g_w, {"U": 0, "W": 0})})           # what one merged parity would carry
     sampled = bilinear(inner, merged, Series.of(x, 0), moment=mean)
     assert not sampled.is_zero and sampled.terms[Fraction(0)].coef.abs().item() > 0
+
+
+def test_a_weak_even_part_is_not_merged_into_an_odd_slice():
+    """Seven slices of one init W (each odd under W and its own key, large) and one weak even part, bound six: the merge
+    joins two slices (odd under W both, `series._lost`), so the even part stays apart and its mean against an even x is
+    exactly the law-of-large-numbers term, the slices' odd moments dropped. Merging the weakest, as before, joined it to
+    a slice: mixed, its mean sampled the slice's noise (a real r^-1 term of a centred mean read as noise, then CLT)."""
+    n = 64
+    slices = [(particles(n, k) * 10, par_mul(source("W"), source(f"W[{k}]")), Families()) for k in range(7)]
+    weak, x = particles(n, 8) * 0.01 + 0.01, particles(n, 9).abs()
+    term = Term.of(slices + [(weak, Parity(), Families())])
+    assert len(term.parts()) == 6 and any(p == Parity() and torch.equal(c, weak) for c, p, _ in term.parts())
+    lln = bilinear(inner, Series({Fraction(0): term}), Series.of(x, 0), moment=mean)
+    torch.testing.assert_close(lln.coef(0), inner(weak, x))
+
+
+def test_mark_init_keeps_the_inits_parts_and_leaves_the_value_unchanged():
+    """An output after a step is its init's parts (each its own parity, here two slices) plus one change part of the
+    merged parity (`program.mark_init`: bound len(init parts) + MAX_PARTS, so the single change part never merges); the
+    series it was given is not mutated (an output's series may be shared)."""
+    from tensor_engine.tp.program import mark_init
+    a, b, c = particles(8, 1), particles(8, 2), particles(8, 3)
+    init = Series({Fraction(0): Term.of([(a, par_mul(source("W"), source("W[0]")), Families()),
+                                          (b, par_mul(source("W"), source("W[1]")), Families())])})
+    value = Series.of(a + b + c, 0, source("W"))
+    marked = mark_init(value, init)
+    parts = marked.terms[Fraction(0)].parts()
+    assert [p for _, p, _ in parts[:2]] == [p for _, p, _ in init.terms[Fraction(0)].parts()] and len(parts) == 3
+    torch.testing.assert_close(parts[2][0], c)
+    assert not value.terms[Fraction(0)].comps and torch.equal(marked.terms[Fraction(0)].coef, value.coef(0))
 
 
 def test_parts_survive_linear_maps_and_products():
@@ -112,7 +143,7 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
         assert tape.layout.derived == ({"S@i": ("S", frozenset("i"))} if law == "fresh" else {}), law
         (a, _), (b, _) = operands
         torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
-    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
+    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,), ()) == source("B")
     tape.fluctuations = False
     assert _reduced(tape, i, j, *operands)[0].value.is_zero
 
@@ -159,6 +190,24 @@ def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
     assert square.terms[Fraction(1)].parity == {}
 
 
+def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
+    """h = W x along a growing d, coordinate 0 selected (a map dropping d, as `reshape`'s ``physical_index``), copied
+    along a growing e and averaged over it: the same order-one W_0 x at every width. Only a reduction over d sums W out
+    (`Layout._masks`); a selection leaves one draw shared by every particle of the later sum, so the mean is W_0 x."""
+    graph = Graph()
+    d, e = graph.dim("d", width=1), graph.dim("e", width=1)
+    virtual = 64
+    tape = Tape(Layout(graph, {"d": 1, "e": 1}, virtual))
+    tape.layout.add_source("W", (d,))
+    w = particles(virtual, 0).flatten()
+    h = Node(Series.of(w, 0, source("W")), (d,), (virtual,), "h")
+    picked = tape.linear_map(h, lambda c: c[0], (), "picked")
+    copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,))
+    total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
+    torch.testing.assert_close(total.value.coef(1), w[0])
+    assert tape.refusals == []
+
+
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
     """A derived key is registered on the layout whose sum made it: another layout neither knows it nor masks it, and
     collapsing an unregistered key raises (it is not silently dropped)."""
@@ -169,7 +218,7 @@ def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refus
     y, _ = _reduced(tape, i, j, *_laws(16, torch.Generator().manual_seed(4))["fresh"][0])
     assert {key.removesuffix(OWN) for key in y.value.terms[Fraction(1, 2)].parity} == {"S@i"}
     assert other.layout.derived == {} and other.layout.dims("S@i") is None
-    assert other.layout.along(source("S@i"), (j,)) == source("S@i")         # unregistered: kept, as any such key
+    assert other.layout.along(source("S@i"), (j,), ()) == source("S@i")         # unregistered: kept, as any such key
     with pytest.raises(ValueError, match="S@i"):
         other.layout.collapsed(source("S@i"), (i,))
     with pytest.raises(ValueError, match="T"):
@@ -485,3 +534,568 @@ def test_bit_masks_pickle_by_entries_across_processes():
     import sys
     dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
     subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)
+
+
+def _shared_pair(shared: bool):
+    """x = W u, y = W2 v with u = E1 c, v = E2 c independent init vectors, W2 = W or independent; s = x . y / sqrt(d)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    s, d, c = g.dim("scalar"), g.dim("d", width=1), g.dim("classes")
+    x = g.input("x", s, encoding="dense")
+    a = g.linear(g.linear(x, d, "E1"), d, "W")
+    b = g.linear(g.linear(x, d, "E2"), d, "W2", **({"shared": "W"} if shared else {}))
+    g.contract(a, b, over=d, name="score", scale=ONE)
+    g.loss(g.linear(g.add(a, b, "ab"), c, "head"))
+    der = derive_for(g, SGD)
+    return g, der, parameterize(der, SGD), SGD
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported(shared):
+    """W_ij iid N(0, 1/d), u, v independent N(0, I_d). Given u, v, row i contributes (W u)_i (W v)_i, a product of jointly
+    Gaussian entries of covariance u.v / d, so x . y has mean u.v and variance ((u.u)(v.v) + (u.v)^2) / d; unconditionally
+    d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
+    no law-of-large-numbers term (x . y is odd under E1's flip, which W sums out) and a CLT term of variance 2, whose
+    between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
+    sampled mean. With an independent W2 the particle contraction is the CLT term, at the derived order of x and y times
+    a zero-mean sum over d (`claim_bridge.sum_power`). The second moment is the claim
+    SHARED_MATRIX_READOUT_SECOND_MOMENT (`claims/clt.py`): E F^2 = 1 + (d_out + 1) / d_in shared, 1 independent."""
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.claim_bridge import sum_power
+    from tensor_engine.tp.tape import UNREPRESENTED
+    g, der, rules, sgd = _shared_pair(shared)
+    clt = der.forward["W"].get("width") + der.forward["W2"].get("width") + sum_power(1, zero_mean=True)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
+        score = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                              inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
+        refused = [i for i in model.refusals if i == f"score@0: {UNREPRESENTED}"]
+        assert (score.is_zero, bool(refused)) == (shared, shared)
+        if not shared:
+            assert set(score.terms) == {clt}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_refusal_opens_only_the_rows_reading_it(shared):
+    """The shared-matrix pair's CLT is refused (`tape.UNREPRESENTED`, an exactly zero reading against a true variance
+    of 2): at ``score`` (no row reads it: it has no claim) and, after the step, at the head. `compare` marks open
+    ("refused") the one row reading the latter, the head's change, and states both; every other row is decided, as in
+    the independent-matrix control, which refuses none."""
+    from tensor_engine.tp.compare import OPEN_KINDS, compare
+    from tensor_engine.tp.tape import UNREPRESENTED
+    g, der, rules, sgd = _shared_pair(shared)
+    labels = torch.zeros(1, 1, dtype=torch.long)
+    rows = compare(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, labels, labels, 1, base_lr=0.02, virtual=64,
+                   sample=16, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    refused = {(r.quantity, r.name, r.step) for r in rows if r.kind == "refused" and r.quantity != "limit"}
+    assert "refused" in OPEN_KINDS
+    if shared:
+        assert refused == {("delta", "head", 1)}
+        assert [r.verdict.split(":")[1] for r in rows if r.name == "refusal"] == [" score@0", " head@0"]
+        assert all(UNREPRESENTED in r.verdict for r in rows if r.name == "refusal")
+    else:
+        assert refused == set()
+    assert_decided([r for r in rows if (r.quantity, r.name, r.step) not in refused and r.quantity != "limit"])
+
+
+def test_a_smooth_map_onto_other_growing_dims_that_loses_a_source_is_refused():
+    """`Tape._keeps_axes`: the same refusal for a smooth map, and an unregistered source key raises."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(LimitRefusal, match="loses"):
+        model.tape.smooth(torch.tanh, [u], [None], (*u.axes[:2], e), name="renamed")
+    with pytest.raises(ValueError, match="not a registered source"):
+        model.layout.keeps_unmapped_axes(Series.of(torch.ones(1), 0, {"nowhere": -1}), frozenset({"d"}), "x")
+
+
+def test_a_drop_that_is_no_sum_is_refused_and_a_sum_or_a_kept_axis_is_not():
+    """A smooth map or bilinear that loses a growing dim a source varies along, outside its `moment`, would be read as
+    summed out (`Layout._masks`): refused (without `_keeps_axes` the first call returns). The same ops keeping the axes,
+    or summing the dim in their `moment`, are not (the depth_read keys / mix bilinears run in `test_attnres_limit`)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d = graph.dim("scalar"), graph.dim("d", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(LimitRefusal, match="without summing"):
+        model.tape.smooth(lambda a: a.sum(-1), [u], [None], u.axes[:2], name="dropped")
+    with pytest.raises(LimitRefusal, match="without summing"):
+        model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], name="dropped bilinear")
+    model.tape.smooth(torch.tanh, [u], [None], u.axes, name="kept")
+    model.tape.bilinear(lambda a, b: (a * b).sum(-1), u, u, u.axes[:2], moment=(d,), shift=-1, name="summed")
+
+
+def test_a_map_onto_other_growing_dims_that_loses_a_source_is_refused():
+    """A rename of a dim a source varies along leaves the source's key on axes it no longer has, which `_masks` would
+    read as summed out; only a sum drops a source's dims (a fused projection's slice is such a map)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    graph.loss(graph.linear(graph.input("x", scalar, encoding="dense"), d, "W"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"scalar": 1, "d": 1, "e": 1}, virtual=64)
+    u = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[
+        ("W", 0)]
+    with pytest.raises(LimitRefusal, match="loses"):
+        model.tape.linear_map(u, lambda c: c.clone(), (*u.axes[:2], e), "renamed")
+
+
+@pytest.mark.parametrize("rows", [4, 64])
+def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean(rows):
+    """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
+    (`LimitModel._slices`, whatever their count: the law is invariant under flipping any one row), so token 1's
+    features are odd under row 1's flip and every update's features (token 0's) are even under it: each moment between
+    them, through W or summed out before the head, is exactly zero, and the logits keep only their r^-1/2 fresh-readout
+    term (with one source per embedding the head update's moment sampled a mean of order V^-1/2 at r^0)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+    h = g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W"), "tanh", name="h1")
+    g.loss(g.linear(h, c, "head"))
+    der = derive_for(g, SGD)
+    rules = parameterize(der, SGD)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, SGD, {"vocab": rows, "d": 1, "classes": 2}, base_lr=0.5, virtual=64,
+                           seed=seed)
+        model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
+        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)].value
+        assert set(logits.terms) == {Fraction(-1, 2)}
+        assert f"E__0[{rows - 1}]" in model.layout.sources
+
+
+def _moe_trace():
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.tp.program import LimitModel
+    g = moe_block("sigmoid", shared_act="softplus")
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 8, "topk": 2, "shared_ff": 16}
+    gen = torch.Generator().manual_seed(0)
+    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    der = derive_for(g, SGD, init_independent_of=("depth",))
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
+        tokens, targets, 2)
+
+
+def _self_scores(via: str) -> Graph:
+    """Scores h_i . h_j of a width-n linear h of dense inputs, a top-2 over keys selected by them directly, through an
+    add, a fixed offset (an exact constant: `Node.leaf`), or a softmax over the keys."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    s = g.contract(h, h, over=d, name="s")
+    selector = {"direct": s, "add": g.add(s, s, "sum"), "offset": g.offset(s, "shifted", value=1.0),
+                "softmax": g.softmax(s, "p", mask="none")}[via]
+    g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2))
+    return g
+
+
+@pytest.mark.parametrize("via", ["direct", "add", "offset", "softmax"])
+def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
+    """Self scores sample even LLN moments without a coordinate covariance certificate. A larger particle count or
+    orthogonal inputs do not supply one; every selector reports unknown noise, including through add and offset."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import UNTRACKED
+    g = _self_scores(via)
+    der = derive_for(g, SGD)
+    overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    orthogonal = torch.eye(4, dtype=torch.float64)[None]
+    expected = f"kept: {UNTRACKED} s@0: sampled_contraction_covariance"     # the root, through every map
+    cases = {"overlapping, 64 particles": (overlapping, 64),
+             "overlapping, 16384 particles": (overlapping, 16384),
+             "orthogonal, 64 particles": (orthogonal, 64)}
+    for case, (x, virtual) in cases.items():
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
+        model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
+        assert [i.startswith(expected) for i in model.refusals] == [True], (case, model.refusals)
+
+
+def test_a_selection_tied_in_every_kept_order_is_refused():
+    """Identical rows give identical scores, tied in every order: `select.TIED` is a refusal (were it a stated issue
+    again, `model.refusals` would lack it)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import TIED
+    g = _self_scores("direct")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0]] * 4], dtype=torch.float64)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=64)
+    model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
+    assert any(TIED in i for i in model.refusals), model.refusals
+
+
+def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
+    """`compare` on a run whose selection reads sampled scores (`select.UNTRACKED`): the selection's forward, every
+    gradient (the loss reads it), hence every update and change, are refused; the forward rows before it are decided."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    from tensor_engine.tp.select import UNTRACKED
+    g = _self_scores("direct")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    tokens = torch.zeros(1, 4, dtype=torch.long)
+    rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tokens, tokens, 1, base_lr=0.02,
+                   virtual=64, sample=16, inputs={"x": x})
+    refused = {(r.quantity, r.name, r.step) for r in rows if r.kind == "refused" and r.quantity != "limit"}
+    decided = {(r.quantity, r.name, r.step) for r in rows if r.kind != "refused"}
+    assert {key for key in refused if key[0] == "forward"} == {("forward", "kept", 0)}
+    assert {"grad", "update", "delta"} <= {q for q, _, _ in refused} and not {"grad", "update", "delta"} & {
+        q for q, _, _ in decided}
+    assert {("forward", name, 0) for name in ("W", "s")} <= decided
+    assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
+
+
+@pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
+def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
+    """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import UNTRACKED
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    s = g.contract(h, h, over=d, name="s")
+    g.loss(g.keymask(s, "kept", "topk", selector=s, count=2))
+    g.loss(g.linear(g.act(h, "tanh", name="a"), out, "head"))
+    g.freeze("W")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    tokens = torch.zeros(1, 4, dtype=torch.long)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
+    trace = model.train(tokens, tokens, 1, inputs={"x": x})
+    assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
+    model.refusals.clear()
+    model.forward(tokens, step=1, inputs={"x": x})
+    assert [i.startswith(f"kept: {UNTRACKED} s@0: sampled_contraction_covariance") for i in model.refusals] == [True]
+
+
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_fixed_maps_and_products_preserve_uncertainty_states(uncertain):
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(64, dtype=torch.float64)), ("F",), (64,), "x")
+    if uncertain:
+        x.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    selected = tape.linear_map(x, lambda c: c[:1] - 0.5 * c[12:13], ("F",), "difference")
+    product = tape.bilinear(torch.mul, selected, selected, ("F",))
+    for node in (selected, product):
+        assert isinstance(node.noise(), Unknown if uncertain else Exact)
+        if uncertain:
+            assert node.noise().where == "sampled_contraction_covariance"
+
+
+def test_a_shared_graphs_noise_is_computed_once_per_node():
+    tape = Tape(Layout(Graph(), {}, 1))
+    s = Node(Series.of(torch.ones(1, dtype=torch.float64)), ("F",), (1,), "s")
+    reads = []
+    s.set_noise(lambda: reads.append(1) or Unknown("sampled_contraction_covariance"))
+    for i in range(40):
+        s = tape.add(s, s, f"s{i}")
+    assert s.noise() == Unknown("sampled_contraction_covariance")
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("fn, degree, x", [(torch.tanh, None, [10.0, 11.0]), (torch.sigmoid, None, [10.0, 11.0]),
+                                         (torch.relu, 1, [3.0, -0.5]),
+                                         (torch.nn.functional.softplus, None, [20 - 1e-12, 20 + 1e-12])])
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_entrywise_maps_keep_unknown_inputs_unproved(fn, degree, x, uncertain):
+    tape = Tape(Layout(Graph(), {}, 1))
+    node = Node.leaf(Series.of(torch.tensor([x], dtype=torch.float64)), ("B", "F"), (1, 2), "x")
+    if uncertain:
+        node.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    y = tape.smooth(fn, [node], [degree], node.axes, name="f")
+    assert isinstance(y.noise(), Unknown if uncertain else Exact)
+    if uncertain:
+        assert y.noise().where == "sampled_contraction_covariance"
+
+
+def test_identical_sampled_contributions_require_a_coordinate_covariance_certificate():
+    """Repeated moments of h = (1 + r^-1/2 + r^-1) u cannot claim independent samples from axis counts."""
+    from tensor_engine.tp.tape import Unknown
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    virtual = 4096
+    tape = Tape(Layout(graph, {"d": 1}, virtual))
+    u = particles(virtual, 0).flatten()
+    value = sum((Series.of(u, Fraction(e, 2)) for e in (0, -1, -2)), Series())
+    h = Node(value, (d,), (virtual,), "h")
+    h.set_noise(exact)
+    dot = tape.bilinear(lambda a, b: (a * b).sum(0, keepdim=True), h, h, ("B",), moment=(d,), name="dot")
+    error = dot.noise()
+    assert isinstance(error, Unknown)
+    assert "sampled_contraction_covariance" in error.where
+
+
+def test_expanded_coordinates_do_not_count_as_independent_contraction_samples():
+    """h_de = u_d: mean_de h^2 is mean_d u^2, with sd sqrt(2/V), rather than O(1/V)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import refuse_untracked
+    from tensor_engine.tp.tape import Unknown
+    graph = Graph()
+    scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    h = graph.linear(graph.input("x", scalar, encoding="dense"), d, "W")
+    graph.loss(h)
+    derivation = derive_for(graph, SGD)
+    virtual = 64
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"scalar": 1, "d": 1, "e": 1}, virtual=virtual)
+    values = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    u = values[("W", 0)]
+    copies = model.tape.linear_map(u, lambda c: c.unsqueeze(-1).expand(1, 1, virtual, virtual),
+                                   (*u.axes, e), "copies", sums=(e,))
+    q = model.tape.bilinear(lambda a, b: (a * b).sum((-1, -2)), copies, copies, u.axes[:2],
+                            moment=(d, e), shift=-2, name="Q")
+    torch.testing.assert_close(q.value.coef(2 * u.value.lead), u.value.coef(u.value.lead).square().mean(-1))
+    noise = q.noise()
+    assert isinstance(noise, Unknown)
+    assert "sampled_contraction_covariance" in noise.where
+    refused = []
+    refuse_untracked(q, refused.append, "Q")
+    assert len(refused) == 1 and "sampled_contraction_covariance" in refused[0]
+
+
+def test_a_noisy_tie_above_the_deciding_order_is_refused():
+    """sin(q +- r^-1/2) of one sampled mean q copied into two scores: order 0 ties (sin q), the deciding order -1/2 is
+    +-cos q, whose sign the unknown coefficient q decides (cos 1.5 > 0 > cos 1.7). The unknown state survives the map."""
+    from tensor_engine.tp.select import refuse_untracked
+    half = Fraction(-1, 2)
+    tape = Tape(Layout(Graph(), {}, 1))
+    q = Node(Series.of(torch.full((1, 2), 1.5, dtype=torch.float64)) + Series.of(
+        torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), ("B", "F"), (1, 2), "q")
+    q.set_noise(lambda: Unknown("sampled_contraction_covariance"))
+    y = tape.smooth(torch.sin, [q], [None], ("B", "F"), name="sin")
+    refused = []
+    refuse_untracked(y, refused.append, "y")
+    assert len(refused) == 1
+
+
+def test_cancelled_common_coefficients_keep_unknown_uncertainty_in_selection():
+    """sin(q + r^-1/2 [1,-1]) - sin(q): a noisy q can reverse the remaining cos(q) gap."""
+    from tensor_engine.tp.select import refuse_untracked, topk_mask
+    from tensor_engine.tp.series import Scalar
+    half = Fraction(-1, 2)
+    tape = Tape(Layout(Graph(), {}, 1))
+
+    def scores(mean, error):
+        q = Node(Series.of(torch.full((1, 2), mean, dtype=torch.float64)), ("B", "F"), (1, 2), "q")
+        q.set_noise(lambda: Unknown("sampled_contraction_covariance") if error else exact())
+        delta = Node.leaf(Series.of(torch.tensor([[1.0, -1.0]], dtype=torch.float64), half), q.axes, q.shape)
+
+        def sine(x):
+            return tape.smooth(torch.sin, [x], [None], q.axes)
+
+        return tape.add(sine(tape.add(q, delta)), tape.scale(sine(q), Scalar(-1.0)))
+
+    sampled, true = scores(1.5, 0.2), scores(1.7, 0.0)
+    assert Fraction(0) not in sampled.value.terms and isinstance(sampled.noise(), Unknown)
+    refused, quiet = [], []
+    refuse_untracked(sampled, refused.append, "sampled")
+    refuse_untracked(true, quiet.append, "true")
+    assert len(refused) == 1 and quiet == []
+    assert topk_mask(sampled.value, 1, -1, (1, 2))[0].tolist() == [[True, False]]
+    assert topk_mask(true.value, 1, -1, (1, 2))[0].tolist() == [[False, True]]
+
+
+def test_entries_equal_up_to_rounding_tie_in_a_selection():
+    """Two scores one rounding apart (relative 1e-14, `series.ROUNDING`) tie for the top-1, counted as a tie, and their
+    gap is not read as a decided one."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
+    assert topk_mask(value, 1, -1, (1, 3))[1] == 1
+
+
+def test_a_selection_its_rounding_decides_is_a_tie():
+    """Two entries tie to rounding at order 0 and the first is larger at r^-1/2; the exact sort ranks the second first
+    (its rounding up): the selection rests on rounding, so it is counted as a tie, not read as decided at r^-1/2."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series({Fraction(0): Term(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64), {}),
+                    Fraction(-1, 2): Term(torch.tensor([[0.2, 0.1, 0.0]], dtype=torch.float64), {})})
+    chosen, ties = topk_mask(value, 1, -1, (1, 3))
+    assert chosen.tolist() == [[False, True, False]] and ties == 1
+
+
+def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
+    """moe_block, 8 experts, two SGD steps in the limit. A router row the limit never selected has zero score gradient,
+    so it stays at its init, and every feature the stream holds is even under its flip (`LimitModel._slices`): its logit
+    has no order-0 term, and within the order-0 tie the lexicographic top-k (`select.topk_mask`) ranks such rows by their
+    r^-1/2 fresh-readout coefficients (with one source per router, its order 0 was a sampled mean of order V^-1/2 that
+    ranked them)."""
+    from tensor_engine.tp.select import topk_mask
+    experts, k = 8, 2
+    trace = _moe_trace()
+    logits = [trace.values[t][("W_router", 0)] for t in range(3)]
+    shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
+    used = torch.zeros(experts, dtype=torch.bool)
+    for value in logits[:2]:
+        used |= topk_mask(value, k, -1, shape)[0].reshape(-1, experts).any(0)
+    unused = (~used).nonzero().flatten()
+    assert len(unused) > 1
+
+    def order(e):
+        t = logits[2].terms.get(Fraction(e))
+        return torch.zeros(shape, dtype=torch.float64) if t is None else t.coef.expand(shape).reshape(-1, experts)
+    assert not bool(order(0)[:, unused].any()) and bool(order(Fraction(-1, 2))[:, unused].all())
+    chosen = topk_mask(logits[2], k, -1, shape)[0].reshape(-1, experts)
+    fresh = order(Fraction(-1, 2))
+    compared = 0
+    for row in range(chosen.shape[0]):
+        picked, passed = unused[chosen[row, unused]], unused[~chosen[row, unused]]
+        if len(picked) and len(passed):
+            assert fresh[row, picked].min() > fresh[row, passed].max()
+            compared += 1
+    assert compared        # some position selects a never-selected row over another
+
+
+def _scores_refused(g):
+    """A refused score (the shared-matrix pair's unrepresented CLT, `tape.UNREPRESENTED`) of dense inputs over d."""
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    x = g.input("x", feats, encoding="dense")
+    a = g.linear(g.linear(x, d, "E1"), d, "V")
+    b = g.linear(g.linear(x, d, "E2"), d, "V2", shared="V")
+    return x, d, g.contract(a, b, over=d, name="sel")
+
+
+_FOUR = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+
+
+def test_an_exactly_zero_gradient_through_a_refused_factor_is_refused():
+    """loss = sel * c with sel refused (its zero is no limit value): c's gradient, exactly zero, and W's are refused,
+    not "TP smaller (exactly zero)"."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    h = g.linear(x, d, "W")
+    g.loss(g.mul(sel, g.contract(h, h, over=d, name="c"), "prod"))
+    der = derive_for(g, SGD)
+    tok = torch.zeros(1, 4, dtype=torch.long)
+    rows = compare(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, tok, tok, 1, base_lr=0.02, virtual=64,
+                   sample=16, inputs={"x": _FOUR})
+    kinds = {(r.quantity, r.name, r.step): r.kind for r in rows}
+    assert kinds[("grad", "c", 0)] == kinds[("grad", "W", 0)] == kinds[("update", "W", 1)] == "refused"
+
+
+def test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_it():
+    """W u with u refused, then W w with w clean in the same pass: W w is sampled conditionally on W u
+    (`GaussianMatrix`), so it reads u's refusal (`GrownMatrix.applied`)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    u = g.attend(g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "sc"), g.linear(x, d, "Vv"), "u")
+    y1 = g.linear(u, d, "Wt")
+    y2 = g.linear(g.linear(x, d, "Vc"), d, "Wt2", shared="Wt")
+    g.loss(g.linear(g.add(y1, y2, "sum"), g.dim("classes"), "head"))
+    der = derive_for(g, SGD)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "classes": 2}, virtual=64)
+    values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
+    assert values[("u", 0)].refused and values[("Wt2", 0)].refused >= values[("u", 0)].refused
+    assert not values[("Vc", 0)].refused
+
+
+def test_an_unrepresented_clt_at_order_zero_is_refused():
+    """`Tape._unrepresented` keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
+    from tensor_engine.tp.claim_bridge import sum_power
+    graph = Graph()
+    i, k = graph.dim("i", width=1), graph.dim("k", width=1)
+    tape = Tape(Layout(graph, {"i": 1, "k": 1}, 64))
+    tape.layout.add_source("E", (k,))       # varies along k only: summed out before a sum over i
+    x = Node(Series.of(torch.randn(64, dtype=torch.float64), -sum_power(1, zero_mean=True), source("E")), (i,), (64,),
+             "x")
+    x.set_noise(exact)
+    out = tape.reduce(x, lambda c: c.sum(0), (), (i,), "total")
+    assert out.refused and [r.split(":")[0] for r in tape.refusals] == ["total"]
+
+
+def test_a_top_k_reads_its_selectors_refusals():
+    """A keymask selection reads its selector, not only its scores: a selector refused upstream refuses the selection
+    (`LimitModel._run` unions every input's refusals)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x, d, sel = _scores_refused(g)
+    h = g.linear(x, d, "W")
+    g.loss(g.keymask(g.contract(h, h, over=d, name="s"), "kept", "topk",
+                     selector=g.add(sel, g.contract(x, x, over=x.dims[0], name="e"), "chosen"), count=2))
+    der = derive_for(g, SGD)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=64)
+    values = model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": _FOUR})
+    assert values[("chosen", 0)].refused and values[("kept", 0)].refused >= values[("chosen", 0)].refused
+
+
+def test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservatively():
+    """1024 fixed input features: 1024 slice sources (`LimitModel._slices`); a product's parts merge per order
+    (`series._merge_uniform`, cheap where the greedy pair merge took minutes) into at most `MAX_PARTS`, keeping the
+    init's key odd and every merged slice key mixed (a cross-slice moment is then sampled, never read as zero)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.model_zoo.models import dropout_mlp
+    from tensor_engine.provenance import OWN
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import MAX_PARTS
+    g = dropout_mlp(depth=1, dropout=False)
+    der = derive_for(g, SGD)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"in": 1024, "hidden": 1, "out": 4}, virtual=16)
+    values = model.forward(torch.zeros(1, 2, dtype=torch.long), inputs={"x": torch.randn(1, 2, 1024, dtype=torch.float64)})
+    assert "W_in__0[1023]" in model.layout.sources
+    (term,) = values[("W_in", 0)].value.terms.values()
+    parts = term.parts()
+    assert 1 < len(parts) <= MAX_PARTS and all(p["W_in__0"] == -1 for _, p, _ in parts)
+    slices = [k for _, p, _ in parts for k in p if k.startswith("W_in__0[") and not k.endswith(OWN)]
+    assert len(set(slices)) == 1024 and any(p.get(k) == 0 for _, p, _ in parts for k in slices)
+
+
+def test_a_momentum_no_transform_takes_is_refused():
+    """`LimitModel(momentum=...)` under SGD (its heavy ball runs betas[0]) set nothing: refused, not ignored."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("out"), "W"))
+    der = derive_for(g, SGD)
+    with pytest.raises(ValueError, match="no trained parameter's transform takes it"):
+        LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 2, "out": 2}, momentum=0.0)
+
+
+def test_a_gradients_unrepresented_clt_is_judged_against_the_whole_cotangent():
+    """`Tape._settle`: a deferred CLT order inside the accumulated cotangent's window refuses it, one below does not,
+    and against an exactly zero cotangent it always does."""
+    tape = Tape(Layout(Graph(), {}, 1))
+    for grad, order, refused in ((Series.of(torch.ones(2)), Fraction(-2), False),
+                                 (Series.of(torch.ones(2)), Fraction(-1), True),
+                                 (None, Fraction(-5), True)):
+        node = Node(Series(), ("F",), (2,), "x")
+        node.grad, node.missing = grad, [(order, "x: unrepresented")]
+        tape._settle(node)
+        assert bool(node.grad_refused) == refused and node.missing == []
+
+
+def test_a_maps_gradient_reads_the_data_it_was_built_from_and_not_the_forwards_own_refusals():
+    """A fixed map built from data (a selection's mask, `Tape.linear_map`'s ``data``) passes the data's refusals to its
+    input's gradient; a refusal raised by the forward alone (a scale here) reaches the value, not the gradient."""
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(2, dtype=torch.float64)), ("F",), (2,), "x")
+    scores = Node.leaf(Series.of(torch.tensor([1.0, 0.0], dtype=torch.float64)), ("F",), (2,), "scores")
+    scores.refused = frozenset({"scores refused"})
+    keep = scores.value.coef(0) > 0
+    masked = tape.linear_map(x, lambda a: a * keep, ("F",), "masked", data=(scores,))
+    tape.refuse("forward only")
+    out = tape.scale(masked, Scalar(2.0), "out")
+    assert out.refused == {"scores refused", "forward only"}
+    tape.backward([(out, Series.of(torch.ones(2, dtype=torch.float64)))])
+    assert x.grad_refused == {"scores refused"}

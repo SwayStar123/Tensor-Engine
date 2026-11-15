@@ -21,7 +21,7 @@ def route_normalizer_scaling : Prop :=
   ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ((1 : ℝ) * τ + (1 : ℝ) * σ)
 
 /-- out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the input and the router's weights, which fix the selection and the weights, while each member's output depends on its own independent weights (stated by the route primitive). Exponent reading with k = N^top weights of scale N^weight, members' outputs of scale N^value and c = N^scale: scale + weight + top / 2 + value (k terms of equal size add in square). With normalised weights (weight = -top) the routed output is k^(-1/2) of a member's: it shrinks as more members are selected, unless the scale grows like k^(1/2).
-    Used by: the route primitive's forward (the routed sum at init) and its change in the local channel (the members' own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, `route.UNCORRELATED_MEMBERS`, not derived).
+    Used by: the route primitive's forward (the routed sum at init) and its change in the local channel (the members' own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, `route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived).
     Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta. -/
 def route_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -138,7 +138,7 @@ def routed_effective_positions_scaling : Prop :=
   ∀ (N π κ ν : ℝ), 0 < N →
     max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ((1 : ℝ) * π + (1 : ℝ) * κ + (-1 : ℝ) * ν))
 
-/-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
+/-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). From the mean square alone (what the rule reads: ms(x) <= M), at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so with s = sqrt(2M + 1): ms(softplus x) >= log(1 + e^-s)^2 / 2 and ms(sqrt_softplus x) >= log(1 + e^-s) / 2. For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
@@ -149,11 +149,14 @@ def act_softplus_forward_identity : Prop :=
     (∀ (n : ℕ) (x : Fin n → ℝ),
       Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-    ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
       Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
       (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
       Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
-      (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)
+      (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)) ∧
+    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → Ops.meanSquare n x ≤ M →
+      Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.softplus (x i)) ∧
+      Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))
 
 /-- Exponent reading of `act_softplus_forward_identity` (coefficients generated from the engine). -/
 def act_softplus_forward_scaling : Prop :=

@@ -6,9 +6,9 @@ from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   refuse_unknown_gain, rescaled, weight_gradient, same_axes)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
+                   per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -54,7 +54,7 @@ class Gain(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -93,6 +93,9 @@ class Gain(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
+
+    def gradient_support(self, op):
+        return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign

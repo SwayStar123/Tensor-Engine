@@ -202,10 +202,12 @@ def _spread(node: ast.AST, mode: str | _Slot, index: type | None) -> bool:
 class _Flow:
     """Whether a claim (mode "claim") or a value read from one (mode "value") reaches a computation, across the engine:
     a reachability search over successors (`_next`), calls followed only to callees resolved through the module, its
-    imports or ``self``. A container projection without an established position/key stays a mention."""
+    imports or ``self``. A container projection without an established position/key stays a mention. ``relaxed``: where
+    the strict search loses a value (a field, slot or attribute store, a mutable container, an unknown callee holding
+    it), the value is taken as read: what reaches a computation only so is unresolved, not a mention."""
 
-    def __init__(self, modules: dict[str, ast.Module]):
-        self.modules = modules
+    def __init__(self, modules: dict[str, ast.Module], relaxed: bool = False):
+        self.modules, self.relaxed = modules, relaxed
         self.label = {id(tree): label for label, tree in modules.items()}
         self.imports = {label: _imports(label, tree, modules) for label, tree in modules.items()}
         self.uses: dict[str, list] = {}         # attribute name -> its loads
@@ -404,13 +406,15 @@ class _Flow:
                 if leaves and all(self._reaches_any(self._bound([leaf], mode)) for leaf in leaves):
                     return True
             elif isinstance(target, (ast.Attribute, ast.Subscript)):
+                if self.relaxed:
+                    return True
                 continue                        # receiver identity, intervening writes and aliases are unproved
             elif isinstance(target, ast.Name):
                 out += self._loads(target, mode)
         return out
 
     def _loads(self, binding, mode):
-        if isinstance(mode, _Slot) and not self._stable_container(binding, mode, set()):
+        if isinstance(mode, _Slot) and not self.relaxed and not self._stable_container(binding, mode, set()):
             return []
         return [(load, mode) for load in _reached(binding)]
 
@@ -487,21 +491,30 @@ class _Flow:
             if _base(mode) == "claim" or _callee(call) in _MESSAGES | _STRUCTURE:
                 return []
             if isinstance(mode, _Slot):
-                return [(call, "value")] if self._reads_whole(call, mode) else []
+                if self._reads_whole(call, mode):
+                    return [(call, "value")]
+                if not self.relaxed or _callee(call) in _WHOLE_READS:
+                    return []                   # a known reader of a dict's keys, or strict: a callee may mutate it
+                return True if isinstance(call.parent, ast.Expr) else [(call, "value")]
             return True if isinstance(call.parent, ast.Expr) else [(call, "value")]
         out = []
         for target in targets:
             if isinstance(target, ast.ClassDef):
-                if isinstance(mode, _Slot):
+                if isinstance(mode, _Slot) and not self.relaxed:
                     continue                    # storing a container on an object exposes a mutable alias
                 init = [d for d in target.body if isinstance(d, _FUNCTIONS) and d.name == "__init__"]
                 if init:
                     out += self._parameter(init[0], key, True, mode)
                     continue
                 fields = self._fields(target, set())
-                field = key if isinstance(key, str) else fields[key][0] if 0 <= key < len(fields) else None
+                if isinstance(key, str):
+                    field = key
+                elif -len(fields) <= key < len(fields) and (key >= 0 or not self._defaulted(target, set())):
+                    field = fields[key][0]      # after a spread (negative): from the end, only without defaults
+                else:
+                    field = None
                 for home in {id(h): h for f, h in fields if f == field}.values():
-                    out += [(load, mode) for load in self.uses.get(field, ()) if load.home is home]
+                    out += [(load, mode) for load in self.uses.get(field, ()) if self._sees(load, home)]
                 if mode == "value":
                     out.append((call, mode))        # the object holding it
             else:
@@ -564,6 +577,21 @@ class _Flow:
     def _bases(self, cls: ast.ClassDef) -> list:
         return [b for base in cls.bases if isinstance(base, ast.Name)
                 for b in self._named(base.id, cls) if isinstance(b, ast.ClassDef)]
+
+    def _defaulted(self, cls: ast.ClassDef, seen: set) -> bool:
+        """Whether a dataclass field of ``cls`` or its bases has a default."""
+        if id(cls) in seen:
+            return False
+        seen.add(id(cls))
+        return any(isinstance(m, ast.AnnAssign) and m.value is not None for m in cls.body) or any(
+            self._defaulted(base, seen) for base in self._bases(cls))
+
+    def _sees(self, load, home: ast.Module) -> bool:
+        """Whether a field load may read the dataclass defined in ``home``: in that module or one importing from it
+        (strict), anywhere (relaxed)."""
+        source = self.label[id(home)]
+        return self.relaxed or load.home is home or any(
+            entry[1] == source for entry in self.imports[self.label[id(load.home)]].values())
 
     def _fields(self, cls: ast.ClassDef, seen: set) -> list[tuple[str, ast.Module]]:
         """A dataclass's fields in order, inherited ones first, with the module defining each."""
@@ -732,25 +760,28 @@ def _module_names(module: ast.Module) -> frozenset[str]:
 
 def function_readings(modules: dict[str, ast.Module]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Claim (its Python name) -> the labels (``<module label>.<function>``) of the functions of ``modules`` that read
-    it, and -> those that name it without reading it."""
-    return _function_readings(modules)[:2]
+    it, and -> those that name it without reading it (mentions and unresolved reads alike)."""
+    read, named, _, _, unresolved = _function_readings(modules)
+    return read, {claim: named.get(claim, []) + unresolved.get(claim, []) for claim in {*named, *unresolved}}
 
 
 def _function_readings(modules: dict[str, ast.Module]):
     """`function_readings`, the flow, and every definition's label (a nested one's is its enclosing function's)."""
     names = claim_names()
     fields = claim_fields(list(modules.values()))
-    flow = _Flow(modules)
+    flow, relaxed = _Flow(modules), _Flow(modules, relaxed=True)
     read: dict[str, list[str]] = {}
     named: dict[str, list[str]] = {}
+    unresolved: dict[str, list[str]] = {}
     labels: dict[int, tuple[str, ast.AST]] = {}
     for prefix, tree in modules.items():
         for label, function in _definitions(tree.body, prefix):
             labels.update({id(d): (label, function) for d in ast.walk(function) if isinstance(d, _FUNCTIONS)})
             for node, held in _references(function, names, fields):
+                found = read if flow.computes(node) else unresolved if relaxed.computes(node) else named
                 for claim in held:
-                    (read if flow.computes(node) else named).setdefault(claim, []).append(label)
-    return read, named, flow, labels
+                    found.setdefault(claim, []).append(label)
+    return read, named, flow, labels, unresolved
 
 
 def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> dict[str, set[str]]:
@@ -781,13 +812,14 @@ def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> 
 
 
 @cache
-def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, frozenset[str]]]:
-    """Claim (its `Claim.name`) -> the engine functions that read it, -> those that only mention it; and
-    `evaluator_claims`."""
+def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, frozenset[str]],
+                        dict[str, tuple[str, ...]]]:
+    """Claim (its `Claim.name`) -> the engine functions that read it, -> those that only mention it; `evaluator_claims`;
+    and -> the functions whose reading of it only the relaxed search follows (`unresolved`)."""
     from . import claims, rulelang
     from .primitives import PRIMITIVES
-    read, named, flow, labels = _function_readings({_label(path): ast.parse(path.read_text(encoding="utf-8"))
-                                                    for path in engine_sources()})
+    read, named, flow, labels, unresolved = _function_readings(
+        {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()})
     helpers = _evaluator_claims(read, flow, labels)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)
@@ -811,9 +843,12 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
             out.setdefault(getattr(claims, attr).name, []).extend(found_labels)
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
-    return reads, {claim: only for claim, found_labels in by_name(named).items()
-                   if (only := tuple(label for label in found_labels if label not in reads.get(claim, ())))}, {
-        node: frozenset(found) for node, found in helpers.items()}
+
+    def besides_reads(found: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
+        return {claim: only for claim, found_labels in by_name(found).items()
+                if (only := tuple(label for label in found_labels if label not in reads.get(claim, ())))}
+    return reads, besides_reads(named), {node: frozenset(found) for node, found in helpers.items()}, \
+        besides_reads(unresolved)
 
 
 def evaluator_claims() -> dict[str, frozenset[str]]:
@@ -826,6 +861,12 @@ def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.rule_set.forward``)."""
     return _readings()[0]
+
+
+def unresolved() -> dict[str, tuple[str, ...]]:
+    """Claim -> the engine functions whose reading of it the strict search loses (a field, slot or attribute store, a
+    mutable container) but the relaxed one follows to a computation: neither a read nor a mention."""
+    return _readings()[3]
 
 
 def mentions() -> dict[str, tuple[str, ...]]:

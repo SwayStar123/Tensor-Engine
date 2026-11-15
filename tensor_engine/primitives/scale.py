@@ -28,8 +28,10 @@ def _nonzero_finite(c: float) -> bool:
 
 
 def _known_scale(op) -> bool:
-    """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table (fixed
-    across builds) of nonzero finite entries; not a loaded table or a zero entry."""
+    """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
+    nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
+    (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
+    selection reads only its entries (`frontend.table_source`), so its bounds hold at every size."""
     return "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
                                             for key in ("base_factor", "table_value"))
 
@@ -131,6 +133,9 @@ class Scale(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise

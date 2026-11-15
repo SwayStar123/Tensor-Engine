@@ -37,11 +37,13 @@ from scipy import stats
 
 from . import roles
 from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
-from .bounds import LOWER, UPPER, Bound, bounds
+from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
+from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
+from .param_geometry import ParamGeometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
@@ -180,6 +182,7 @@ class Check:
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
+    uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
 
     @property
     def error(self) -> float:
@@ -192,9 +195,14 @@ class Check:
             return None if self.expected.bounded else self.expected.side
         return self.bound.side if self.bound else None
 
+    def _require_calibrated(self) -> None:
+        if self.uncalibrated is not None:
+            raise ValueError(f"{self.quantity} {self.name}: uncalibrated: {self.uncalibrated}; no gate")
+
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
         widened to its cap on its side, open on a one-sided gate's side."""
+        self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
             return dev.offset - allowance, dev.offset + allowance
@@ -207,6 +215,7 @@ class Check:
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with n - 1 degrees of
         freedom, one-sided for a bound or a deviation."""
+        self._require_calibrated()
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
@@ -217,6 +226,7 @@ class Check:
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        self._require_calibrated()
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if not allowance > 0:
@@ -234,7 +244,12 @@ class Check:
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
                                   <= allowance)
             if hits.size:
-                return int(n[hits[0]])
+                count = int(n[hits[0]])
+                while self.margin(level, count) > allowance:
+                    count += 1
+                while count > self.seeds + 1 and self.margin(level, count - 1) <= allowance:
+                    count -= 1
+                return count
             start = int(n[-1]) + 1
 
     def failure(self, allowance: float, level: float) -> str | None:
@@ -253,6 +268,7 @@ class Check:
     def seen(self, allowance: float, level: float) -> bool:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
+        self._require_calibrated()
         side = self.expected.side if self.expected else None
         beyond = self.error < -allowance if side == UPPER else side == LOWER and self.error > allowance
         return beyond and self.seeds_needed(allowance, level) is None
@@ -268,7 +284,7 @@ class Check:
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
-                f"se {self.se:.3f}{side}")
+                f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else ""))
 
 
 def n_tests(checks: Sequence[Check]) -> int:
@@ -574,6 +590,97 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
+def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
+    """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
+    `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
+    full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
+    one executed step reproduces: refused."""
+    def reads_uses(r) -> bool:
+        reading = optimizer.rank_reading(r.param, r.geometry)
+        return reading is not None and any(term.input == "uses" for term in reading.terms)
+    out = {name: r.geometry for name, r in d.params.items()
+           if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
+                                 and reads_uses(r))}
+    if routed := sorted(name for name, g in out.items() if any(share is not None for share in g.routed)):
+        raise UnsupportedMeasurementError(f"{', '.join(routed)}: use-count: a routed member's rank rests on its "
+                                          "routing share of the step's uses, which one executed step does not show")
+    return out
+
+
+def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
+    """Each counted parameter's declared outer-product terms per step at these axis ratios."""
+    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+            for name, g in counted.items()}
+
+
+def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
+    """The distinct inputs a depth-tied use's ``executions`` read, counted on the recorded values: one per execution,
+    or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
+    every layer)."""
+    xs = values(x)
+    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+        out = roles.blocks(graph)[x.name].output
+        try:
+            xs = [*xs[:1], *values(out)[:executions - 1]]
+        except (KeyError, ValueError, UnsupportedMeasurementError) as exc:
+            raise UnsupportedMeasurementError(reason + f"incomplete execution records for {out.name}") from exc
+    if len(xs) not in (1, executions):
+        raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
+    distinct = []
+    for value in xs:
+        if not any(torch.equal(value, seen) for seen in distinct):
+            distinct.append(value)
+    return len(distinct)
+
+
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
+    """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
+    included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
+    to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
+    compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
+    (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
+    reads one per execution; any other mismatch raises."""
+    from .input_set import further_uses
+
+    held = roles.containing(graph)
+    uncounted = set()
+    for name, declared in expected.items():
+        total, explained = 0, 0         # explained: the coincident uses read at one input per execution
+        for op in graph.ops:
+            if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
+                continue
+            reason = f"{name}: use-count: "
+            if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
+                raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
+            x = op.inputs[0]
+            try:
+                xs = values(x)
+                executions = len(values(op.output))
+            except (KeyError, ValueError, UnsupportedMeasurementError) as exc:
+                raise UnsupportedMeasurementError(reason + f"incomplete execution records for {op.output.name}") from exc
+            features = math.prod(size(dim) for dim in x.dims)
+            copies = math.prod(size(dim) for dim in further)
+            counts = []
+            for value in xs:
+                if not value.is_floating_point() or value.numel() % features:
+                    raise UnsupportedMeasurementError(reason + "the executed input's feature slots cannot be counted")
+                counts.append(value.numel() // features * copies)
+            if not executions or not counts or len(set(counts)) != 1:
+                raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
+            tied = name in graph.depth_tied
+            distinct = _distinct_inputs(graph, x, values, executions, reason) if tied else 1
+            streams = held.get(id(op), [])
+            coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
+            total += counts[0] * distinct
+            explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
+        if total != declared and explained == declared:
+            uncounted.add(name)
+        elif total != declared:
+            raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
+                             f"declares {declared}")
+    return frozenset(uncounted)
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             seeds: int = 3, assumptions=None,
@@ -594,7 +701,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`)."""
+    graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
+    on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
+    inputs at every size and seed; mismatched or uncountable executed uses raise."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -602,6 +711,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
+    first = optimizer if step == 1 and positions.get(axis) == 0 else None
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+    counted = counted_uses(d, optimizer, lifted)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -642,6 +754,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
+                if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
+                                                   lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                                   lambda dim: shape.size(graph, dim.name), first=step == 1):
+                    raise UnsupportedMeasurementError(
+                        f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the first "
+                        "step than declared for every step, the layers' inputs coinciding at init "
+                        "(`roles.init_coincident`); measure a later step")
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -669,15 +788,16 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), step == 1 and all(batch * T == 1 for T in executed.values()))
+    return d, rules, out, Executed(tuple(x), first)
 
 
 @dataclass(frozen=True)
 class Executed:
-    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and
-    whether the update compared is the first with one use (a rank-one gradient)."""
+    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
+    executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
-    first_one_use_step: bool
+    first_step: Optimizer | None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -799,7 +919,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
     crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
-    one_sided = bounds(d, grads, axis, executed.first_one_use_step)
+    one_sided = bounds(d, grads, axis, executed.first_step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1061,6 +1181,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1105,6 +1226,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
+                        if counted:
+                            def input_values(t):
+                                position, role = _structural_position(traced, base_positions, t.name)
+                                return _recorded_values(stepper, t.name, position, role)
+
+                            ratios_now = traced.ratios(scale)
+                            # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                               first=False)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
@@ -1135,7 +1266,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), steps == 1 and rows == {1})
+    first = optimizer if steps == 1 and len(rows) == 1 else None
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1250,16 +1382,16 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_one_use_step: bool) -> list[Check]:
+            first_step: Optimizer | None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
-    measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_one_use_step``:
-    whether the update compared is the first with one use (`Executed`)."""
+    measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
+    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_one_use_step)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 

@@ -51,12 +51,16 @@
    `carriesProof`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on a variable the
    conclusions use only as the base of real powers, a scale every large width satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
+   Coverage mode (TE_PRIMCHECK_OUT): write resolved dependencies, parametric equation summaries with their
+   axioms, and observable mutation witnesses on TE_PRIMCHECK_CASES queries. The coverage test imports one
+   primcheck per probe because their root `main`s clash.
 
    Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
 import TensorEngine.Rules.Protocol
 import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
 import PrimCheck.Parse
+import Lean
 
 open Lean Meta
 
@@ -486,8 +490,286 @@ def dumpDeps : MetaM Unit := do
           todo := todo.push c
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
+/-- JSON constants retain Lean's resolved names; pretty-printed types are diagnostic only. -/
+def constantNames (e : Expr) : Json :=
+  toJson (e.getUsedConstants.toList.map toString |>.mergeSort (· < ·))
+
+/-- Candidate runtime references, not execution evidence. Exclude erased proof/type arguments. -/
+partial def valueConstants (e : Expr) : MetaM (List Name) := do
+  if (← isProof e) || (← whnf (← inferType e)).isSort then return []
+  match e with
+  | .const n _ => return [n]
+  | .app f a => return (← valueConstants f) ++ (← valueConstants a)
+  | .lam n type body bi =>
+    withLocalDecl n bi type fun x => valueConstants (body.instantiate1 x)
+  | .letE n type value body _ =>
+    let refs ← valueConstants value
+    withLetDecl n type value fun x => do
+      return refs ++ (← valueConstants (body.instantiate1 x))
+  | .mdata _ body => valueConstants body
+  | .proj structName _ body => return structName :: (← valueConstants body)
+  | _ => return []
+
+/-- Certificates are parametric in EVERY op argument, including scalar types and instances.
+    No additional context is allowed: even a Type-valued bundle can contain a false premise. -/
+def applicationRefusal (env : Environment) (params : Array Expr) (lhs : Expr) : MetaM (Option String) := do
+  let .const n _ := lhs.getAppFn | return some "nonconstant_lhs"
+  if (env.find? n).isNone then return some "unknown_lhs"
+  if !(`TensorEngine.Ops).isPrefixOf n then return some s!"unsupported_lhs_operation:{n}"
+  let mut seen : NameSet := {}
+  for arg in lhs.getAppArgs do
+    let .fvar id := arg | return some "specialized_parameter"
+    if seen.contains id.name then return some "repeated_parameter"
+    seen := seen.insert id.name
+  if params.any (fun p => !seen.contains p.fvarId!.name) then
+    return some "additional_context"
+  -- Equality of functions quantifies over every remaining argument; eta expansion is unnecessary.
+  return none
+
+/-- A deliberately closed composition language: op applications and bound variables only.
+    Arithmetic, Real-only functions, helper definitions, literals, and constructed instances
+    require their own executable coverage; no unknown RHS term is silently discarded. -/
+partial def compositionData (env : Environment) (e : Expr) : MetaM (Array Name × Option String) := do
+  match e with
+  | .mdata _ body => compositionData env body
+  | .fvar _ => return (#[], none)
+  | .app .. | .const .. =>
+    let head := e.getAppFn
+    let mut ops := #[]
+    match head with
+    | .fvar _ => pure ()
+    | .const n _ =>
+      if !(`TensorEngine.Ops).isPrefixOf n then
+        return (#[], some s!"unsupported_rhs_operation:{n}")
+      if (env.find? n).isNone then return (#[], some "unknown_rhs_operation")
+      if env.isProjectionFn n || (← isInstance n) then
+        return (#[], some s!"unsupported_rhs_operation:{n}")
+      ops := #[n]
+    | _ => return (#[], some "unsupported_rhs_expression")
+    for arg in e.getAppArgs do
+      let (dependencies, refusal) ← compositionData env arg
+      if refusal.isSome then return (#[], refusal)
+      ops := ops ++ dependencies
+    return (ops, none)
+  | _ => return (#[], some "unsupported_rhs_expression")
+
+def equationData (env : Environment) (type : Expr) : MetaM Json :=
+  forallTelescope type fun params result => do
+    let mut premises := false
+    for param in params do
+      if ← isProp (← inferType param) then premises := true
+    let args := result.getAppArgs
+    let equation ← if result.isAppOfArity ``Eq 3 then do
+      let lhs := args[1]!
+      let lhsRefusal ← applicationRefusal env params lhs
+      let (dependencies, rhsRefusal) ← compositionData env args[2]!
+      let refusal := if premises then some "prop_premise"
+        else if lhsRefusal.isSome then lhsRefusal else rhsRefusal
+      pure <| Json.mkObj [
+        ("lhs", toJson (lhs.getAppFn.constName?.map toString)),
+        ("refusal", toJson refusal),
+        ("rhs", toJson (dependencies.toList.map toString))]
+      else pure Json.null
+    return Json.mkObj [("premises", toJson premises), ("equation", equation)]
+
+/-- Generic intervention candidates; the replay kernel-checks their types before evaluation. -/
+def valueMutants (value : Expr) : MetaM (Array Expr) := do
+  let type ← inferType value
+  forallTelescope type fun params result => do
+    let applied := mkAppN value params
+    let mut mutants := #[]
+    for projection in [``Zero.zero, ``Inhabited.default] do
+      try
+        let replacement ← mkAppOptM projection #[some result, none]
+        mutants := mutants.push (← mkLambdaFVars params (← instantiateMVars replacement))
+      catch _ => pure ()
+    for param in params do
+      if ← isDefEq (← inferType param) result then
+        mutants := mutants.push (← mkLambdaFVars params param)
+      if (← whnf (← inferType param)).isAppOf ``Fin then
+        let reversed ← mkAppM ``Fin.rev #[param]
+        mutants := mutants.push (← mkLambdaFVars params (applied.replaceFVars #[param] #[reversed]))
+    return mutants
+
+def operationMutants (info : DefinitionVal) : MetaM (Array Expr) := do
+  let original := mkConst info.name (info.levelParams.map Level.param)
+  let initial ← valueMutants original
+  forallTelescope info.type fun params _ => do
+    let mut mutants := initial
+    -- Also intervene on function-valued inputs (e.g. an index map or a stored matrix's producer).
+    for h : i in [0:params.size] do
+      if !(← inferType params[i]).isForall then continue
+      for replacement in ← valueMutants params[i] do
+        let args := params.set! i replacement
+        mutants := mutants.push (← mkLambdaFVars params (mkAppN original args))
+    -- Literal intervention covers closed numeric constants without assuming scalar operations.
+    let literals := info.value.replace fun e => match e with
+      | .lit (.natVal n) => some (mkNatLit (n + 1))
+      | _ => none
+    if literals != info.value then mutants := mutants.push literals
+    return mutants
+
+/-- Clone only definitions affected by an intervention. The kernel checks every clone; unsupported
+    dependent or recursive shapes refuse instead of borrowing the unmodified computation. -/
+partial def replayClone (affected : NameSet) (target : Name) (mutant : Expr) (n : Name)
+    (renamed : IO.Ref (Std.HashMap Name Name)) (active : NameSet := {}) : MetaM Name := do
+  if let some replacement := (← renamed.get)[n]? then return replacement
+  if !affected.contains n then return n
+  if active.contains n then throwError "recursive_replay_dependency:{n}"
+  let env ← getEnv
+  let some (.defnInfo info) := env.find? n | throwError "unsupported_replay_dependency:{n}"
+  let mut replacements : Std.HashMap Name Name := {}
+  if n != target then
+    for dependency in info.value.getUsedConstants do
+      let replacement ← replayClone affected target mutant dependency renamed (active.insert n)
+      if replacement != dependency then replacements := replacements.insert dependency replacement
+  if n != target && replacements.isEmpty then
+    throwError "unrewritten_replay_dependency:{n}"
+  let name ← mkFreshUserName `primcheckReplay
+  let value := if n == target then mutant else info.value.replace fun e => match e with
+    | .const c levels => (replacements[c]?).map fun replacement => mkConst replacement levels
+    | _ => none
+  addAndCompile (.defnDecl { info with name, value, hints := .opaque, all := [name] })
+    (logCompileErrors := false)
+  renamed.modify (·.insert n name)
+  return name
+
+def affectedDefinitions (runtime : UseTable) (target : Name) : NameSet := Id.run do
+  let mut affected : NameSet := ({} : NameSet).insert target
+  let mut changed := true
+  while changed do
+    changed := false
+    for (name, dependencies) in runtime.toList do
+      if !affected.contains name && dependencies.any affected.contains then
+        affected := affected.insert name
+        changed := true
+  return affected
+
+def validAnswer (answer : String) : Bool :=
+  !answer.isEmpty && (answer.splitOn " ").all (fun word => word.toNat?.isSome)
+
+unsafe def replayEvaluator (runName : Name) : MetaM (String → String) := do
+  let expression := mkApp (mkConst ``PrimCheck.evalLine) (mkConst runName)
+  evalExpr (String → String) (← inferType expression) expression (checkMeta := false)
+
+/-- A witness is a successful query whose numeric output changes under a checked intervention.
+    Merely calling, constructing, or retaining a function cannot earn coverage. -/
+unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : NameSet) : MetaM Json := do
+  let some file ← IO.getEnv "TE_PRIMCHECK_CASES" | throwError "missing_primcheck_queries"
+  let queries := ((← IO.FS.readFile file).splitOn "\n").filter (· != "")
+  if queries.isEmpty then throwError "missing_primcheck_queries"
+  let evaluate ← replayEvaluator `run
+  let baselines := queries.map fun query => (query, evaluate query)
+  let mut observations := #[]
+  let mut refusals := #[]
+  for op in ops do
+    if !reached.contains op then
+      refusals := refusals.push <| Json.mkObj [("op", toJson op.toString),
+        ("reason", toJson "no_runtime_reference")]
+      continue
+    let some (.defnInfo info) := (← getEnv).find? op | do
+      refusals := refusals.push <| Json.mkObj [("op", toJson op.toString),
+        ("reason", toJson "unsupported_replay"), ("errors", toJson ["not a transparent definition"])]
+      continue
+    let mut witness := Json.null
+    let mut checked := false
+    let mut errors : Array String := #[]
+    let affected := affectedDefinitions runtime op
+    for mutant in ← operationMutants info do
+      try
+        let found ← withoutModifyingEnv do
+          let renamed ← IO.mkRef ({} : Std.HashMap Name Name)
+          let cloned ← replayClone affected op mutant `run renamed
+          let mutated ← replayEvaluator cloned
+          for (query, baseline) in baselines do
+            if !validAnswer baseline then continue
+            let answer := mutated query
+            if validAnswer answer && answer != baseline then
+              return Json.mkObj [("op", toJson op.toString), ("query", toJson query),
+                ("baseline", toJson baseline), ("mutated", toJson answer)]
+          return Json.null
+        checked := true
+        if found != Json.null then
+          witness := found
+          break
+      catch error => errors := errors.push (← error.toMessageData.toString)
+    if witness != Json.null then observations := observations.push witness
+    else refusals := refusals.push <| Json.mkObj [("op", toJson op.toString),
+      ("reason", toJson (if checked then "no_observable_mutation" else "unsupported_replay")),
+      ("errors", toJson errors)]
+  return Json.mkObj [("baselines", toJson baselines),
+    ("witnesses", Json.arr observations), ("refusals", Json.arr refusals)]
+
+/-- Coverage mode: run separately with each executable imported, since their `main`s clash. Unlike
+    `projectUses`, body edges here exclude types: a type annotation never executes an op. -/
+unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
+  let env ← getEnv
+  let some (.defnInfo mainInfo) := env.find? `main | throwError "missing_primcheck_main"
+  unless ← isDefEq mainInfo.value (mkApp (mkConst ``PrimCheck.mainWith) (mkConst `run)) do
+    throwError "unsupported_primcheck_main: expected mainWith run"
+  let mut declarations : Array Json := #[]
+  let mut ops : Array String := #[]
+  let mut opsModules : Array String := #[]
+  let mut entries : Array (Name × Name) := #[]
+  let mut runtime : UseTable := {}
+  for h : i in [0:env.header.moduleNames.size] do
+    let mod := env.header.moduleNames[i]
+    if (`TensorEngine.Ops).isPrefixOf mod then opsModules := opsModules.push mod.toString
+    for n in env.header.moduleData[i]!.constNames do
+      if isProjectModule mod then entries := entries.push (n, mod)
+  -- Include inline regression declarations too: they are elaborated in this probe, not imported.
+  for (n, _) in env.constants.map₂.toList do
+    entries := entries.push (n, env.mainModule)
+  -- Equation lemmas (`f.eq_1`) are realized in every module that unfolds `f`: keep one entry per name.
+  let mut emitted : NameSet := {}
+  for (n, mod) in entries do
+    if emitted.contains n then continue
+    emitted := emitted.insert n
+    let some info := env.find? n | continue
+    let (kind, value) := match info with
+      | .defnInfo v => ("definition", v.value)
+      | .opaqueInfo v => ("definition", v.value)
+      | .thmInfo v => ("theorem", v.value)
+      | _ => ("other", info.type)
+    if kind == "other" then continue
+    let opsModule := (`TensorEngine.Ops).isPrefixOf mod
+    -- not an op: a structure's projections, its generated `casesOn` / `recOn` / `noConfusion`, an instance
+    if kind == "definition" && opsModule && (`TensorEngine.Ops).isPrefixOf n && !env.isProjectionFn n &&
+        !isAuxRecursor env n && !isNoConfusion env n && !(← isInstance n) &&
+        (← findDeclarationRanges? n).isSome then
+      ops := ops.push n.toString
+    let candidate := kind == "theorem" &&
+      info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
+    let statement ← if candidate then equationData env info.type else pure Json.null
+    let axioms ← if candidate then
+        pure (toJson ((← collectAxioms n).toList.map toString |>.mergeSort (· < ·)))
+      else pure Json.null
+    let type ← if candidate then
+        withOptions (fun opts => opts.setBool `pp.fullNames true) do
+          pure (toJson (← ppExpr info.type).pretty)
+      else pure Json.null
+    let body ← valueConstants value
+    runtime := runtime.insert n body.toArray
+    declarations := declarations.push <| Json.mkObj [
+      ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
+      ("body", toJson (body.eraseDups.map toString)),
+      ("proofBody", constantNames value),
+      ("typeConstants", constantNames info.type),
+      ("type", type), ("statement", statement), ("axioms", axioms)]
+  let observations ← observableOps runtime (ops.map String.toName) (depClosure runtime #[`run])
+  IO.FS.writeFile outFile (Json.mkObj [
+    ("ops", toJson ops), ("opsModules", toJson opsModules),
+    ("observations", observations),
+    ("declarations", Json.arr declarations)]).compress
+
 end DeclDeps
 
 -- one command walks every root's definitions and proofs: no heartbeat budget (a tool, not a proof)
+-- synchronous kernel checks: a replay clone the kernel rejects throws (and is refused) instead of being logged
 set_option maxHeartbeats 0 in
-#eval DeclDeps.dumpDeps
+set_option Elab.async false in
+#eval (do
+  if let some outFile ← IO.getEnv "TE_PRIMCHECK_OUT" then
+    DeclDeps.dumpPrimcheck outFile
+  else
+    DeclDeps.dumpDeps : MetaM Unit)

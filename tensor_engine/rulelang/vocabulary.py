@@ -8,7 +8,7 @@ from typing import Callable
 from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
-from ..exponents import Mono, is_mono, leading, mono_max
+from ..exponents import Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
 
@@ -115,6 +115,14 @@ def _gradient_coherence(env):
     return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
 
 
+def _across_effective_count(env):
+    """Cap T^beta by 1/pi: the table mean persists even when the score-value covariance vanishes."""
+    from ..overlap import mean_collision
+    effective = rules._effective_count(env.op.attrs["keys"], env.a.value_independence)
+    collision = mean_collision(env.op)
+    return effective if collision is None else mono_min([effective, -collision])
+
+
 def fixes_sums(op, index: int, attr: str) -> bool:
     """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
     (`Primitive.fixed_sums`); false if the op records none."""
@@ -166,6 +174,9 @@ VARS: dict[str, Callable] = {
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
+    # the op's `Assumptions.across_overlaps` entry (absent: none)
+    "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
+    "across_effective_count": _across_effective_count,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

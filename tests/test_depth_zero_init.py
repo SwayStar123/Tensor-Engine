@@ -103,8 +103,9 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
 def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_operator_norm():
     reading = GROWN_MAP_NEAR_IDENTITY.statement
     hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
-    assert "full operator norm" in reading and "||A_l^(L) - I||" in reading
-    assert "not implied by one propagated direction" in reading
+    assert "||A_l^(L) - I|| <= K / L" in reading and "sandwiched gate term" in reading
+    assert GROWN_MAP_NEAR_IDENTITY.special_cases == ("grown_depth_certificate", "grown_step_certificate",
+                                                     "grown_block_jacobian")
     assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
     assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in FORCED_RESPONSE_NEAR_IDENTITY.lean_scaling
     assert "u l" not in hypothesis
@@ -403,7 +404,7 @@ def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, te
 
 def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
-    rows = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
+    rows = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
     init_rows = [row for row, why in rows if str(why).startswith("init-map change of stream")]
     grown_rows = [row for row, why in rows if str(why).startswith((
         "grown-map change of stream", "per-block grown-map action through"))]

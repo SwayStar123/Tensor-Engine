@@ -39,6 +39,7 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+from . import gate_level
 from . import recurrence
 from . import depthmix
 # round 4
@@ -69,6 +70,7 @@ from . import lora_onset
 from . import lipschitz
 from . import no_rank
 from . import programs_as
+from . import programs_modes
 from . import universality
 from . import adam_net, transformer_adam
 from . import depth_ray
@@ -96,10 +98,12 @@ from . import route_flips
 from . import filter_kernels
 from . import filter_witnesses
 from . import filter_states
+from . import grown_map
 from . import spread_attention
 from . import head_scores
 from . import sign_stein
 from . import step_share
+from . import attention_scale
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -165,6 +169,7 @@ from .lora_onset import *  # noqa: F401,F403
 from .lipschitz import *  # noqa: F401,F403
 from .no_rank import *  # noqa: F401,F403
 from .programs_as import *  # noqa: F401,F403
+from .programs_modes import *  # noqa: F401,F403
 from .universality import *  # noqa: F401,F403
 from .adam_net import *  # noqa: F401,F403
 from .transformer_adam import *  # noqa: F401,F403
@@ -190,14 +195,17 @@ from .hyper_depth import *  # noqa: F401,F403
 from .sinkhorn_sensitivity import *  # noqa: F401,F403
 from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
+from .gate_level import *  # noqa: F401,F403
 from .decay import *  # noqa: F401,F403
 from .filter_kernels import *  # noqa: F401,F403
 from .filter_witnesses import *  # noqa: F401,F403
 from .filter_states import *  # noqa: F401,F403
+from .grown_map import *  # noqa: F401,F403
 from .spread_attention import *  # noqa: F401,F403
 from .head_scores import *  # noqa: F401,F403
 from .sign_stein import *  # noqa: F401,F403
 from .step_share import *  # noqa: F401,F403
+from .attention_scale import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -209,13 +217,13 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
-                             net_law, lora_onset, lipschitz, no_rank, programs_as, universality, adam_net,
+                             net_law, lora_onset, lipschitz, no_rank, programs_as, programs_modes, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
-                             step_share, sign_stein)}
+                             step_share, sign_stein, grown_map, gate_level, attention_scale)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

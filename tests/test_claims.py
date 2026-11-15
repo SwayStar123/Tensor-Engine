@@ -21,7 +21,7 @@ from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
-from tests.lean_runner import failure, lake, lean_file, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
@@ -59,7 +59,7 @@ def test_no_references_to_deleted_torch_preconditioners():
     """Claims and supporting prose name the transform method that the shipped optimizer executes."""
     names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
     stale = re.compile(
-        rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
+        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
 
@@ -203,32 +203,37 @@ _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:der
 _STATED_ASSUMED = re.compile(r"\bassumed\b|is an assumption|not derived|\bapproximat", re.I)
 _GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated (`init_law.stated` / "
                   "`init_law.plan_stated`)")
-_ASSUMED_EXEMPT = {      # reviewed: the prose's hypothesis is one the claim's uses meet, or outside its scope
-    **dict.fromkeys(("mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
-                     "netsor_resample_law", "netsor_reuse_master_theorem", "netsor_general_resample_law",
-                     "trained_gaussian_event", "trained_attention_gaussian_event"), _GAUSSIAN_INIT),
-    "norm_mlp_init_eps0": "'not derived' is about steps t >= 1, which the claim does not cover",
-    "prenorm_gain_adam_trained_alpha_one": "'not derived' is about alpha = 1/2, outside this alpha = 1 claim",
-    "rank_window": "'not derived' names its scope: a sequence, not a matrix",
-    "rank_fraction_spread": "'not derived' names its scope: a sequence, not a matrix",
-    "activated_covariance_counterexamples": "the constants are given to Lean and checked by quadrature",
-    **dict.fromkeys(("residual_init_limit", "prenorm_init_limit"), _GAUSSIAN_INIT),
-    **dict.fromkeys(("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound"),
-                    "the cross moment is not derived; the engine refuses the constants "
-                    "that would read it (`provenance.COHERENT_AVERAGE`)"),
-    **dict.fromkeys(("program_stability", "program_stability_quantitative"),
-                    "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"),
-    "attention_value_backward_energy": "negated: 'has no independence approximation'",
-    "homogeneous_energy_clt": "negated: 'not an iid-row approximation'",
-    "block_ray_transfer": "a rational approximation of the ratios, not a hypothesis",
-    "mlp_readout_test_bound": "its used_by names the approximation it validates",
-    "adam_net_small_lr_positivity": "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
-    "absint_reduce_witness": "a witness: its iid Gaussian positions meet the stated assumption",
-    "balanced_diagonal": "the engine reads only its rank-cap fact; the flat spectrum is the rule's own Stated",
-    "spectral_entry_scale": "the approximation is of the singular values passed in (the saturated Newton-Schulz "
-                            "branch's Stated), not of this identity",
-    "transformer_adam_limit_program": "eps > 0 is a hypothesis: the claim holds for every eps > 0 a config sets; "
-                                      "eps = 0 is outside it",
+_ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_by or a Stated's name): its uses meet
+    # the hypothesis, or it is outside the claim's scope
+    **{(name, "statement"): _GAUSSIAN_INIT for name in (
+        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration", "netsor_resample_law",
+        "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
+        "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
+    ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
+    ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
+                                                          "claim",
+    ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
+    **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "
+                                     "it (`provenance.COHERENT_AVERAGE`)"
+       for name in ("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound")},
+    **{(name, "statement"): "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"
+       for name in ("program_stability", "program_stability_quantitative")},
+    ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",
+    ("homogeneous_energy_clt", "statement"): "negated: 'not an iid-row approximation'",
+    ("block_ray_transfer", "statement"): "a rational approximation of the ratios, not a hypothesis",
+    ("mlp_readout_test_bound", "used_by"): "its used_by names the approximation it validates",
+    ("adam_net_small_lr_positivity", "statement"): "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
+    ("absint_reduce_witness", "statement"): "a witness: its iid Gaussian positions meet the stated assumption",
+    ("balanced_diagonal", "statement"): "the engine reads only its rank-cap fact; the flat spectrum is the rule's own "
+                                        "Stated",
+    ("spectral_entry_scale", "statement"): "the approximation is of the singular values passed in (the saturated "
+                                           "Newton-Schulz branch's Stated), not of this identity",
+    ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "
+                                                   "config sets; eps = 0 is outside it",
+    ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
+                                               "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
 
 
@@ -251,25 +256,25 @@ def _stated_objects() -> list:
 def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
     """A TEXTUAL net beside the structural rule: a claim whose statement or ``used_by`` says a hypothesis is assumed,
     not derived, stated or an approximation (unless a negation is the clause's subject: "no ... is assumed"), or that a
-    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless
-    reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads (netsor_master_rate,
-    positions_stein) matter only for this net."""
+    `Stated` names while calling it assumed, not derived or an approximation, has conditions in the map, unless that
+    (claim, source) is reviewed in `_ASSUMED_EXEMPT`. Free-text conditions on claims no engine code reads
+    (netsor_master_rate, positions_stein) matter only for this net."""
     python = {value.name: name for name, value in vars(claims).items() if isinstance(value, claims.Claim)}
     flagged = set()
     for c in CLAIMS.values():
-        text = c.statement + " " + c.used_by
-        for match in _ASSUMED.finditer(text):
-            clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
-            if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
-                flagged.add(c.name)
+        for source, text in (("statement", c.statement), ("used_by", c.used_by)):
+            for match in _ASSUMED.finditer(text):
+                clause = re.split(r"[.;:(,]", text[:match.start()])[-1]
+                if not re.match(r"\s*(?:no|nothing)\b", clause, re.I):
+                    flagged.add((c.name, source))
     for stated in _stated_objects():
         if _STATED_ASSUMED.search(stated.statement):
-            flagged |= {name for name in CLAIMS
+            flagged |= {(name, stated.name) for name in CLAIMS
                         if re.search(rf"\b(?:{'|'.join(filter(None, (name, python.get(name))))})\b", stated.statement)}
-    assert "weight_decay_equilibrium" in flagged
+    assert ("weight_decay_equilibrium", "statement") in flagged
     assert set(_ASSUMED_EXEMPT) <= flagged                    # every exemption still needed
     conditions = fm.claim_conditions()
-    assert sorted(n for n in flagged - set(_ASSUMED_EXEMPT) if not conditions[n]) == []
+    assert sorted(f for f in flagged - set(_ASSUMED_EXEMPT) if not conditions[f[0]]) == []
 
 
 def _engine_object(ref: str) -> bool:
@@ -506,21 +511,93 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
     return False
 
 
+_EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
+    "sde_filter_partial_sum": "min(a, c) min(k, 1/(1 - r)) / 2 <= partial sum <= max(a, c) min(k, 1/(1 - r))",
+    "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
+    "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
+    "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
+}
+
+
+def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
+    """`Bounds.EXACT` is an identity or a two-sided bound: a claim whose Lean conclusion holds no equality must be a
+    reviewed sandwich (both sides, one order), not a one-sided bound declared exact."""
+    found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
+             and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
+    assert found == set(_EXACT_BY_SANDWICH)
+
+
+_COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text
+    "capture_descent": "`capture` formats its lower constant into a conditional obligation's text",
+}
+
+
+def test_every_claim_a_derivation_computes_from_is_read_statically():
+    """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
+    `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
+    every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
+    message-only readings."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS, RULE_SETTINGS
+    with claims_computed() as computed:
+        for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep"):
+            for optimizer in OPTIMIZERS.values():
+                d = derive_for(GRAPHS[graph](), optimizer)
+                for gauge, training in RULE_SETTINGS:
+                    parameterize(d, optimizer, gauge, training)
+    assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
+
+
+def test_sde_computes_from_exactly_the_claims_it_reads_statically():
+    """Runtime ground truth for `sde`'s static readers, both ways: `sde.schedule` over every memory class and clock
+    order, response declaration, displacement, regime change, base betas / eps and zero init computes from exactly
+    the claims a function of `sde` reads statically (none missed, none read only on paper)."""
+    import itertools
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Orthogonal, \
+        transform_rule_data
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.sde import TrainingScale, schedule
+    horizon = Mono.of(batch=1, tokens=-1)
+    iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                        mean_noise_ratio=1)
+    scales = (TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"), iso,
+              replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
+              replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
+    transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
+                  *(transform_rule_data(Elementwise(), memory_clocks=clocks) for clocks in (
+                      MemoryClocks(horizon, horizon), MemoryClocks(horizon / 2, horizon),
+                      MemoryClocks(horizon * 2, horizon))),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW,
+                                      memory_clocks=MemoryClocks(horizon / 2, horizon)),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED,
+                                      memory_clocks=MemoryClocks(Mono(), Mono())))
+    bases = ((None, None), ((0.9, 0.99), 1e-8), ((0.9, 0.9), 1e-8))
+    with claims_computed() as computed:
+        for transform, scale, (betas, eps), zero in itertools.product(transforms, scales, bases, (None, True)):
+            schedule(transform, scale, betas=betas, eps=eps, zero_init=zero)
+    static = {name for name, labels in readers().items() if any(label.startswith("sde.") for label in labels)}
+    assert computed == static
+
+
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP and MoE test graphs under Adam and SGD, each
-    derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`;
-    every such claim read by an engine function (`claim_readers.readers`) is read by one of these derivations,
-    and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
+    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
+    derivations, and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block()):
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block(),
+                  attention_block()):              # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)
@@ -541,11 +618,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------
 #
-# A proof is accepted when every theorem the area states depends on no axioms beyond Lean's three standard ones.
-# `sorryAx` (an unfinished proof), `Lean.ofReduceBool` (`native_decide`) and any `axiom` declaration are all outside
-# that set.
-
-ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+# A proof is accepted when every theorem the area states depends on no axioms beyond `ALLOWED_AXIOMS`.
 _AXIOMS_LINE = re.compile(
     r"'TensorEngine\.([\w.]+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
 _SORRY_WARNING = re.compile(r"declaration uses [`'‘’]?sorry")

@@ -174,8 +174,11 @@ class DepthRead(Primitive):
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, op.attrs["positions"], within=n),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), within=n),)
         return sums
+
+    def gradient_positions(self, op, graph):
+        return op.attrs["positions"]
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""

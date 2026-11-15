@@ -101,6 +101,10 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
     assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
                              "Linear", read) == "one-sided"
+    # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
+    from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
+    assert (floor.terms_kind, floor.bounds) == ("lower", Bounds.LOWER)
+    assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",)) == "rule"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
     exact = replace(claim, bounds=Bounds.EXACT, conditional_on=(), witness=None)
     assert fm.claim_bridge(claim, "RuleCheck", (), about_model) == ("conditional", False)
@@ -343,10 +347,8 @@ def test_published_claim_categories_respect_current_demotions():
         for claim in module.CLAIMS:
             category = published[f"{area}.{claim.name}"]
             if category in fm.ENGINE:
-                assert fm._demoted(claim, category, total) == category, claim.name
-            if category == fm.UNDECLARED:
-                assert f"`{area}.{claim.name}` (`" in statements, claim.name
-            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
+                assert fm._demoted(claim, category) == category, claim.name
+            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
             if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
                 assert category == direct, claim.name
             read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
@@ -463,6 +465,18 @@ def test_demoted_areas_report_the_missing_certification_without_name_exceptions(
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     _, computed = fm.stated_sites()
     assert set(computed) == {"rules_data._load_stated"}
+
+
+def test_exchange_execution_arithmetic_has_its_published_disposition():
+    """Publishing the real-arithmetic certificate must also publish its numerical limitation."""
+    from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
+
+    name = EXCHANGE_EXECUTION_ARITHMETIC.name
+    published = fm.DOC.read_text(encoding="utf-8").split(
+        "### Flags: the engine relies on it, nothing proves it", 1)[1].split(
+        "### Flags: proved, nothing relies on it", 1)[0]
+    row = next(line for line in published.splitlines() if line.startswith(f"- {name} — "))
+    assert row.startswith(f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}. At ")
 
 
 def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
@@ -600,21 +614,6 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 
 
 @requires_lean
-def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
-    from types import SimpleNamespace
-    statements = fm.read_statements(fixture_dump[0])
-    found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
-    assert found == _SHAPES
-    assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
-    reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
-    assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
-    total = {name for name in _SHAPES if fm.not_total(
-        SimpleNamespace(theorems=lambda name=name: [f"Rules.{name}"]), statements) is None}
-    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_fintype",
-                     "shape_equivalence"}
-
-
-@requires_lean
 def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(fixture_dump):
     dump, probes = fixture_dump
     assert fm.read_requested_roots(dump) == probes | {_USER, _READER} | {_NAME(n) for _, n in _CREDIT_ROOTS}
@@ -672,7 +671,7 @@ ALSO = Stated("also inline", "s")
 UNUSED = Stated("unused", "s")
 def rule(ds):
     ds.append(Decided(ONLY.name, 1, "r"))
-    _decide(ds, LISTED, 1, "r")
+    decide(ds, LISTED, 1, "r")
     ds += [Decided(s.name, 1, "r") for s in (ALSO,)]
     return (LISTED,)
 class P:

@@ -1231,9 +1231,6 @@
  "tests/test_tp_parity.py": {
   "fast": 8.5
  },
- "tests/test_tp_particle_level.py": {
-  "slow": 147.7
- },
  "tests/test_tp_particle_noise.py": {
   "fast": 0.6,
   "slow": 74.3

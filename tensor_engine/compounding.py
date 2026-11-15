@@ -8,17 +8,17 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from statistics import NormalDist
 
 import numpy as np
 from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
-from .calculus import Optimizer
-from .exponents import Mono, is_mono
+from .calculus import MomentStatistic, Optimizer
+from .exponents import ONE, Mono, is_mono
 from .formats import Format
+from .grades import Formed, Grade
 from .parameterization import Gauge, MultiplierFree, parameterize
-from .sde import B, D, TrainingScale, Undetermined, parameter_schedules
+from .sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from .solve import Derivation
 
 
@@ -173,14 +173,40 @@ def flush_gradient(gain, tiny: Fraction) -> float:
 
 
 def vanishes(eps, tiny: Fraction) -> bool:
-    """Whether eps added to a zero denominator in the state's format rounds to zero (torch Adam's for-loop and foreach
-    paths and EngineOptimizer add it in the state's dtype)."""
+    """Whether eps added to a zero denominator in the format of ``tiny`` rounds to zero (torch Adam's for-loop and
+    foreach paths add it in the state's dtype; EngineOptimizer where each damped quantity is formed, `grades.Formed`)."""
     return Fraction(eps) <= tiny / 2
 
 
-def flushed_fraction(gradient_rms: float, gain, tiny: Fraction) -> float:
-    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES)."""
-    return math.erf(flush_gradient(gain, tiny) / (gradient_rms * math.sqrt(2)))
+def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
+    """The one-square law's counts; block reductions round their squares and reduction before the EMA gain."""
+    if statistic is not None and (statistic.mean or statistic.counts != (1, 1)):
+        raise ValueError("intermediate-rounding: the executed block flush law is not derived")
+    return 1, 1
+
+
+def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: MomentStatistic | None = None) -> float:
+    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES), for a fused one-square update.
+    Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
+    read, over = _block(statistic)
+    if statistic is not None and statistic.damped:
+        raise ValueError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not derived")
+    return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
+
+
+def entry_root_law(transform) -> str | None:
+    """Why a flushed entry's step is not m / eps (None: it is), the law the flush and eps conditions of `onsets` read:
+    its one damped quantity must be each entry's root stored second moment (grade (0, 1), `entrywise`), formed with
+    its eps in the state's dtype (`grades.Formed`), so a zero stored entry leaves m / eps."""
+    quantities = transform.damped_quantities or ()
+    if len(quantities) != 1:
+        return f"its eps damps {len(quantities)} quantities"
+    ((quantity, formed),) = quantities
+    if formed is not Formed.STATE:
+        return f"its eps is added {formed.value}, not in the store format"
+    if not transform.entrywise or quantity.grades != {Grade(second=1)}:
+        return f"its eps is added to {quantity} (grade {quantity.spread}), not each entry's root second moment"
+    return None
 
 
 @dataclass(frozen=True)
@@ -190,8 +216,14 @@ class GroupExponents:
     accumulate: Mono                # one micro-batch's share of the step, 1 / M = b / B at a fixed micro-batch b
     freeze: Mono | Undetermined | None     # 1 - beta2
     flush: Mono | Undetermined | None      # one step's stored gradient RMS over the flush gradient: g (1 - beta2)^(1/2)
-    eps: Mono | Undetermined | None        # eps over the flush gradient: eps (1 - beta2)^(1/2)
+    eps: Mono | Undetermined | None        # eps's root (inside v: eps^(1/2)) over the flush gradient
+    statistic: MomentStatistic | None = None    # v's, where its flush law is derived: its block's and eps's place
     assumes: tuple[Stated, ...] = ()
+
+    @property
+    def eps_in_v(self) -> bool:
+        """eps enters v as its own term (`MomentStatistic.damped`), not its root."""
+        return self.statistic is not None and self.statistic.damped
 
 
 def _exponent(scale, what: str) -> Mono | Undetermined:
@@ -227,6 +259,34 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
                 weight if isinstance(weight, Undetermined) else -weight)
 
 
+def _flush_and_eps(name: str, statistics, gradient: Mono | Undetermined, eps: Mono | Undetermined,
+                   half: Mono | Undetermined
+                   ) -> tuple[Mono | Undetermined, Mono | Undetermined, MomentStatistic | None]:
+    """The flush and eps exponents of a parameter's v (`GroupExponents`), from where its damping sits, and the statistic
+    whose flush law `onsets` reads: one square (`flushed_fraction`), with eps
+    inside it where the executor adds it as its own term. eps on the root has g's units; eps
+    inside v g^2's, so its root is compared with the flush gradient."""
+    refused = None
+    if len(statistics) > 1:
+        what = ", ".join(f"{s.label} of {s.terms} squares" for s in statistics)
+        refused = f"its v keeps several statistics ({what}); one statistic's flush law does not apply"
+    elif statistics[0].read != ONE or statistics[0].terms != ONE:
+        refused = (f"its v adds a growing number of squares ({statistics[0].read} read of {statistics[0].terms}); the "
+                   "flush law of a growing block is not derived")
+    elif statistics[0].counts is None:
+        refused = "its v's block size at the base is unknown (declare the base sizes)"
+    elif statistics[0].damped and statistics[0].counts != (1, 1):
+        refused = "eps enters each square of its v's block, so v flushes where their sum does; that law is not derived"
+    elif statistics[0].mean or statistics[0].counts != (1, 1):
+        refused = ("intermediate-rounding: its block squares and reduction round before the EMA gain; "
+                   "the flush law is not derived")
+    if refused is not None:
+        return (Undetermined(f"{name}: {refused}"),) * 2 + (None,)
+    (statistic,) = statistics
+    root = eps / 2 if statistic.damped and not isinstance(eps, Undetermined) else eps
+    return _sum(gradient, half), _sum(root, half), statistic
+
+
 def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
               training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> dict[str, GroupExponents]:
     """Per trainable parameter, from `parameterize`. One step's stored gradient is the effective gradient times the
@@ -246,13 +306,22 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             scale = training[name] if isinstance(training, Mapping) else training
             exposure = rule.exposure.scale
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
-            gradient = _sum(gradient, Undetermined(error) if error else b)
+            gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
             assumes.append(dominance)
-        moments = (None, None, None)
-        if optimizer.second_moment_normalised(r.param, r.geometry):
+        moments = (None, None, None, None)
+        statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
+        why = entry_root_law(optimizer.transform_for(r.param, r.geometry))
+        if isinstance(statistics, str):
+            reasons = f"{statistics}; its v's scale and clock are not derived" + (f"; {why}" if why else "")
+            moments = (Undetermined(f"{name}: {reasons}"),) * 3 + (None,)
+        elif statistics:
+            # freezing reads 1 - beta2 alone, as Adam's
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
+            moments = (decay, *_flush_and_eps(name, statistics, gradient, _exponent(rule.eps, f"{name}: eps"), half))
+            if moments[3] is not None and not moments[3].damped and why is not None:
+                # eps on the root: the onsets read a flushed entry's step as m / eps (`entry_root_law`)
+                moments = (decay, *(Undetermined(f"{name}: {why}"),) * 2, None)
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
@@ -276,26 +345,52 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     RMS-size entries at a binade's foot stop moving (all by u/2), and ``quantise``: at 2u, below which they step a full
     spacing (up to 2x their lr; `update_bias`). ``accumulate``: 1/M at u, past which structured micro-batch increments
     are lost (all by M = 2/u; noise delays it, `accumulation_path`). ``freeze``: 1 - beta2 = u/2, below which normal v
-    can no longer decrease. ``flush``: a fraction ``level`` of first v entries stays zero (v ~ g^2 is then also under
-    `freezes`). ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
+    can no longer decrease. ``eps``: eps's root equals the flush gradient; below it a flushed entry's step m / eps
+    exceeds lr (eps on sqrt(v)), or eps no longer keeps a zero gradient's v above zero (eps inside v, `eps_in_v`).
+    ``flush``: a fraction ``level`` of first v entries (on its support) stays zero under v's block law
+    (`flushed_fraction`; v ~ g^2 is then also under `freezes`); with eps inside v, only once eps flushes too (the
+    executor adds it as its own rounded term). Every condition holds below its threshold; one of several (flush with
+    eps inside v) holds where all do: from the most restrictive onset, or only between two sizes (undetermined: no one
+    onset)."""
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
-    conditions = {"stall": (e.update, base.update, float(edge)),
-                  "quantise": (e.update, base.update, float(2 * edge)),
-                  "accumulate": (e.accumulate, 1 / base.micro_batches, float(edge))}
+    conditions = {"stall": ((e.update, base.update, float(edge)),),
+                  "quantise": ((e.update, base.update, float(2 * edge)),),
+                  "accumulate": ((e.accumulate, 1 / base.micro_batches, float(edge)),)}
     if e.freeze is not None:
         if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
             raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
         flush = flush_gradient(base.one_minus_beta2, grid.min_subnormal)
-        conditions |= {"freeze": (e.freeze, base.one_minus_beta2, float(grid.unit_roundoff) / 2),
-                       "flush": (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2)),
-                       "eps": (e.eps, base.eps / flush, 1.0)}
-    out = {}
-    for name, (exponent, value, threshold) in conditions.items():
-        out[name] = {}
-        for axis, size in sizes.items():
-            if isinstance(exponent, Undetermined):
-                out[name][axis] = exponent
-                continue
-            power = exponent.get(axis)     # 0 for an axis the monomial lacks
-            out[name][axis] = None if power == 0 else size * (threshold / value) ** (1 / float(power))
-    return out
+        eps = (e.eps, (math.sqrt(base.eps) if e.eps_in_v else base.eps) / flush, 1.0)
+        gradient = (e.flush, base.gradient_rms / flush, _flush_level(e.statistic, level))
+        conditions |= {"freeze": ((e.freeze, base.one_minus_beta2, float(grid.unit_roundoff) / 2),),
+                       "flush": (gradient, eps) if e.eps_in_v else (gradient,),
+                       "eps": (eps,)}
+    return {name: {axis: _onset(atoms, axis, size) for axis, size in sizes.items()}
+            for name, atoms in conditions.items()}
+
+
+def _flush_level(statistic: MomentStatistic | None, level: float) -> float:
+    """The gradient RMS over the flush gradient at which a fraction ``level`` of first v entries stays zero, the inverse
+    of `flushed_fraction`."""
+    if statistic is None:       # the flush exponent is then undetermined, which `_onset` returns without this value
+        return math.nan
+    read, over = _block(statistic)
+    return math.sqrt(over / (2 * special.gammaincinv(read / 2, level)))     # chi2 quantile
+
+
+def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
+    """Where every (exponent, base value, threshold) of ``atoms`` holds (value below threshold) along ``axis``, from
+    ``size`` at the base; None where that does not move along it."""
+    above, below = [], []      # holds from each onset up (a falling value), or up to it
+    for exponent, value, threshold in atoms:
+        if isinstance(exponent, Undetermined):
+            return exponent
+        power = exponent.get(axis)     # 0 for an axis the monomial lacks
+        if power == 0:
+            if value > threshold:      # never holds along the axis
+                return None
+            continue
+        (below if power > 0 else above).append(size * (threshold / value) ** (1 / float(power)))
+    if above and below:
+        return Undetermined(f"holds along {axis} only from {max(above):g} to {min(below):g} (none if reversed)")
+    return max(above) if above else min(below) if below else None

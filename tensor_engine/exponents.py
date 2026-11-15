@@ -71,6 +71,16 @@ def swept(axes: Iterable[str]):
 
 
 @contextmanager
+def unswept(axes: Iterable[str]):
+    """Reads inside unchecked along ``axes`` (a caller's branch whose every answer is exact on every slice)."""
+    token = _SWEPT.set(_SWEPT.get() - frozenset(axes))
+    try:
+        yield
+    finally:
+        _SWEPT.reset(token)
+
+
+@contextmanager
 def free(axes: Iterable[str]):
     """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
     slice of such an envelope can be a monomial or another envelope, so telling `Mono` from `Envelope` on a scale

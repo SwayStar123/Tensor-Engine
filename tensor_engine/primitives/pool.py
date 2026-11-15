@@ -134,6 +134,9 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
+    def gradient_positions(self, op, graph):
+        return graph.positions - semantics.quantity(SIZE, op)          # T / r blocks
+
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -151,7 +154,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), -size),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
