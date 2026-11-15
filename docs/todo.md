@@ -419,6 +419,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `transformer_glu`, `transformer_qk_norm`, and SGD of `transformer_plain`, `transformer_head_dim`,
     `dropout_attention*`, `untied_unit_logits`: cost, not a theory gap.
   → `research/tp_calculator.md`
+  - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
+    `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+  - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
+    declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
+    order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a
+    lower order is not gets a decided zero step there, though Θ(lr) (pre-existing); `Node.accept` flushes contributions
+    below `ROUNDING` × the reference, so an exactly computed small-scale gradient (a 1e-11 scale) is deleted unrefused
+    (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
+    does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
+    refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
 - **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
   steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
   from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
