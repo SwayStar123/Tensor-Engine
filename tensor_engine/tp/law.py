@@ -151,9 +151,11 @@ def _product(fns: list[Fn], where: str) -> Fn:
 
 class Family:
     """Jointly Gaussian leaves along one growing dim's coordinates, independent of every other family, ``cov`` over its
-    rows (coefficients); another use of its matrix appends rows (`extend`)."""
+    rows (coefficients); another use of its matrix appends rows (`extend`). ``why``: a placeholder for a part whose
+    order is derived and whose law is not (why not): any covariance of it refuses (`Recursion.underived`)."""
 
-    def __init__(self):
+    def __init__(self, why: str | None = None):
+        self.why = why
         self.cov = Num.of(np.zeros((0, 0)))
         self.sources: list = []         # what each block of rows is the image of, for the next block's cross terms
 
@@ -197,7 +199,10 @@ class Gauss:
         return self._gathered[key]
 
     def cov(self, o: Gauss, diagonal: bool = False) -> Num:
-        """Cov(self(i), o(j)) over rows (``diagonal``: i = j only)."""
+        """Cov(self(i), o(j)) over rows (``diagonal``: i = j only); refused on a placeholder."""
+        why = next((f.why for f in (*self.parts, *o.parts) if f.why), None)
+        if why is not None:
+            raise KernelRefused(why)
         out = None
         for f, a in self.parts.items():
             if f not in o.parts:
@@ -217,6 +222,10 @@ class Gauss:
     @property
     def families(self) -> set:
         return set(self.parts)
+
+    @property
+    def underived(self) -> str | None:
+        return next((f.why for f in self.parts if f.why), None)
 
 
 def _pad_add(a: Num, b: Num) -> Num:
@@ -336,6 +345,19 @@ class Law:
     def ones(self) -> Law:
         """The constant 1 on this law's rows and particle."""
         return Law(self.axes, self.sizes, self.grow, Fraction(0), (Term(Num.of(np.ones(self.rows))),))
+
+    @property
+    def underived(self) -> str | None:
+        """Why its leading coefficient is not derived where it holds a placeholder (`Recursion.underived`), else None."""
+        return next((g.underived for t in self.terms for _, g in t.factors if g.underived), None)
+
+    def generic(self, why: str | None = None) -> Law:
+        """A Gaussian of this law's shape and order, its rows independent (a fresh family, a placeholder's where ``why``
+        is given): where only the order is read, it stands for any law of it."""
+        family = Family(why)
+        columns = family.extend(Num.of(np.eye(self.rows)), Num.of(np.zeros((self.rows, 0))))
+        return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)),
+                                                                     ((IDENTITY, Gauss.leaf(family, columns)),)),))
 
     @property
     def constant_terms(self) -> bool:
@@ -599,9 +621,17 @@ class Recursion:
     def image(self, key: tuple, dim: Dim, x: Law, over: tuple, variance: float, exp: Fraction, axes: tuple) -> Law:
         """The image of ``x`` under a Gaussian matrix (entry variance ``variance`` r^(2 ``exp``)) contracted over its
         ``over`` axes: family ``key`` (its new coordinates along ``dim``) extended by these rows, jointly Gaussian with
-        its earlier images; a tensor on ``axes``."""
+        its earlier images; a tensor on ``axes`` (``x``'s other rows, then the matrix's fixed output axes, whose
+        entries are independent matrices: covariance kron(gram, I)). A placeholder's image is one at its order."""
         if x.exp is None or variance == 0:
             return self.zero(axes)
+        grow, sizes = self.shaped(axes)
+        rows, kept = [a for a in axes if a != grow], [a for a in x.row_axes if a not in over]
+        if grow != dim or rows[:len(kept)] != kept or set(rows[len(kept):]) & set(x.row_axes):
+            raise ValueError(f"{key[0]}: an image of rows {x.row_axes} less {over} onto {axes}")
+        if x.underived is not None:
+            return self.underived(axes, exp + x.exp + Fraction(int(x.grow is not None), 2), x.underived)
+        eye = np.eye(math.prod(sizes[len(kept):]))
         family = self.families.setdefault(key, Family())
         block, e = self.gram(x, x, over)
         crosses = []
@@ -612,13 +642,16 @@ class Recursion:
             crosses.append(self.gram(x, source, over)[0])
         cross = Num(np.concatenate([c.v for c in crosses], 1), np.concatenate([c.e for c in crosses], 1)) \
             if crosses else Num.of(np.zeros((block.v.shape[0], 0)))
-        columns = family.extend(block * variance, cross * variance)
+        columns = family.extend(*(Num(np.kron(m.v, eye), np.kron(m.e, eye)) * variance for m in (block, cross)))
         family.sources.append((x, e))
-        grow, sizes = self.shaped(axes)
-        if grow != dim or [a for a in axes if a != grow] != [a for a in x.row_axes if a not in over]:
-            raise ValueError(f"{key[0]}: an image of rows {x.row_axes} less {over} onto {axes}")
         return Law(tuple(axes), sizes, dim, exp + e / 2, (Term(Num.of(np.ones(len(columns))),
                                                            ((IDENTITY, Gauss.leaf(family, columns)),)),))
+
+    def underived(self, axes: tuple, exp: Fraction, why: str) -> Law:
+        """A placeholder on ``axes`` at order (at most) r^``exp`` whose law is not derived (``why``): it keeps its order
+        through the recursion, is dropped beside a higher order, and refuses where a covariance reads it."""
+        grow, sizes = self.shaped(axes)
+        return Law(tuple(axes), sizes, grow, Fraction(exp)).generic(why)
 
     def vector(self, op, layer: int, axes: tuple) -> Law:
         """A parameter read without a matrix (a gain, a bias) at init on ``axes``: zero, a Gaussian draw (one family),
@@ -713,7 +746,7 @@ class Recursion:
         if key not in self._splits:
             parts = {}
             for f, a in g.parts.items():
-                family = self._splits.setdefault((id(f), copies), Family())
+                family = self._splits.setdefault((id(f), copies), Family(f.why))
                 if not family.cov.v.size:
                     eye = np.eye(copies)
                     family.extend(Num(np.kron(eye, f.cov.v), np.kron(eye, f.cov.e)),

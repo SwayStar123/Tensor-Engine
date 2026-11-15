@@ -29,10 +29,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 from itertools import combinations
 
+import numpy as np
+
 from .. import coordinates, provenance, rulelang, rules
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, KernelRefused
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -659,6 +662,54 @@ class DeltaRule(Primitive):
 
         return tape.checkpoint(scan, xs)
 
+    def kernel(self, op, model, xs, layer, name):
+        """o = C v over positions (`_KernelRead`); a placeholder at its order where C is the Grams' fluctuation."""
+        read = _KernelRead(op, model, xs, name)
+        axes = model.axes(op.output)
+        if read.e_c is None or read.v.exp is None:
+            return model.zero(axes)
+        if read.c is None:
+            return model.underived(axes, read.e_c - Fraction(1, 2) + read.v.exp, read.why)
+        return _mix(read.v, read.c, read.e_c)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """g_v = C^T g; q, k, beta and the decay read X_ts = g_t . v_s over d_v, whose law-of-large-numbers part is zero
+        at init (the output gradient independent of the forward): their gradients are placeholders at the order of
+        X's CLT fluctuation (`_KernelRead`)."""
+        name = f"{op.output.name}@{layer}"
+        read, slots = _KernelRead(op, model, xs, name), op.attrs["slots"]
+        axes = {slot: model.axes(x) for slot, x in zip(slots, op.inputs)}
+        if g.exp is None or read.v.exp is None:
+            return [model.zero(axes[slot]) for slot in slots]
+        if read.e_c is None:
+            g_v = model.zero(axes["v"])
+        elif read.c is None:
+            g_v = model.underived(axes["v"], g.exp + read.e_c - Fraction(1, 2), read.why)
+        else:
+            g_v = _mix(g, read.c.map(lambda m: np.swapaxes(m, -1, -2)), read.e_c)
+        dv = op.inputs[slots.index("v")].dims[-1]
+        grows = model.grows(dv)
+        why = g.underived or read.v.underived
+        if why is not None:
+            e_x = g.exp + read.v.exp + int(grows)
+        else:
+            x, e_x = model.gram(g, read.v, (dv,))
+            if x.v.any() or x.e.any():
+                return [g_v if slot == "v" else KernelRefused(
+                    f"delta_rule {name}: E[g_o v] over d_v is nonzero at init: its gradient into {slot} through the "
+                    "Grams is not derived") for slot in slots]
+            if not grows:
+                return [g_v if slot == "v" else model.zero(axes[slot]) for slot in slots]
+            e_x -= Fraction(1, 2)
+            why = ("E[g_o v] = 0 at init (the output gradient is independent of the forward), so X's leading part is "
+                   "its CLT fluctuation, a random P x P matrix per head and sequence: the gradient is a Gaussian scale "
+                   "mixture, not a term")
+        orders = {"v": None, "q": _plus(e_x, read.e_b, read.k.exp), "k": _plus(e_x, read.e_b, read.q.exp),
+                  "beta": _plus(e_x, read.e_q), "decay": _plus(e_x, read.e_b, read.e_q)}
+        return [g_v if slot == "v" else model.zero(axes[slot]) if orders[slot] is None else model.underived(
+            axes[slot], orders[slot], f"delta_rule {name}: its gradient into {slot} (of order at most "
+            f"r^{orders[slot]}) reads X_ts = g_o_t . v_s summed over d_v: {why}") for slot in slots]
+
     def predict(self, op, xs, ctx):
         """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
         channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
@@ -822,4 +873,112 @@ def place_source(x, t: int, T: int):
     """x (B, *lead, dk) in slot t of the source axis: (B, T, *lead, dk), zeros elsewhere."""
     out = x.new_zeros(x.shape[0], T, *x.shape[1:])
     out[:, t] = x
+    return out
+
+
+class _KernelRead:
+    """The scan at init over a growing d_k (`docs/research/cross_arch_conversion.md` §2, *Delta rule*): with
+    deterministic beta and decay, Phi(t, s) k_s = sum_r M_rs k_r is a recursion on the Grams Q_tr = q_t . k_r and
+    K_rs = k_r . k_s, law-of-large-numbers moments (`_scan`), so o = C v, C (batch, lead, P, P) deterministic at
+    r^``e_c`` (None: exactly zero), the Grams' CLT fluctuations r^-1/2 below. ``c`` None with ``e_c`` set: C's
+    law-of-large-numbers part is zero (``why``), its leading part that fluctuation. Refused: a fixed d_k, random gates,
+    a decay not at r^0, a growing erasure."""
+
+    def __init__(self, op, model, xs, name: str):
+        s = dict(zip(op.attrs["slots"], xs))
+        self.q, self.k, self.v = s["q"], s["k"], s["v"]
+        dk = op.inputs[0].dims[-1]
+        if not model.grows(dk):
+            size, positions = model.size(dk), model.positions
+            raise KernelRefused(
+                f"delta_rule {name}: d_k = {size} fixed (heads as particles): o_t is a degree-(2P+1) polynomial in a "
+                f"head's q, k (and beta, decay) at the P = {positions} positions, so its law is an integral of "
+                f"dimension >= 2 d_k P = {2 * size * positions} per head, with no bounded cubature")
+        for slot, x in s.items():
+            if slot != "v" and x.underived is not None:
+                raise KernelRefused(x.underived)
+        if self.q.exp is None or self.k.exp is None:
+            raise KernelRefused(f"delta_rule {name}: q or k is exactly zero at init: the gradients through its Grams "
+                                "are not derived")
+        if self.q.row_axes[:2] != ("B", "P"):
+            raise KernelRefused(f"delta_rule {name}: rows {self.q.row_axes}, not (batch, position, lead)")
+        self.shape = (model.batch, model.positions, self.q.rows // (model.batch * model.positions))
+        beta, self.e_b = self._gate(s.get("beta"), name, "beta")
+        alpha, _ = self._gate(s.get("decay"), name, "decay")
+        (q_gram, self.e_q), (k_gram, e_k) = (model.gram(a, b, (dk,)) for a, b in ((self.q, self.k), (self.k, self.k)))
+        self.e_c = None if self.e_b is None else self.e_b + self.e_q
+        if self.e_c is None:
+            return
+        erasure = self.e_b + e_k
+        if op.attrs["erase"] and erasure > 0:
+            raise KernelRefused(f"delta_rule {name}: its erasure beta ||k||^2 grows like r^{erasure}: the transition "
+                                "is not a contraction")
+        c = _scan(self._blocks(q_gram), self._blocks(k_gram), beta, alpha, op.attrs["erase"] and erasure == 0)
+        self.c = c if c.v.any() or c.e.any() else None
+        self.why = (f"delta_rule {name}: C_ts = beta_s q_t . Phi(t, s) k_s is zero in the law of large numbers over "
+                    "d_k (E[q k] = 0 at init), so its leading part (r^-1/2 below) is the Grams' CLT fluctuation, a "
+                    "random P x P matrix per head and sequence times v: a Gaussian scale mixture, not a term")
+
+    def _blocks(self, gram):
+        """A Gram over all row pairs as its per-(batch, lead) P x P blocks."""
+        b, p, lead = self.shape
+        return gram.map(lambda m: np.einsum("bplbql->blpq", m.reshape(b, p, lead, b, p, lead)))
+
+    def _gate(self, law, name: str, slot: str):
+        """A gate's values (batch, lead, P) and exponent (absent: 1 at r^0; None: exactly zero), refused unless
+        deterministic; the decay at r^0 or exactly zero."""
+        from ..tp.law import Num
+        b, p, lead = self.shape
+        if law is None:
+            return Num.of(np.ones((b, lead, p))), Fraction(0)
+        if law.exp is None:
+            return Num.of(np.zeros((b, lead, p))), None
+        if not law.constant_terms:
+            raise KernelRefused(f"delta_rule {name}: its {slot} is random along d_k at init: q_t . Phi(t, s) k_s then "
+                                "reads E[q k prod_r alpha_r], an expectation over up to P + 1 jointly Gaussian "
+                                "arguments with nonlinear factors, with no bounded quadrature")
+        if slot == "decay" and law.exp != 0:
+            raise KernelRefused(f"delta_rule {name}: its decay is of order r^{law.exp}, not r^0")
+        return law.values().map(lambda m: m.reshape(b, p, lead).transpose(0, 2, 1)), law.exp
+
+
+def _plus(*exps):
+    return None if any(e is None for e in exps) else sum(exps)
+
+
+def _scan(q_gram, k_gram, beta, alpha, erase: bool):
+    """C (batch, lead, P, P), C_ts = beta_s sum_r Q_tr M_rs: column M_.s starts at e_s at t = s and follows
+    u <- alpha_t (u - [erase] beta_t e_t (K_t. u)) (the executed decay then erasure: they commute for a scalar decay)."""
+    from ..tp.law import Num
+    p = q_gram.v.shape[-1]
+    eye = np.eye(p)
+    cols, rows = [], []
+
+    def at(x, t):
+        return x.map(lambda m: m[..., t, None])
+    for t in range(p):
+        k_t = k_gram.map(lambda m: m[..., t, :])
+        if erase:
+            cols = [u + -(at(beta, t) * (k_t * u).map(lambda m: m.sum(-1, keepdims=True))) * eye[t] for u in cols]
+        cols = [at(alpha, t) * u for u in cols] + [Num.of(np.broadcast_to(eye[t], k_t.v.shape))]
+        q_t = q_gram.map(lambda m: m[..., t, :])
+        rows.append([(q_t * u).map(lambda m: m.sum(-1)) for u in cols])
+    zero = np.zeros(q_gram.v.shape[:-2])
+    c = Num(*(np.stack([np.stack([getattr(r[j], f) if j < len(r) else zero for j in range(p)], -1) for r in rows], -2)
+              for f in ("v", "e")))
+    return c * beta.map(lambda m: m[..., None, :])
+
+
+def _mix(law, w, exp):
+    """out(b, t, l) = sum_s w[b, l, t, s] law(b, s, l), r^``exp`` above ``law`` (its rows (batch, position, rest); a
+    fixed d_v in the rest reads its lead's w)."""
+    b, p = w.v.shape[0], w.v.shape[2]
+    rest = law.rows // (b * p)
+    w = w.map(lambda m: np.repeat(m, rest // m.shape[1], axis=1))
+    grid = np.arange(law.rows).reshape(b, p, rest)
+    out = law.zero()
+    for s in range(p):
+        index = np.broadcast_to(grid[:, s:s + 1], grid.shape).reshape(-1)
+        coef = w.map(lambda m: m[..., s].transpose(0, 2, 1).reshape(-1))
+        out = out + law.gather(index, law.axes, law.sizes, law.grow).times(coef, exp)
     return out
