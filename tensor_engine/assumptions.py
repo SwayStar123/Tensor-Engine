@@ -167,7 +167,8 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"norm_eps_dominance": ("norm eps dominance",)}
+CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
+          "bounded_radial_share": ("bounded radial share",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -858,7 +859,8 @@ DENSE_GRADIENT_SUPPORT = Stated(
     "weight or gain multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it "
     "is added to), and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate "
     "structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by "
-    "the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.")
+    "the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.",
+    check="dense_gradient_support")
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
@@ -1496,11 +1498,18 @@ LAYER_NORM_UNCORRELATED = Stated(
     "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
     consequence=("centred_mean_square",))
 
+# Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule; its remainder beside it.
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
-    "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
-    "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
-    "its direction (a loss on it) breaks this: over-estimate, stable")
+    "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "
+    "orthogonal to the normalised input exceeds the rounding floor (what follows reads the output's direction, not only "
+    "its magnitude).",
+    check="bounded_radial_share")
+BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
+    "bounded radial share beyond the sample",
+    "the output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the "
+    "input gradient is the output gradient times the gain over the input's RMS (exact in exponent); a consumer reading "
+    "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable")
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",

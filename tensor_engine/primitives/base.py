@@ -489,6 +489,13 @@ class Primitive:
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
         return None
 
+    def tangential_fraction(self, op: Op, use) -> tuple | None:
+        """For an op stating `assumptions.BOUNDED_RADIAL_SHARE`, executed (`validate.bounded_radial_share`) at one
+        `validate.Use`: (per statistic, the part of the backward's input u (the gain times the output gradient)
+        orthogonal to the normalised input, over |u|, in float64: 1 where the input is zero, NaN where u is; the entries
+        per statistic); None for an op stating none."""
+        return None
+
     def floored(self, op: Op) -> bool | None:
         """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
         return None

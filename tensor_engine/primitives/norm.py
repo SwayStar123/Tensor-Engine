@@ -7,9 +7,9 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
-                           SHARED_BATCH_MEAN, Coherence)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -163,7 +163,8 @@ class Norm(Primitive):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred
+                   else (BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,)))
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
@@ -367,6 +368,31 @@ class Norm(Primitive):
             x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
         moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
         return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
+
+    def tangential_fraction(self, op, use):
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            return None                     # a centred norm states `bounded centred share` instead
+        import torch
+
+        from ..torch_ops import per_group
+        reduction = op.attrs["over"]
+
+        def total(t):                       # per statistic, broadcast back
+            return _per_statistic(op, t, lambda g, axes: g.sum(axes, keepdim=True))
+
+        def per_statistic(t):               # one entry per statistic
+            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()),
+                             lambda g, axes: g.sum(axes, keepdim=True))
+        x = use.inputs[0].double()
+        with torch.no_grad():
+            # the op at a constant input: its gain times one positive factor per statistic, which the fraction cancels
+            u = use.run([torch.ones_like(use.inputs[0])]).double() * use.grad.double()
+        tangential = u - total(u * x) / total(x * x) * x
+        norm_u, norm_x = per_statistic(u * u), per_statistic(x * x)
+        fraction = (per_statistic(tangential ** 2) / norm_u).sqrt()
+        # a zero input leaves nothing radial to remove: u passes whole
+        fraction = torch.where(norm_x > 0, fraction, 1.0)
+        return torch.where(norm_u > 0, fraction, torch.nan), x.numel() // fraction.numel()
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
