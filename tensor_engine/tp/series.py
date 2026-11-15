@@ -321,6 +321,9 @@ class Series:
         order; an order stays only where some coordinate keeps it (disjoint rows can first appear at different orders)."""
         terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
         orders = sorted(terms, reverse=True)
+        self.terms = terms
+        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+            return self
         first = None
         for i, e in enumerate(orders):
             nonzero = terms[e].coef != 0
