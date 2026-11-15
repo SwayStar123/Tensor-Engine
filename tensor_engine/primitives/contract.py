@@ -188,6 +188,7 @@ class Contract(Primitive):
         if a is b:
             reason = "an operand with itself"
         elif not odd and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+            # the operands' contracted axes are linked pairwise (`axis_links`): a's name the dims for both
             reason = f"odd only under sources the operands copy along {', '.join(a.dims[k].name for k in grown[0])}"
         elif all(correlated) and any(repeated):
             reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"

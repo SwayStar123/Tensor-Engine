@@ -188,22 +188,17 @@ def mean_sources(t: Tensor, out) -> list[str]:
     return random if random and not zero_mean(t.name, out) else []
 
 
-def correlated_along(t: Tensor, axis: int, out) -> bool:
-    """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
-    one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
-    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].extent) or mean_sources(t, out))
-
-
 def summed_terms(t: Tensor, parity: Mapping, axes, out) -> tuple[list[str], bool]:
     """The sources ``t`` reads at several coordinates along one of its summed feature ``axes``, and whether its terms
-    there may correlate (E[t_i t_j] != 0 for i != j): those, or a possible shared mean (not `zero_mean`), unless
+    there may correlate (E[t_i t_j] != 0 for i != j), so a sum over them is coherent: those, or a possible shared mean
+    (`mean_sources`), unless
     ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own values of a source ``t`` reads at distinct
     coordinates along them, which flips t_i and not t_j."""
     read = out.lineage[t.name]
     repeated = sorted({k for axis in axes for k in lineage.repeated_along(read, axis, t.dims[axis].extent)})
     own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
     cancels = any(k in read and k not in repeated for k in own)
-    return repeated, not cancels and (bool(repeated) or not zero_mean(t.name, out))
+    return repeated, not cancels and bool(repeated or mean_sources(t, out))
 
 
 def copies_along(operands, axes, out) -> frozenset:
