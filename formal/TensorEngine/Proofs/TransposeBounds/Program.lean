@@ -1,7 +1,8 @@
-/- P51 Theorem 1A (§1.1, §2.3) on the executed program: with probability ≥ 1 − δ, every transposed use of every certified
-   ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through `Ops.linearT`) has
-   (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers have the law of
-   the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`, a union bound.
+/- P51 Theorem 1A (§1.1, §2.3) on the executed program: with probability ≥ 1 − δ, every transposed use of every
+   certified ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through
+   `Ops.linearT`) has (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers
+   have the law of the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`,
+   a union bound.
    `Ordered` spans all K instructions: the next step's forward use of W0 + ΔW follows the transposed ones, and within
    one pass a matrix used transposed in the forward pass (a tied embedding read as Wᵀ e_i, then W h) or recomputed
    after its transposed use (checkpointing) is already out of order. For Wc nonempty, d_w > 0 and δ ≤ 1 the
@@ -306,12 +307,14 @@ def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
     δ = 10⁻⁶. -/
 theorem event_program_witness (m : ℕ) (hm : m ≤ 2 ^ 19) :
     matsLaw 2 (2 ^ 20) {W | ∃ w ∈ ({0} : Finset (Fin 2)), ∃ k < 6, witMat k = w ∧ witTr k = true ∧
-      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
+      ¬ ((1 - (1 / 10 : ℝ)) *
+            ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
           ≤ (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk m (2 ^ 19) (blk W w))
               (topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ) ∧
         (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk m (2 ^ 19) (blk W w))
               (topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ)
-          ≤ (1 + (m : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
+          ≤ (1 + (m : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) *
+            ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
       ≤ ENNReal.ofReal (1 / 1000000) := by
   have h := event_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr (witX m) (measWitX m)
     {0} (fun _ => m) (fun _ => 2 ^ 19) (fun _ _ => ⟨hm.trans (by norm_num), by norm_num⟩)

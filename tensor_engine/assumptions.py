@@ -558,9 +558,11 @@ UNDRAWN_INIT_READING = Stated(
 
 SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "summed backward noncancellation",
-    "A stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors over "
-    "batch, positions, a shared weight's uses and depth-tied layers; the sum is read as not cancelling at leading "
-    "order, at init and at training gradient scale. claims.TRANSPOSE_EVENT_PROGRAM bounds each vector, not their sums (task 129, P51 Theorem 1B).",
+    "Where a stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors "
+    "(batch, positions, a shared or depth-tied weight's uses), their Z-dot parts are read as neither cancelling the "
+    "summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: "
+    "`random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each "
+    "vector; task 129, P51 Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
 )
 
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -1142,7 +1144,8 @@ USE_SUM_NONCANCELLATION = Stated(
     "the mean's coherent part as one use's, so the uses' sum grows as the count. This is a premise on the mean, not on "
     "a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It keeps the coherent part c of "
     "`TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law "
-    "cancels it, so the derived step is a bound.")
+    "cancels it, so the derived step is a bound. The Z-dot parts of summed random backward products: "
+    "`summed backward noncancellation`.")
 
 
 BALANCED_EXPOSURE = Stated(
