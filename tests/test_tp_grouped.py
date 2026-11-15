@@ -3,6 +3,7 @@ execution, with Muon's per-member spectra (`tests/test_tp_primitives.py` has the
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, derive_for
+from tensor_engine.tp.select import UNTRACKED
 
 from .tp_checks import (assert_converges, assert_engine_polar, assert_matches, assert_muon_spectra, data, flat_failures,
                         limit_vs_finite, record_muon)
@@ -44,7 +45,10 @@ def test_moe_limit(optimizer, monkeypatch):
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}},
                 {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"})
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
+    # after a step the router's noise (its gradient's sampled moments) is not tracked: reported, the only issue
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08,
+                   refusals=(UNTRACKED,))
+    assert cmp.refusals == [f"routed: {UNTRACKED} W_router__0 (updated)"]
     assert_converges(cmp)
 
 

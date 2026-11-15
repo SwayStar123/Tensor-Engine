@@ -128,7 +128,7 @@ def experiment(widths, steps, seeds, arms, variants, checkpoints, warmup=None, l
     torch.manual_seed(0)        # the frontend reads base init stds off the traced modules' random draws
     traced = trace(MLP, lambda m: (torch.randn(2, D_IN),), (BASE_WIDTH, 2 * BASE_WIDTH), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
-    assert not derivation.issues, derivation.issues
+    assert not derivation.unresolved, derivation.unresolved
     rules = parameterize(derivation, ADAM)
     t_start = time.time()
     if lrs is None:

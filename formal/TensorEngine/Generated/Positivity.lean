@@ -94,13 +94,19 @@ def noncancel_strict_dominance_scaling : Prop :=
     (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N →
     4 * (b * (N ^ e') ^ 2) ≤ a * (N ^ ((1 : ℝ) * e)) ^ 2
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale when the input is above eps: for any input x with ms(x) > 0 and eps <= ms(x), and any gain with lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= lo / 2 (from the exact ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and ms/(ms + eps) >= 1/2). Local side conditions: eps <= ms(x) (the input not at the eps level) and the gain's entries bounded below (non-uniform gains: min g_i^2 >= c N^(2 gain)). Deterministic. Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2. The scaling statement also records the eps window for a fixed torch eps (1e-12) and an input of negative exponent x < 0: eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)) (no current model has such an input).
+/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale up to the factor min(1, ms/eps): for any input x with ms(x) > 0 and any gain with lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= (lo / 2) min(1, ms(x) / eps), and ms(out) >= lo / 2 when eps <= ms(x) (from the exact ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and ms/(ms + eps) >= min(1, ms/eps) / 2). For a random input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as `act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first two). Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2 under eps <= ms (the stated `norm eps dominance`); without it a moment of exponent 0 with m bounded below and kappa width-uniform gives a width constant, which the engine does not yet read. The scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)) (`solve._eps_crossovers` places it).
     Used by: ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained). -/
 def rms_norm_output_lower_identity : Prop :=
-  ∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → eps ≤ Ops.meanSquare n x →
-    0 ≤ lo →
-    ((∀ i, lo ≤ g i ^ 2) → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x)) ∧
-    ∀ c : ℝ, c ^ 2 / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => c) x)
+  (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+      lo / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
+        (eps ≤ Ops.meanSquare n x → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ), 0 ≤ eps → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+      Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2) →
+      Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))) →
+      lo * (∫ ω, Ops.meanSquare n (X ω)) ^ 2
+        ≤ ((∫ ω, Ops.meanSquare n (X ω) ^ 2) + eps * ∫ ω, Ops.meanSquare n (X ω))
+          * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))
 
 /-- Exponent reading of `rms_norm_output_lower_identity` (coefficients generated from the engine). -/
 def rms_norm_output_lower_scaling : Prop :=
@@ -121,10 +127,10 @@ def l2_norm_output_lower_scaling : Prop :=
   ∀ (N γ f : ℝ), 0 < N →
     (N ^ γ) ^ 2 / N ^ f / 2 = (N ^ ((1 : ℝ) * γ + ((-1 : ℝ) / 2) * f)) ^ 2 / 2
 
-/-- At init the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) does not lose its radial part: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated (E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and independent of x) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). (E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 (n >= 2). In TRAINING the radial share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only (the assumption stated in `rms_norm_backward`).
+/-- At init the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) does not lose its radial part: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated (E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and independent of x) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). (E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). Over a random input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. 1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. In TRAINING the radial share is not controlled (a gradient aligned with x cancels): there the term is an upper bound only (the assumption stated in `rms_norm_backward`).
     Used by: ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained). -/
 def rms_norm_backward_lower_init_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
     0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
     (∀ j, MemLp (u j) 2) →
@@ -135,13 +141,38 @@ def rms_norm_backward_lower_init_identity : Prop :=
               * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)) / n)
           * (s ^ 2 / (Ops.meanSquare n x + eps)) ∧
       (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n x + eps))
-        ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
+        ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (eps : ℝ) (X : Ω → Fin n → ℝ), 0 < eps →
+      Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps)) →
+      1 ≤ ((∫ ω, Ops.meanSquare n (X ω)) + eps) * ∫ ω, 1 / (Ops.meanSquare n (X ω) + eps)
 
 /-- Exponent reading of `rms_norm_backward_lower_init_identity` (coefficients generated from the engine). -/
 def rms_norm_backward_lower_init_scaling : Prop :=
   ∀ (N β γ ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 2
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 2
+
+/-- The centred analogue of `rms_norm_backward_lower_init` (`Ops.layernormVjp`, z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - (1 + r (2 - r)) / n) s^2 / R^2 exactly (centring removes E(sum u)^2 / n = s^2, the radial part r (2 - r) s^2), hence >= (1 - 2/n) s^2 / R^2. Exponent g + gain - x attained at init with constant 1 - 2/n >= 1/3 (n >= 3). A gradient constant over the entries is annihilated, one along the output shrunk by eps / (ms(z) + eps) (zero only at eps = 0): in training the term is attained only under `bounded centred share`.
+    Used by: ATTAINS (norm backward, centred kind, at init: the term g + gain - x of `layer_norm_backward` is attained). -/
+def layer_norm_backward_lower_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+    0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    (∀ j, MemLp (u j) 2) →
+    (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+    (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+    ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+        = (1 - (1 + Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps)
+                * (2 - Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps))) / n)
+          * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps)) ∧
+      (1 - 2 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n (Ops.centre n x) + eps))
+        ≤ ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
+
+/-- Exponent reading of `layer_norm_backward_lower_init_identity` (coefficients generated from the engine). -/
+def layer_norm_backward_lower_init_scaling : Prop :=
+  ∀ (N β γ ξ : ℝ), 0 < N →
+    (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 3
+      = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2 / 3
 
 /-- The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence >= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant 1 - 1/n; an upper bound only in training (radial gradients).
     Used by: ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained). -/

@@ -36,7 +36,7 @@ def engine(model: str):
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None,
                    {"idx": "BT"}, axes=rep.trace_axes)
     d = derive_for(traced.graph, MOONLIGHT)
-    assert not d.issues, d.issues
+    assert not d.unresolved, d.unresolved
     _DERIVATIONS[id(traced)] = d
     return traced, parameterize(d, MOONLIGHT, PRESETS["mup"].gauge)
 
@@ -268,8 +268,8 @@ def smoke(model: str, arm: str) -> dict:
                    lambda _module: (torch.randint(0, 256, (1, 8)),), None, {"idx": "BT"},
                    axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, MOONLIGHT)
-    if derivation.issues:
-        raise RuntimeError(f"{model} smoke derivation issues {derivation.issues}")
+    if derivation.unresolved:
+        raise RuntimeError(f"{model} smoke derivation issues {derivation.unresolved}")
     rules = parameterize(derivation, MOONLIGHT, PRESETS["mup"].gauge)
     _DERIVATIONS[id(traced)] = derivation
     result = run_one(model, arm, sizes, 2.0 ** -8, 0, 1, 1, SmokeText(8), traced, rules)

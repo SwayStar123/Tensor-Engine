@@ -6,7 +6,7 @@ output dim larger than its source repeats each feature, as torch.repeat_interlea
 read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import lineage, rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
@@ -67,6 +67,12 @@ class Expand(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def lineage(self, op, ins, sweep):
+        # x's pieces, the new axes copies of them; an axis larger than its source repeats it
+        linked = {link[0][1] for link in self.axis_links(op)}
+        sources = op.attrs["sources"]
+        return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
@@ -150,16 +156,19 @@ class Expand(Gather, Primitive):
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
         # features (shared key heads copied to every query head, whether a new axis or a repeat of a fixed kv dim) is
         # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
-        # odd under a source (`Tape._summed`)
-        dims_in = op.inputs[0].dims
-        copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
-                       if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
+        # odd under a source (`Tape._summed`). A growing axis repeating another growing one carries its entries: their
+        # sources vary along it (a segment, as a regroup's, `Layout.regrouped`), not a drop
+        dims_in, grows = op.inputs[0].dims, model.layout.grows
+        pairs = list(zip(op.output.dims, op.attrs["sources"]))
+        copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(dims_in[src])))
+        repeats = tuple((frozenset({dims_in[src].name}), frozenset({d.name})) for d, src in pairs
+                        if src is not None and grows(d) and grows(dims_in[src]) and d.name != dims_in[src].name)
         fn = model.fn(op)
         if op.inputs[0].physical_layout is None and xs[0].pairwise:
-            out = model.fixed_map(xs[0], fn, ("B", "P", "K", *op.output.dims), name, sums=copies,
-                                  expected_axes=("B", "P", "K", *op.inputs[0].dims))
+            axes, expected = ("B", "P", "K", *op.output.dims), ("B", "P", "K", *dims_in)
         else:
-            out = model.linear_map(op, xs[0], fn, name, sums=copies)
+            axes, expected = model.map_axes(op, xs[0], name), None
+        out = model.fixed_map(xs[0], fn, axes, name, sums=copies, expected_axes=expected, segments=repeats)
         if xs[0].mask is not None:
             out.mask = fn(xs[0].mask)
         return out

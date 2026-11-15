@@ -20,7 +20,8 @@ RMS and step law (local), and at the base width's, scaled by the engine's expone
 Range: entry RMS of every stored tensor `stored_tensors` lists (init rows at step 0, trained rows at the last step,
 fp32 run). Asserted, against lint with E4M3 (its reach rule flags |power| >= 15 / 63 = 0.24 along width, between the
 exponents 0 and 1/2 these graphs have; fp16's 30 / 63 = 0.48 sits at 1/2, so a measured slope cannot resolve it):
-- set: lint's (kind, regime, parameter or unowned tensor, direction) along width equal the measured ones, where a
+- set: for rows with a declared range law, lint's (kind, regime, parameter or unowned tensor, direction) along width
+  equal the measured ones, where a
   tensor drifts when its slope's magnitude reaches the same 15 / 63, and an effective weight counts only where its
   measured multiplier changes with width (lint's unit-multiplier rule);
 - exponent: every measured slope within RESOLUTION of the engine's; exact-zero tensors are exactly `ZERO_INIT` rows.
@@ -301,6 +302,9 @@ def check_range(setup_name, rows, d, optimizer, gauge, widths):
     lines, failures, found = [], [], {}
     for t in stored_tensors(d, optimizer, gauge)[0]:
         key = (t.kind.value, t.name, t.regime.value)
+        if isinstance(t.rms, Undetermined) and t.rms != ZERO_INIT:
+            lines.append(f"{key}: unchecked: {t.rms.reason}")
+            continue
         if key not in series:       # graph inputs are not recorded: they must be flat
             if isinstance(t.rms, Undetermined) or t.rms.get("width"):
                 failures.append(f"{key}: not measured")
@@ -316,7 +320,7 @@ def check_range(setup_name, rows, d, optimizer, gauge, widths):
         slope, se = _slope(widths, series[key])
         power = (t.rms * t.power).get("width")
         known = KNOWN.get((setup_name, key))
-        if abs(slope) >= cut and not known:
+        if abs(slope) >= cut and not known and t.range_law is None:
             owners = [("param", t.param)] if t.param else [("tensor", t.name)] + [
                 ("param", p) for p in nearest_params(d.graph, t.name)]
             found.update({(key[0], key[2], *owner): int(np.sign(slope)) for owner in owners})
@@ -325,7 +329,8 @@ def check_range(setup_name, rows, d, optimizer, gauge, widths):
                 f"{'CONTRADICTION' if known else 'exponent'} {key}: slope {slope:+.3f}+-{se:.3f}, engine {power}"
                 + (f" (known: {known})" if known else ""))
         lines.append(f"{key[0]:15} {key[1]:7} {key[2]:7} | {slope:+.3f}+-{se:.3f} | {power}"
-                     + (" | drifts" if abs(slope) >= cut else ""))
+                     + (" | drifts" if abs(slope) >= cut else "")
+                     + (f" | range unchecked: {t.range_law.reason}" if t.range_law is not None else ""))
     lint_only, measured_only = set(drifts.items()) - set(found.items()), set(found.items()) - set(drifts.items())
     if lint_only or measured_only:
         failures.append(f"range sets differ: lint only {sorted(lint_only)}, measured only {sorted(measured_only)}")

@@ -84,7 +84,7 @@ Task 60's leftovers, triaged by task 85 (2026-11-06): all closed.
   non-concentrating readouts is the random-readout composition (next section).
 
 ## Random-readout composition (p20)
-Relates to: area Readouts (`tensor_engine/claims/readouts.py`); p20 on `pro-answers` (unverified). Proved, as
+Relates to: area Readouts (`tensor_engine/claims/readouts.py`); answer p20 (unverified). Proved, as
 supporting lemmas (`EXTRA_THEOREMS`, no claim until a rule or `Stated` cites them): Theorem 3.1's (3.3) in law for
 fields in separable seminormed groups (deterministic drift limit only), Lemma 4.1's qualitative part, steps of Lemma
 4.2, (7.5), (7.6) and the scalar causal-stage error sum. The headline `aligned_readout_exponent` is a consequence of

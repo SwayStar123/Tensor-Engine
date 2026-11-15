@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, cached_property
+from types import MappingProxyType
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -34,26 +35,27 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from .assumptions import GradientScale, Stated
-from .bounds import LOWER, UPPER, Bound, bounds
+from . import roles
+from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
+from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
+from .calculus import Optimizer
+from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
+from .param_geometry import ParamGeometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
+from .provenance import scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member,
-                        stack_stream)
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
+                       stream_inputs)
 from .fused_reference import REFERENCES
-
-
-class UnsupportedMeasurementError(RuntimeError):
-    """A module executor cannot observe a quantity required by the traced graph."""
 
 
 @dataclass(frozen=True)
@@ -180,6 +182,7 @@ class Check:
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
+    uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
 
     @property
     def error(self) -> float:
@@ -192,9 +195,14 @@ class Check:
             return None if self.expected.bounded else self.expected.side
         return self.bound.side if self.bound else None
 
+    def _require_calibrated(self) -> None:
+        if self.uncalibrated is not None:
+            raise ValueError(f"{self.quantity} {self.name}: uncalibrated: {self.uncalibrated}; no gate")
+
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
         widened to its cap on its side, open on a one-sided gate's side."""
+        self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
             return dev.offset - allowance, dev.offset + allowance
@@ -207,6 +215,7 @@ class Check:
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with n - 1 degrees of
         freedom, one-sided for a bound or a deviation."""
+        self._require_calibrated()
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
@@ -217,6 +226,7 @@ class Check:
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        self._require_calibrated()
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if not allowance > 0:
@@ -234,7 +244,12 @@ class Check:
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
                                   <= allowance)
             if hits.size:
-                return int(n[hits[0]])
+                count = int(n[hits[0]])
+                while self.margin(level, count) > allowance:
+                    count += 1
+                while count > self.seeds + 1 and self.margin(level, count - 1) <= allowance:
+                    count -= 1
+                return count
             start = int(n[-1]) + 1
 
     def failure(self, allowance: float, level: float) -> str | None:
@@ -253,6 +268,7 @@ class Check:
     def seen(self, allowance: float, level: float) -> bool:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
+        self._require_calibrated()
         side = self.expected.side if self.expected else None
         beyond = self.error < -allowance if side == UPPER else side == LOWER and self.error > allowance
         return beyond and self.seeds_needed(allowance, level) is None
@@ -268,7 +284,7 @@ class Check:
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
-                f"se {self.se:.3f}{side}")
+                f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else ""))
 
 
 def n_tests(checks: Sequence[Check]) -> int:
@@ -574,6 +590,97 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
+def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
+    """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
+    `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
+    full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
+    one executed step reproduces: refused."""
+    def reads_uses(r) -> bool:
+        reading = optimizer.rank_reading(r.param, r.geometry)
+        return reading is not None and any(term.input == "uses" for term in reading.terms)
+    out = {name: r.geometry for name, r in d.params.items()
+           if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
+                                 and reads_uses(r))}
+    if routed := sorted(name for name, g in out.items() if any(share is not None for share in g.routed)):
+        raise UnsupportedMeasurementError(f"{', '.join(routed)}: use-count: a routed member's rank rests on its "
+                                          "routing share of the step's uses, which one executed step does not show")
+    return out
+
+
+def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
+    """Each counted parameter's declared outer-product terms per step at these axis ratios."""
+    return {name: round(g.base_uses * g.uses.value({axis: ratios.get(axis, 1.0) for axis in g.uses.axes}))
+            for name, g in counted.items()}
+
+
+def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
+    """The distinct inputs a depth-tied use's ``executions`` read, counted on the recorded values: one per execution,
+    or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
+    every layer)."""
+    xs = values(x)
+    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+        out = roles.blocks(graph)[x.name].output
+        try:
+            xs = [*xs[:1], *values(out)[:executions - 1]]
+        except (KeyError, ValueError, UnsupportedMeasurementError) as exc:
+            raise UnsupportedMeasurementError(reason + f"incomplete execution records for {out.name}") from exc
+    if len(xs) not in (1, executions):
+        raise UnsupportedMeasurementError(reason + f"{len(xs)} recorded inputs for {executions} executions")
+    distinct = []
+    for value in xs:
+        if not any(torch.equal(value, seen) for seen in distinct):
+            distinct.append(value)
+    return len(distinct)
+
+
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
+    """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
+    included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
+    to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
+    compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
+    (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
+    reads one per execution; any other mismatch raises."""
+    from .input_set import further_uses
+
+    held = roles.containing(graph)
+    uncounted = set()
+    for name, declared in expected.items():
+        total, explained = 0, 0         # explained: the coincident uses read at one input per execution
+        for op in graph.ops:
+            if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
+                continue
+            reason = f"{name}: use-count: "
+            if not of(op).applies_matrix or len(op.inputs) != 1 or (further := further_uses(op)) is None:
+                raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
+            x = op.inputs[0]
+            try:
+                xs = values(x)
+                executions = len(values(op.output))
+            except (KeyError, ValueError, UnsupportedMeasurementError) as exc:
+                raise UnsupportedMeasurementError(reason + f"incomplete execution records for {op.output.name}") from exc
+            features = math.prod(size(dim) for dim in x.dims)
+            copies = math.prod(size(dim) for dim in further)
+            counts = []
+            for value in xs:
+                if not value.is_floating_point() or value.numel() % features:
+                    raise UnsupportedMeasurementError(reason + "the executed input's feature slots cannot be counted")
+                counts.append(value.numel() // features * copies)
+            if not executions or not counts or len(set(counts)) != 1:
+                raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
+            tied = name in graph.depth_tied
+            distinct = _distinct_inputs(graph, x, values, executions, reason) if tied else 1
+            streams = held.get(id(op), [])
+            coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
+            total += counts[0] * distinct
+            explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
+        if total != declared and explained == declared:
+            uncounted.add(name)
+        elif total != declared:
+            raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
+                             f"declares {declared}")
+    return frozenset(uncounted)
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             seeds: int = 3, assumptions=None,
@@ -594,7 +701,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`)."""
+    graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
+    on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
+    inputs at every size and seed; mismatched or uncountable executed uses raise."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -602,6 +711,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
+    first = optimizer if step == 1 and positions.get(axis) == 0 else None
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+    counted = counted_uses(d, optimizer, lifted)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -642,6 +754,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
+                if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
+                                                   lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                                   lambda dim: shape.size(graph, dim.name), first=step == 1):
+                    raise UnsupportedMeasurementError(
+                        f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the first "
+                        "step than declared for every step, the layers' inputs coinciding at init "
+                        "(`roles.init_coincident`); measure a later step")
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -669,15 +788,16 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return d, rules, out, Executed(tuple(x), step == 1 and all(batch * T == 1 for T in executed.values()))
+    return d, rules, out, Executed(tuple(x), first)
 
 
 @dataclass(frozen=True)
 class Executed:
-    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and
-    whether the update compared is the first with one use (a rank-one gradient)."""
+    """What `measure` ran: each ratio's log size fitted over (the executed positions' along a positions axis), and the
+    executed optimizer where the update compared is the first at the derivation's use counts (None: a later one, or
+    positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
-    first_one_use_step: bool
+    first_step: Optimizer | None
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -754,8 +874,9 @@ def held_reading(d: Derivation) -> Derivation:
     if d.assumptions.held_selection or not any(map(reselects, d.graph.ops)):
         return d
     assumptions = replace(d.assumptions, held_selection=True)
-    held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
-    free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    with scoped(zero_set(d)):
+        held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+        free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
     dropped = set(free.stated) - set(held.stated)
 
     def changes(field: str) -> dict:
@@ -788,8 +909,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                                   d.evaluated_factors)
+        with scoped(zero_set(d)):
+            other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
+            grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -797,7 +919,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
     crossed = d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
-    one_sided = bounds(d, grads, axis, executed.first_one_use_step)
+    one_sided = bounds(d, grads, axis, executed.first_step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -868,10 +990,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
         self.positions = _node_positions(self.module, stacks)
-        self.streams = {prefix: [] for prefix in stacks}
-        self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
-                                       if position[0] == "stack" and position[1] == prefix)
-                            for prefix in stacks}
+        self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
+        for node in self.module.graph.nodes:
+            if (found := _block_of(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
+                self.blocks[found[0]].append(found[1])
+        self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: _block_of(n, stacks))
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -898,6 +1021,15 @@ class _ModuleRecorder(torch.fx.Interpreter):
         total = (sum(self.values[name].sum() for name in self.returned)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
+
+    def streams(self, prefix: str) -> list:
+        """The stream value entering each block of stack ``prefix``, in execution order."""
+        blocks = self.blocks[prefix]
+        nodes = [self.stream_inputs.get((prefix, block)) for block in blocks]
+        if missing := [block for block, node in zip(blocks, nodes) if node is None or node.name not in self.values]:
+            raise UnsupportedMeasurementError(f"stack {prefix!r}: no floating stream value is identified entering "
+                                              f"blocks {missing}")
+        return [self.values[node.name] for node in nodes]
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -945,17 +1077,20 @@ class _ModuleRecorder(torch.fx.Interpreter):
                 raise ValueError("the user's module must return a tensor or a sequence of tensors")
             self.returned = [n.name for n in items]
             return value
-        position = self.positions[node.name]
-        if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
-                and isinstance(value, torch.Tensor) and value.is_floating_point()):
-            if value.requires_grad:
-                value.retain_grad()
-            self.streams[position[1]].append(value)
         if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
+                value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             if value.requires_grad:
                 value.retain_grad()
             self.values[node.name] = value
         return value
+
+
+def _block_of(node, stacks):
+    """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (``stacks``:
+    `Traced.stack_outside`)."""
+    return next((member for path in node.meta.get("nn_module_stack", {})
+                 if (member := stack_member(stacks, path)) is not None), None)
 
 
 def _node_positions(gm, stacks):
@@ -963,8 +1098,7 @@ def _node_positions(gm, stacks):
     `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
     for node in gm.graph.nodes:
-        found = next((member for path in node.meta.get("nn_module_stack", {})
-                      if (member := stack_member(stacks, path)) is not None), None)
+        found = _block_of(node, stacks)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -986,9 +1120,9 @@ def _node_positions(gm, stacks):
 
 def _recorded_values(recorder, name, position, role=None):
     """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
-    their reference path's intermediate of that role."""
+    their reference path's intermediate of that role; at a stack's stream, the value entering each block."""
     if position[0] == "stream":
-        return recorder.streams[position[1]]
+        return recorder.streams(position[1])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
@@ -1012,8 +1146,19 @@ def _structural_position(traced, base_positions, name):
     if node is None:
         raise UnsupportedMeasurementError(f"{name}: no traced FX node records it")
     if node not in base_positions:
-        raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+        raise UnsupportedMeasurementError(f"{name}: traced FX node {node!r} is absent from the base build (a "
+                                          "rewrite of the trace, e.g. a refolded convolution, renamed it)")
     return base_positions[node], role
+
+
+def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
+                 init_law: InitLaw | str):
+    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
+    set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
+                           for name in traced.multiplier_names if name in d.graph.tensors})
+    traced.init_(model, rules, scale, init_law=init_law)
+    traced.apply_multipliers(model, rules, scale, d.factors)
+    return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
@@ -1036,6 +1181,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
@@ -1049,14 +1195,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
-                    model = build_at(values).to(device)
                     scale = {**fixed_scale, **values}
-                    marker_ratios = traced.ratios(scale)
-                    set_multiplier_values({name: d.factors[name].value(marker_ratios)
-                                           for name in traced.multiplier_names if name in d.graph.tensors})
-                    traced.init_(model, rules, scale, init_law=init_law)
-                    traced.apply_multipliers(model, rules, scale, d.factors)
-                    inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+                    model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                 device, init_law)
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
@@ -1085,6 +1226,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
+                        if counted:
+                            def input_values(t):
+                                position, role = _structural_position(traced, base_positions, t.name)
+                                return _recorded_values(stepper, t.name, position, role)
+
+                            ratios_now = traced.ratios(scale)
+                            # traced modules tie no depth (`trace`), so no use's inputs coincide at init
+                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
+                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                                               first=False)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
@@ -1115,7 +1266,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), steps == 1 and rows == {1})
+    first = optimizer if steps == 1 and len(rows) == 1 else None
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first)
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -1230,16 +1382,16 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int,
-            first_one_use_step: bool) -> list[Check]:
+            first_step: Optimizer | None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
-    measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_one_use_step``:
-    whether the update compared is the first with one use (`Executed`)."""
+    measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_step``:
+    the executed optimizer where the update compared is the first at the derivation's use counts (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_one_use_step)
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
@@ -1296,6 +1448,263 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
         else:
             raise ValueError(f"layers must be 'mean' or 'last', not {layers!r}")
     return out
+
+
+# ----- checks of stated assumptions (`Stated.check`): each reads a `ShippedModel` or a `UserModule`, gives a `CheckReading`
+
+@dataclass(frozen=True)
+class CheckReading:
+    """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
+    assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
+    seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
+    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
+    margins: Mapping[str, tuple[float, ...]]
+    unmeasured: Mapping[str, str]
+    partial: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        empty = {name: "no observation" for name, found in self.margins.items() if not found}
+        frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
+                  "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial)}
+        for name, value in frozen.items():
+            object.__setattr__(self, name, MappingProxyType(value))
+
+    @property
+    def observations(self) -> int:
+        """The margins read, over ops and seeds."""
+        return sum(map(len, self.margins.values()))
+
+    @property
+    def refuted(self) -> tuple[str, ...]:
+        return tuple(name for name, found in self.margins.items()
+                     if any(not margin >= 1 for margin in found))       # a NaN margin refutes
+
+    @property
+    def confirmed(self) -> bool:
+        """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
+        return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
+
+
+@dataclass(frozen=True)
+class ShippedModel:
+    """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
+    laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
+    ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
+    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for). ``inputs_are_data``: the user
+    declares the drawn inputs (standard normal dense entries, ids i.i.d. from ``data``) their data; otherwise a check
+    reads only what does not depend on their law (`law_free`)."""
+    derivation: Derivation
+    optimizer: object
+    base: Mapping[str, int] | None = None
+    base_depth: Mapping[str, int] | None = None
+    batch: int = BATCH
+    seq: int = SEQ
+    data: object = None
+    init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
+
+    def executions(self, ops, seed: int) -> dict:
+        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+        graph = self.derivation.graph
+        base = {d.name: d.base_size for d in graph.dims.values() if d.base_size is not None} | dict(self.base or {})
+        base_depth = self.base_depth if self.base_depth is not None else graph.base_depths
+        missing = [d for d in graph.dims if d not in base] + [s for s in roles.blocks(graph) if s not in base_depth]
+        if missing:     # the build sizes every dim and block, not only the checked ops' own
+            return {op: f"no base build: no base size for {', '.join(missing)}" for op in ops}
+        independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
+        model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
+                                          base_depth=base_depth, data=self.data, derivation=self.derivation,
+                                          init_independent_of=independent, init_law=self.init_law)
+        model.tape = []
+        try:
+            with torch.no_grad():
+                model(None, inputs=inputs)
+        except NotImplementedError as error:        # an op the executor does not run
+            return {op: f"the shipped model does not execute: {error}" for op in ops}
+        finally:
+            tape, model.tape = model.tape, None
+        return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
+                     for found, layer, xs, _ in tape if found is op] for op in ops}
+
+    def undeclared(self, op) -> str | None:
+        """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
+        return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
+
+@dataclass(frozen=True)
+class UserModule:
+    """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
+    example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
+    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
+    build: Callable
+    example: Callable
+    traced: object
+    derivation: Derivation
+    rules: Mapping
+    device: str = "cpu"
+    init_law: InitLaw | str = InitLaw.GAUSSIAN
+    inputs_are_data: bool = False
+
+    undeclared = ShippedModel.undeclared
+
+    def _build(self):
+        base = {name: self.traced.bases[name] for name in self.traced.build_axes}
+        return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
+
+    @cached_property
+    def _base_positions(self) -> dict:
+        model = self._build()
+        return _node_positions(_symbolic_trace(model, self.example(model)), self.traced.stack_outside)
+
+    def _located(self, op) -> list | str:
+        """Per input of ``op``: (its structural position, its executed layout), or why one is not located."""
+        found = []
+        for t in op.inputs:
+            try:
+                position, role = _structural_position(self.traced, self._base_positions, t.name)
+            except UnsupportedMeasurementError as error:
+                return str(error)
+            if role is not None:
+                return (f"{t.name}: an intermediate ({role}) of a fused node's reference path, not a tensor the "
+                        "module records")
+            layout = self.traced.executed_layouts.get(t.name)
+            if layout is None:
+                return f"{t.name}: no recorded layout maps its module tensor to the executed one"
+            found.append((position, layout))
+        return found
+
+    def executions(self, ops, seed: int) -> dict:
+        """As `ShippedModel.executions`."""
+        located = {op: self._located(op) for op in ops}
+        out = {op: found for op, found in located.items() if isinstance(found, str)}
+        previous_multipliers = dict(_MULTIPLIERS)
+        try:
+            torch.manual_seed(seed)
+            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+            self.traced.hold_modes(model.eval())
+            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside)
+            with torch.no_grad():
+                recorder.run(*inputs)
+        finally:
+            _MULTIPLIERS.clear()
+            _MULTIPLIERS.update(previous_multipliers)
+        for op, found in located.items():
+            if op in out:
+                continue
+            try:
+                values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout)
+                           else None for x in _recorded_values(recorder, t.name, position)]
+                          for t, (position, layout) in zip(op.inputs, found)]
+            except UnsupportedMeasurementError as error:
+                out[op] = str(error)
+                continue
+            if any(x is None for xs in values for x in xs):
+                out[op] = f"{op.output.name}: a module tensor's rank differs from its recorded layout's"
+            elif len({len(xs) for xs in values}) > 1:
+                counts = ", ".join(f"{t.name} {len(xs)}" for t, xs in zip(op.inputs, values))
+                out[op] = f"{op.output.name}: its inputs are recorded at different numbers of executions ({counts})"
+            else:
+                out[op] = [(xs, None, None) for xs in zip(*values)]
+        return out
+
+
+def _executed_upstream(graph, op) -> list:
+    """``op`` and the ops its inputs are computed from at any executed block: a repeated block's ops count upstream of
+    the stream it writes (`roles.blocks`), so of whatever reads that stream or the block's tensors."""
+    from .graph import Graph
+    found = {id(o): o for o in (op, *Graph.upstream_ops(tuple(op.inputs)))}
+    pending = list(roles.blocks(graph).values())
+    while reached := [b for b in pending if id(b.stream) in {id(t) for o in found.values() for t in o.inputs}
+                      or any(id(o) in found for o in b.ops)]:
+        for block in reached:
+            pending.remove(block)
+            inputs = tuple(t for o in block.ops for t in o.inputs)
+            found |= {id(o): o for o in (*block.ops, *Graph.upstream_ops(inputs))}
+    return list(found.values())
+
+
+def law_free(graph, op) -> str | None:
+    """None where ``op``'s inputs at init depend on one graph input at most, ids each selecting its own position's rows
+    (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`) or a position index; else
+    why a drawn law decides them: a dense input, several inputs (ids, position indices: their joint law), or an op
+    mixing positions of ids."""
+    from .torch_ops import ENCODINGS
+    upstream = _executed_upstream(graph, op)
+    leaves = {t.name: ENCODINGS[t.encoding] for o in upstream for t in o.inputs if t.producer is None}
+    if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
+        return f"reads dense input {', '.join(dense)}, whose law is not declared"
+    if len(leaves) > 1:
+        return f"reads inputs {', '.join(sorted(leaves))} together, whose joint law is not declared"
+    ids = [name for name, enc in leaves.items() if enc.from_ids]
+    if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
+        return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
+    return None
+
+
+def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+    """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
+    zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
+    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
+    ratios, rows, zero = [], 0, 0
+    for xs, w, ctx in executions:
+        try:
+            found = of(op).eps_statistic(op, xs, w, ctx)
+        except UnsupportedMeasurementError as error:
+            return str(error)
+        if found is None:
+            raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
+                                      "no epsilon statistic (`Primitive.eps_statistic`)")
+        moment, eps, floor = found
+        if not math.isfinite(eps):
+            return f"a non-finite epsilon {eps}"
+        if not torch.isfinite(moment).all():
+            raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
+        read = moment > floor
+        rows += moment.numel()
+        zero += int((~read).sum())
+        if read.any():
+            ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
+    if not ratios:
+        return "no row with a moment above its rounding floor executed"
+    return min(ratios), rows, zero
+
+
+def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
+    row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
+    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
+    evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
+    d = model.derivation
+    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
+    ops = [op for op in stating if op.output.name not in unmeasured]
+    margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    zero_rows = {op.output.name: [0, 0] for op in ops}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        try:
+            executed = model.executions(ops, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in ops}
+        if unread := [op.output.name for op in ops if op not in executed]:
+            raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
+        for op in ops:
+            found = executed[op]
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            if isinstance(reading, str):
+                unmeasured.setdefault(op.output.name, reading)
+            else:
+                ratio, rows, zero = reading
+                margins[op.output.name].append(ratio)
+                zero_rows[op.output.name][0] += zero
+                zero_rows[op.output.name][1] += rows
+    partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
+               for name, (zero, rows) in zero_rows.items() if zero}
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+
+
+norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

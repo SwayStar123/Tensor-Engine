@@ -4,7 +4,7 @@ from dataclasses import replace
 from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
 from tensor_engine.model_zoo import models as M
-from tensor_engine.primitives.route import moe_block
+from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
 
@@ -40,6 +40,40 @@ GRAPHS = {
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
+# each graph's base build (sizes, blocks per stream), data the checks run the shipped model at; the transformers'
+# and MLPs' are the execution dump's (`tools/behaviour_dump.py`), the stacks' the piecewise tests'
+BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
+MLP_BASE = {"in": 16, "hidden": 16, "out": 8}
+LEVELS_BASE = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
+HDIT_BASE = {"patch_pixels": 16, "head_dim": 8, "d_map": 16, "w0": 16, "w1": 16, "w0x4": 64, "heads0": 2,
+             "heads1": 2, "ff0": 32, "ff1": 32}
+STACK = {"stream": 2}
+BASE_BUILDS = {
+    "mlp2_relu": (MLP_BASE, {}),
+    "mlp3_tanh_nobias": (MLP_BASE, {}),
+    "mlp2_unitbias": (MLP_BASE, {}),
+    "transformer": (BASE, {}),
+    "transformer_heads_qk_glu": (BASE, {}),
+    "deep": (BASE, STACK),
+    "deep_alpha_half": (BASE, STACK),
+    "deep_modern_tied_pos": (BASE, STACK),
+    "deep_normalized_logit": (BASE, STACK),
+    "deep_biases_posembed": (BASE, STACK),
+    "attn_plain": (BASE, {}),
+    "attn_scaled": (BASE, {}),
+    "attn_norm_unit": (BASE, {}),
+    "hdit": (HDIT_BASE, {"enc": 2, "mid": 2, "dec": 2}),
+    "pretrained_mlp": (MLP_BASE, {}),
+    "pretrained_deep": (BASE, STACK),
+    "pretrained_ngpt": (BASE, STACK),
+    "deep_normalized_alpha_half": (BASE, STACK),
+    "moe": (MOE_BASE, {}),
+    "moe_unnormalized": (MOE_BASE, {}),
+    "hourglass": (LEVELS_BASE, {}),
+    "readout_stack": (LEVELS_BASE, {"mid": 2}),
+    "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
+}
+
 OPTIMIZERS = {
     "sgd": SGD,
     "adam": ADAM,
@@ -65,13 +99,14 @@ RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) fo
 
 
 def derivation_cases():
-    """(label "graph / optimizer / assumptions", graph factory, optimizer, assumptions) of the derivation grid."""
+    """(label "graph / optimizer / assumptions", graph factory, optimizer, assumptions, base build) of the derivation
+    grid."""
     for gname, make in GRAPHS.items():
         for aname, a in ASSUMPTIONS.items():
             if aname != "default" and gname not in FULL_ASSUMPTIONS:
                 continue
             for oname, opt in OPTIMIZERS.items():
-                yield f"{gname} / {oname} / {aname}", make, opt, a
+                yield f"{gname} / {oname} / {aname}", make, opt, a, BASE_BUILDS[gname]
 
 
 def _rank_graph(inputs: str, base_uses: int, uses):

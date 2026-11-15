@@ -186,7 +186,7 @@ def completep_transformer(branch_scale=None) -> Graph:
 
 
 def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads", seq=None,
-                    own_values: bool = False) -> Graph:
+                    own_values: bool = False, vocab=None) -> Graph:
     """One pre-norm attention block over a growing number of positions (``seq``, default the seq axis).
 
     output: "plain" (attention output straight into W_o), "scaled" (times a free multiplier
@@ -194,10 +194,11 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     unit: require the tensor entering W_o to be exactly unit scale at init (unit scaling).
     grow: which head dim grows with width, "heads" (fixed head_dim) or "head_dim" (fixed number of heads).
     own_values: the values map tokens of their own (an input independent of the queries' and keys').
+    vocab: the vocabulary's growth (default fixed).
     """
     from tensor_engine import Mono
     g = Graph(seq=Mono.of(seq=1) if seq is None else seq)
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    vocab, d = g.dim("vocab", **dict((vocab or Mono()).powers)), g.dim("d_model", width=1)
     if grow == "heads":
         heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     else:

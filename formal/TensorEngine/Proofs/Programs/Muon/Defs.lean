@@ -4,7 +4,7 @@
    statements in `Exec.lean` (the program IS the executed training) and `Limit.lean`.
 
    Network x ↦ ⟨v, act(W act(U x)/√n)⟩_n on one input (x0 = (1, 0)); gradients as in `MlpDefs.lean`:
-   ∂L/∂W = δh2 act(h1)ᵀ/(n√n). Muon on W (`tensor_engine/torch_precond.py::_muon`): M ← μ M + G, update direction
+   ∂L/∂W = δh2 act(h1)ᵀ/(n√n). Muon on W (`calculus.Orthogonal.execute`): M ← μ M + G, update direction
    O = orthogonalise(G + μ M, eps), W ← W − λ√n O, eps = ε0/√n (the engine's Muon lr and eps for this matrix in
    this gauge: W stored with multiplier 1/√n; equivalently lr λ and eps ε0 on the effective weight W/√n).
 

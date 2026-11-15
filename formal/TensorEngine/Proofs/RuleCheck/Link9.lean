@@ -95,8 +95,8 @@ theorem lowHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.n
   refine LowHyp.normRms hk hl hg (1 / 2) (by norm_num) (fun N _ => ?_)
   unfold EQ
   have h : ∀ ω, gv N ^ 2 / 2 ≤ Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) := fun ω =>
-    (rms_norm_output_lower_identity_holds (n N) (eps N) 0 (fun _ => gv N) (X N ω) (heps N) (hpos N ω) (hge N ω)
-      le_rfl).2 (gv N)
+    ((rms_norm_output_lower_identity_holds.{0}.1 (n N) (eps N) (gv N ^ 2) (fun _ => gv N) (X N ω) (heps N) (hpos N ω)
+      (sq_nonneg _) fun _ => le_rfl).2 (hge N ω))
   calc 1 / 2 * gv N ^ 2 = ∫ _ : Ω N, gv N ^ 2 / 2 := by simp; ring
     _ ≤ ∫ ω, Ops.meanSquare (n N) (Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) :=
         integral_mono (integrable_const _) (hout N) h
