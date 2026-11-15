@@ -272,8 +272,8 @@ class InitProvenance:
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
-    deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
-                                            # adding none (random biases and dropout masks are no lineage source)
+    deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
+                                            # source and reading no random parameter (dropout masks are not read)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -457,7 +457,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
            zeros: frozenset) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
     runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
-    from .primitives import of
+    from .primitives import differs_at_init, of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
@@ -484,7 +484,8 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
             out.law[op.output.name] = law
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
                                               layers_lineage])
-        if (not layers_lineage and all(t.name in deterministic for t in op.inputs)
+        random_param = op.param is not None and op.param.name not in zero and differs_at_init(op)
+        if (not layers_lineage and not random_param and all(t.name in deterministic for t in op.inputs)
                 and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
