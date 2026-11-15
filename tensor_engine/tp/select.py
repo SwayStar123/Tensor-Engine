@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import torch
 
-from .series import ROUNDING, Series, Term
+from .series import ROUNDING, Series
 from .tape import Unknown
 
 TIED = "the selection ties (to rounding) in every kept order where it decides: the executor breaks it arbitrarily"
@@ -60,31 +60,6 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         both = ok.gather(-1, index[..., k - 1:k]) & ok.gather(-1, index[..., k:k + 1])
         ties = int((~decided & both[..., None]).sum())
     return chosen.movedim(-1, dim), ties
-
-
-def topk_reach(model, axes, init: Series, value: Series, k: int, dim: int, shape: tuple,
-               allowed: torch.Tensor | None = None) -> float:
-    """How far the step takes the init selection (`topk_mask` of ``init``) toward changing: the largest
-    `LimitModel.crossing_reach` of the margins s_i - s_j, i selected at init and j not (both ``allowed``), averaged
-    only along growing dims other than ``dim``; one i at a time (its rounding scale: every pair's largest margin)."""
-    keep = topk_mask(init, k, dim, shape, allowed)[0].movedim(dim, -1)
-    ok = torch.ones_like(keep) if allowed is None else allowed.movedim(dim, -1)
-    before, after = ({e: t.coef.expand(shape).movedim(dim, -1) for e, t in s.terms.items()} for s in (init, value))
-    scale = max(((c.amax(-1) - c.amin(-1)).double().max().item() for c in before.values()), default=0.0)
-
-    def margins(coefs: dict, i: int) -> Series:
-        out = Series()
-        for e, c in coefs.items():
-            out.terms[e] = Term(c[..., i:i + 1] - c, {})
-        return out
-    rest = tuple(a for i, a in enumerate(axes) if i != dim % len(shape))
-    reach = 0.0
-    for i in range(keep.shape[-1]):
-        pairs = (keep & ok)[..., i:i + 1] & (~keep & ok)
-        if pairs.any():
-            found = model.crossing_reach(rest + ("j",), pairs.shape, margins(before, i), margins(after, i), scale=scale)
-            reach = max(reach, found[pairs].max().item())
-    return reach
 
 
 def _compare(keys: list, a: torch.Tensor, b: torch.Tensor):

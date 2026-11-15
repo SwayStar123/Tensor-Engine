@@ -681,11 +681,11 @@ class Norm(Primitive):
                                shift=Fraction(-power, 2))
         else:       # its exact input gradient (`Tape.smooth`'s radial)
             out = model.smooth(normalise, op, xs[0], axes, name, radial=(lambda a: radial_share(op, a, eps), dims))
+        if tail:
+            _tail_guard(op, model, name, out)
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
-        if tail:
-            _tail_guard(op, model, name, out)
         return out
 
 
@@ -726,30 +726,31 @@ SINGULAR = "along a step its singularity in c sits at the eps scale, below what 
 
 
 def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object] | None:
-    """(why, whether eps-dominated, which rows: None for all) the statistic the normaliser divides by is zero or eps-dominated at init on some
-    row (R1 / R2, `cross_arch_conversion.md` §2), with its consequence for a step, or None: its input exactly zero;
-    its statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all
-    equal); or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the
-    base shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`). Eps-dominated of order
-    above r^0 the limit drops eps that the base shape's value is set by: refused outright (`Norm.limit`); a zero or
-    cancelled statistic only where a step moves it."""
+    """(why, whether eps-dominated, which rows: None for all) the statistic the normaliser divides by is zero or
+    eps-dominated at init on some row (R1 / R2, `cross_arch_conversion.md` §2), or None: its input exactly zero; its
+    statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal);
+    or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the base
+    shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`). Both kinds of row are marked.
+    Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused outright
+    (`Norm.limit`); the rest only where a step moves them."""
     what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
     if x.lead is None:
         return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}", False, None
     a = x.terms[x.lead].coef.double()
     statistic = _statistic(op, a, dims, coef)
     cancelled = statistic <= CANCELLED * a.pow(2).mean(dims)
-    if cancelled.any():
-        return (f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
-                f"{SINGULAR}", False, cancelled)
     order, dominated = _order(op, x, power), statistic <= _against(op, eps)
-    if held is None and (order < 0 or dominated.any()):
+    dominates = held is None and (order < 0 or bool(dominated.any()))
+    found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
+             f"{SINGULAR}"] if cancelled.any() else []
+    if dominates:
         then = (" at the base shape, which the limit (where the statistic outgrows eps) does not describe" if order > 0
                 else ", so the loss along a step is eps-dominated")
-        return (f"its {what} is eps-dominated at init (order r^{order}, smallest value at the base shape "
-                f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}"), True, (
-                    None if order < 0 else dominated)
-    return None
+        found.append(f"its {what} is eps-dominated at init (order r^{order}, smallest value at the base shape "
+                     f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}")
+    if not found:
+        return None
+    return "; ".join(found), dominates, None if dominates and order < 0 else cancelled | dominated & dominates
 
 
 def _reach(op, x, init, dims, coef, power, eps):

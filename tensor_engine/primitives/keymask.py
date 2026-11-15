@@ -233,7 +233,7 @@ class Keymask(Primitive):
         passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
         top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
         entries, held fixed over the pass; the selector gets no gradient (its input is not recorded)."""
-        from ..tp.select import TIED, refuse_untracked, topk_mask, topk_reach
+        from ..tp.select import TIED, refuse_untracked, topk_mask
         scores = xs[0]
         mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
         if isinstance(count, Dim):
@@ -245,10 +245,6 @@ class Keymask(Primitive):
             allowed = None if selector.mask is None else ~selector.mask
             refuse_untracked(selector, model.refuse, op.output.name)
             chosen, ties = topk_mask(selector.value, count, 2, selector.shape, allowed)
-            init = model.init_input(name, selector.value)
-            if not model.at_init:   # how far the step takes the selection toward changing
-                model.record_reach(name, topk_reach(model, selector.axes, init, selector.value, count, 2,
-                                                    selector.shape, allowed))
             if ties:
                 model.refuse(f"{op.output.name}: {TIED} at {ties} rows")
             keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))

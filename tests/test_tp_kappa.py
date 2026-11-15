@@ -12,7 +12,7 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.norm import _reach
+from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -20,7 +20,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.select import topk_mask, topk_reach
+from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of
 
@@ -140,17 +140,14 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_limit_kappa_bounds_the_executed_one_at_growing_width(optimizer):
+def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
     limit's error bound plus Z of its own standard errors."""
     graph = mlp()
     for group in ("W_h", "W_out"):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
-        gaps = []
-        for width in (1.0, 16.0):
-            kappa, se = finite_kappa(graph, optimizer, MLP_BASE, width, group, range(64))
-            gaps.append(abs(kappa - found.kappa) - Z * se)
-        assert gaps[1] <= found.error, (group, gaps, found)
+        kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
+        assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -397,11 +394,9 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     assert all(_not_crossing(f) for f in found.values()), found
 
 
-def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scores_is_not():
-    """Top-2 of 4 sigmoid(A x) scores per token (fixed dims: not averaged), routing fixed-size values V x into the
-    logits at 0.01: the factor makes A's step (sized to move the logits by `kappa.MOVE`) move the scores ~100 times
-    as much, so over 32 x 4 tokens it moves some margin between a selected and an unselected score far past its init
-    value on every replica (rho about 8 to 40 over seeds 0, 2, 5, 11): the selection flips on the stencil; V's step
+def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not():
+    """Top-2 of 4 sigmoid(A x) scores per token routing V x into the logits: A's step makes the selector's noise
+    untracked (`select.UNTRACKED`: a stepped weight's sampled moments), so the selection along it is refused; V's step
     leaves the scores."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
@@ -412,8 +407,7 @@ def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scor
     g.loss(g.add(g.linear(g.act(g.linear(x, n, "W_in"), "tanh"), out, "W_out"), routed, "sum"))
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
-    assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
-    assert "the smooth region of routed@0 (reach " in found["A"].reason, found["A"]
+    assert refused(found["A"]).startswith(f"routed: {UNTRACKED} A__0 (updated)"), found["A"]
     assert _not_crossing(found["V"]), found["V"]
 
 
@@ -481,6 +475,15 @@ def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
     assert not _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0).any()
 
 
+def test_a_zero_row_does_not_hide_an_eps_dominated_one():
+    """RMS rows over 4 entries at eps 1e-2: one exactly zero (a cancellation), one of mean square 1e-8
+    (eps-dominated), one O(1): both degenerate rows are marked, the O(1) one is not."""
+    x = Series.of(torch.tensor([[0.0] * 4, [1e-4] * 4, [1.0, -1.0, 2.0, 0.5]], dtype=torch.float64))
+    why, dominated, rows = _degenerate(SimpleNamespace(attrs={"norm_kind": "rms"}), x, (1,), 1.0, 0, 1e-2, None)
+    assert "a cancellation" in why and "eps-dominated" in why and dominated, why
+    assert rows.tolist() == [True, True, False]
+
+
 def _growing(*names: str) -> SimpleNamespace:
     """A stand-in `LimitModel` carrying `crossing_reach`: the dims named grow."""
     model = SimpleNamespace(layout=SimpleNamespace(grows=lambda d: d.name in names))
@@ -498,34 +501,6 @@ def test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along
     gap = Series({Fraction(0): Term(lead0 - 0.5, {}), Fraction(-1, 2): Term(sub, {})})
     reach = _growing("hidden").crossing_reach(("row", hidden), (2, 3), gap0, gap)
     assert reach.tolist() == [[0.25, 0.25, 0.25], [0.0, 0.0, 0.0]]
-
-
-@pytest.mark.parametrize("moved", [0.0, 0.3], ids=["subleading", "leading"])
-@pytest.mark.parametrize("grows", [(), ("tokens",)], ids=["fixed", "growing"])
-def test_the_top_k_reach_one_selected_index_at_a_time_equals_every_pair_at_once(moved, grows):
-    """`topk_reach` against the margins of all (i, j) pairs in one tensor (the materialised form), on two orders with
-    exact ties at the leading one; the step moves the subleading order and, ``moved``, the leading one (breaking
-    ties: rho infinite). Moving only the subleading order on fixed dims gives a finite, nonzero reach."""
-    gen = torch.Generator().manual_seed(0)
-    batch = Graph().dim("tokens", width=1)
-    shape, k = (5, 7), 3
-    lead, sub = torch.randint(0, 3, shape, generator=gen).double(), torch.randn(shape, generator=gen,
-                                                                                 dtype=torch.float64)
-    init = Series({Fraction(0): Term(lead, {}), Fraction(-1, 2): Term(sub, {})})
-    value = Series({Fraction(0): Term(lead + moved * torch.randn(shape, generator=gen, dtype=torch.float64), {}),
-                    Fraction(-1, 2): Term(sub + 0.3 * torch.randn(shape, generator=gen, dtype=torch.float64), {})})
-    allowed = torch.rand(shape, generator=gen) > 0.2
-    model = _growing(*grows)
-    keep = topk_mask(init, k, -1, shape, allowed)[0]
-
-    def margins(s):
-        return Series({e: Term(t.coef.unsqueeze(-1) - t.coef.unsqueeze(-2), {}) for e, t in s.terms.items()})
-    pairs = (keep & allowed).unsqueeze(-1) & (~keep & allowed).unsqueeze(-2)
-    whole = model.crossing_reach((batch, "i", "j"), pairs.shape, margins(init), margins(value))[pairs].max().item()
-    assert topk_reach(model, (batch, "e"), init, value, k, -1, shape, allowed) == whole
-    assert (whole == math.inf) == bool(moved)
-    if not moved and not grows:
-        assert 0 < whole < math.inf
 
 
 def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():

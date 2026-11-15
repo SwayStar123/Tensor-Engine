@@ -537,7 +537,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     if logit_rms != 0:
         refuse("at random logits the weights correlate with the values (their joint law is not derived)")
     values, logits = (_linear_map(t, sc) for t in op.inputs)
-    if values is None or logits is None or values.std == 0 or not _independent(op.inputs[0]) or \
+    if values is None or logits is None or values.std == 0 or not _independent(op.inputs[0], sc) or \
             op.inputs[0].producer.inputs[0] is not op.inputs[1].producer.inputs[0] or values.matrix == logits.matrix:
         refuse("not a Gaussian map and a linear map of one tensor (their joint law through a shared input or weight "
                "is not derived)")
@@ -566,7 +566,7 @@ def _covariance_moments(t: Tensor, sc, refuse) -> tuple[float, float]:
             refuse(f"{t.name} is not an input of i.i.d. Gaussian entries (its covariance's moments are not derived)")
         return 1.0, 1.0 / sc.ctx.numel(t.dims)
     m = _linear_map(t, sc)
-    if m is None or m.std == 0 or not _independent(t):
+    if m is None or m.std == 0 or not _independent(t, sc):
         refuse(f"{t.name} is not a Gaussian map (its covariance's moments are not derived)")
     a, b = _covariance_moments(t.producer.inputs[0], sc, refuse)
     d = sc.ctx.numel(m.out_dims)
@@ -584,10 +584,10 @@ def _linear_map(t: Tensor, sc) -> MatMul | None:
     return m if isinstance(m, MatMul) and m.fan_in_dims == op.inputs[0].dims else None
 
 
-def _independent(t: Tensor) -> bool:
-    """Whether ``t``'s linear producer's weight is drawn independently of its input."""
-    from .linear import drawn, input_may_depend_on_weight
-    return drawn(t.producer.param) and not input_may_depend_on_weight(t.producer)
+def _independent(t: Tensor, sc) -> bool:
+    """Whether ``t``'s linear producer's weight is drawn independently of its input (`measurable`)."""
+    from ..measurable import independent_of_weight
+    return independent_of_weight(sc.facts, t.producer)
 
 
 def _sources(t: Tensor) -> set:

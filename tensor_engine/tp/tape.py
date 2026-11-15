@@ -655,12 +655,12 @@ class Tape:
             finally:
                 self.entries, self.touched = outer, touched
             for c, x in zip(copies, inputs):
-                self.pending |= c.grad_refused
+                x.grad_refused |= c.grad_refused
                 x.missing += c.missing
                 if c.missing:
                     self.touched.append(x)
             return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over) for c in copies]
-        return self.record(out, inputs, vjp, exact=True)
+        return self.record(out, inputs, vjp, exact=True, reads=False)    # the inner pass tracks what each reads
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -820,7 +820,7 @@ class Tape:
         def vjp(g: Series):
             return [self._summed_map(g, lambda c, i=i, x=x: c.narrow(dim, starts[i], x.shape[dim]), (), x.axes, x.name)
                     for i, x in enumerate(xs)]
-        return self.record(node, xs, vjp)
+        return self.record(node, xs, vjp, reads=False)
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
                  weighted: int | None = None) -> Node:

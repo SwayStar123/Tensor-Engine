@@ -207,7 +207,8 @@ class GrownMatrix:
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
         self.refused: frozenset[str] = frozenset()    # the refusals its updates read
-        self.applied: frozenset[str] = frozenset()    # those of every vector its Gaussian saw: products condition on them
+        self.applied = {False: frozenset(), True: frozenset()}  # per side (transpose), the refusals of the vectors its
+                                                                # Gaussian saw there: a product conditions on its side's
         self.uses: list = []                      # this step's (output node, input node)
         # the parities that can zero a moment over the input side and over the output side, its vectors also varying
         # along the growing dims ``columns`` (`Layout.along`)
@@ -234,10 +235,11 @@ class GrownMatrix:
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
         r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
         r^((p_in - p_out) / 2) (p: a side's number of growing dims). ``sampled`` records whether a Z-dot regression or
-        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates', its applied vectors'
-        and `SATURATED` where the side it applies saturates."""
+        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates', its side's applied
+        vectors' (the other side's too where a Z-dot regressed on them) and `SATURATED` where the side it applies
+        saturates."""
         out = Series()
-        self.sampled = False
+        self.sampled = regressed = False
         # a product conditions on the basis before it, and regresses on the Z-dot basis it brings up to date first
         saturated = self.gauss is not None and self.gauss.side_fill(transpose, ("basis",)) >= 1
         if self.gauss is not None:
@@ -248,6 +250,7 @@ class GrownMatrix:
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
                     if part is not None:
                         self.sampled |= part is parts.dot
+                        regressed |= part is parts.dot
                         z, par, dependencies = part
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
@@ -255,7 +258,8 @@ class GrownMatrix:
             self.sampled |= not applied.prune().is_zero
             out = out + applied
         saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
-        self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
+        conditioned = self.applied[transpose] | (self.applied[not transpose] if regressed else frozenset())
+        self.read = self.refused | conditioned | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
     def discard(self) -> None:
@@ -764,22 +768,20 @@ class LimitModel:
         if why is not None and (reach if where is None or not reach.dim() else reach[where]).gt(0).any():
             self.refuse(f"{name}: {why}, and the step moves it")
 
-    def crossing_reach(self, axes, shape, gap0: Series, gap: Series, at: float = 0.0,
-                       scale: float | None = None) -> torch.Tensor:
+    def crossing_reach(self, axes, shape, gap0: Series, gap: Series, at: float = 0.0) -> torch.Tensor:
         """Per entry (over ``axes`` of ``shape``), how far the step takes the series ``gap`` - ``at`` (a kink's input minus
-        the kink, a selection's margin; ``gap0`` at init) toward a sign change in the limit's lexicographic order:
+        the kink; ``gap0`` at init) toward a sign change in the limit's lexicographic order:
         |change| / |gap0| at gap0's highest nonzero order (the entry's deciding order), infinite where a higher order
         moves (a tie the step breaks). An entry whose deciding order varies along a growing dim (in gap0 or gap) is
         averaged (the limit reads its law, smooth in the step), so only an infinite one counts (an atom at the kink); a
         fixed-size tensor's, or one constant there along its growing dims, keeps its kink. A change within `MOVED_TOL`
-        of ``scale`` (default gap0's largest entry) is rounding."""
+        of gap0's largest entry is rounding."""
         def coef(s: Series, e):
             c = s.coef(e)
             c = torch.zeros((), dtype=torch.float64) if c is None else c.double()
             return c - at if e == 0 else c
         orders = sorted(gap0.terms.keys() | gap.terms.keys() | ({Fraction(0)} if at else set()), reverse=True)
-        if scale is None:
-            scale = max((coef(gap0, e).abs().max().item() for e in orders), default=0.0)
+        scale = max((coef(gap0, e).abs().max().item() for e in orders), default=0.0)
         grows = [i for i, a in enumerate(axes) if isinstance(a, Dim) and self.layout.grows(a)]
         reach = torch.zeros(shape, dtype=torch.float64)
         settled = torch.zeros(shape, dtype=torch.bool)
@@ -859,11 +861,12 @@ class LimitModel:
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         if w.gauss is not None:
-            w.applied |= x.refused
+            w.applied[transpose] |= x.refused
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         self._read(w)
         node = Node(value, axes, out_shape, name)
-        w.uses.append((node, x))
+        if self.tape.recording:      # a use the backward reaches (`GrownMatrix.step`)
+            w.uses.append((node, x))
         node.set_noise(self._grown_noise(x, w.sampled, name))
         x_lead = cols.leading()
 
@@ -871,7 +874,7 @@ class LimitModel:
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
             w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
             if w.gauss is not None:
-                w.applied |= node.grad_refused
+                w.applied[not transpose] |= node.grad_refused
             back = w.act(g_cols, not transpose)
             self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
@@ -903,14 +906,15 @@ class LimitModel:
             cols = x.value.map(lambda c, g=g: columns(c, g))
             x_leads.append(cols.leading())
             if member.gauss is not None:
-                member.applied |= x.refused
+                member.applied[False] |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
             self._read(member)
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
         node.set_noise(self._grown_noise(x, sampled, name))
-        for member in w.members:
-            member.uses.append((node, x))
+        if self.tape.recording:
+            for member in w.members:
+                member.uses.append((node, x))
 
         def vjp(grad: Series):
             back = Series()
@@ -918,7 +922,7 @@ class LimitModel:
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
                 member.pairs.append((g_cols, x_leads[g]))
                 if member.gauss is not None:
-                    member.applied |= node.grad_refused
+                    member.applied[True] |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))

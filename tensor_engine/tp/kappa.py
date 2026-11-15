@@ -13,7 +13,7 @@ unless both means are positive); kappa = (4 kappa_(h/2) - kappa_h) / 3, its delt
 stencil reaching a rule's nearest singularity in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1:
 a normaliser row's complex zero; a kink or top-k crossed on entries the limit does not average,
 `LimitModel.crossing_reach`) or moving the statistic of one degenerate at init (`LimitModel.degenerate_at_init`)
-beyond float64 rounding (`program.MOVED_TOL`) refuses.
+beyond float64 rounding (`tp.MOVED_TOL`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors; the particle bias |kappa_V - kappa_2V| with its standard
 error paired over the same replicas (exact for an O(1/V) bias: `KAPPA_PARTICLE_BIAS`); the ratios' O(1/R) bias
@@ -191,11 +191,11 @@ class _Replica:
     reach: float
 
 
-def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
+def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
              held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
-    loss; refused where uniform targets meet class-constant init logits (a gradient or input of ``group`` reading a
-    refusal is refused by the line's logits, `_logits`). The two batches run as
+    loss; refused where uniform targets meet class-constant init logits (a refusal the stepped group's gradient or
+    inputs read reaches the line's logits, `_logits`). The two batches run as
     one (the step weighs the held-out rows 0): a held-out forward after the step would draw its new directions' fresh
     parts with a kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
@@ -222,14 +222,15 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     return line, _flat(init), loss.item()
 
 
-def _pilot(line: _Line, f0: torch.Tensor) -> float:
-    """The step h (`MOVE`), read on the run itself at c = 1 and then at its first estimate (the later forwards are
-    conditioned on these, one sample path); refused where the step does not move the logits at leading order."""
-    moved = _flat(line.forward(1.0))
+def _pilot(forward, f0: torch.Tensor) -> float:
+    """The step h (`MOVE`), read from the logits ``forward(c)`` at c = 1 and then at its first estimate (in the limit
+    the later forwards are conditioned on these, one sample path); refused where the step does not move the logits at
+    leading order."""
+    moved = _flat(forward(1.0))
     if _rms(moved - f0) <= ZERO_TOL * _rms(moved):
         raise LimitRefusal("its first step does not move the logits at leading order (a -> 0 in the limit)")
     step = MOVE / _rms(moved - f0)
-    return step * MOVE / _rms(_flat(line.forward(step)) - f0)
+    return step * MOVE / _rms(_flat(forward(step)) - f0)
 
 
 def _admissible(line: _Line, c: float) -> tuple[list[torch.Tensor], float]:
@@ -262,11 +263,11 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replic
     return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach)
 
 
-def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
+def _run(model, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line, f0, loss = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    replica = _replica(line, f0, loss, _pilot(line, f0) if step is None else step)
+    line, f0, loss = _stepped(model, rules, optimizer, betas, virtual, seed, data, *batches)
+    replica = _replica(line, f0, loss, _pilot(line.forward, f0) if step is None else step)
     del line
     gc.collect()
     return replica
@@ -339,7 +340,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in range(seed, seed + replicas):
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
+            runs.append(_run(model, rules, optimizer, betas, v, r, data, batches, step))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, psi_v, *_), (runs, kappa, psi, a, b, ratio_bias, step_error, step_se) = estimates
@@ -354,7 +355,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                        f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})")
     stated = tuple(dict.fromkeys((*(s for run in runs for s in run.stated), KAPPA_STEP_EXPANSION,
                                   KAPPA_PARTICLE_BIAS)))
-    return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
+    return FirstStep(kappa, se, a.mean().item(), _se(a), b.mean().item(),
                      k_v - kappa, step_error, ratio_bias, error, stated, reach)
 
 
@@ -407,11 +408,12 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared) and h / 2, kappa Richardson-extrapolated as there (`_richardson`); refused (ValueError)
-    without a quadratic optimum or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    first seed and shared, `_pilot`) and h / 2, kappa Richardson-extrapolated as there (`_estimate`); refused
+    (LimitRefusal) without a quadratic optimum or a step moving the logits, ValueError under uniform targets with
+    class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    stencils, h = [], None
+    runs, h = [], None
     for seed in seeds:
         torch.manual_seed(seed)
         net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
@@ -435,18 +437,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
                 raise ValueError(_NO_GRADIENT)
-            f0 = _flat(at(0.0))
-            h = MOVE / _rms(_flat(at(1.0)) - f0)
-            h *= MOVE / _rms(_flat(at(h)) - f0)
-        zero, rows = loss(0.0), []
-        for c in (h, h / 2):
-            plus, minus = loss(c), loss(-c)
-            rows.append(((minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2))
-        stencils.append(rows)
-    (a0, b0), (a1, b1) = stencils = torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0)
-    try:
-        kappa, psi, *_ = _richardson(stencils)
-    except LimitRefusal as e:
-        raise ValueError(str(e)) from None
-    a = (4 * a1 - a0) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), a.std().item() / math.sqrt(len(a)))
+            h = _pilot(at, _flat(at(0.0)))
+        runs.append(_Replica(loss(0.0), (), h, [[loss(c), loss(-c)] for c in (h, h / 2)], 0.0))
+    kappa, psi, a, *_ = _estimate(runs)
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a))

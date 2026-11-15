@@ -115,19 +115,20 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   centred or plain mean square, l2 sum) is a quadratic in $c$ with complex zeros at $|c|=\sqrt{(s(o_0)+\epsilon)/s(u)}$,
   so the normalisation is analytic on the stencil iff the distance ratio $\rho=|c|/R=\sqrt{s(o(c)-o_0)/(s(o_0)+\epsilon)}<1$
   at $c=\pm h,\pm h/2$ for every row (a clamp: $\rho=|o(c)-o_0|/(|o_0|-\epsilon)$; $o(c)-o_0$ the realised change:
-  the radius is exact for an input affine in $c$, to first order otherwise). A kink or top-k selection on entries the
-  limit does not average (no growing axis, or constant along it at the order deciding $\rho$; top-k's selection
-  axis) has its singularity on the real line: $\rho=|\Delta g|/|g_0|$, $g$ the input minus the kink or the selection margin (`LimitModel.crossing_reach`,
-  from the activation's breakpoints and the route / keymask rules); an entry exactly on a kink or tie at init that the
-  step moves is $\rho=\infty$, on growing axes too (an atom, which averaging does not smooth). Not checked: averaged
+  the radius is exact for an input affine in $c$, to first order otherwise). A kink on entries the limit does not
+  average (no growing axis, or constant along it at the order deciding $\rho$) has its singularity on the real line:
+  $\rho=|\Delta g|/|g_0|$, $g$ the input minus the kink (`LimitModel.crossing_reach`, from the activation's
+  breakpoints); an entry exactly on a kink at init that the step moves is $\rho=\infty$, on growing axes too (an atom,
+  which averaging does not smooth). A top-k selection the step moves reads a stepped weight's untracked noise and is
+  refused (`select.UNTRACKED`). Not checked: averaged
   kink coordinates read at the logits' $r^0$ order by a zero-mean contraction (a standard-parameterisation readout) make
   each replica's $L$ only $C^1$, $b$'s variance $\sim1/h$; μP readouts put that term at $r^{-1/2}$. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
   input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init (at the base shape;
   of order above $r^0$ every group refuses, the limit dropping the $\epsilon$ that sets the base value; a zero or
   cancelled statistic, at most $10^{-24}$ of its input's mean square, refuses only a step moving its degenerate
   rows), movement read as $\rho>0$ on those rows once each entry of the change the
-  statistic squares is zeroed within $10^{-12}$ of its row's largest $|o_0|$ (`program.MOVED_TOL`, float64 rounding
-  with margin; a smaller genuine change is read as rounding; a kink's or margin's change within it of the largest
+  statistic squares is zeroed within $10^{-12}$ of its row's largest $|o_0|$ (`tp.MOVED_TOL`, float64 rounding
+  with margin; a smaller genuine change is read as rounding; a kink's change within it of the largest
   gap likewise)
   (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
   on the stencil (`LimitModel.smooth_reach`) at the piloted $h$ (no smaller $h$ is searched); a fixed-axis normaliser whose input vanishes with
@@ -169,9 +170,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   init under uniform targets has held-out $\mathbb Ea\to0$, so κ needs a declared `DataLaw` with skewed targets. The
   bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
-  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, every group
-  upstream of it, and every group of its block when the block repeats, is refused (its gradient reads
-  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta rule's
+  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, the gradient
+  pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads $\mathbb E\|o\|^{-2}$,
+  $\epsilon$-dominated and unsampled), and so is every group whose step reads that gradient (upstream of it, and in a
+  repeated block every earlier layer's): refusals are tracked per dependency (`Node.refused`), and a group is refused
+  where its stepped logits read one. The rest keep κ. This explains the delta rule's
   under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
