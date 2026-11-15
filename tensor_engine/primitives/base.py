@@ -1008,7 +1008,7 @@ class Primitive:
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
-        without a parameter)."""
+        without a parameter), from the inputs' zero flags ``z``; a rule reading an input's known value is `flat_at`."""
         raise NotImplementedError(f"onset: no backward-zero rule for op kind {self.kind!r}")
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:

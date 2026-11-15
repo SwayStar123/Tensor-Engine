@@ -192,11 +192,11 @@ def _shifted(act: str, offsets: tuple[float, ...], zero_init: bool = True) -> Gr
 
 
 # phi'(c) = 0: a flat piece, a breakpoint torch differentiates as 0 (hardsigmoid's +-3, relu6's 6, hardswish's -3,
-# relu's 0), offsets summing to exactly 0 (or adding 0, -0), a numpy scalar
+# relu's 0), offsets summing to exactly 0 (or adding 0, -0), a numpy scalar, a plain zero matrix (no offset)
 FLAT = [("relu", (-1.0,)), ("hardsigmoid", (5.0,)), ("hardsigmoid", (-5.0,)), ("relu6", (7.0,)), ("hardswish", (-4.0,)),
         ("hardsigmoid", (3.0,)), ("hardsigmoid", (-3.0,)), ("relu6", (6.0,)), ("hardswish", (-3.0,)),
         ("relu", (-2.0, 1.0)), ("relu", (-1.0, 1.0)), ("relu", (0.0,)), ("relu", (-0.0,)),
-        ("hardsigmoid", (np.float32(4.0),))]
+        ("hardsigmoid", (np.float32(4.0),)), ("relu6", ())]
 # phi'(c) != 0: a live piece, a breakpoint torch differentiates as nonzero, a smooth activation
 LIVE = [("relu", (1.0,)), ("relu", (-1.0, 2.0)), ("hardsigmoid", (2.0,)), ("hardsigmoid", (-2.0,)),
         ("hardswish", (3.0,)), ("relu6", (5.0,)), *((fn, (c,)) for fn in ("gelu", "silu") for c in (-1.0, 0.5, 40.0))]
@@ -250,6 +250,16 @@ def test_executed_gradients_vanish_exactly_where_onset_reads_a_flat_piece(act, o
     update = onset(_shifted(act, offsets), strict=False).update
     assert _executed_moving(act, offsets, dtype) == [{p for p, k in update.items() if k is not None and k <= step}
                                                      for step in (1, 2)]
+
+
+def test_an_unknown_input_value_is_not_a_saddle():
+    """Negative control: with ``first`` random its output, so relu's input, has no known value; flat_at claims nothing
+    and every parameter moves at step 1."""
+    from tensor_engine.primitives import of
+    g = _shifted("relu", (-1.0,), zero_init=False)
+    (act,) = [op for op in g.ops if op.kind == "act"]
+    assert of(act).flat_at(act, [None]) == [False]
+    assert onset(g).update == {"embed": 1, "first": 1, "last": 1}
 
 
 @pytest.mark.parametrize("act,offsets", FLOAT_ZERO)

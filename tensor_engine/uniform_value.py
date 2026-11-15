@@ -1,5 +1,7 @@
 """A tensor's one value at every entry at init (`Primitive.forward_value`), exactly and as executed in each float dtype:
-the structural-zero analysis (`onset`) reads an activation's derivative there (`Primitive.flat_at`)."""
+the structural-zero analysis (`onset`) reads an activation's derivative there (`Primitive.flat_at`). Not
+`Primitive.constants`, which reads one executed tape at concrete shapes in float64: this is graph-level, per step,
+exact and in four dtypes."""
 from __future__ import annotations
 
 import math
