@@ -113,19 +113,20 @@ def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
 
-/-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t exactly min(T // r, floor(t / r)) entries (floor(t / r) for t < T): between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
+/-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t exactly min(T // r, floor(t / r)) entries (floor(t / r) for t < T): between 0 and T / r, and at least about T / (2 r) for every query past T / 2 (stated at query max(t, T // 2)). Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
     Used by: the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend rules read (block causality: T / r, i.e. seq - ratio in exponents).
     Read by (generated): primitives.keymask.Keymask.keymask. -/
 def keymask_visible_counts_identity : Prop :=
   (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-    ∀ (T r t : ℕ), ((Finset.range (T / r)).filter (fun i => i < t / r)).card = min (T / r) (t / r)
+    ∀ (T r t : ℕ), ((Finset.range (T / r)).filter (fun i => i < t / r)).card = min (T / r) (t / r) ∧
+      T / r ≤ 2 * min (T / r) (max t (T / 2) / r) + 1
 
 /-- Exponent reading of `keymask_visible_counts_identity` (coefficients generated from the engine). -/
 def keymask_visible_counts_scaling : Prop :=
   ∀ (N a b : ℝ), 0 < N →
     N ^ a / N ^ b = N ^ ((1 : ℝ) * a + (-1 : ℝ) * b)
 
-/-- Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key s to exactly min(w, T - s) queries (truncated subtraction): at most min(w, T), and at least half of it for every key s <= T / 2 (stated at key min(s, T // 2)). Block causality with blocks of r >= 1 positions (entry i visible to query t iff floor(t / r) > i; Lean: block size r + 1) shows entry i to exactly T - r (i + 1) queries (0 once r (i + 1) >= T): at most T, and at least T / 2 for r (i + 1) <= T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block causality). Exponent reading with w = N^window, T = N^queries (N >= 1): min(window, queries) (block causality: window = queries).
+/-- Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key s to exactly min(w, T - s) queries (truncated subtraction): at most min(w, T), and at least half of it for every key s <= T / 2 (stated at key min(s, T // 2)). Block causality with blocks of r >= 1 positions (entry i visible to query t iff floor(t / r) > i; Lean: block size r + 1) shows entry i to exactly T - r (i + 1) queries (0 once r (i + 1) >= T): at most T, and at least T / 2 for r (i + 1) <= T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block causality). The half-bound covers block sizes r <= T / 2; for r > T / 2 the exact count alone gives the reading (one entry, seen by Theta(T) queries, when r < T; none when r >= T). Exponent reading with w = N^window, T = N^queries (N >= 1): min(window, queries) (block causality: window = queries).
     Used by: the keymask primitive's builder: how the queries that see a key grow under a window or block causality, which the keys' and values' gradient rules read (contract / attend ``queries``).
     Read by (generated): primitives.keymask.Keymask.keymask. -/
 def keymask_attending_counts_identity : Prop :=

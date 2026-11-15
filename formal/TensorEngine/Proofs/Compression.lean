@@ -376,6 +376,16 @@ theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity 
       simp only [Finset.mem_filter, Finset.mem_range]
       omega
     rw [h, Finset.card_range]
+    refine ⟨rfl, ?_⟩
+    rcases Nat.eq_zero_or_pos r with rfl | hr
+    · simp
+    · have h1 : T / 2 / r ≤ max t (T / 2) / r := Nat.div_le_div_right (le_max_right _ _)
+      have h2 : T / r < 2 * (T / 2 / r + 1) := by
+        rw [Nat.div_lt_iff_lt_mul hr]
+        have := Nat.lt_mul_div_succ (T / 2) hr
+        nlinarith [Nat.div_add_mod T 2, Nat.mod_lt T (by norm_num : 0 < 2)]
+      have h3 : T / 2 / r ≤ T / r := Nat.div_le_div_right (Nat.div_le_self _ _)
+      omega
 
 theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling := by
   intro N a b hN

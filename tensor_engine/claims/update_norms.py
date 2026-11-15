@@ -99,13 +99,7 @@ BALANCED_UNIT_ROWS = Claim(
              "every nonzero row has RMS exactly 1, whatever the gradient's scale)"),
     statement=("For any (m x n) matrix U, its row normalisation (each row divided by its l2 norm; a zero row stays "
                "zero) has rows of squared l2 norm exactly 1 (nonzero rows) or 0, so sqrt(n) times it has rows of "
-               "RMS exactly 1 or 0: the balanced step's entries are O(1), exponent 0 (the whole step's RMS is sqrt(k / "
-               "m) <= 1, k its nonzero rows: Theta(1) only while a constant fraction of rows survives, nonzero and "
-               "above the tau test, which this does not prove). Row and column normalisations are homogeneous of degree 0 up to sign (U -> c U "
-               "multiplies them by sign c), and every row norm scales by |c|, so the zero-row test rho_i <= tau "
-               "mean(rho) (rho_i the row norms) is unchanged for c != 0: the balanced step does not depend on the "
-               "gradient's scale (no damping: tau is relative, its eps 1e-20 only guards a division by zero). "
-               "Exponent reading: scaling the gradient by N^gamma scales the step by N^(0 gamma). About the "
+               "RMS exactly 1 or 0: the balanced step's entries are O(1), exponent 0 (the whole step's RMS is sqrt(k / m), k its nonzero rows, so Theta(1) only while a constant fraction of rows survives, which this does not prove). Row and column normalisations are homogeneous of degree 0 up to sign (U -> c U multiplies them by sign c), and every row norm scales by |c|, so the zero-row test rho_i <= tau mean(rho) follows unchanged for c != 0 (not stated in Lean): the balanced step does not depend on the gradient's scale (tau is relative, its eps 1e-20 only guards a division by zero). Exponent reading: scaling the gradient by N^gamma scales the step by N^(0 gamma). About the "
                "mathematical normalisations; the executed `update_norms.Balanced.balance` is compared with them in "
                "tests/test_update_norms.py."),
     terms=((("grad", F(0)),),),

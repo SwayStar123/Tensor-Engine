@@ -214,12 +214,13 @@ KEYMASK_VISIBLE_COUNTS = Claim(
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
                "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
                "r) > i, the entries of complete earlier blocks) shows query t exactly min(T // r, floor(t / r)) "
-               "entries (floor(t / r) for t < T): between 0 and T / r, about T / (2 r) for a typical query. Exponent "
+               "entries (floor(t / r) for t < T): between 0 and T / r, and at least about T / (2 r) for every query past T / 2 (stated at query max(t, T // 2)). Exponent "
                "reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size)."),
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-  ∀ (T r t : ℕ), ((Finset.range (T / r)).filter (fun i => i < t / r)).card = min (T / r) (t / r)
+  ∀ (T r t : ℕ), ((Finset.range (T / r)).filter (fun i => i < t / r)).card = min (T / r) (t / r) ∧
+    T / r ≤ 2 * min (T / r) (max t (T / 2) / r) + 1
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →
@@ -238,7 +239,8 @@ KEYMASK_ATTENDING_COUNTS = Claim(
                "positions (entry i visible to query t iff floor(t / r) > i; Lean: block size r + 1) shows entry i to "
                "exactly T - r (i + 1) queries (0 once r (i + 1) >= T): at most T, and at least T / 2 for r (i + 1) <= "
                "T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block "
-               "causality). Exponent reading with w = N^window, T = N^queries (N >= 1): min(window, queries) (block "
+               "causality). The half-bound covers block sizes r <= T / 2; for r > T / 2 the exact count alone gives the "
+               "reading (one entry, seen by Theta(T) queries, when r < T; none when r >= T). Exponent reading with w = N^window, T = N^queries (N >= 1): min(window, queries) (block "
                "causality: window = queries)."),
     terms=((("window", F(1)),), (("queries", F(1)),)),
     counts=("window", "queries"),       # both counts of positions; min(window, queries): alternatives
