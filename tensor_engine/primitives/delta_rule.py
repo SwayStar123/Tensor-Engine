@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
-                   rescaled, same_positions)
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_sum,
+                   gradient_formed, rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -325,12 +325,14 @@ def _state(op, step):
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
-    position_count = same_positions
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a causal scan, one output per position
 
     def axis_links(self, op):
         # q, k: (*lead, dk); v and the output: (*lead, dv); beta: lead; decay: (*lead, dk) or lead

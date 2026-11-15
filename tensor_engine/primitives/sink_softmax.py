@@ -28,8 +28,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, per_entry_support,
-                   Sums, gradient_formed, same_axes, same_positions, visible_counts, weight_gradient)
+from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive,
+                   per_entry_support, Sums, gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -38,12 +38,14 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
-    position_count = same_positions
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # over the keys of each query
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims

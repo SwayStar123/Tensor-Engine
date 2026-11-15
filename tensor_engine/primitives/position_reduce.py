@@ -55,7 +55,7 @@ class PositionReduce(Primitive):
         return PositionMap(changes=True)
 
     def position_count(self, op, counts):
-        # a fixed reduction keeps the count's scale; a growing one's is not derived (a pairwise input's keys or not)
+        # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)
         return None if op.attrs["size"].powers else counts[0]
 
     def local_along(self, op, dim, index):

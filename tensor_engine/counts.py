@@ -193,13 +193,18 @@ def layout_lead(t) -> tuple | None:
 
 
 class Positions(NamedTuple):
-    """A tensor's position count per example: ``scale`` times the count ``source`` (a graph input's lead entries
-    of no single-term scale, or that input's name where it records none; None: ``scale`` is the count)."""
+    """A tensor's position count per example: ``scale`` times ``source``'s count. ``source`` is None for an absolute
+    count, else the graph input whose count is unresolved (its lead entries, or its name without a layout)."""
     source: object
     scale: Mono
 
 
 POSITION_FREE = Positions("free", ONE)      # no position axis: broadcast over the others' positions
+
+
+def absolute(count: Positions | None) -> Positions | None:
+    """A position-free count as the absolute one it is (one position)."""
+    return Positions(None, ONE) if count == POSITION_FREE else count
 
 
 def broadcast(counts) -> Positions | None:
@@ -221,8 +226,8 @@ def largest_count(counts) -> Positions | None:
 
 def position_counts(graph: Graph) -> dict[str, Positions | None]:
     """Each tensor's position count per example: a graph input's from its layout, an op's output from its inputs'
-    (`Primitive.position_count`), else from its recorded layout (not a pairwise tensor's: its count is its queries');
-    None where not derived."""
+    (`Primitive.position_count`; checked against its recorded layout's, where both are absolute), else from that layout
+    (not a pairwise tensor's: its count is its queries'); None where not derived."""
     from .primitives import of
     from .primitives.base import pairwise_contractions
     analysis, counts = CountAnalysis(graph), {}
@@ -232,6 +237,10 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
     for op in graph.ops:
         derived = of(op).position_count(op, [counts[x.name] for x in op.inputs])
         recorded = None if pairwise_contractions(op.output) else _layout_positions(op.output, analysis)
+        if derived is not None and recorded is not None and absolute(derived).source is None \
+                and absolute(derived) != absolute(recorded):
+            raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {derived.scale} is not its "
+                             f"recorded layout's {absolute(recorded).scale} (an engine bug)")
         counts[op.output.name] = derived or recorded
     return counts
 

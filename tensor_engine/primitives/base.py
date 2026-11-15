@@ -116,26 +116,15 @@ class PositionMap:
     position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
     row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
     or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
-    position. ``changes``: the output may have another number of positions than the input."""
+    position. ``changes``: the output may have another number of positions than the input. ``keeps``: it has its
+    inputs' position count (`Primitive.position_count`), also where it reads other positions."""
     rows: int | None = None
     gathers: bool = False
     changes: bool = False
+    keeps: bool = False
 
 
-POSITION_WISE = PositionMap(rows=1)
-
-
-def same_positions(primitive, op, counts):
-    """`Primitive.position_count` of an output at its inputs' positions (position-free ones broadcast,
-    `counts.broadcast`), also where it reads other positions (a scan, a softmax over keys, a coupled norm)."""
-    from ..counts import broadcast
-    return broadcast(counts)
-
-
-def query_positions(primitive, op, counts):
-    """`Primitive.position_count` of an output at its first input's queries (a pairwise tensor's count is its
-    queries', `counts.position_counts`): attention scores, an attention-weighted sum."""
-    return counts[0]
+POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
 @dataclass(frozen=True)
@@ -437,8 +426,9 @@ class Primitive:
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
-        where each output position reads its own input positions (`PositionMap.rows`), else not derived (None)."""
-        return same_positions(self, op, counts) if self.position_map(op).rows is not None else None
+        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), else not derived (None)."""
+        from ..counts import broadcast
+        return broadcast(counts) if self.position_map(op).keeps else None
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate

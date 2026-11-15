@@ -11,6 +11,8 @@ positions with T more, 1 / (r + 1) (executed exactly). `counts.position_counts` 
 is its queries'); `solve.mean_shares` applies them and states `USE_POSITIONS` for a pairwise use, losses at different
 counts, or a count not derived. Gradients through a pool's logits are centred per block: at init their mean over the
 T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
+Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
+reads -1, measures -0.21 (as on master).
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

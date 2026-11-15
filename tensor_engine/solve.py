@@ -92,7 +92,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
                         sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
-from .counts import POSITION_FREE, CountAnalysis, Positions, count_scale, layout_lead, position_counts, scale_grows
+from .counts import POSITION_FREE, CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -3353,7 +3353,12 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
     not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
     pairwise use (N_q N_k entries, not its queries' count); a position-free use where a position-free tensor is
-    broadcast over positions (its per-use gradient is then per broadcast position)."""
+    broadcast over positions (its per-use gradient is then per broadcast position). Once per derivation
+    (`rule_memo.once`)."""
+    return rule_memo.once(("mean shares", graph), graph, lambda: _mean_shares(graph))
+
+
+def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
     counts = position_counts(graph)
     broadcasts = any(POSITION_FREE in ins and set(ins) - {POSITION_FREE}
                      for op in graph.ops if (ins := [counts[x.name] for x in op.inputs]))
@@ -3362,18 +3367,13 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     for op in graph.ops:
         if op.param is None:
             continue
-        losses = {_absolute(counts[t.name]) for t in graph.loss_inputs if op.output in upstream[t]}
+        losses = {absolute(counts[t.name]) for t in graph.loss_inputs if op.output in upstream[t]}
         use = counts[op.output.name]
         known = (len(losses) == 1 and None not in losses and use is not None
                  and not pairwise_contractions(op.output) and not (broadcasts and use == POSITION_FREE))
-        loss, use = (losses.pop(), _absolute(use)) if known else (None, None)
+        loss, use = (losses.pop(), absolute(use)) if known else (None, None)
         shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
     return shares
-
-
-def _absolute(count: Positions | None) -> Positions | None:
-    """A position-free count as the absolute one it is (one position)."""
-    return Positions(None, ONE) if count == POSITION_FREE else count
 
 
 def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
@@ -5350,10 +5350,6 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
-    @cached_property
-    def mean_shares(self) -> dict[str, Mono | None]:
-        return mean_shares(self.graph)
-
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
@@ -6123,6 +6119,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
     a shared parameter sums its uses), for ``names`` (default: all)."""
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
+    shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
@@ -6130,7 +6127,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            share = ctx.mean_shares[op.output.name]       # not derived: `USE_POSITIONS` stated, read as one
+            share = shares[op.output.name]
             uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
                                                                   + (ONE if share is None else share))
     return uses

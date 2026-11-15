@@ -355,6 +355,8 @@ before they are relied on.
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side still reject: the position lineage (`counts.position_counts`) does not derive a
   growing reduction's count (a pairwise input's keys or its positions) nor a downstream weight's P_eff.
+- Open: a pool's logit weights at init read 0 along compression, measure +0.24 / +0.29 (centred per block: init noise,
+  +1/2 asymptotically, as its biases); pooled-KV attention's W_z reads -1, measures -0.21 (pre-existing on master).
 - Growing position indexing rejects pending sparse backward rules; one coordinate of a growing feature axis (unbind,
   `x[..., k]`) is refused: its parameter row is a readout the per-tensor rules cannot single out (2026-11-06).
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.

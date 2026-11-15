@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, same_positions,
-                   weight_std, param_axes, same_axes, suffix_axes)
+from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
+                   param_axes, same_axes, suffix_axes)
 from .bias import Bias
 
 
@@ -24,7 +24,6 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(Bias):
     kind = "score_bias"
-    position_count = same_positions
     builders = ("score_bias",)
     claims = ()                             # its rule set's are Bias's
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
@@ -36,7 +35,7 @@ class ScoreBias(Bias):
 
     def position_map(self, op):
         # not Bias's True: a (query, key) table row by relative position
-        return PositionMap()
+        return PositionMap(keeps=True)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

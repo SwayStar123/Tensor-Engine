@@ -21,8 +21,8 @@ from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed,
-                   passes, same_positions, visible_counts, visible_keys, same_axes)
+                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys,
+                   gradient_formed, passes, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -63,12 +63,14 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
-    position_count = same_positions
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # over the keys of each query
 
     def axis_links(self, op):
         return same_axes(op, [0])
