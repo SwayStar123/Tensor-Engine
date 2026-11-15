@@ -62,10 +62,9 @@ TRANSPOSE_SANDWICH = Claim(
 TRANSPOSE_SANDWICH_LIMIT = Claim(
     name="transpose_sandwich_limit",
     used_by=("RANDOM_BACKWARD_INDEPENDENCE (special case); read by no rule: no shipped graph meets its hypotheses "
-             "(moment-free, all classes growing; docs/todo.md)"),
+             "(moment-free, all classes growing; docs/findings_log.md 2026-11-10); task 123 is the engine route"),
     statement=("The ordered sandwich for the limit row map of VardimReal.Spec.stage (P39, Q1), whose class "
-               "averages are the width limit of VardimReal.execute; it reaches no engine graph (no shipped graph is "
-               "in its class; a separate GenX route, task 123, is the one tied to the engine). Guard: a "
+               "averages are the width limit of VardimReal.execute (reaching no engine graph: used_by). Guard: a "
                "pseudo-Lipschitz moment-free program, positive class ratios, and a transposed use k of a matrix none "
                "of whose forward uses before k follows a transposed one. Then k's limit row has transpose_sandwich's form at r = fan_out / fan_in, "
                "so r E X² ≤ E Z² ≤ r (1 + r) E X²; at finite width (n_c(m) / m → ρ_c) the executed output and input "
@@ -142,7 +141,7 @@ TRANSPOSE_EVENT_CORE = Claim(
                "formalised: Lemma 2, Lemma 3 and the union bound, so the event's probability is P51's; the "
                "normalisation and events are not tied to VardimReal.execute. Witness "
                "(TransposeBounds.event_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero "
-               "(ℝ², q = x = 1/2500 while dim S / d = 1/2)."),
+               "(ℝ²)."),
     terms=(),
     lean_identity="""
 (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
