@@ -19,9 +19,12 @@ import torch.nn.functional as F
 def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
     """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
     rope tables' bytes would depend on the CPU)."""
+    first, last = torch.tensor(start, dtype=torch.float32), torch.tensor(end, dtype=torch.float32)
+    if steps == 1:
+        return first.reshape(1)
     index = torch.arange(steps, dtype=torch.float32)
-    step = torch.tensor((end - start) / (steps - 1), dtype=torch.float32)
-    return torch.where(index < steps // 2, start + step * index, end - step * (steps - 1 - index))
+    step = (last - first) / (steps - 1)
+    return torch.where(index < steps // 2, first + step * index, last - step * (steps - 1 - index))
 
 
 def zero_init(layer):
