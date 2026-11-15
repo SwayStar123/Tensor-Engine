@@ -80,7 +80,7 @@ class FeatureSoftmax(Primitive):
             raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
                              f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
                              "Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)

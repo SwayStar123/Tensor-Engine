@@ -133,8 +133,8 @@ def product_kept_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     """The rule of parameter ``name``; a parameter the derivation gave none (see `Derivation.issues`) is refused."""
     if name not in rules:
-        raise ValueError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
-                         "the derivation gave it none (`Derivation.issues`)")
+        raise DerivationError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
+                              "the derivation gave it none (`Derivation.issues`)")
     return rules[name]
 
 

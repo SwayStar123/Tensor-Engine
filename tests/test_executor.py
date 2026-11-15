@@ -838,7 +838,7 @@ _EMBED_SHAPE = Shape({"vocab": 4, "d": 4}, {"width": 1.0}, {})
 
 
 def test_a_trainable_parameter_without_a_rule_is_refused_at_init():
-    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+    with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         GraphModel(_embed_graph(), None, {}, _EMBED_SHAPE)
 
 
@@ -847,5 +847,5 @@ def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM), _EMBED_SHAPE)
     model.rules = {}
-    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+    with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         model.multiplier("embed")

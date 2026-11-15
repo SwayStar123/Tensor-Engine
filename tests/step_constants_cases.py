@@ -20,7 +20,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -90,7 +90,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     assert _draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
     traced.graph.position_extents[("source", 1)] = (3, Mono())
-    with pytest.raises(ValueError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
+    with pytest.raises(UnsupportedMeasurementError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
         _draw_inputs(model, batch=2, T=3)
 
 

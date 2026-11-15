@@ -201,7 +201,7 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
     if isinstance(effective, (Mono, Envelope)) and not ONE.le(effective):
-        raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
+        raise DerivationError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
 
 

@@ -573,7 +573,7 @@ def test_incomparable_input_sets_refuse_only_the_reading():
     h = g.add(g.linear(xs[0], d, "W", base_uses=1024), g.linear(xs[1], d, "W1", shared="W", base_uses=1024), "s")
     g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=1024))
     derive_for(g, ADAM)
-    with pytest.raises(ValueError, match="parameter W: distinct-input bounds .* are incomparable"):
+    with pytest.raises(DerivationError, match="parameter W: distinct-input bounds .* are incomparable"):
         derive_for(g, Chain(Orthogonal(rank="auto")))
 
 
@@ -643,9 +643,9 @@ def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_us
 def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
     """k / N of a count that does not divide is refused by the one share function every reader uses."""
     graph = _moe_graph(4 * MANY + 1)
-    with pytest.raises(ValueError, match="not a whole count"):
+    with pytest.raises(DerivationError, match="not a whole count"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
-    with pytest.raises(ValueError, match="not a whole count"):
+    with pytest.raises(DerivationError, match="not a whole count"):
         routed_share(5, Fraction(1, 4), "terms")
 
 

@@ -30,6 +30,7 @@ import math
 import torch
 
 from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
@@ -62,7 +63,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
-        raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
+        raise UnsupportedMeasurementError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, geometry)
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
@@ -120,7 +121,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         self._validate_constraint(group)
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
         if not group["transform"].executable:
-            raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
+            raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
         undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:

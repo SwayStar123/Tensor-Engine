@@ -137,7 +137,7 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
 
 def _mono(value, what: str) -> Mono:
     if not is_mono(value):
-        raise ValueError(f"lambda is undetermined: {what} is {value}, not one power law")
+        raise DerivationError(f"lambda is undetermined: {what} is {value}, not one power law")
     return value
 
 
@@ -158,29 +158,29 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     for name in (left, right):
         if name not in d.params:
             why = "it does not reach the loss" if name in d.unreached else "unstepped, zero at init: its op dropped"
-            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
+            raise DerivationError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
-            raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
+            raise DerivationError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if d.scales[name].mu is None:
             held = "no gradient reaches it: held at its init" if name in d.unstepped else "frozen"
-            raise ValueError(f"{name}: lambda is undetermined: it has no update ({held})")
+            raise DerivationError(f"{name}: lambda is undetermined: it has no update ({held})")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
-            raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
+            raise DerivationError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
     try:
         change = path_change(d, left, path)
     except DerivationError as error:
-        raise ValueError(f"lambda is undetermined: {error}") from error
+        raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
         _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     except DerivationError as error:
-        raise ValueError(f"lambda is undetermined: {error}") from error
+        raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
         if name not in grads:
-            raise ValueError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
+            raise DerivationError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
     scheduled, rates = {}, {}
     for name in (left, right):
         scheduled[name] = ONE
@@ -202,7 +202,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:
     """Raises unless the diagonal block is at most the cross block on every ray, where lambda = Theta(x)."""
     if diagonal is not None and not diagonal.le(cross):
-        raise ValueError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
+        raise DerivationError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
                          f"x ~ {cross} along some ray; there the unstable eigenvalue lies between x^2 / y and y, "
                          "set by the curvature's sign and spectrum (task statistics)")
 
@@ -245,7 +245,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
     found = {}
     for op, i in pair_path(graph, left, right):
         if not (of(op).affine or of(op).elementwise):
-            raise ValueError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
+            raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
         if of(op).applies_matrix:
             forward, backward = _fans(op)
@@ -333,9 +333,9 @@ class EscapeScaling:
                                     ("lr wd", self.decay or ONE, "the decay leaves [0, 1)")):
             growing = [axis for axis, power in exponent.powers if power > 0]
             if growing:
-                raise ValueError(f"{what} {exponent} grows along {', '.join(growing)}: {why}")
+                raise DerivationError(f"{what} {exponent} grows along {', '.join(growing)}: {why}")
         if self.decay is not None and not (self.momentum + self.decay).le(self.coupling):
-            raise ValueError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
+            raise DerivationError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
                              f"{self.coupling} along some ray: the decay stops the escape there")
 
     @property
@@ -376,12 +376,12 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     for name in (left, right):
         rule = rules[name]
         if rule.gradient_coupled_l2:
-            raise ValueError(f"{name}: lambda is undetermined: gradient-coupled L2 runs the decay through the "
+            raise DerivationError(f"{name}: lambda is undetermined: gradient-coupled L2 runs the decay through the "
                              "momentum, not derived here")
         momentum.add(_mono(rule.one_minus_beta1, f"{name}'s 1 - beta1"))
         if decayed:
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
-        raise ValueError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
+        raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
     cross, curvature = blocks(d, optimizer, left, right, rules)
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature)

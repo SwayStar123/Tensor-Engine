@@ -791,7 +791,7 @@ def test_a_parameter_with_two_exposures_raises():
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
                  "out"))
-    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 
 

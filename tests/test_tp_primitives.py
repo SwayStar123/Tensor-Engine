@@ -3187,7 +3187,7 @@ def test_tensor_unfold_requires_a_fixed_position_axis(dimension):
     graph = Graph()
     feature, taps = graph.dim("feature"), graph.dim("taps")
     x = _stored(("batch", 7, feature), feature)
-    with pytest.raises(ValueError, match="windows: unfold requires a fixed position axis"):
+    with pytest.raises(DerivationError, match="windows: unfold requires a fixed position axis"):
         graph.unfold(x, (feature, taps), "windows", {"kind": "tensor", "dimension": dimension, "size": 2, "step": 1})
 
 

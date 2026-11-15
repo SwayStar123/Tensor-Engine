@@ -345,6 +345,7 @@ def _starved(graph, rules, training) -> list[Finding]:
 
 
 def _seeded(derivation, optimizer, rules) -> list[Finding]:
+    from .errors import DerivationError
     from .seeded import escape_scaling, symmetric_pairs
     found = []
     for left, right, axis in symmetric_pairs(derivation):
@@ -353,9 +354,9 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
             when = _escape(escape_scaling(derivation, optimizer, left, right, rules, decayed=False))
             try:
                 when = _escape(escape_scaling(derivation, optimizer, left, right, rules))
-            except ValueError as error:
+            except DerivationError as error:
                 when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
-        except ValueError as error:
+        except DerivationError as error:
             when = f"escape time undetermined ({error})"
         found.append(Finding("seeded", (left, right), f"a symmetric pair saddle along the copies {axis!r}: "
                              "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "

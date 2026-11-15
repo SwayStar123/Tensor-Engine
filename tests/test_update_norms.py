@@ -939,7 +939,7 @@ def test_score_clip_decomposes_only_paired_contracted_feature_concats():
         assert clip_plan(graph, score).entries == ()
 
     graph, score = _concatenated_score(one_sided=True)
-    with pytest.raises(ValueError, match="score: contracted feature concatenations must occur on both score operands"):
+    with pytest.raises(DerivationError, match="score: contracted feature concatenations must occur on both score operands"):
         clip_plan(graph, score)
 
 
@@ -955,7 +955,7 @@ def test_score_clip_rejects_invalid_component_decompositions():
         clip_plan(graph, score)
 
     graph, score = _concatenated_score(unscalable=True)
-    with pytest.raises(ValueError, match="score: no parameter scales score component"):
+    with pytest.raises(DerivationError, match="score: no parameter scales score component"):
         clip_plan(graph, score)
 
 
@@ -999,7 +999,7 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
     score = graph.contract(q, k, over=combined, name="score", scale=ONE)
     graph.loss(score)
 
-    with pytest.raises(ValueError, match="score: score components overlap at parameter W_q"):
+    with pytest.raises(DerivationError, match="score: score components overlap at parameter W_q"):
         clip_plan(graph, score.producer)
 
 

@@ -355,7 +355,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
     assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
     assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
-    with pytest.raises(ValueError, match="no torch execution"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
         update_config(Chain(Kronecker(block=(Mono(), Mono()))), w, geometry["W_h1"])
 
 

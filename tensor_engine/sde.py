@@ -65,7 +65,7 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
-            raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
+            raise DerivationError(f"{name}: parameter uses have different data exposures: {details}")
         result[name] = distinct.pop()
     return result
 
@@ -76,7 +76,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
-        raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
+        raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
@@ -89,7 +89,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
-            raise ValueError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
+            raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:

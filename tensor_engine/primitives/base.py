@@ -1699,7 +1699,7 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     if restriction is None or restriction.hidden != hidden:
         return None
     if restriction.pairs is None:
-        raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
+        raise DerivationError(f"the keys of {t.name} are needed: {restriction.why}")
     return restriction.pairs
 
 
@@ -1781,7 +1781,7 @@ def read_pairs(t) -> None:
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
         if not is_mono(current.keys) or not is_mono(current.queries):
-            raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
+            raise DerivationError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
         op.own_pairs = own_counts(op)
         op.attrs.update(keys=current.keys, queries=current.queries)
 
@@ -1795,8 +1795,8 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
-            raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
-                             "direction")
+            raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
+                                  "direction")
         capped.append(least if is_mono(least) else count)
     return PairCounts(*capped)
 
@@ -1808,8 +1808,8 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
     if not is_mono(tighter.keys) or not is_mono(tighter.queries):
-        raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
-                         "by direction")
+        raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
+                              "by direction")
     return tighter
 
 

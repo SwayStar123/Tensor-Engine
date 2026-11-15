@@ -648,7 +648,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
-    with pytest.raises(ValueError, match="no positive floor for its input"):
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
 
@@ -715,7 +715,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
 def test_exp_of_an_exp_is_refused():
     """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
     unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
-    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+    with pytest.raises(DerivationError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
         mlp(act="exp")
 
 

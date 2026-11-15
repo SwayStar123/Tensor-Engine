@@ -495,7 +495,7 @@ class Reshape(Gather, Primitive):
             within = uses.within[np.ix_(selected, selected)]
             scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
             if scale <= 0:
-                raise ValueError(f"{op.output.name}: selected positions carry no variance")
+                raise DerivationError(f"{op.output.name}: selected positions carry no variance")
             out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
 
             def backward(g):

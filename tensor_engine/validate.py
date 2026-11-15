@@ -1004,7 +1004,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             roles = roles_at.get(self.positions[name])
             x = self.values[name]
             if roles is None or len(roles) != x.dim():
-                raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
+                raise UnsupportedMeasurementError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
                                  "executor order or with flattened keys, or a tuple / duplicate return)")
             rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
                            for role in ("batch", "pos")))
@@ -1114,7 +1114,7 @@ def _node_positions(gm, stacks):
         blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]
         if blocks and any(ops != blocks[0][1] for _, ops in blocks[1:]):
             summary = {block: [op for op, _ in ops] for block, ops in blocks}
-            raise ValueError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
+            raise UnsupportedMeasurementError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
     return positions
 
 
@@ -1737,7 +1737,7 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
         size = shape.size(graph, t.dims[0].name)
         extents = ctx.input_extents(t.name)
         if len(extents) > 1:
-            raise ValueError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
+            raise UnsupportedMeasurementError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
         positions = extents[0] if extents else T
         if enc.build is None:
             inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims),

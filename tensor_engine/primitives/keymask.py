@@ -57,7 +57,7 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     (give the count explicitly, ``keys`` / ``queries``)."""
     capped = mono_min([count, bound])
     if not is_mono(capped):
-        raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
+        raise DerivationError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
                          "direction; give keys / queries")
     return capped
 
@@ -134,7 +134,7 @@ class Keymask(Primitive):
                 else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
                     window=default if mode == "window" else before.queries, queries=before.queries), name))
         if not all(is_mono(count) for count in (keys, queries)):
-            raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
+            raise DerivationError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
                          block=block, **({"given": given} if any(given) else {}))

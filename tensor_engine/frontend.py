@@ -742,7 +742,7 @@ class Traced:
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
         blocks = _storage_blocks(base, base_stored)
         if blocks is None:
-            raise ValueError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
+            raise FrontendError(f"{param.name}: its stored shape {base_stored} in the traced build does not factor into "
                              f"its dims {tuple(base)}, so the size at another scale cannot be checked per dim")
         if len(shape) != len(base_stored):
             return None
@@ -754,7 +754,7 @@ class Traced:
             elif outcome is not None:
                 found.add(tuple(sorted(outcome.items())))
         if unclear or len(found) > 1:
-            raise ValueError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
+            raise FrontendError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
                              "the dims' sizes cannot be told apart")
         return sizes | dict(found.pop()) if found else None
 
@@ -909,7 +909,7 @@ class Traced:
             elif kind == "normal" and law == InitLaw.UNIFORM:
                 plan.append((name, "uniform", scaled))
             elif kind == "rescaled" and engine in growing:
-                raise ValueError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
+                raise FrontendError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
                                  "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
                                  "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
             else:

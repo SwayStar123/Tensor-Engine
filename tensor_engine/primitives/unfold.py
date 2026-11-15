@@ -58,7 +58,7 @@ class Unfold(Reshape):
             axis, size, step = config["dimension"], config["size"], config["step"]
             axis %= len(layout)
             if isinstance(layout[axis], Dim) or layout[axis] == "batch":
-                raise ValueError(f"{op.output.name}: unfold requires a fixed position axis")
+                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
             windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
             return (*layout[:axis], windows, *layout[axis + 1:], taps)
         if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
