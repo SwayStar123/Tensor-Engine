@@ -524,9 +524,17 @@ def polar_support(c, fit, budget, limit):
             mids = [(b1 + b2) / 2 for b1, b2 in box]
             steps = [iv.mpf([b1, b2]) - mid for (b1, b2), mid in zip(box, mids)]
 
+            powers = [[iv.mpf(1), t] for t in steps]
+
+            def step_power(k, j):
+                """steps[k] ** j (each computed once per box)."""
+                while len(powers[k]) <= j:
+                    powers[k].append(powers[k][1] ** len(powers[k]))
+                return powers[k][j]
+
             def extent(poly):
                 """An enclosure over the box of the polynomial ``poly`` ({degrees per factor: coefficient})."""
-                return sum((c * math.prod((t ** j for t, j in zip(steps, key)), start=iv.mpf(1))
+                return sum((c * math.prod((step_power(k, j) for k, j in enumerate(key)), start=iv.mpf(1))
                             for key, c in poly.items()), iv.mpf(0))
 
             total, rest = {}, constant
