@@ -45,7 +45,7 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim, _computed, claim_exports
+from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
@@ -92,6 +92,7 @@ _USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function
 
 STEP_GAUSSIAN_ATOMS = ConstClaim(
     name="step_gaussian_atoms",
+    bounds=Bounds.EXACT,    # v != 0: the constant is read at v = 1
     used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
     statement=("The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) "
                "(the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), "
@@ -367,6 +368,7 @@ _LOCAL, _LOCAL_COMPANION = _quintic_local("p^[k] s", "p^[k] t")
 
 QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     name="quintic_divided_difference",
+    bounds=Bounds.EXACT,    # p, D, C: the formula's recurrence; its cases: every (s, t) it takes (s = -t != 0 raises)
     used_by=(_USED_BY_SIDE + ": `ns_divided_difference`, the composed Newton--Schulz quintic's scalar divided "
                              "difference"),
     statement=("The scalar divided difference of the composed Newton--Schulz quintic, as executed. For p(x) = a x + "
