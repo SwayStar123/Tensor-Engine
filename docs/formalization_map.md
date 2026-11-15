@@ -55,12 +55,12 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine computes from, credited): 0%** (1441 of 343051 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25416 of 343051 lines).
+- **single-source (claims the engine computes from, credited): 0%** (1441 of 343060 lines); **claims: 28 credited of the 179 the engine computes from** (1101 in all).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 7%** (25416 of 343060 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 8%; 8% including TP. Generated Lean is not counted in those hand-written shares: 40411 lines, of which 20235 are verified by a certificate bridge.
-- **one-sided (demoted from the engine bridges): 4%** (15020 of 343051 lines; 37 claims).
-- **conditional (demoted from the engine bridges): 3%** (9320 of 343051 lines; 64 claims).
-- **undeclared (demoted from the engine bridges): 5%** (15603 of 343051 lines; 157 claims).
+- **one-sided (demoted from the engine bridges): 4%** (15020 of 343060 lines; 37 claims).
+- **conditional (demoted from the engine bridges): 3%** (9320 of 343060 lines; 64 claims).
+- **undeclared (demoted from the engine bridges): 5%** (15603 of 343060 lines; 157 claims).
 
 ### Volume by bridge
 
@@ -81,7 +81,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | cited | 49226 | 14.3% | cited in `used_by` only (at best a numeric test) |
 | extra | 100852 | 29.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 110751 | 32.3% | none (research) |
-| unreached | 3022 | 0.9% | none (no root uses it) |
+| unreached | 3031 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -93,7 +93,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | 0% | 0% | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | 0% | 0% | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25118 | 26% | 0% | 0% | 32% | research | - | - | 619 (0) |
-| RuleCheck | 16670 | 69% | 18% | 2% | 0% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 16679 | 69% | 18% | 2% | 0% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | 0% | 0% | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8576 | 0% | 0% | 0% | 0% | extra | 0 / 35 | - | 458 (0) |
 | BlockDepthTwo | 8122 | 0% | 0% | 0% | 0% | cited | 0 / 8 | - | 106 (0) |
