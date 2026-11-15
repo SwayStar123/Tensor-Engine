@@ -119,7 +119,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     certified no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
     multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
     screen reads a certified outer wedge (change log 2026-11-11); it costs power only (four tied reaches of integer
-    exponents: a row at exact T± 108, threshold 5.1, undetermined).
+    exponents: a row at exact T± 108, threshold 5.1, undetermined). Both readings are ad hoc runs (no script) on the
+    old per-draw certificate; re-check on `coord.family_slopes` (change log 2026-11-15).
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50: an interpolant with C⁰ locality and the

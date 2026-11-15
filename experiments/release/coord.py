@@ -611,8 +611,8 @@ def _family_slopes(key):
     """`family_slopes` on its fields as JSON."""
     mapping, mix, ratios, _ = json.loads(key)
     amplitude = Fraction(mapping[-1][0])
-    if amplitude <= 0 or any(row[0] for row in mapping[:-1]):
-        raise ValueError("a mixed fit's map needs its amplitude column a e_W with a > 0")
+    if any(len(row) != 2 for row in mapping) or amplitude <= 0 or any(row[0] for row in mapping[:-1]):
+        raise ValueError("a mixed fit's map needs two columns, the first a e_W with a > 0")
     fit = {"map": mapping, "mix": mix, "ratios": ratios}
     low, high = cross_section(cone_generators(fit, mapping))
     above, below = (polar_support([sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in mapping],
@@ -628,17 +628,23 @@ def outer_section(fit):
     return np.array([[1.0, 1.0], [float(low), float(high)]])
 
 
-def certified_distance(fit, samples, direction, sign):
-    """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided).
-    c = M w (exact; M ``fit["map"]`` as its floats) has c·f / f_W = a w0 + w1 g ≤ s = a max(w0 + w1 (hi⁺ if w1 > 0
-    else lo⁺), 0) on K (`family_slopes`: one data-free certificate for every draw, decided where the end used is), so
-    c − s e_W is polar to K (`claims.POLAR_SHIFT`) and in M's span; `directional` of it (`claims.CERTIFIED_DISTANCE`,
-    `claims.TWO_CONE_LEVEL`)."""
+def polar_direction(fit, direction):
+    """(c − s e_W polar to K, whether decided) for c = M w (exact; M ``fit["map"]`` as its floats, w ``direction``):
+    c·f / f_W = a w0 + w1 g ≤ s = a max(w0 + w1 (hi⁺ if w1 > 0 else lo⁺), 0) on K (`family_slopes`: one data-free
+    certificate for every draw, decided where the end used is), so the shifted c is polar (`claims.POLAR_SHIFT`) and
+    in M's span."""
     w = [Fraction(float(x)) for x in direction]
     c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
     end, decided = family_slopes(fit)[w[1] > 0]
     shift = Fraction(fit["map"][-1][0]) * max(w[0] + w[1] * end, 0)
-    return directional([*c[:-1], c[-1] - shift], samples, sign), decided or not w[1]
+    return [*c[:-1], c[-1] - shift], decided or not w[1]
+
+
+def certified_distance(fit, samples, direction, sign):
+    """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided):
+    `directional` of `polar_direction` (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`)."""
+    c, decided = polar_direction(fit, direction)
+    return directional(c, samples, sign), decided
 
 
 def directional(c, samples, sign=1):

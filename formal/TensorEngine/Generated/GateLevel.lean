@@ -22,7 +22,7 @@ def two_cone_level_identity : Prop :=
         thr < n * (w ⬝ᵥ (σ • z ω)) ^ 2 / (w ⬝ᵥ (S ω *ᵥ w))} ≤ ENNReal.ofReal η
 
 /-- Lowering the last coordinate makes a direction polar to the cone of the law's atoms: if every generator g has c.g <= s g_last (s: the bound on c.f / f_W over the atoms from `family_slopes`), then (c - s e_last).k <= 0 for every k in the cone they span.
-    Used by: `certified_distance` in experiments/release/coord.py (the certificate's polar direction). -/
+    Used by: `polar_direction` in experiments/release/coord.py (the certificate's polar direction). -/
 def polar_shift_identity : Prop :=
   ∀ (W : ℕ) (c : Fin W → ℝ) (s : ℝ) (G : Set (Fin W → ℝ)) (last : Fin W),
     (∀ g ∈ G, c ⬝ᵥ g ≤ s * g last) →
@@ -70,7 +70,7 @@ def projected_form_identity : Prop :=
     ⨅ t : ℝ, (z - t • μ) ⬝ᵥ (Sinv *ᵥ (z - t • μ)) = z ⬝ᵥ (Sinv *ᵥ z) - (μ ⬝ᵥ (Sinv *ᵥ z)) ^ 2 / (μ ⬝ᵥ (Sinv *ᵥ μ))
 
 /-- The rejection's form as coded has level at most eta, given the shift bounds the atoms (`family_slopes`) and thr >= q (`certified_threshold`), both computed in Python only. Seeds y_s (n >= 2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound (c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 (n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and `two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`).
-    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = M w shifted by `family_slopes` (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
+    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar_direction`(M w) (or the count's recorded c, `recorded_polar`: shift 0), x_s = sign c.y_s, n `certified_distance` (`directional`) above `certified_threshold`. -/
 def certified_rejection_level_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
