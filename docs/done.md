@@ -1,7 +1,7 @@
 # Done
-- **Depth stack first entry (O7, 2026-11-15).** The first entry's gradient adds the first blocks' reads
-  (`solve._first_entry`, `depth_stack.EARLY_READS`): AttnRes's embedding L^0 at init (measured flat), the xfail a hard
-  assert with an executed slope check; the conformance deviation and two expected-silent mutations removed.
+- **Depth stack first entry (O7, 2026-11-15).** The first entry's gradient is every block's reads' (per-read gradient
+  times the sum's gain squared, `depth_stack.EARLY_READS`): AttnRes's embedding L^0 at init (measured flat), the xfail
+  a hard assert with an executed slope check; the conformance deviation and two expected-silent mutations removed.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

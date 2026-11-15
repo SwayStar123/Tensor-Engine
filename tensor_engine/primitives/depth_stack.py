@@ -17,7 +17,7 @@ Theory (the stream's single scale per tensor, as for a residual stream):
   read of the representative block sends to the stack sums over its copies in the later blocks
   (`solve._repeated_reads`), and what a block writes into the stack (its sum, at `depth_push`) gets it. The first
   entry (x) is written before every block, so the first blocks' reads, which weigh it most, add to it too
-  (`solve._first_entry`, `EARLY_READS`).
+  (`solve._backward_sweep`, `EARLY_READS`).
 """
 from __future__ import annotations
 
@@ -40,10 +40,13 @@ UNIFORM_WEIGHT = uniform_weight(Need(Attr("depth"), "attrs[depth]"))
 
 EARLY_READS = Stated(
     "depth stack early reads",
-    "the reads of the block at position l send the stack's first entry what the representative block of an l-block "
-    "stack sends (a block's backward is set by the reads after it, each weighing its sources by its own count), so the "
-    "first entry's gradient is the larger of the representative sum over the blocks and the first block's term "
-    "(`solve._first_entry`); an upper bound where a block's term lies between its l-block and L-block readings")
+    "a read's share of an entry's gradient (its gradient times its weight, over the stack's gradient) depends on its "
+    "block only through its source count l, as the representative read's on L: the read at block l weighs an entry "
+    "1/l. An entry's gradient then sums its later reads' shares of the later entries' (H_s = A + sum_{l>s} share_l^2 "
+    "H_l at init, linearly in training), and the first entry, read by every block, gets the per-read gradient times "
+    "the sum's gain squared: the typical entry's times the gain where the stack's gradient is its reads' sum (a norm "
+    "after each read, its share l^-1/2 at init, l^-1 in training; exactly for a sublayer gain K = 1, L^((K-1)/2) more "
+    "at K > 1), the typical entry's at a smaller share (l^-1 at init), an upper bound in between")
 
 
 def stack_start(t: Tensor):

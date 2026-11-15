@@ -278,10 +278,10 @@ def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
 
 
 def test_the_first_entrys_gradient_is_set_by_the_early_reads():
-    """The first entry is written before every block: the read at block l weighs it 1/l and sends what a read of an
-    l-block stack does (`depth_stack.EARLY_READS`), a per-read L^-1 at init (L^-2 in training, the norm's gain 1),
-    whose sum over l <= L is its first term, O(1): L^1/2 above the typical entry at init, L above it in training (the
-    coherent reading). At init this is G_s ~ G_typ (L/s)^1/2 at s = O(1) (findings_log 2026-11-06)."""
+    """The first entry is written before every block, the read at block l weighing it 1/l (`depth_stack.EARLY_READS`):
+    the per-read gradient (L^-1 at init, L^-2 in training: the norm's gain 1) times the sum's gain squared (L, L^2),
+    O(1): L^1/2 above the typical entry at init, G_s ~ G_typ (L/s)^1/2 at s = O(1) (findings_log 2026-11-06), and L
+    above it in the coherent training reading."""
     for scale, above in (("init", L("1/2")), ("training", L(1))):
         d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
         assert d.grad["embed"] == n(-1) == d.grad["sum_mlp1"] + above, scale
@@ -315,8 +315,9 @@ def embed_gradient_slopes(seeds) -> list[float]:
 @pytest.mark.slow
 def test_measured_first_entry_gradient_is_flat_along_depth(monkeypatch):
     """Executor at init: the embedding's gradient slope along depth is at the derived exponent and rejects the
-    representative entry's L^-1/2. Negative control: without the first block's term (`solve._first_entry` read as the
-    representative read), the engine derives L^-1/2, which the derived-exponent check then fails."""
+    representative entry's L^-1/2. Negative control: with the reads summed as for any entry (the start dropped from
+    `solve._repeated_reads`, the engine before `EARLY_READS`), the engine derives L^-1/2, which the measurement
+    rejects."""
     from tensor_engine import solve
     from tests.slope_null import SETS
 
@@ -325,7 +326,9 @@ def test_measured_first_entry_gradient_is_flat_along_depth(monkeypatch):
         return d.grad["embed"].get("depth")
     derived = embed()
     mean = Mean.of(embed_gradient_slopes(range(SETS)))
-    monkeypatch.setattr(solve, "_first_entry", lambda start, gx: gx)
+    repeated = solve._repeated_reads
+    monkeypatch.setattr(solve, "_repeated_reads",
+                        lambda g, a: {key: (gains, None) for key, (gains, _) in repeated(g, a).items()})
     old = embed()
     assert (derived, old) == (0, Fraction(-1, 2))
     assert mean.narrow().within(derived) and mean.rejects(old, at=derived), mean

@@ -6,16 +6,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-15 — A depth stack's first entry: the first blocks' reads set its gradient
 
 Root cause of the 2026-11-06 engine error: `solve._repeated_reads` sums a read of the representative block over L
-copies, each weighing an entry 1/L, so every entry gets the typical entry's gradient. The first entry is written
-before every block: the read at block l weighs it 1/l and sends what the representative read of an l-block stack does
-(`depth_stack.EARLY_READS`, stated), so its gradient is the larger of the representative sum and the first block's term
-(the per-read gradient at O(1) depth, `solve._first_entry`). AttnRes: per read L^-1 at init (L^-2 in training, the
-norm's gain 1), so the first entry is L^0: L^1/2 above the typical entry at init, matching G_s ~ G_typ (L/s)^1/2;
-L above it in the coherent training reading (G_s = G_out/(s+1) there; derived, not measured). Measured at init (Adam
-parameterization, 8 seeds, 2-32 blocks): embed gradient slope -0.005 ± 0.023 (engine 0; the old -1/2 rejected). An
-entry pushed at block s = O(1) gets the same; the engine reports the representative block's (s ~ L), as for every
-block parameter. The conformance case's embed deviations are removed and the depth_stack backward mutations now fire;
-the stack's own gradient keeps its deviation (the executor records it as the first entry).
+copies, each weighing an entry 1/L, so every entry, the first too, got the typical entry's gradient. The first entry is
+read by every block, the read at block l weighing it 1/l. With a read's share of an entry's gradient depending on its
+block only through its source count (`depth_stack.EARLY_READS`, stated), H_s = A + sum_{l>s} share_l^2 H_l at init
+(linearly in training): where the stack's gradient is its reads' sum (a norm after each read: share l^-1/2 at init,
+l^-1 in training) the profile is G_typ (L/s)^(K/2) (K = 1: (L/s)^1/2), and the first entry gets the per-read gradient
+times the sum's gain squared. AttnRes: L^0 at init (was L^-1/2); L^0 in the coherent training reading, L above the
+typical entry (derived, not measured). Measured at init (Adam parameterization, 8 seeds): embed gradient slope
+-0.005 ± 0.023 over 2-32 blocks (engine 0, the old -1/2 rejected). Rejected first: evaluating the per-read gradient at
+O(1) depth (dropping the depth axis) breaks on ray solves, where depth and width are one axis (Kimi K3 under Adam failed
+its gradient certificate), and treats depth factors of the parameterization as positional. An entry pushed at block
+s = O(1) gets the same as the first; the engine reports the representative block's (s ~ L), as for every block
+parameter. The conformance case's embed deviations are removed and the depth_stack backward mutations now fire; the
+stack's own gradient keeps its deviation (the executor records it as the first entry). Seen on the way (open): a
+stack with no norm after its read measures the embed gradient flat (0.002 ± 0.007, 8 seeds, 2-16 blocks) against the
+engine's L^-1/2; likely its entries shrink with their block (l^-1/2), which the same-scale read forward does not see.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

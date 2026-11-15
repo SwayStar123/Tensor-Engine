@@ -376,8 +376,9 @@ before they are relied on.
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
   - A depth stack's first entry (an embedding) gets the first blocks' reads: L^0 at init, L^1/2 above the typical
-    entry (measured flat); L above it in the training (coherent) reading (findings log 2026-11-15 'A depth stack's
-    first entry').
+    entry (measured flat); L above it in the training (coherent) reading. Open: with no norm after the reads the
+    embedding's gradient measures flat against the engine's L^-1/2 (findings log 2026-11-15 'A depth stack's first
+    entry').
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a

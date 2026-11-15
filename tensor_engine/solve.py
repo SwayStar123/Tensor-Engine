@@ -88,9 +88,9 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, at_unit, axes_carried, carries_axis,
-                        exact_key, free, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label,
-                        same_on_axes, swept, sweeping, unswept, vanishes_where_grows, without_axes)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
+                        freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
+                        sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -7344,7 +7344,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
       block, a conditioning vector read by every block) is read once per block: its gradient sums that op's
       contribution over the stream's depth (`_repeated_reads`); a depth stack's first entry, written before every
-      block, also gets what the first block's reads send (`_first_entry`);
+      block, is read by every block's reads, the early ones weighing it most (`depth_stack.EARLY_READS`);
     * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
@@ -7430,8 +7430,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
-            if start is not None:
-                first.setdefault(start, []).append(_first_entry(start, gx))
+            if start is not None:               # `depth_stack.EARLY_READS`: the sum's gain squared
+                first.setdefault(start, []).extend(gx + gain + gain for gain in gains)
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -7448,13 +7448,13 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op); with that start for such a
-    read (else None: `_first_entry`). The executor runs the block once per layer, every copy reading the same tensor
-    (or entry), so its gradient sums the copies' contributions (the multivariate chain rule). The sum's coherence is
-    that of the copies' backward signals: independent at init (``gradient_scale`` "init": each block's own random
-    weights), else read coherently: the grown parts carry the stream's gradient, the init parts do not (an upper bound,
-    `assumptions.DEPTH_COHERENCE`). Any other stream tensor is left out: a stream op's output stands for the stream at
-    one typical layer, read once per layer."""
+    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
+    sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
+    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
+    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
+    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
+    layer."""
     from .roles import blocks
     how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
     out: dict[tuple[int, int], tuple[list, Op | None]] = {}
@@ -7472,13 +7472,3 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
                 elif t not in inside:
                     out[(id(op), i)] = (gains, None)
     return out
-
-
-def _first_entry(start: Op, gx: Scale) -> Scale:
-    """What a read ``gx`` of the representative block sends to the first entry of the depth stack ``start`` through
-    the first block's copy. The first entry is written before every block, so every block's read sums into it, the
-    read at block l weighing it as the representative read of an l-block stack does (`depth_stack.EARLY_READS`): the
-    sum over l <= L of gx at depth l is the representative sum (the stream's, `_repeated_reads`) or its first term, gx
-    at O(1) depth, whichever is larger (a power sum is its largest term's size times the count, or its first term).
-    An entry pushed in a block is read only by the later blocks: the representative block's is the stream's."""
-    return at_unit(gx, primitives.of(start).stream_depth(start).axes)
