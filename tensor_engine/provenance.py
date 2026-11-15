@@ -194,13 +194,12 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].extent) or mean_sources(t, out))
 
 
-def copies_along(operands, dims, out) -> frozenset:
-    """The sources every operand that reads them reads only as copies along one of feature ``dims``
+def copies_along(operands, axes, out) -> frozenset:
+    """The sources every operand that reads them reads only as copies along one of its feature ``axes``
     (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
     renames them."""
     reads = [out.lineage[t.name] for t in operands]
-    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
-              for t, read in zip(operands, reads)]
+    copied = [frozenset().union(*(lineage.copied_along(read, k) for k in ks)) for ks, read in zip(axes, reads)]
     names = frozenset(name for name in frozenset().union(*copied)
                       if all(name in c or name not in read for c, read in zip(copied, reads)))
     return names | {APART + name for name in names}
@@ -790,11 +789,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
-        for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
+        for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
             t = op.inputs[i]
-            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent))
+            dim = t.dims[axis]
+            repeated = sorted(set(lineage.repeated_along(lineages[t.name], axis, dim.extent))
                               | prov.undetermined)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
@@ -804,9 +804,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(random)} makes them odd: they may share a nonzero mean", random)
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
-        for i, dim in dependence.uncorrelated:
+        for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent)
+            dim = t.dims[axis]
+            repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
             if repeated:
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:

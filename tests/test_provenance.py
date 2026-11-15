@@ -1691,6 +1691,45 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
             assert lo > 2 * width  # the false CLT reading is outside the band
 
 
+@pytest.mark.parametrize("transposed", [False, True])
+def test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis(transposed):
+    """s = sum_ij w_ij v_ij, w = W_a + a and v = W_b + c with drawn biases a, c along the last axis (or both transposed,
+    the biases then along the first): n sum_j a_j c_j makes E[s^2] ~ n^3 sigma^4 either way. The engine reads it
+    coherent (stated, an upper bound n^1/2 above it), whichever summed axis the biases repeat along; executed in
+    `GraphModel` at the derived init, the RMS slope is not above the derived exponent and is above the CLT reading's."""
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.slope_null import SETS, Mean, log_slope
+
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    sides = []
+    for weight, bias in (("Wa", "a"), ("Wb", "c")):
+        biased = g.bias(g.linear(x, (n, n), weight), bias, dims=(n,), zero_init=False)
+        sides.append(g.reshape(biased, (n, n), f"{weight}T", order=(0, 1, 3, 2)) if transposed else biased)
+    g.loss(g.mix(*sides, (n, n), "s"))
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert record.coherent and "a, c at several coordinates" in record.reason, record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["s"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
+    init, unit_input = parameterize(d, SGD), torch.ones(1, 1, 1, dtype=torch.float64)
+    widths, draws = (16, 32, 64, 128), 48
+
+    def second_moment(width, seed):
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, init, Shape({"one": 1, "n": 8}, {"width": width / 8}, {})).double()
+        return model(None, record=True, inputs={"x": unit_input})[1]["s"][0].square().item()
+
+    slopes = [log_slope(widths, [sum(second_moment(width, ((k * len(widths) + w) * draws + j))
+                                     for j in range(draws)) / draws for w, width in enumerate(widths)]) / 2
+              for k in range(SETS)]
+    measured = Mean.of(slopes)
+    assert measured.value - measured.band <= engine, (measured, engine)
+    assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+
+
 def test_reshape_lineage_follows_the_executed_feature_links_when_positions_move():
     """An order moving the position axis between two recorded layouts keeps each feature entry (own, b repeated along
     the first axis only); without a recorded layout, two equal dims cannot be told apart (`axis_links`): spread."""

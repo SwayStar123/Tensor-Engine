@@ -194,32 +194,32 @@ class UndeclaredSums(NotImplementedError):
 
 @dataclass(frozen=True)
 class Dependence:
-    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
-    (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
-    are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
-    fixed count (over a growing one it is read coherent, which the op's forward reads: `rules.average_coherence`);
-    ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
-    its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
-    rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
-    is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
-    growing one their cross moment at each position does not average down); ``uncorrelated``:
-    the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
-    read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
-    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
-    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
-    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature axis
+    (``along``: (input, axis), `attr_axes`) or over its stream's layers (``layers``: input indices); ``averaged``: how
+    the count they are averaged over grows (None: a sum or a product), an average of dependent terms keeping its
+    exponent only over a fixed count (over a growing one it is read coherent, which the op's forward reads:
+    `rules.average_coherence`); ``weights``: the parameter whose zero init makes it that average (random: a convex
+    bound); ``sum``: its init moment adds its pairs' second moments, which needs only their cross moments to vanish;
+    ``given_input``: its rules read the pairs given the input they share, so a dependence only through that input's norm
+    (`lineage.normed`) is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed
+    count: over a growing one their cross moment at each position does not average down); ``uncorrelated``: the entries
+    of an input along a fixed-size axis ((input, axis)) it reads as uncorrelated where lineage cannot tell (a rotation
+    and a copy read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the
+    averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of
+    products): both reading one graph input, they meet across positions through its Gram even where lineage has them
+    apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
     correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
     pairs: tuple[tuple[int, int], ...] = ()
-    along: tuple[tuple[int, "Dim"], ...] = ()
+    along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
     weights: str | None = None
     sum: bool = False
     given_input: bool = False
-    uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
+    uncorrelated: tuple[tuple[int, int], ...] = ()
     across: tuple[tuple[int, int], ...] = ()
     logits: Tensor | None = None
     across_moment: bool = False
@@ -1859,6 +1859,13 @@ def linked_slots(op: Op, groups) -> dict:
     for slot in union.parent:
         members.setdefault(union.find(slot), []).append(slot)
     return {slot: members[union.find(slot)] for slot in union.parent}
+
+
+def attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
+    """Input ``i``'s axis linked to each entry of attribute ``key``'s dims, in order (`Primitive.axis_links`)."""
+    linked = linked_slots(op, prim.axis_links(op))
+    entries = sorted(slot for slot in linked if slot[:2] == ("attr", key))
+    return tuple(next(s[2] for s in linked[entry] if s[:2] == ("in", i)) for entry in entries)
 
 
 def same_axes(op: Op, inputs) -> list[list]:
