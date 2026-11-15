@@ -214,17 +214,14 @@ def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None)
     return {} if slices.graph is None else _by_slice(slices, _split_evaluation(d, slices, gradient_scale))
 
 
-def _split_assumptions(d, slices: Slices) -> Assumptions:
-    """``d``'s assumptions on the split graph, each name followed by its slices' copies."""
-    return _aliased(d.assumptions, slices.copies, originals=False)
+def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None) -> solve.Derivation:
+    """``d``'s point on the split graph, each name followed by its copies (at ``gradient_scale`` if given)."""
+    return solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
+                                gradient_scale)
 
 
-def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None):
-    """``d``'s point evaluated on the split graph (at ``gradient_scale`` if given)."""
-    return solve.evaluated_copy(d, slices.graph, _split_assumptions(d, slices), slices.copies, gradient_scale)
-
-
-def _by_slice(slices: Slices, at) -> dict[str, Mono | None]:
+def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
+    """Each slice's gradient in ``at``; None where no gradient reaches it."""
     return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
 
 
@@ -241,8 +238,9 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None,
 
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
-    split graph, a slice without a gradient left out; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
-    init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
+    split graph, a slice without a gradient left out; a step sized by the run's largest gradient
+    (`Optimizer.sized_by_peak`) reads each slice's largest, init or training scale. Refused (`solve.Unsettled`) where
+    the split graph's evaluation does not settle."""
     if not coupled:
         return []
     at = _gradients_by_slice(d, slices, None)
@@ -252,8 +250,7 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         evaluated = _split_evaluation(d, slices, GradientScale.INIT)
         at_init = _by_slice(slices, evaluated)
         names = [name for name, part in slices.parts.items() if part.param in peaked]
-        regimes = backward_regimes_at(slices.graph, _split_assumptions(d, slices), evaluated.scales,
-                                      GradientScale.INIT, names)
+        regimes = backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales, GradientScale.INIT, names)
         for name, stated in regimes.items():
             for regime in stated:
                 _state(steps, regime, [slices.parts[name].param])
