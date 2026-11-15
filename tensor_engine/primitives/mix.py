@@ -33,6 +33,7 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
                    derived_factor, gradient_formed, passes, product_sum, rescaled)
+from ..errors import DerivationError
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -341,9 +342,9 @@ class Mix(Primitive):
         from ..step_constants import StepRule, product_stat, scaled
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
-            raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+            raise DerivationError("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if op.attrs.get("targets"):
-            raise NotImplementedError("first-step coefficients of mix with target dims: each value feeds every target")
+            raise DerivationError("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
         s = sc.ctx.factor(op)
         n = sc.ctx.numel(op.attrs["over"])

@@ -17,7 +17,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -463,7 +463,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
     for filter_of in (data.momentum_filter, data.step_scale_filter):
         try:
             filt = filter_of(Gaps.betas())
-        except NotImplementedError:
+        except UnsupportedMeasurementError:
             return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
         except NotEvaluated as reason:
             return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -623,7 +623,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, error
     try:
         filt = data.step_scale_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -724,7 +724,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
         return None, None, error
     try:
         filt = data.momentum_filter(Gaps.betas())
-    except NotImplementedError:
+    except UnsupportedMeasurementError:
         return None, None, f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
         return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
@@ -819,7 +819,7 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     monotonicity = data.monotonicity
     try:
         ball = data.transform.unit_ball()
-    except (NotImplementedError, DerivationError):
+    except DerivationError:
         ball = None
     if ball is None:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "

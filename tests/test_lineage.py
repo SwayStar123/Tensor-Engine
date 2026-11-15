@@ -12,6 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -246,13 +247,13 @@ def test_a_correlated_product_derives_exponents_and_rejects_its_constants():
     assert derivation.forward["mul"] == derivation.forward["inp.weight"]          # a product of Theta(1) factors
     model = _model(traced, derivation)
     message = _correlated("mul", "mul", "inp.weight", "rms_norm", "inp.weight")
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.unit_op_scales(4)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == message + ": its first-step constant has no rule for correlated operands"
 
@@ -338,7 +339,7 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
     measured = _measured_rms(model)[op][0]
     assert abs(measured / rms - 1) < 0.1, (measured, rms)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
@@ -412,7 +413,7 @@ def test_operands_sharing_a_source_not_as_a_scalar_function_of_a_zero_mean_tenso
     (found,) = correlated_operands(traced.graph)[0]
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
 
@@ -427,7 +428,7 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
     rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
@@ -460,7 +461,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
         model(None, inputs=_draw_inputs(model, 256, 8))
     ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
     assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
@@ -478,7 +479,7 @@ def test_a_coherent_contraction_derives_its_exponents_and_rejects_its_constants(
     assert found.derived and str(found).startswith("scaled_dot_product_attention_scores: contract reads its sum as a "
                                                    "CLT sum, but it is coherent at init")
     assert not any(s.name == NONCANCELLING.name for s in derivation.stated)
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention_scores: .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention_scores: .* init moment has no rule"):
         _model(traced, derivation).predicted_rms(4)
 
 
@@ -553,7 +554,7 @@ def test_a_depth_tied_stream_carries_the_tied_weights_parity():
     base, ratios = {"vocab": 16, "d": 32, "d_ff": 64}, {"width": 1.0, "depth": 1.0}
     message = str(found) + ": its init moment has no rule for correlated operands"
     for unit in (False, True):
-        with pytest.raises(NotImplementedError) as error:
+        with pytest.raises(DerivationError) as error:
             GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, ratios, {"stream": 4}), unit=unit,
                        seq_len=4).predicted_rms(4)
         assert str(error.value) == message
@@ -582,7 +583,7 @@ def test_a_fixed_side_matrix_after_its_transpose_carries_what_was_fed_to_it():
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 32, "d": 64, "k": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 4}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(2)
     assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
 
@@ -665,7 +666,7 @@ def test_a_stream_still_changing_at_the_sweep_budget_only_refuses(monkeypatch):
     derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 16, "d": 64, "head": 1, "tail": 63}, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    with pytest.raises(NotImplementedError, match=r"^branch: mul .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^branch: mul .* init moment has no rule"):
         model.predicted_rms(2)
     halves = _rolled_stream(64, halves=True)
     message = r"^lineage of stream stream does not settle within 16 sweeps: sources W_e undetermined, which scores's"
@@ -901,7 +902,7 @@ def test_queries_and_keys_of_one_projection_over_a_fixed_head_dim_are_correlated
     traced = _trace(body)
     (found,) = correlated_operands(traced.graph)[0]
     assert str(found).startswith("scaled_dot_product_attention_scores: contract reads ") and not found.derived
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention_scores: .* init moment"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention_scores: .* init moment"):
         _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(4)
 
 
@@ -931,7 +932,7 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
     (record,) = [c for c in correlated_operands(growing.graph)[0] if c.op == "scaled_dot_product_attention"]
     assert str(record) == (_correlated("scaled_dot_product_attention", "attend", "scaled_dot_product_attention_probs",
                                        "b.weight", "b.weight") + _coherent("length"))
-    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention: .*: its init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^scaled_dot_product_attention: .*: its init moment has no rule"):
         _model(growing, derivation, length=1).predicted_rms(4)
     found = correlated_operands(traced((1, 1)).graph)[0]
     assert noncancelling(found) in derive_for(traced((1, 1)).graph, ADAM).stated
@@ -1078,7 +1079,7 @@ def test_a_feature_softmax_over_repeated_logits_rejects_its_init_moment():
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                        Shape({"feats": 8, "d": 16, "classes": 4, "experts": 4, "half": 2}, {"width": 4.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^probs: feature_softmax .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^probs: feature_softmax .* init moment has no rule"):
         model.predicted_rms(4)
 
 
@@ -1187,7 +1188,7 @@ def test_a_sum_of_correlated_entries_over_a_fixed_dim_rejects_its_init_moment(re
     traced = _reduced(reduce, (lambda width: width) if "expand" in message else _quarter)
     (found,) = correlated_operands(traced.graph)[0]
     assert (found.kind, found.reason) == ("feature_reduce", message)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
 
@@ -1215,7 +1216,7 @@ def test_a_mean_of_entries_sharing_a_mean_over_the_width_is_a_law_of_large_numbe
     small, model = _rms_at(traced, derivation, 64)
     large, _ = _rms_at(traced, derivation, 1024)
     assert abs(large["mean"][0] / small["mean"][0] - 1) < 0.05
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
 
@@ -1235,7 +1236,7 @@ def test_a_contraction_over_a_growing_dim_reads_its_operands_as_independent_per_
     assert str(found["scores"]) == _correlated("scores", "contract", "W_a", "b", "W_a")
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"vocab": 32, "d": 64}, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['scores']}: its init moment has no rule for correlated operands"
 
@@ -1262,7 +1263,7 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     measured, model = _rms_at(dense, derive_for(dense.graph, ADAM), 256)
     ratio = measured["mul"][0] ** 2 / (measured["u.weight"][0] * measured["v.weight"][0]) ** 2
     assert abs(ratio - 1.4) < 0.05
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
     lookup = _two_maps(lambda width: nn.Embedding(VOCAB, width), "BT", lambda: torch.randint(0, VOCAB, (2, 4)))
@@ -1304,7 +1305,7 @@ def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert set(found) == {"mul"} and model.scalar_maps == {}
     assert provenance.init_provenance(traced.graph).law.get(source) != "gaussian"
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
 
@@ -1322,7 +1323,7 @@ def test_a_scalar_function_of_a_fixed_fan_in_projection_rejects():
     traced = trace(Model, lambda _: (torch.randn(2, 4, 5),), (8, 16), {"x": "BTF"})
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu and relu_1 .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^mul: mul reads relu and relu_1 .* init moment has no rule"):
         model.predicted_rms(8)
 
 
@@ -1520,7 +1521,7 @@ def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
     (found,) = correlated_operands(same.graph)[0]
     assert "'packed.weight'" in str(found) and correlated_operands(apart.graph)[0] == []
     (same_rms, model), (apart_rms, apart_model) = measured(same), measured(apart)
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(DerivationError):
         model.predicted_rms(8)
     apart_model.predicted_rms(8)
     assert abs(same_rms / apart_rms / factor - 1) < 0.1
@@ -1728,7 +1729,7 @@ def test_a_fixed_size_input_s_norm_and_a_position_mixture_reach_through_growing_
     assert _found(traced) == [message]
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(8)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
 
@@ -1809,7 +1810,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
                                                                                           derivation.stated]
     model = GraphModel(_recurrence(), derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d": 8, "heads": 1, "dk": 4, "hv": 4, "out": 3}, {"seq": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
+    with pytest.raises(DerivationError, match=r"^o: delta_rule .*cross moment, is a statistic of the data and init "
                                                   r"laws: its init moment has no rule for correlated operands$"):
         model.predicted_rms(8)
 
@@ -1854,7 +1855,7 @@ def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_gr
         check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
     model = GraphModel(_weighted_read(kind), derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
-    with pytest.raises(NotImplementedError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
+    with pytest.raises(DerivationError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
         model.predicted_rms(16)
 
 
@@ -1994,7 +1995,7 @@ def test_a_scalar_function_of_a_normalised_position_mixture_is_no_gaussian():
     traced = _on_width_input(body)
     model = _model(traced, derive_for(traced.graph, ADAM))
     assert model.scalar_maps == {}
-    with pytest.raises(NotImplementedError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
+    with pytest.raises(DerivationError, match=r"^mul: mul reads relu_\d and relu_\d .* init moment has no rule"):
         model.predicted_rms(8)
 
 
@@ -2011,6 +2012,6 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "hidden": 64, "code": 4}, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         model.predicted_rms(4)
     assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"

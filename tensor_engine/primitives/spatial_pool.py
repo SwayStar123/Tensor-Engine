@@ -2,7 +2,7 @@
 import math
 
 from .. import provenance, rulelang
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
@@ -212,10 +212,10 @@ class SpatialPool(Reshape):
         return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
+        raise DerivationError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         model.validate_axes(xs[0], op.inputs[0], op, name)

@@ -23,7 +23,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_f
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
@@ -2125,12 +2125,12 @@ def test_init_moments_refuse_a_law_outside_their_premise():
                          ({"beta": (1.0, 0.0), "decay": (0.9, 1.0)}, "rho 0"),
                          ({"beta": (1.0, 1.0), "decay": (1.2, 1.0)}, "growing geometrically")):
         xs = [gates.get(slot, unit_key if slot == "k" else (1.0, 0.0)) for slot in op.attrs["slots"]]
-        with pytest.raises(NotImplementedError, match=match):
+        with pytest.raises(DerivationError, match=match):
             of(op).predict(op, xs, ctx)
     erasing, _ = _delta_op(True, 4, 4096)       # psi = 1 - 2 beta k^2 + beta^2 dk k^4 = 1 - 2 + 4 > 1 at beta = 4
     law = {"k": unit_key, "beta": (4.0, 1.0), "decay": (1.0, 1.0)}
     xs = [law.get(slot, (1.0, 0.0)) for slot in erasing.attrs["slots"]]
-    with pytest.raises(NotImplementedError, match="growing geometrically"):
+    with pytest.raises(DerivationError, match="growing geometrically"):
         of(erasing).predict(erasing, xs, ctx)
     law = {"k": (0.5, 0.3), "beta": (1.0, 0.2), "decay": (0.9, 0.0)}    # the decay's rho 0 is read nowhere
     xs = [law.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]

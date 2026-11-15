@@ -8,6 +8,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
@@ -315,7 +316,7 @@ def test_each_names_its_slot_and_a_backward_cases_on_it():
     op = _named_op(("a", "b"), W, L)
     rs = RuleSet("t", NOTHING, NOTHING, Each(Case(Str("slot"), ((("a",), Input(1)), (("b",), Input(0))))))
     assert run_backward(rs, op, [W, L], L, None, None, Assumptions()) == [L, W]
-    with pytest.raises(NotImplementedError, match="no rule for 'c'"):
+    with pytest.raises(DerivationError, match="no rule for 'c'"):
         run_backward(rs, _named_op(("c",), W), [W], L, None, None, Assumptions())
 
 
@@ -524,7 +525,7 @@ def test_let_maxof_and_case():
         op.attrs = {"fn": fn}
         return run_forward(rs, op, [W], None, _Ctx())
     assert with_fn("b") == [W] and with_fn("c") == [Mono()]
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(DerivationError):
         with_fn("d")
 
 

@@ -25,7 +25,7 @@ from .tp_checks import assert_converges, assert_decided, assert_matches, data, l
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from .tp_models import lerp_offset, shared_kv_attention
-from tensor_engine.errors import LimitRefusal
+from tensor_engine.errors import DerivationError, LimitRefusal
 
 pytestmark = pytest.mark.slow
 
@@ -2514,7 +2514,7 @@ def test_unfold_with_unrecorded_input_layout_is_unverified_and_refused(config):
     op, rule = output.producer, of(output.producer)
     assert output.physical_layout is None
     message = "windows: the unfold's executed layouts are not recorded"
-    with pytest.raises(NotImplementedError, match=re.escape(message)):
+    with pytest.raises(DerivationError, match=re.escape(message)):
         rule.axis_links(op)
     with pytest.raises(LimitRefusal, match=re.escape(message)):
         rule.limit(op, None, [None], 0, "windows@0")
@@ -2536,7 +2536,7 @@ def test_unfold_keeps_its_other_hooks_refusals():
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }
     for hook, (call, message) in calls.items():
-        refusal = LimitRefusal if hook.startswith("limit") else NotImplementedError
+        refusal = LimitRefusal if hook.startswith("limit") else DerivationError
         with pytest.raises(refusal, match=re.escape(message)):
             call()
 
@@ -2615,7 +2615,7 @@ def test_spatial_unfold_without_verified_storage_is_refused():
     windows = graph.unfold(hidden, (width, taps), "windows", {"kind": "spatial", "kernel_size": 2})
     graph.loss(graph.linear(windows, graph.dim("out"), "W_out"))
     derivation = derive_for(graph, SGD)
-    with pytest.raises(NotImplementedError, match="windows: the unfold's executed layouts are not recorded"):
+    with pytest.raises(DerivationError, match="windows: the unfold's executed layouts are not recorded"):
         model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                            {"in": 16, "width": 2, "taps": 4, "out": 2}, virtual=1)
         tokens, _, inputs = data(positions=9, dense=3)
@@ -3109,7 +3109,7 @@ def test_spatial_unfold_over_a_non_spatial_recorded_layout_is_refused():
     output = graph.unfold(_stored(("batch", 7, feature), feature), (feature, taps), "windows",
                           {"kind": "spatial", "kernel_size": 2})
     assert output.physical_layout is None
-    with pytest.raises(NotImplementedError, match="windows: the unfold's executed layouts are not recorded"):
+    with pytest.raises(DerivationError, match="windows: the unfold's executed layouts are not recorded"):
         of(output.producer).axis_links(output.producer)
 
 
@@ -3209,7 +3209,7 @@ def test_linked_axes_packed_on_one_side_only_are_refused():
     feature, taps = graph.dim("feature"), graph.dim("taps")
     op = graph.unfold(_stored(("batch", feature, 3, 5), feature), (feature, taps), "windows",
                       {"kind": "spatial", "kernel_size": 2, "split_taps": False}).producer
-    with pytest.raises(NotImplementedError, match="windows: executed axis 1 .* packed on one side only"):
+    with pytest.raises(DerivationError, match="windows: executed axis 1 .* packed on one side only"):
         _linked(op, ("batch", ("mul", feature, taps)), ("batch", feature), [(1, 1)])
 
 

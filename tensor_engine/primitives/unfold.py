@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
@@ -13,7 +13,7 @@ from .spatial_pool import _pair
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
-def _require_layouts(op, *layouts, refusal=NotImplementedError):
+def _require_layouts(op, *layouts, refusal=DerivationError):
     if any(layout is None for layout in layouts):
         raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
@@ -119,10 +119,10 @@ class Unfold(Reshape):
         raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: unfold moment statistics are not implemented")
+        raise DerivationError(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
+        raise DerivationError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)

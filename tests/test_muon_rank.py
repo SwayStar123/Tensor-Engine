@@ -34,7 +34,7 @@ from tensor_engine.calculus import (LAG_LIFT, MUON, RANK_READING, Chain, Element
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
                                          newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
                                          spectrum_status)
@@ -412,7 +412,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
-    with pytest.raises(NotImplementedError, match="no torch execution"):        # refused at execution
+    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):        # refused at execution
         UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
     assert derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear")))).params
     actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)

@@ -203,8 +203,8 @@ class UnitRMS(Wrapper):
     def _shape_rms(self, rows, cols):
         rho = self.inner.full_rank_rms(rows, cols)
         if rho is None:
-            raise NotImplementedError(f"transform {self.name}: by='shape' needs an inner whose full-rank update RMS "
-                                      "the shape fixes")
+            raise DerivationError(f"transform {self.name}: by='shape' needs an inner whose full-rank update RMS "
+                                  "the shape fixes")
         return rho
 
     def full_rank_rms(self, rows, cols):
@@ -531,7 +531,7 @@ class SignOrthogonal(Orthogonal):
         gradient's draw (`drawn_step`)."""
         from .step_constants import StepResponse, drawn_step
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+            raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()

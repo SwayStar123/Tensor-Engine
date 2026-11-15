@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError, LimitRefusal
+from .errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -698,7 +698,7 @@ class Transform:
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
         matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def unit_ball(self) -> UnitBall | None:
         """The ball whose maximiser of <u, A> (its LMO) this direction is, applied to the filtered gradient u
@@ -735,7 +735,7 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise NotImplementedError(f"first-step coefficients of transform {self}")
+        raise DerivationError(f"first-step coefficients of transform {self}")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -743,7 +743,7 @@ class Transform:
 
     def momentum_filter(self, betas) -> Filter:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
@@ -752,7 +752,7 @@ class Transform:
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
-        raise NotImplementedError(f"no torch execution for transform {self}")
+        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def stateless_step(self) -> Callable | None:
         """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
@@ -777,7 +777,7 @@ class Transform:
 
     def _executed(self) -> None:
         if not self.executable:
-            raise NotImplementedError(f"no torch execution for transform {self}")
+            raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
 
 def _entails_attainment(assumptions) -> bool:
@@ -2240,7 +2240,7 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise NotImplementedError("first-step coefficients of Muon on a vector")
+            raise DerivationError("first-step coefficients of Muon on a vector")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):
@@ -2484,7 +2484,7 @@ class Kronecker(Transform):
         one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
         e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
-            raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+            raise DerivationError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
         return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
 
@@ -2722,7 +2722,7 @@ class Rotated(Transform):
         filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
         with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
-            raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+            raise DerivationError("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
         return spectral_response(law, 0.0)
 

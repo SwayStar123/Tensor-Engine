@@ -42,6 +42,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.tp.compare import conventions, engine_orders, tp_orders, verdicts
@@ -150,7 +151,7 @@ def run(graph: str, opt_name: str, seed: int, steps: int, pre_steps: int) -> dic
         model = limit_model(d, rules, opt, base, base_depth, seed, LR[opt_name], tokens, pre_targets, pre_steps)
         trace = model.train(tokens, targets, steps)
         if trace.refusals:
-            raise NotImplementedError(f"{label}: the limit refused: {trace.refusals}")
+            raise LimitRefusal(f"{label}: the limit refused: {trace.refusals}")
         is_convention = conventions(d)
         rows = [r for r in verdicts(tp_orders(trace, steps), engine_orders(d)) if not is_convention(r)]
         out[label] = {"issues": d.issues,

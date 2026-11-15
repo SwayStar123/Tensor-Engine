@@ -8,6 +8,7 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, feature_axis, own_first,
                    passes, rescaled, same_axes)
+from ..errors import DerivationError
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -163,10 +164,10 @@ class Scan(Primitive):
         return model.tape.concat(prefixes, axis, axes, name)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: scan moments require covariance statistics along its axis")
+        raise DerivationError(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
+        raise DerivationError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

@@ -6,7 +6,7 @@ from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -198,10 +198,10 @@ class PositionReduce(Primitive):
             op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
-        raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
+        raise DerivationError(f"{op.output.name}: position reduction moments require position covariance statistics")
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
+        raise DerivationError(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)

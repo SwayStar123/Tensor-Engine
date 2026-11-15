@@ -34,7 +34,7 @@ def test_the_test_models_use_only_registered_kinds():
                                                                              pos_embed=True)]
     used = {op.kind for g in graphs for op in g.ops}
     assert used <= primitives.KINDS
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(AssertionError):
         primitives.of(type("Op", (), {"kind": "unknown"})())
 
 

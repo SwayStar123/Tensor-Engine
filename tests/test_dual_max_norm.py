@@ -475,7 +475,7 @@ def test_the_correlation_map_is_the_governing_use_s_and_raises_only_for_the_admm
     spectral = Dual(kind="spectral", flipped=True)
     for rows in (4, 16):
         assert _tied().correlation_map(rows, 64)(0.5) == spectral.correlation_map(rows, 64)(0.5)
-    with pytest.raises(NotImplementedError, match="convex solve"):
+    with pytest.raises(DerivationError, match="convex solve"):
         _tied(solve=True).correlation_map(4, 64)
     assert _tied(solve=True).correlation_map(16, 64)(0.5) == spectral.correlation_map(16, 64)(0.5)
     torch.manual_seed(2)

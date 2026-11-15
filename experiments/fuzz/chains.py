@@ -20,7 +20,7 @@ from tensor_engine.calculus import _TRANSFORMS, Chain, Transform, executed_trans
 SETTING_RATE = 0.5      # chance that a template's setting is redrawn
 WRAP_RATE = 0.5         # chance that a template's inner transform is redrawn
 # what the calculus raises for an invalid construction
-CALCULUS_REFUSALS = (ValueError, NotImplementedError, TypeError)
+CALCULUS_REFUSALS = (ValueError, TypeError)
 
 
 def children(t: Transform) -> list[tuple[str, Transform]]:

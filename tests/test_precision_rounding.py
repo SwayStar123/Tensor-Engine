@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine import ADAM, SGD, Mono, derive
 from tensor_engine.calculus import Elementwise, Identity, executed_transforms
 from tensor_engine.claims import SDE_STEP_DIFFUSION
@@ -170,7 +171,7 @@ def _filters(betas):
     for transform in executed_transforms():
         try:
             filters.append((transform, transform.momentum_filter(betas)))
-        except NotImplementedError:     # declares no executed filter, so `_filter_gain` leaves it undetermined
+        except UnsupportedMeasurementError:     # declares no executed filter, so `_filter_gain` leaves it undetermined
             continue
     return filters
 

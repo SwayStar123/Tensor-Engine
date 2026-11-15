@@ -26,7 +26,7 @@ from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
@@ -187,7 +187,7 @@ def test_feature_selection_first_step_is_rejected(operation):
     output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    with pytest.raises(NotImplementedError, match=rf"{op.output.name}.*selection.*first-step"):
+    with pytest.raises(DerivationError, match=rf"{op.output.name}.*selection.*first-step"):
         Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
 
 
@@ -1176,7 +1176,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
         Stat(1.0, positions=3, loss_kernel=kernel))
     assert value_grad.positions == keys and value_grad.uses.within.shape == (keys, keys)
-    with pytest.raises(NotImplementedError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
+    with pytest.raises(DerivationError, match=rf"key-side operand has 3 positions but the op counts {keys} keys"):
         of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), Stat(1.0, positions=3)], None, sc)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
@@ -3035,8 +3035,8 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError,
-                       match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
+    with pytest.raises(DerivationError,
+                   match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
@@ -3116,7 +3116,7 @@ def test_batch_norms_reduce_every_executed_axis_but_the_channel():
         derivation = derive_for(traced.graph, ADAM)
         model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                            Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-        with pytest.raises(NotImplementedError, match="reduces executed axes"):
+        with pytest.raises(DerivationError, match="reduces executed axes"):
             model.predicted_rms(4, batch=2)
 
 
@@ -3278,7 +3278,7 @@ def test_hand_built_grouped_convolution_requires_spatial_attributes():
     groups, out, inp, kernel = (g.dim(name) for name in ("groups", "out", "inp", "kernel"))
     x = g.input("x", (groups, inp), encoding="dense")
     y = g.grouped_conv(x, groups, out, inp, kernel, "weight")
-    with pytest.raises(NotImplementedError, match="grouped convolution weight: spatial attributes were not recorded"):
+    with pytest.raises(UnsupportedMeasurementError, match="grouped convolution weight: spatial attributes were not recorded"):
         Grouped().run(y.producer, [torch.randn(1)], torch.randn(1), None)
 
 
@@ -4699,7 +4699,7 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
     attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
     assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
-    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting)}$"):
+    with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
 
@@ -8820,9 +8820,9 @@ def test_position_reduce_owns_reduction_and_statistical_rejection():
     assert op.kind == "position_reduce"
     primitive = of(op)
     assert primitive.value_preserving_inputs(op) == ()
-    with pytest.raises(NotImplementedError, match="mean.*position covariance"):
+    with pytest.raises(DerivationError, match="mean.*position covariance"):
         primitive.predict(op, [(1.0, 0.0)], None)
-    with pytest.raises(NotImplementedError, match="mean.*first-step gradient"):
+    with pytest.raises(DerivationError, match="mean.*first-step gradient"):
         primitive.first_step(op, None, None, None)
 
 
@@ -9304,9 +9304,9 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     primitive = of(transform)
     assert not primitive.keeps_entries(transform)
     assert primitive.value_preserving_inputs(transform) == ()
-    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*moment"):
+    with pytest.raises(DerivationError, match=f"{transform.output.name}.*moment"):
         primitive.predict(transform, [(1.0, 0.0)], None)
-    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*first-step"):
+    with pytest.raises(DerivationError, match=f"{transform.output.name}.*first-step"):
         primitive.first_step(transform, [], None, None)
     spatial = (("add", ("input", "x", 2), -1), ("add", ("input", "x", 3), 1)) if operation == "pad" else (
         ("mul", ("input", "x", 2), 2), ("mul", ("input", "x", 3), 3))
@@ -9606,7 +9606,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
     the joint law of its two parts."""
-    return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
+    return pytest.raises(DerivationError, match=r"position axis needs the joint cross-part-use law")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
@@ -9768,7 +9768,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
+    with pytest.raises(DerivationError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
                                                   r"init, but both read 'k\.weight' at the same coordinates: its "
                                                   r"first-step constant has no rule for correlated operands$"):
         step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)

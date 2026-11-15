@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
@@ -652,7 +653,7 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
     assert not UnitRMS(Elementwise()).executable and not UnitRMS(Clipped(Elementwise())).executable
     assert not UnitRMS(PostSecondMoment()).executable and UnitRMS(PostSecondMoment(), by="actual").executable
     law = GradientLaw(rows=4, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
-    with pytest.raises(NotImplementedError, match="fixes"):
+    with pytest.raises(DerivationError, match="fixes"):
         UnitRMS(Elementwise()).first_step(law, BETAS)
 
 

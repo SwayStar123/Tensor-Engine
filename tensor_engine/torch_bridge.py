@@ -16,6 +16,7 @@ from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
+from .errors import DerivationError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -119,7 +120,7 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     if not transposed:
         return {**config, "out_ndim": rows}
     if param.group_dims:
-        raise NotImplementedError(f"{param.name}: a stack of matrices stored transposed")
+        raise DerivationError(f"{param.name}: a stack of matrices stored transposed")
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}

@@ -171,7 +171,7 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
     each in turn, its difference moved onto its uses; the choices that find placements must agree (`Placed.undecided`:
     those the analysis could not decide). A freed graph the solve leaves unbounded finds none, and one the engine
-    refuses (`DerivationError`, `NotImplementedError`) or more than `MAX_HELD_COMBINATIONS` held-use choices are
+    refuses (`DerivationError`) or more than `MAX_HELD_COMBINATIONS` held-use choices are
     undecided."""
     graph = derivation.graph
     ops = graph.canonical_ops()
@@ -212,7 +212,7 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
         free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with)
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
         return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
-    except (DerivationError, NotImplementedError) as error:
+    except DerivationError as error:
         return NoPlacement(f"holding {sorted(kept)} fixed, the freed graph is not derived: {error}", False)
     derived = {name: fixed[name] if name in kept else free.factors[name] for name in fixed}
     difference = _difference(derivation, free, optimizer, fixed, derived)

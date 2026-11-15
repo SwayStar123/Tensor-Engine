@@ -4,6 +4,7 @@ computations against closed forms, the executor (joint softmax over concatenated
 DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
+from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.attend import attend_moments
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 
@@ -1130,7 +1131,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match="^far: keymask .*: its init moment has no rule for correlated "
+    with pytest.raises(DerivationError, match="^far: keymask .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
 
@@ -1144,7 +1145,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(NotImplementedError, match="^attended: attend .*: its init moment has no rule for correlated "
+    with pytest.raises(DerivationError, match="^attended: attend .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
 

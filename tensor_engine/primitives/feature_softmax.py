@@ -19,7 +19,7 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -194,8 +194,8 @@ class FeatureSoftmax(Primitive):
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:
-            raise NotImplementedError(f"{op.output.name}: grouped softmax moments require position covariance "
-                                      "statistics")
+            raise DerivationError(f"{op.output.name}: grouped softmax moments require position covariance "
+                                  "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
         same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same

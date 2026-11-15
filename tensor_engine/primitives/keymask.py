@@ -39,6 +39,7 @@ from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
+from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -221,7 +222,7 @@ class Keymask(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         if op.attrs["mode"] == "topk":
-            raise NotImplementedError(
+            raise DerivationError(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
         return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 

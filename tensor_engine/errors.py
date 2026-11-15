@@ -26,4 +26,9 @@ class FrontendError(RuntimeError):
 
 
 class UnsupportedMeasurementError(RuntimeError):
-    """An executor cannot observe a quantity required by the traced graph."""
+    """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
+
+
+# What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
+# other error escaping a public call is a bug.
+REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)

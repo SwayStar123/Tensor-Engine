@@ -43,6 +43,7 @@ from .provenance import correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
+from .errors import DerivationError
 
 
 class AxisRatios(dict):
@@ -307,13 +308,13 @@ class GraphModel(torch.nn.Module):
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             if op.output.name in self.unpredicted:
-                raise NotImplementedError(self.unpredicted[op.output.name])
+                raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
             scalar = self.scalar_maps.get(op.output.name)
             if row is not None:
                 if unit_inputs:
-                    raise NotImplementedError(f"{op.output.name}: its init moment reads its input's own component "
-                                              "(`own_rows`), which unit inputs do not carry")
+                    raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
+                                          "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
                 y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
             elif scalar is None or not self._dependent(op):

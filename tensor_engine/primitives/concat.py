@@ -9,7 +9,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
@@ -50,7 +50,7 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     for r in readers:
         try:
             groups = of(r).axis_links(r)
-        except NotImplementedError:
+        except DerivationError:
             return False
         linked = [slot for i, t in enumerate(r.inputs) if t is op.output
                   for group in groups if ("in", i, joined) in group for slot in group]

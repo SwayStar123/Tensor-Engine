@@ -446,7 +446,7 @@ def _classes(graph, shape: Shape) -> int:
     """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
     (logits,) = graph.loss_inputs
     if len(logits.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
+        raise UnsupportedMeasurementError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
     return shape.size(graph, logits.dims[0].name)
 
 
@@ -464,7 +464,7 @@ def _objective(t, y, targets, batch: int):
         chosen = torch.multinomial(finite.double(), 1).squeeze(1)
         return F.cross_entropy(rows, chosen, reduction="sum") / batch
     if len(t.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
@@ -487,8 +487,8 @@ def _mean_loss(graph, logits, targets, batch: int):
     position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
-        raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
-                                  "the count rescaling tensor gradients to the summed loss is ambiguous")
+        raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
+                                          "the count rescaling tensor gradients to the summed loss is ambiguous")
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
@@ -1009,8 +1009,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
             rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
                            for role in ("batch", "pos")))
         if len(rows) != 1:
-            raise NotImplementedError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
-                                      "the count rescaling tensor gradients to the summed loss is ambiguous")
+            raise UnsupportedMeasurementError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
+                                              "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
     def loss(self, roles_at):
@@ -1519,7 +1519,7 @@ class ShippedModel:
         try:
             with torch.no_grad():
                 model(None, inputs=inputs)
-        except NotImplementedError as error:        # an op the executor does not run
+        except UnsupportedMeasurementError as error:   # an op the executor does not run
             return {op: f"the shipped model does not execute: {error}" for op in ops}
         finally:
             tape, model.tape = model.tape, None
@@ -1654,8 +1654,8 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
         except UnsupportedMeasurementError as error:
             return str(error)
         if found is None:
-            raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
-                                      "no epsilon statistic (`Primitive.eps_statistic`)")
+            raise AssertionError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
+                                 "no epsilon statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
         if not math.isfinite(eps):
             return f"a non-finite epsilon {eps}"

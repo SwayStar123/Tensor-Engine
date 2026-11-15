@@ -62,7 +62,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -184,12 +184,12 @@ def _stored_transposed(op: Op) -> bool:
     if not op.attrs.get("raw_parameter_view") or parameter_map is None or not op.param.is_matrix:
         return False
     if tuple(parameter_map.axes) not in ((0, 1), (1, 0)) or op.param.group_dims:
-        raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
-                                  f"{parameter_map.storage_shape}")
+        raise DerivationError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
+                              f"{parameter_map.storage_shape}")
     return tuple(parameter_map.axes) == (1, 0)
 
 
-class UndeclaredSums(NotImplementedError):
+class UndeclaredSums(DerivationError):
     """A primitive's accumulations that are not declared yet (`Primitive.sums` names them)."""
 
 
@@ -226,7 +226,7 @@ class Dependence:
     across_moment: bool = False
 
 
-class UnsupportedFirstStepError(NotImplementedError):
+class UnsupportedFirstStepError(DerivationError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
     def __init__(self, kind: str, op, reason: str | None):
@@ -1437,8 +1437,8 @@ def refuse_unknown_gain(op: Op) -> None:
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
     if op.param is not None and (unknown := unknown_value(op)):
-        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
-                                  f"{unknown} at init, read as a known value")
+        raise DerivationError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                              f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):
@@ -1872,5 +1872,5 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     from ..graph import Dim
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
-        raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
+        raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
     return features.index(physical % len(layout))

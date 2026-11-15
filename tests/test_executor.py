@@ -7,6 +7,7 @@ import pytest
 import torch
 from scipy import stats
 
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
@@ -688,7 +689,7 @@ def test_a_tied_head_notes_no_crossover_where_its_coherent_term_is_not_above_the
 def test_a_tied_head_s_moment_needs_its_input_s_history():
     refusal, model = _refusal(_tied_head(_normed), _BASE)
     assert refusal is None
-    with pytest.raises(NotImplementedError, match=r"^head: its init moment reads its input's own component"):
+    with pytest.raises(DerivationError, match=r"^head: its init moment reads its input's own component"):
         model.predicted_rms(4, unit_inputs=True)
 
 
@@ -697,14 +698,14 @@ def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
     gradient law."""
     from tensor_engine.step_constants import step_constants
     _, model = _refusal(_tied_head(_normed), _BASE)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == (
         "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
         "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
         "nor its backward through them is: untie embed for first-step constants")
     _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
-    with pytest.raises(NotImplementedError, match=r"its init moment is not derived \(its input carries embed through"):
+    with pytest.raises(DerivationError, match=r"its init moment is not derived \(its input carries embed through"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
@@ -717,7 +718,7 @@ def test_a_size_changing_slice_is_not_executed():
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part")
     sizes = {"a": 6, "b": 2}
     ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
-    with pytest.raises(NotImplementedError, match="changes the number of features"):
+    with pytest.raises(UnsupportedMeasurementError, match="changes the number of features"):
         of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx)
     sizes["b"] = 6
     assert of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx).shape == (2, 3, 6)
@@ -767,7 +768,7 @@ def test_a_convolution_is_not_executed():
     from tensor_engine.primitives import of
     g = Graph()
     out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")
-    with pytest.raises(NotImplementedError, match="convolution"):
+    with pytest.raises(UnsupportedMeasurementError, match="convolution"):
         of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
 
 
