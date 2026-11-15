@@ -328,6 +328,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
   ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
   as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).
+  Rework with it the tests taking that reading as the rank-one reference (`test_preconditioner_rank`
+  `test_fixed_uses_below_the_fans_read_rank_one`, `test_muon_rank` `test_auto_equals_the_regime_it_reads[8]`,
+  `test_frontend` `test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses[2-8-one]`).
+- **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
+  declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Router refusal reads the inner transform, not the executed step.** `PRESETS["synthesis"]` runs Adam on a
   whole-matrix normalised sphere: a fraction with no coherent / own split, read SIGN and not refused (routed slope
   0.380 +- 0.012 vs ceiling 0.291 at 16 positions; within it at 512). `tests/test_routing.py`

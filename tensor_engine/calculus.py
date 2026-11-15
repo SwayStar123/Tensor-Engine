@@ -95,6 +95,11 @@ class Optimizer:
         """Change only the branch selected for this parameter; other branches need not support the control."""
         raise NotImplementedError
 
+    def first_step_probe(self) -> Optimizer:
+        """This optimizer read at one measured first step (`bounds.rank_one_lifts`): a declared rank one is checked at
+        the base counts only (`check_rank_one`), not along the axes its counts grow on."""
+        raise NotImplementedError
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         raise NotImplementedError
@@ -1869,16 +1874,15 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
     return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
-def check_rank_one(transform: Transform, geometry: ParamGeometry) -> None:
+def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bool = False) -> None:
     """A declared rank one (`RANK_ONE_GRADIENT`) checked against the declared counts (`counts_declared`): refused where
-    r (`read_rank`, whichever term it is: uses, a fan, distinct inputs) is above one at the base. A count growing along
-    an axis is not refused: rank one may be the regime of a ray it does not grow on (a first step's,
-    `bounds.rank_one_lifts`). Under-declared counts leave it stated; a pretrained weight is checked against this
-    graph's counts."""
+    r (`read_rank`, whichever term it is: uses, a fan, distinct inputs) is above one at the base or grows along an
+    axis. ``first_step``: a first-step probe at the measured counts (`Optimizer.first_step_probe`) checks the base
+    only. Under-declared counts leave it stated; a pretrained weight is checked against this graph's counts."""
     if RANK_ONE_GRADIENT not in transform.assumes or not counts_declared(geometry):
         return
     reading = read_rank(geometry, transform)
-    if reading.base > 1:
+    if reading.base > 1 or not (first_step or reading.chosen.size.le(ONE)):
         raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
                          f"{reading.base} at the base ({reading.chosen.what}, exponents {reading.chosen.size}); give "
                          "rank='auto' (read off the graph) or the rank")
@@ -3048,6 +3052,7 @@ class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
     vector rule (`Transform.vectors`)."""
+    first_step = False      # `first_step_probe`
 
     def __init__(self, transform: Transform, name: str | None = None, *,
                  memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False,
@@ -3078,10 +3083,15 @@ class Chain(Optimizer):
         if transform.unresolved_rank:           # "auto": no assumes
             return transform
         if param.trainable or param.pretrained:
-            check_rank_one(transform, geometry)
+            check_rank_one(transform, geometry, self.first_step)
         if not declared_rank(transform.assumes, geometry, transform):
             return transform
         return with_settings(transform, rank="auto")
+
+    def first_step_probe(self) -> Chain:
+        out = copy.copy(self)
+        out.first_step = True
+        return out
 
     def with_settings(self, moving: bool = False, **settings) -> Chain:
         out = copy.copy(self)
@@ -3418,6 +3428,11 @@ class Assignment(Optimizer):
         out = copy.copy(self)
         out.rules = [(applies, optimizer.with_settings(moving, **settings), manifold)
                      for applies, optimizer, manifold in self.rules]
+        return out
+
+    def first_step_probe(self) -> Assignment:
+        out = copy.copy(self)
+        out.rules = [(applies, optimizer.first_step_probe(), manifold) for applies, optimizer, manifold in self.rules]
         return out
 
     def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Assignment:
