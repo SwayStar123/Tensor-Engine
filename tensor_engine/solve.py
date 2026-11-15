@@ -3666,7 +3666,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
 
     crossed = _crossed_fans(graph)
-    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}))
+    violated = [issue for issue in d.issues if issue.startswith(VIOLATED)]
+    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}), violated)
               for name, why in sorted(notes[Checked.HELD].items()) if name in crossed]
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
         notes[Checked.KEPT].setdefault(name, []).extend(why)
@@ -3690,25 +3691,29 @@ def _held_inits(names) -> Stated:
                   "multipliers are solved at those inits)")
 
 
-def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope,
-                       why: str) -> NotMaximal | NotDerived:
+def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope, why: str,
+                       violated: list[str]) -> NotMaximal | NotDerived:
     """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
     minimum of its uses' stable bounds on the stored init, min(fan_in^-1/2, fan_out^1/2 / fan_in) over the use's
     multiplier (its fixed ``factor`` or derived one in ``factors``), and a sum of per-axis minima is at most the minimum
-    of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on different axes
-    together: by at most their gap, the other rows of the joint solve not being read. Not derived where the held init
-    is not below that bound."""
+    of the sums, so the product is below that joint bound, short of it where its fans grow on different axes together.
+    A row bounded by a max of pieces (a saturation's case split) need not hold at a product of per-axis points, so the
+    other rows are read from the exact evaluation at the returned rules, which checks every rule's requirements on every
+    ray (``violated``: its failed ones). Not derived where the held init exceeds its bound or a requirement fails."""
     bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) - _use_factor(op, factors) for op in graph.ops
               if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
     assert bounds, f"{name} is a crossed fan with no spectral use"
     bound = mono_min(bounds)
+    held = f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why})"
     if not sigma.le(bound):
-        return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
-                          f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
-    return NotMaximal(f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why}): below the largest "
-                      f"init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by at most {bound - sigma} on "
-                      "the rays where its fans grow on different axes together; another binding row can hold its joint "
-                      "maximal init lower, which is not derived", (name,),
+        return NotDerived(f"coefficients not derived: {held}, which exceeds the largest stable init of its uses {bound} "
+                          "on some ray", (name,))
+    if violated:
+        return NotDerived(f"coefficients not derived: {held}, is not shown stable: the returned rules, evaluated "
+                          f"exactly on every ray, fail {'; '.join(violated)}", (name,))
+    return NotMaximal(f"{held}: below the largest init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by "
+                      f"at most {bound - sigma} on the rays where its fans grow on different axes together; another "
+                      "binding row can hold its joint maximal init lower, which is not derived", (name,),
                       f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
 
 
@@ -5335,7 +5340,7 @@ class _EvalContext(_Channels):
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
-            issue = f"violated: {why} (scale {expr})"
+            issue = f"{VIOLATED}{why} (scale {expr})"
             self.issues.append(issue)
             if self.reading is not None:
                 self.violations.append(Violation(*self.reading, issue, expr - bound))
@@ -5511,6 +5516,7 @@ def _scoped(init: dict):
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
+VIOLATED = "violated: "        # a failed requirement's issue
 
 
 @rule_memo.scope()
@@ -7112,7 +7118,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
             continue
         attained = mono_max(own.attained) if own.attained else None
         if attained is not None and not attained.le(x):
-            issue = (f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows "
+            issue = (f"{VIOLATED}{target.output.name}'s input's own component of {target.param.name}'s rows "
                      f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the "
                      "forward reads a tensor carrying it below that component (e.g. a residual's depth sum reading a "
                      "write every block repeats as a CLT sum), and the parameterization rests on the coherent reading "
@@ -7175,7 +7181,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
-            ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
+            ctx.issues.append(f"{VIOLATED}{out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),

@@ -44,7 +44,7 @@ def test_every_verdict_is_stated_for_its_parameters():
                 Verdict(Checked.KEPT, ("W_a",), "alpha[W_a]: coupled in axis groups that do not add up")]
     d = SimpleNamespace(joint_optimality_unchecked=verdicts, coupled={}, held_inits=("W_in", "split", "W_out"),
                         held_maximal=(), params={name: SimpleNamespace(sigma=Mono()) for name in graph.params},
-                        evaluated_factors={}, factors={})
+                        evaluated_factors={}, factors={}, issues=[])
     items, by_param, issues = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["inits held on joint rays", "per-axis product kept"]
     held, kept = items
@@ -60,8 +60,8 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert own["merge"] == [f"merge: {group}" + kept.statement[kept.statement.index(". The joint"):]]
     assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
-                            coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params), evaluated_factors={},
-                            factors={"gain": Mono()})
+                            coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params),
+                            evaluated_factors={}, factors={"gain": Mono()}, issues=[])
     items, by_param, issues = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == {*graph.params, "gain"}
     assert not issues
@@ -92,9 +92,27 @@ def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
     d = derive_for(graph, ADAM)
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
-    assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why"), NotMaximal)
-    above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why")
+    assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why", []), NotMaximal)
+    above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why", [])
     assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
+
+
+def test_a_crossed_init_held_at_a_point_failing_a_joint_row_is_not_derived():
+    """merge's held init stays below its uses' spectral bound, but merge's step at outer^-1 min(inner, outer) meets
+    every per-axis row (min(inner, outer) is 1 on each axis) and fails, on the joint rays, the row bounding merge's
+    change, whose W dx term carries merge's init: read from the exact evaluation at those rules, the held init is not
+    shown stable (`NotDerived`), not a `NotMaximal` gap."""
+    graph = two_stage_stack()
+    d = derive_for(graph, ADAM)
+    mu = d.scales["merge"].mu + Mono.of(outer=1).min(Mono.of(inner=1))
+    scales = {**d.scales, "merge": replace(d.scales["merge"], mu=mu, grown=mu)}
+    evaluated = solve._evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
+    assert all(mu.at({axis: 1}) == d.scales["merge"].mu.at({axis: 1}) for axis in ("inner", "outer", "depth_a"))
+    failing = "violated: merge changes by O(1) per step (shared) (scale min(inner, outer))"
+    assert failing in evaluated.issues
+    _, _, issues = solve._held_stated(graph, replace(d, issues=evaluated.issues))
+    (issue,) = (i for i in issues if i.params == ("merge",))
+    assert isinstance(issue, NotDerived) and "is not shown stable" in issue and failing in issue
 
 
 @pytest.mark.parametrize("factor", [Mono.of(outer=-1), Mono.of(inner=-2, outer=-2)], ids=str)
@@ -178,8 +196,8 @@ def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(monkey
     assert outcomes == {"bounded"} and "merge" in crossed(d)
     real = solve._crossed_init_held
 
-    def refused(graph, factors, name, sigma, why):
-        return real(graph, factors, name, sigma + Mono.of(width=1, outer=1, inner=1), why)
+    def refused(graph, factors, name, sigma, why, violated):
+        return real(graph, factors, name, sigma + Mono.of(width=1, outer=1, inner=1), why, violated)
 
     monkeypatch.setattr(solve, "_crossed_init_held", refused)
     failed = derive_for(two_stage_stack(), ADAM)
