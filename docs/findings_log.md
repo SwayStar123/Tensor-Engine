@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — Held inits under-read joint built shares
+
+A held init keeps its per-axis rules on joint rays, so the solve reads its use's built share at the share's per-axis
+product there. Fine-grained experts' input shares, e.g. min(1, (n/g)^1/4), sit above that product where n and g grow
+together (1 against g^-1/4 at n = g): once the budgeted ratios let DeepSeek's expert evaluations fit the cap, their
+fixed points violated O(1) desiderata on the joint ray (silu's input change, the stream: up to min(g, n)^1/2). Where the
+joint lrs make up for it (`moe` in the behaviour dump) the derivation is clean and kept. Where a fixed point (or bound)
+violates a requirement, `provenance.under_read` pins each such share at the whole change for good (`JOINT_READ`,
+`Checked.BOUNDED`, owned by `share_owners`): DeepSeek / Adam's expert inputs keep init g^-1/2 n^-1/2.
+`tests/test_propagation.py::test_a_share_above_its_per_axis_product_is_read_as_the_whole_change`.
+
 ## 2026-11-15 — A sum over a non-odd map of dense data is coherent
 
 `mean_sources` dropped graph inputs and data carried no parity, so a mean over a growing feature axis of relu(x), x·x,

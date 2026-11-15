@@ -5557,8 +5557,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation outgrows the
     scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
     `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
-    result can depend on the path. So is a share a fixed point violating a desideratum under-read (its held init's
-    per-axis rules read it below its value where axes grow together: `provenance.under_read`, stated).
+    result can depend on the path. So is a share that a fixed point or bound violating a desideratum under-reads (its
+    held init's per-axis rules read it below its value where axes grow together: `provenance.under_read`, stated).
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -5626,9 +5626,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                shares.default)
 
         def repinned(derivation, at) -> bool:
-            """Whether ``derivation``, at ``at`` (a fixed point, or an iterate at or above its implied shares), under-reads
-            a share there and violates a desideratum (`provenance.under_read`): those are then pinned, a new map as for
-            a capped pin."""
+            """Whether ``derivation``, at ``at`` (a fixed point, or an iterate at or above its implied shares),
+            under-reads a share there and violates a desideratum (`provenance.under_read`): those are then pinned, a
+            new map as for a capped pin."""
             nonlocal weight, seen, trail, last, bound
             found = under_read(derivation, at)
             if found:

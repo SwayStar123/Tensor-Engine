@@ -1519,8 +1519,8 @@ def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
                         | {o.output.name for o in found.values() if id(o) in free}))
 
 
-# a held init (`Derivation.held_inits`) keeps its per-axis rules on joint rays, so the solve reads its use's share at the
-# share's per-axis product there: a share above it on some ray (a min over pieces of opposite signs, e.g.
+# a held init (`Derivation.held_inits`) keeps its per-axis rules on joint rays, so the solve reads its use's share at
+# the share's per-axis product there: a share above it on some ray (a min over pieces of opposite signs, e.g.
 # min(1, (n/g)^1/2): 1 on n = g, g^-1/2 per axis) is under-read, and the joint lrs may not make up for it
 JOINT_READ = f"the held init's per-axis rules under-read it where axes grow together: {WHOLE_CHANGE_READ}"
 

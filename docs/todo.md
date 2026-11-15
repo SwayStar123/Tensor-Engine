@@ -161,10 +161,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   crossover). Derive the constant c of `ALIGNED_ROUTED_PRODUCT`: the weights-times-values product (`route.PRODUCT`) is
   read aligned, an upper bound; its count rises as 1 + c k / D (fitted c ≈ 1/16), sqrt(k) below k ~ D / c, so on
   unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative, not maximal.
-- **Bounded built shares on task 131's Llama-MoE.** At seq=16 (experiments from affd117d3) moe1 / moe4 at depth 4 no
-  longer outgrow the scale cap (41 monomials against `MAX_MONOMIALS` = 32, as on master at 47efec7d0) but are refused
-  on 18 violated O(1) desiderata in blocks 1-3's MLP (silu / mul input changes; w1, w3 shared, w2 local), ~450 s,
-  ~9 GB: explain them. The joint rule's exact reconstruction is `results/pro_prompts/P75_*`.
+- **Bounded built shares on task 131's Llama-MoE.** At seq=16 moe1 / moe4 at depth 4 were refused on 18 violated
+  O(1) desiderata in blocks 1-3's MLP, as DeepSeek's experts: their held inits read shares above their per-axis
+  products below them where n and g grow together (findings 2026-11-15 'Held inits under-read joint built shares'),
+  now pinned at the bound (`provenance.under_read`). Re-run it (~450 s, ~9 GB) to confirm. The joint rule's exact
+  reconstruction is `results/pro_prompts/P75_*`.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
