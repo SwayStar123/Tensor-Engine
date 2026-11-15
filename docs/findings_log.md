@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — κ's bound covers the limit, not a finite width whose logits are saturated; refusals per dependency
+
+Task 134 final review. After master's per-dependency refusals, κ refuses a group only where its stepped logits read
+a refusal (`Node.refused`); a Gaussian product reads the other side's refused vectors only through a Z-dot (an
+unstepped matrix that saw a refused gradient no longer refused every group). Break-it (Adam, `MLP_BASE`, executed at
+width ratio 16, 64 seeds): tied weights, kinks without breakpoints, LayerNorm of a particle-noise mean all refused or
+covered. Outside the bound by construction: a frozen readout times 100 added to the logits (μP r^-1/2, init logits RMS
+13 at ratio 16) saturates the executed softmax, κ 0.19 ± 0.02 against the limit's 4.07 ± 3.47, the same for every
+factor; the bound has no finite-width term. Not bounded either: kink crossings rare enough that no replica samples one
+(`s·|A x|` on fixed dims, s = 3: executed E[b] < 0 from a few crossing seeds, limit 1.33 ± 1.01).
+
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
 PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5
