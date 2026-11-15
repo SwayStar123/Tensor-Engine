@@ -7,13 +7,13 @@ import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
-from tensor_engine.solve import UNSETTLED_SHARES, evaluate_resolved
+from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
-from tensor_engine.provenance import BOUND_READ, RATIO_READ, WHOLE_CHANGE_READ
+from tensor_engine.provenance import BOUND_READ, RATIO_READ, WHOLE_CHANGE_READ, capped_share
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -353,6 +353,9 @@ def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reaso
         damping(d, optimizer)
 
 
+WHY = "a reduced scale of 33 monomials (more than 32)"
+
+
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
     """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
     change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
@@ -364,10 +367,10 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         calls.append(result)
         if len(calls) != 2:
             return result
-        # `solve._derived_propagation`'s pin issue
-        pin = (f"{UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more than 32)): "
-               "read as the whole change built (the operator-norm bound)")
-        return replace(result, issues=result.issues + [pin], capped_shares={"W_k": pin})
+        # `solve._derived_propagation`'s pin
+        pin = capped_share(result.graph, "W_k", WHY)
+        return replace(result, joint_optimality_unchecked=[*result.joint_optimality_unchecked, pin],
+                       capped_shares={"W_k": WHY})
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", capped)
     graph = attention_graph(scale_heads=False)
@@ -375,8 +378,8 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, ADAM)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
-        f"step damping at step 2: {UNSETTLED_SHARES}read by W_k are not derived (a reduced scale of 33 monomials (more "
-        "than 32)): read as the whole change built (the operator-norm bound)"]
+        f"step damping at step 2: built share of W_k: its evaluation outgrew the scale cap ({WHY}): "
+        f"{WHOLE_CHANGE_READ}"]
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]

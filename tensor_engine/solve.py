@@ -108,7 +108,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, across_overlaps, along_ray, averages, gradient_premises,
-                         backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
+                         backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
                          init_coherence, nonlinear_gradients, score_readers, stated_for)
 from .rules import Assumptions, Channel, ParamScales
@@ -5186,8 +5186,9 @@ RULE_KINDS = ("sigma", "mu", "alpha")
 HELD_INITS = "inits held on joint rays"
 # the statements `_held_stated` makes, whose per-parameter forms `derive_uncertified` keeps out of `Derivation.stated`
 HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, HELD_INITS)
-# those of them qualifying a coefficient as a per-axis product whose joint optimality is not checked
-PRODUCT_KEPT_KINDS = (Checked.KEPT.value,)
+# those of them qualifying a coefficient: a per-axis product kept, or read at a bounded built share (its maximality is
+# not checked either way)
+QUALIFYING_KINDS = (Checked.KEPT.value, Checked.BOUNDED.value)
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 
@@ -5557,11 +5558,12 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     map, which halving only approaches) they are tried themselves. Shares that still do not settle are read at the last
     iterate, other than the start's whole change built, at or above the shares it implied (`_implied_at_most`: an
     upper bound of every size, stated), or, where there is none, as the whole change built (the larger coherent gain
-    and so the stricter stability constraint) and reported. A use whose own evaluation outgrows the
-    scale cap (`Derivation.capped_shares`) is read as the whole change built from then on, reported, and the others are
-    iterated to their fixed point: every size is monotone in a share, so the pin only over-estimates (pinned for good:
-    a capped use read at the bound can imply the capped share again, a cycle). A pin taken at a transient iterate is
-    kept although the use may not cap at the fixed point's shares, so with pins the result can depend on the path.
+    and so the stricter stability constraint) and reported. A use whose own evaluation outgrows the scale cap
+    (`Derivation.capped_shares`) is read as the whole change built from then on, stated (`provenance.capped_share`),
+    and the others are iterated to their fixed point: every size is monotone in a share, so the pin only
+    over-estimates (pinned for good: a capped use read at the bound can imply the capped share again, a cycle). A pin
+    taken at a transient iterate is kept although the use may not cap at the fixed point's shares, so with pins the
+    result can depend on the path.
     ``start``: the shares to begin from, with no ascent first (`tests/test_propagation.py` starts from several: on its
     graphs the fixed point does not depend on the start, which is no theorem). ``final``: the step whose result is
     returned (`derive`'s with its coupled rules), iterated on from the fixed point of the cheaper ``step``, whose shares
@@ -5626,11 +5628,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                        derived.default)
 
         def fixed(derivation):
-            """A copy of ``derivation`` at the fixed point, each pinned share an issue and in its `capped_shares` (the
-            evaluation itself, kept in ``evaluations`` or a memo, carries no pin into a retry)."""
-            pins = [f"{UNSETTLED_SHARES}read by {use} are not derived ({why}): read as the whole change built (the "
-                    f"operator-norm bound)" for use, why in pinned.items()]
-            out = _with_issues(derivation, [i for i in pins if i not in derivation.issues])
+            """A copy of ``derivation`` at the fixed point, each pinned share noted (`provenance.capped_share`) and in
+            its `capped_shares` (the evaluation itself, kept in ``evaluations`` or a memo, carries no pin into a
+            retry)."""
+            pins = [capped_share(derivation.graph, use, why) for use, why in pinned.items()]
+            out = copy.copy(derivation)
+            out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked,
+                                              *(n for n in pins if n not in derivation.joint_optimality_unchecked)]
             out.capped_shares = dict(pinned)
             return out, None
 
@@ -5641,7 +5645,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             with message():
                 note = Verdict(Checked.BOUNDED, None, f"built share of every use: the shares did not settle; at {at} "
                                                       f"they imply at most themselves: {PRE_FIXED_READ}")
-            out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked, note]
+            out.joint_optimality_unchecked.append(note)
             return out, None
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):

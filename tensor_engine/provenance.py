@@ -1487,8 +1487,8 @@ def derive_propagation(d) -> Propagation:
     (`BuiltPart.truncated`); its built part is evaluated above the change on some ray (`BuiltPart.exceeds`: the premise
     that a built part is at most the change is not derived there, and the share's clip at 1 reads it at the change); or
     its evaluation does not settle and it is read as the whole change built. A use whose
-    own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares``."""
-    from . import solve
+    own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares`` (its note
+    is the pin's, `capped_share`). Each note is owned by `share_owners`."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
@@ -1507,10 +1507,28 @@ def derive_propagation(d) -> Propagation:
             shares[p.use] = ONE
             causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]
         for why in causes:
-            note = Verdict(Checked.BOUNDED, (solve._output_param(d.graph, p.use),), f"built share of {p.use}: {why}")
+            note = Verdict(Checked.BOUNDED, share_owners(d.graph, p.use), f"built share of {p.use}: {why}")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
+
+
+def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
+    """The coefficient owners whose rules rest on ``use``'s built share: its parameter and every parameter and free
+    multiplier upstream of its input (their changes take its coherent gain)."""
+    from .solve import upstream_ops
+    op = graph.tensors[use].producer
+    ops = [op, *upstream_ops(list(op.inputs))]
+    free = {id(o) for o in graph.free_scales}
+    return tuple(sorted({o.param.name for o in ops if o.param is not None}
+                        | {o.output.name for o in ops if id(o) in free}))
+
+
+def capped_share(graph: Graph, use: str, why: str) -> Verdict:
+    """The note of ``use``'s share pinned at the bound, its evaluation having outgrown the scale cap (``why``:
+    `solve._derived_propagation`)."""
+    return Verdict(Checked.BOUNDED, share_owners(graph, use),
+                   f"built share of {use}: its evaluation outgrew the scale cap ({why}): {WHOLE_CHANGE_READ}")
 
 
 @dataclass(frozen=True)

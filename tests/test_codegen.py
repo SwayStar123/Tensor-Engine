@@ -4,13 +4,15 @@ import subprocess
 import sys
 import itertools
 import json
+from dataclasses import replace
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize
-from tensor_engine.assumptions import PRODUCT_KEPT, Checked, Verdict
+from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive, derive_for, export_rules, load_rules, parameterize,
+                           provenance)
+from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
@@ -18,7 +20,7 @@ from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient
 from tensor_engine.codegen import generate
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
-from tensor_engine.solve import PRODUCT_KEPT_KINDS
+from tensor_engine.solve import QUALIFYING_KINDS
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
@@ -100,9 +102,9 @@ def test_readme_mlp():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8, premises=coefficient_premises(d))
-    assert code.load()["PRODUCT_KEPT"] == {}       # jointly checked: no premise
+    assert code.load()["QUALIFIED_BY"] == {}       # jointly checked: no premise
     kinds = {s.name for s in traced.init_(MLP(1024), rules, {"width": 1024})} | {s.name for s in code.stated}
-    assert not kinds & set(PRODUCT_KEPT_KINDS)
+    assert not kinds & set(QUALIFYING_KINDS)
 
 
 def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeypatch):
@@ -121,17 +123,17 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8, premises=coefficient_premises(d))
-    kept = code.load()["PRODUCT_KEPT"]
+    kept = code.load()["QUALIFIED_BY"]
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
     assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
                for premises in kept.values())
-    assert f"premises qualifying its coefficients above\n# ({PRODUCT_KEPT})" in code.source()
+    assert f"premises qualifying its coefficients above\n# ({MAXIMALITY_UNCHECKED})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
-    premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in PRODUCT_KEPT_KINDS]
+    premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in QUALIFYING_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
-    assert set(premises) == {s for r in rules.values() for s in r.product_kept}
+    assert set(premises) == {s for r in rules.values() for s in r.qualified_by}
     assert all("injected" in s.statement for s in premises)
-    assert [s for s in code.stated if s.name in PRODUCT_KEPT_KINDS] == premises
+    assert [s for s in code.stated if s.name in QUALIFYING_KINDS] == premises
 
 
 @pytest.mark.parametrize("init_law", ["gaussian", "uniform", "orthogonal"])
@@ -626,7 +628,7 @@ _PREMISE_CASES = {
 @pytest.mark.parametrize("origin,kind", _PREMISE_CASES, ids=[" / ".join(case) for case in _PREMISE_CASES])
 def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin, kind):
     """A premise on a coefficient (`coefficient_premises`), whatever its origin, reaches its owner's `Rule`, the JSON
-    (exported and loaded), PRODUCT_KEPT and `Generated.stated`; no other owner gets it."""
+    (exported and loaded), QUALIFIED_BY and `Generated.stated`; no other owner gets it."""
     import tensor_engine.solve as solver
     checked, rule, reason, owners = _PREMISE_CASES[origin, kind]
     original = solver._held_stated
@@ -651,16 +653,16 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert loaded.rules == rules and loaded.premises == premises and loaded.factors == d.factors
     code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
                     numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
-    kept = code.load()["PRODUCT_KEPT"]
+    kept = code.load()["QUALIFIED_BY"]
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
         stored = data["parameters"][name] if name in rules else data["factors"][name]
         assert any("injected" in item["statement"] for item in stored["premises"]) == noted, name
         assert any("injected" in premise for premise in kept.get(name, ())) == noted, name
         if name in rules:
-            assert any("injected" in s.statement for s in rules[name].product_kept) == noted, name
+            assert any("injected" in s.statement for s in rules[name].qualified_by) == noted, name
             entries = stored["entries"]
-            assert (entries["init_std"]["status"] == entries["multiplier"]["status"] == "per_axis_product") == noted
+            assert (entries["init_std"]["status"] == entries["multiplier"]["status"] == "qualified") == noted
     noted = {injected[owner][0] for owner in owners}
     assert {s for s in code.stated if "injected" in s.statement} == noted
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
@@ -671,6 +673,46 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors,
                  premises={name: kept for name, kept in premises.items() if name not in owners},
                  numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+
+
+class _TwoHeads(nn.Module):
+    """Two heads reading a marked hidden state, the side one through a stop-gradient."""
+    def __init__(self, width):
+        super().__init__()
+        self.w_in = nn.Linear(8, width, bias=False)
+        self.w_h, self.main = nn.Linear(width, width, bias=False), nn.Linear(width, 3, bias=False)
+        self.side = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        h = multiplier(torch.relu(self.w_h(torch.relu(self.w_in(x)))), "mid")
+        return self.main(h) + self.side(h.detach())
+
+
+def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatch):
+    """The main head's built-part evaluation outgrowing the scale cap (forced): its share is pinned at the bound and
+    stated a premise of the coefficients resting on it, its weight's and those of every parameter and multiplier
+    upstream of its input, in the rules, the JSON and the generated file; the side head's are not qualified."""
+    traced = trace(_TwoHeads, lambda m: (torch.randn(4, 8),), widths=(32, 64), layouts={"x": "BF"})
+    use = next(op.output.name for op in traced.graph.ops if op.param is not None and op.param.name == "main.weight")
+    real = provenance.built_parts
+    monkeypatch.setattr(provenance, "built_parts", lambda d: [
+        replace(p, built=p.change, capped="forced") if p.use == use and p.change is not None else p for p in real(d)])
+    d = derive_for(traced.graph, ADAM)
+    assert d.issues == [] and d.capped_shares == {use: "forced"}
+    pin = provenance.capped_share(d.graph, use, "forced")
+    assert pin in d.joint_optimality_unchecked
+    owners = {"w_in.weight", "w_h.weight", "main.weight", "mid"}
+    assert set(pin.owners) == owners and set(d.factors) == {"mid"}
+    rules, premises = parameterize(d, ADAM), coefficient_premises(d)
+    assert {name for name, kept in premises.items() if any(pin.reason in s.statement for s in kept)} == owners
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
+    assert {name: data["parameters"][name]["entries"]["lr"]["status"] for name in rules} == {
+        name: "qualified" if name in owners else "exponent" for name in rules}
+    assert load_rules(data).premises == premises
+    code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
+                    numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    assert {name for name, kept in code.load()["QUALIFIED_BY"].items() if any(pin.reason in k for k in kept)} == owners
+    assert any(pin.reason in s.statement for s in code.stated)
 
 
 class _Grams(nn.Module):

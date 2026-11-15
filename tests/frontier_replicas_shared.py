@@ -50,14 +50,14 @@ from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
-from tensor_engine.provenance import contractions
+from tensor_engine.provenance import capped_share, contractions
 from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
@@ -215,18 +215,16 @@ ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "d
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' joint built share reaches min(1, (n / granularity)^1/2) with the crossed-fan inits held, where the built-part
 # evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
-# read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
+# read as the whole change built, each stated (`provenance.capped_share`), and the others keep their derived shares
+# (the indexers' None)
 TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
-
-
-def pinned_uses(issues):
-    """The uses the leading issues name as pinned at the operator-norm bound for outgrowing the scale cap."""
-    uses = []
-    for match in map(CAPPED_ISSUE.fullmatch, map(str, issues)):
-        if match is None:
-            break
-        uses.append(match[1])
-    return uses
+# the uses pinned at the bound on the full replicas under Adam, in `Derivation.capped_shares` order
+CAPPED_USES = {
+    "deepseek_v4": [f"blocks.0.moe{i}.body.{use}" for i in (1, 2) for use in ("router.weight", "w_gate", "w_up")],
+    "deepseek_v41": ["enc.0.moe.body.router.weight", "enc.0.moe.body.w_gate", "enc.0.moe.body.w_up",
+                     "enc_collapse.fn.weight", "wkv_global.weight", "dec.0.attn.body.wkv.weight",
+                     "dec.0.moe.body.router.weight", "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up"],
+}
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -298,10 +296,11 @@ def define_tests(namespace):
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
         row_coupled = unresolved[len(known):]
         if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped = pinned_uses(row_coupled)
-            row_coupled = row_coupled[len(capped):]
+            capped = list(d.capped_shares)
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)
+            assert all(capped_share(d.graph, use, why) in d.joint_optimality_unchecked
+                       for use, why in d.capped_shares.items())
             if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
                 assert capped == CAPPED_USES[model]
             # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a

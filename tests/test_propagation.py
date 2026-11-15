@@ -5,6 +5,7 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -13,7 +14,7 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
-                           rules, solve)
+                           parameterize, rules, solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -22,6 +23,7 @@ from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
                                       extrapolate_propagation)
 from tensor_engine.rules import ParamScales
+from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
 from tests.propagation_cases import derived_from
 
@@ -69,6 +71,10 @@ def test_contractions_are_the_uses_with_more_fan_in_than_fan_out():
 
 # ----- a weak consumer: a vanishing share ----------------------------------------------------------------------------
 
+# the owners of W_side's built share: its weight and the parameters upstream of its input (not W_main)
+SIDE_OWNERS = ("W_h", "W_in", "W_side")
+
+
 def audited(side_sigma: Mono, assumptions: Assumptions = Assumptions(), side_mu: Mono = W * -1):
     """`two_heads` evaluated at hand-written scales (an audit, as of a paper's table): W_main at the maximal readout
     scale n^-1, W_side at ``side_sigma`` (and an update of size ``side_mu`` per entry)."""
@@ -96,13 +102,13 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
 def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monkeypatch):
     """A built evaluation that does not settle gives no share: it is read at the bound, named in
     `joint_optimality_unchecked` (never at a per-axis product, which can under-read the joint share: below)."""
-    g, d = audited(W * F(-3, 2))
+    _, d = audited(W * F(-3, 2))
     real = provenance.built_parts
     monkeypatch.setattr(provenance, "built_parts", lambda derivation: [replace(p, settled=False)
                                                                        for p in real(derivation)])
     assert derive_propagation(d) == Propagation()
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
-        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+        Verdict(Checked.BOUNDED, SIDE_OWNERS,
                 f"built share of W_side: its evaluation does not settle: {provenance.WHOLE_CHANGE_READ}")]
 
 
@@ -110,7 +116,7 @@ def test_a_built_part_evaluated_above_the_change_is_read_at_the_change_and_state
     """The certificate's premise, a built part at most the change, is checked where the share is formed. A forward
     built part n^1/2 above W_side's input change (monkeypatched: no shipped graph is known to give one) is read at
     the change (share 1) and named in `joint_optimality_unchecked`; the real parts, at most their changes, are not."""
-    g, d = audited(W * F(-3, 2))
+    _, d = audited(W * F(-3, 2))
     real = provenance.built_parts
     assert all(p.exceeds is None for p in real(d))
     above = W * F(1, 2)
@@ -122,7 +128,7 @@ def test_a_built_part_evaluated_above_the_change_is_read_at_the_change_and_state
     assert derive_propagation(d) == Propagation()
     change = parts(d)["W_side"].change
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
-        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+        Verdict(Checked.BOUNDED, SIDE_OWNERS,
                 f"built share of W_side: its built part {change + above} exceeds the change {change} on some ray: "
                 f"{provenance.CLIP_READ}")]
 
@@ -257,9 +263,9 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
 
 def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_bound(monkeypatch):
     """W_main's built evaluation (its seeded backward) is forced over the scale cap: W_main alone is read as the whole
-    change built, named in an issue, and W_side keeps its exact share (None: the CLT init n^-1/2), not the bound's
-    n^-1. Pinning one share at its upper bound is conservative for that use only (the coherent gain is monotone in it);
-    the other shares are read off the derivation it gives, at the fixed point."""
+    change built, stated as a premise of the rules resting on it, and W_side keeps its exact share (None: the CLT init
+    n^-1/2), not the bound's n^-1. Pinning one share at its upper bound is conservative for that use only (the
+    coherent gain is monotone in it); the other shares are read off the derivation it gives, at the fixed point."""
     real = solve._backward
 
     def capped(graph, fwd, scales, ctx, seeds=None, symmetry=None):
@@ -271,8 +277,28 @@ def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_boun
     d = derive_for(M.two_heads(detach=True), ADAM)
     assert d.assumptions.propagation == Propagation((("W_side", None),))
     assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
-    assert d.issues == [f"{solve.UNSETTLED_SHARES}read by W_main are not derived (a reduced scale of 33 monomials "
-                        "(more than 32)): read as the whole change built (the operator-norm bound)"]
+    assert d.issues == [] and d.capped_shares == {"W_main": "a reduced scale of 33 monomials (more than 32)"}
+    pin = Verdict(Checked.BOUNDED, ("W_h", "W_in", "W_main"),
+                  "built share of W_main: its evaluation outgrew the scale cap (a reduced scale of 33 monomials (more "
+                  f"than 32)): {provenance.WHOLE_CHANGE_READ}")
+    assert pin in d.joint_optimality_unchecked
+    assert_qualifies(d, pin)
+
+
+def assert_qualifies(d, note: Verdict) -> None:
+    """``note`` is a premise of exactly its owners' rules (`Rule.assumes`, `Rule.qualified_by`), and their exported
+    coefficients are qualified by it, no longer plain exponents (codegen: `tests/test_codegen.py`)."""
+    rules = parameterize(d, ADAM)
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert set(note.owners) < set(rules)
+    for name, rule in rules.items():
+        owned = name in note.owners
+        carried = [s for s in rule.qualified_by if note.reason in s.statement]
+        assert bool(carried) == owned and all(s in rule.assumes for s in carried), name
+        exported = data["parameters"][name]
+        assert any(note.reason in item["statement"] for item in exported["premises"]) == owned, name
+        assert (exported["entries"]["lr"]["status"] == "qualified") >= owned, name
+    assert load_rules(data).rules == rules
 
 
 def fixed_bottleneck() -> Graph:
@@ -351,10 +377,19 @@ def test_damped_move_between_shares():
     assert damp_propagation(a, a, F(1, 2)) == a
 
 
+def _uses() -> Graph:
+    """x -> u -> v -> w -> loss: the uses the fake steps name."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"))
+    return g
+
+
 @dataclass
 class _Solved:
     """A fake solver step's result: the assumptions it was solved with."""
     assumptions: Assumptions
+    graph: Graph = field(default_factory=_uses)
     issues: list = field(default_factory=list)
     settled: bool = True
     final: bool = False
@@ -392,7 +427,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
 def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_good(monkeypatch):
     """u's share n^-1/2 implies n^-1/4, whose evaluation of u outgrows the scale cap; read at the bound (0), u implies
     n^-1/2 again: a cycle. u stays at the bound once capped, so v's exact None share is the fixed point, and u's pin is
-    an issue (the shape of DeepSeek-V4.1 / Adam's experts and indexers)."""
+    stated (the shape of DeepSeek-V4.1 / Adam's experts and indexers)."""
     half, quarter = W * F(-1, 2), W * F(-1, 4)
 
     def implied(d):
@@ -409,13 +444,13 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
         evaluated.append(step(a))
         return evaluated[-1]
     result = solve._derived_propagation(Assumptions(), kept)
-    assert all(d.issues == [] for d in evaluated)       # the evaluations kept (`evaluations`) carry no pin into a retry
+    assert all(not d.joint_optimality_unchecked for d in evaluated)     # the evaluations kept carry no pin into a retry
     assert result.assumptions.propagation == Propagation((("v", None),))
     # the pin taken at the transient quarter share stays advertised, though the fixed point's evaluation does not cap u
     assert evaluated[-1].capped_shares == {}
     assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
-    assert result.issues == [f"{solve.UNSETTLED_SHARES}read by u are not derived (a reduced scale of 33 monomials (more "
-                             "than 32)): read as the whole change built (the operator-norm bound)"]
+    assert result.issues == [] and result.joint_optimality_unchecked == [
+        provenance.capped_share(result.graph, "u", "a reduced scale of 33 monomials (more than 32)")]
     assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
                      Propagation((("v", None),))]
 
@@ -833,14 +868,14 @@ def test_a_ratio_within_a_budget_fits_it_and_is_at_least_the_exact_ratio():
 def test_a_built_sweep_rerun_at_coarser_ratios_is_noted_on_the_part_and_in_its_verdict(monkeypatch):
     """`_coarsened`'s note (forced here: `two_heads`' built sweeps fit the cap) reaches `BuiltPart.truncated` and the
     share's `RATIO_READ` verdict (`tests/test_damping.py` takes it from there to the step's status)."""
-    g, d = audited(W * F(-3, 2))
+    _, d = audited(W * F(-3, 2))
     real = provenance._coarsened
     note = "its evaluation outgrew the scale cap (forced): each ratio read within 1 monomials"
     monkeypatch.setattr(provenance, "_coarsened", lambda read, run, whole: (real(read, run, whole)[0], note))
     assert all(p.truncated == (note,) for p in built_parts(d) if p.change is not None)
     derive_propagation(d)
     assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
-        Verdict(Checked.BOUNDED, tuple(op.param.name for op in g.ops if op.output.name == "W_side"),
+        Verdict(Checked.BOUNDED, SIDE_OWNERS,
                 f"built share of W_side: a ratio outgrows the scale cap ({note}): {provenance.RATIO_READ}")]
 
 
@@ -876,3 +911,8 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
     assert notes and all(n.kind is Checked.BOUNDED and n.reason.endswith(provenance.RATIO_READ) for n in notes)
     assert all(p.share == ONE and p.truncated for p in built_parts(d) if p.built is not None)
     assert BUILT_SHARE_BOUNDED.name in {s.name for s in d.stated}
+    # each use's note is owned by its weight and the parameters upstream of its input: W_side's not by W_main
+    assert {n.reason.split(":")[0]: n.owners for n in notes} == {"built share of W_main": ("W_h", "W_in", "W_main"),
+                                                                  "built share of W_side": SIDE_OWNERS}
+    for note in notes:
+        assert_qualifies(d, note)

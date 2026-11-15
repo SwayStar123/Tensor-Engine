@@ -176,14 +176,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
 - **Pieces before caps.** Before raising `MAX_MONOMIALS`, count the linear pieces of the Llama-MoE's overflowing
   `through - grad` exactly: P66's lower bounds on a budgeted ratio need many axes and say nothing at 2-4.
-- **Bounded built shares' owners.** A `Checked.BOUNDED` verdict names the use's own parameter
-  (`solve._output_param`); the rules that rest on the bound are those of the trained parameters upstream of the use's
-  input (their updates' changes take its coherent gain) and the use's init. Name those.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.
-- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
-  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
+- **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
+  to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
   `Traced.apply_multipliers` (owner: separate task).
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A

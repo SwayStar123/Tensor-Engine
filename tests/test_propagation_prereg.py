@@ -18,7 +18,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, CASE_KEYS, DATA, DERIVED, OLD
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, OLD
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -76,20 +76,6 @@ SHARES_TOO_COMPLEX = {
                     "bound), the sound reading, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); "
                     "the indexers keep their None share"),
 }
-
-
-class _Capped:
-    """Equal to the `CAPPED_ISSUE` pinning ``use``."""
-    __hash__ = None
-
-    def __init__(self, use):
-        self.use = use
-
-    def __eq__(self, issue):
-        return isinstance(issue, str) and (match := CAPPED_ISSUE.fullmatch(issue)) is not None and match[1] == self.use
-
-    def __repr__(self):
-        return f"_Capped({self.use!r})"
 
 
 # #169 (ed320f8): a linear-in-gradient step sized at one gradient scale is reported not maximal where the other
@@ -227,8 +213,6 @@ def _deepseek_changes(version, optimizer):
                     optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
-    if capped:
-        changes[("issues",)] = ([], [_Capped(use) for use in CAPPED_USES[version]], capped)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))

@@ -400,6 +400,8 @@ def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+# what a coefficient qualified by a premise (`solve.QUALIFYING_KINDS`) is
+MAXIMALITY_UNCHECKED = "per-axis product kept or built share bounded: maximality is not checked"
 
 
 # the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)

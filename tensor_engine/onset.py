@@ -765,8 +765,10 @@ def _start(derivation, optimizer, reading) -> tuple:
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
-        unsettled = tuple(Stated("unsettled built shares", issue) for issue in evaluated.issues
-                          if issue.startswith(UNSETTLED_SHARES))
+        pins = evaluated.capped_shares.items()         # read as the whole change built too
+        unsettled = tuple(Stated("unsettled built shares", reason) for reason in (
+            *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
+            *(provenance.capped_share(evaluated.graph, use, why).reason for use, why in pins)))
     training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
     # the init-scale reading (`ParamResult.grad_init`: a state at no one time) sizes only steps growing with gradients
     geometry = param_geometry(derivation.graph)
