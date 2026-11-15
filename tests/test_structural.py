@@ -13,12 +13,12 @@ def _point(shape, fixed, seed):
     return structural.generic(shape, fixed, seed)[0].requires_grad_()
 
 
-def _zeros_hold(fn, specs, demanded, points=8):
+def _zeros_hold(fn, specs, demanded, points=8, same=lambda i, j: False):
     """Every gradient entry `gradients` proves zero is an exact 0.0 at fresh generic points (the leaves' fixed entries
     held, the cotangent fixed at 0 off ``demanded``)."""
-    ins, w = structural.gradients(fn, specs, None, demanded)
+    ins, w = structural.gradients(fn, specs, None, demanded, same)
     for seed in range(points):
-        xs = [_point(shape, fixed, 7919 * (seed + 1) + k) for k, (shape, fixed) in enumerate(specs)]
+        xs = [_point(shape, fixed, 7919 * (seed + 1) + (0 if same(0, k) else k)) for k, (shape, fixed) in enumerate(specs)]
         out = fn(xs, None)
         g = torch.randn(out.shape, dtype=torch.float64) * demanded
         grads = torch.autograd.grad(out, xs, g, allow_unused=True)
@@ -74,6 +74,7 @@ HARD = {    # each once read unsound or crashed: their zeros must hold, and they
         0, xs[1].argmax(1)[:, None].expand(5, 3), xs[0]), [((5, 3), None), ((5, 4), None)]),
     "sub with alpha": (lambda xs, w: torch.sub(xs[0], xs[0], alpha=2), [((3,), None)]),
     "write through a view": (_aliased_write, [((3,), None)]),
+    "difference of equal inputs": (lambda xs, w: (xs[1] - xs[0]) * xs[0], [((3,), None), ((3,), None)]),
     "vector norm over a dim": (lambda xs, w: torch.linalg.vector_norm(xs[0], 2, 1), [((2, 5), None)]),
     "kthvalue": (lambda xs, w: torch.kthvalue(xs[0], 2, 1).values, [((2, 5), None)]),
     "max over a dim": (lambda xs, w: xs[0].max(1).values, [((2, 5), None)]),
@@ -87,7 +88,9 @@ def test_no_unsound_zero(name):
     out = fn([structural.generic(s, f, 0)[0] for s, f in specs], None)
     demanded = torch.zeros(out.shape, dtype=torch.bool)
     demanded.view(-1)[0] = True
-    _zeros_hold(fn, specs, demanded, points=40)
+    # inputs that are one tensor: (x - x) x is constant on their region, yet each moves it alone
+    same = (lambda i, j: True) if name == "difference of equal inputs" else (lambda i, j: False)
+    _zeros_hold(fn, specs, demanded, points=40, same=same)
 
 
 def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():

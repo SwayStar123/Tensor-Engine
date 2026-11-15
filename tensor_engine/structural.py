@@ -6,8 +6,10 @@ interprets every ATen call in the domain *fixed / varies* per entry. A fixed ent
 of the probe's region (the leaves' fixed entries held, the others free). The knowledge is one table of ATen op classes
 (`_rule`), shared by every primitive. A queried entry is *zero* (fixed at 0: proved, given the table), *nonzero* (fixed
 and nonzero, or a witness: at some generic point its value exceeds `MARGIN` times the largest magnitude the computation
-reached, far above the rounding residue a cancellation leaves) or open (neither, never read as either). Fixed zeros are exact in
-IEEE arithmetic while every value is finite (`assumptions.ZERO_PRODUCTS`).
+reached, far above the rounding residue a cancellation leaves) or open (neither, never read as either). A zero of
+a product with a fixed zero is exact in IEEE arithmetic while every value is finite (`assumptions.ZERO_PRODUCTS`); one
+through a result fixed by a cancellation (x / x) is the derivative's, which the executed backward may leave as a
+rounding residue (`assumptions.EXACT_CANCELLATION`).
 """
 from __future__ import annotations
 
@@ -401,14 +403,16 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     it varies; None: varies everywhere); ``param``: (shape, constants) or None; ``demanded``: the output entries whose
     gradient is read (the cotangent varies there and is fixed at 0 elsewhere); ``same(i, j)``: inputs i and j are one
     executed tensor (equal leaves, one value number). A varying leaf entry's gradient is read from a pass where fixed
-    results pass none back (`_Guard`); a fixed entry's, from a plain one."""
+    results pass none back (`_Guard`); a fixed entry's, and every one where two leaves are equal (a result constant on
+    that thinner region may still move with one leaf alone), from a plain one."""
     specs = [*inputs, *([param] if param is not None else [])]
     numbers = [next(j for j in range(i + 1) if j == i or same(j, i)) for i in range(len(inputs))]
     varies = [generic(shape, fixed, 0)[1] for shape, fixed in specs]
     found = None
+    related = len(set(numbers)) < len(numbers)
     for seed in range(SEEDS):
-        point = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, True)
-        if not all(v.all() for v in varies):
+        point = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, not related)
+        if not related and not all(v.all() for v in varies):
             plain = _vjp(run, specs, numbers, param is not None, demanded, 1000 * seed, False)
             point = [Verdict(torch.where(v, a.zero, b.zero), torch.where(v, a.nonzero, b.nonzero))
                      for v, a, b in zip(varies, point, plain)]
