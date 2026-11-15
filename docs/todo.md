@@ -79,8 +79,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.
-  - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
-    refusal with a reason.
   - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
     constant" (145 lists) carried from the claims' Lean constants.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset

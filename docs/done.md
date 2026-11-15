@@ -1,4 +1,10 @@
 # Done
+- **Typed refusals (O15, 2026-11-15).** 115 raw `NotImplementedError` raise sites classified: 65 derivation refusals
+  (`DerivationError`), 11 executor refusals (`UnsupportedMeasurementError`), 3 bug guards (`AssertionError`), 36 abstract
+  stubs kept. `errors.REFUSALS` is the typed set; `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
+  `derive_for` + `parameterize` and fails on any untyped error. Not covered: the executor and TP-limit stages (too slow
+  for the fast tier), traced modules, plain `ValueError` / `KeyError` raise sites; the P0.10 `derive_for` KeyError no
+  longer reproduces.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
