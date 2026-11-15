@@ -611,6 +611,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A per-copy weight the loss reads through does not separate copies; a readout does](findings_log.md#2026-11-15--a-per-copy-weight-the-loss-reads-through-does-not-separate-copies-a-readout-does)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
 - [A feature sum over a shared source reads coherent and states it; lineage follows the executed axes](findings_log.md#2026-11-12--a-feature-sum-over-a-shared-source-reads-coherent-and-states-it-lineage-follows-the-executed-axes)
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)

@@ -151,6 +151,9 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
+        # the sums the derivation reads coherent at init (`Assumptions.init_coherent`), by output name
+        self.init_coherent = frozenset() if derivation is None else frozenset(
+            t.name for t in derivation.assumptions.init_coherent or ())
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}

@@ -611,9 +611,10 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
-    "Copies' gradients that a random source on their paths separates are read pairwise uncorrelated, so their sum is "
-    "K s^2. Identical copies (nothing on their paths separates them, `provenance.identical_copies`) are derived "
-    "coherent, K^2 s^2, and do not rest on it; separated ones of no derived mean zero are refused (`copy_sums`).",
+    "Copies' gradients that a random source separates are read pairwise uncorrelated, so their sum is K s^2: by a "
+    "weight, where a readout reads them (their mean zero at init, `provenance.copy_sums`), by data, per the data law. "
+    "Identical copies are derived coherent, K^2 s^2, and do not rest on it; weight-separated ones no readout reads are "
+    "refused (an expand's) or read with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 
