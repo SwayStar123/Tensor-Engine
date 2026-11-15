@@ -23,6 +23,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
@@ -210,6 +211,19 @@ def _mixed_copies(sinkhorn=True):
     return g
 
 
+def _written_shared(shift):
+    """Sharpened sigmoid gates and a branch reading norm(embedding + shift): every use's gate input shares the direction
+    of the constant shift, so the gates' pre-activations share one weight-draw component across uses."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.norm(g.offset(g.linear(g.input("tokens", vocab), d, "embed"), "shift", value=shift), "en", gain=False)
+    z = g.scale(g.bias(g.linear(e, (n,), "W_post"), "S_post"), ONE, name="sharp", base_factor=4.0)
+    write = g.mul(g.expand(g.act(z, "sigmoid", name="C"), (n, d), "Cx", new=(1,)),
+                  g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
+    g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims), vocab, "head"))
+    return g
+
+
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
@@ -242,6 +256,8 @@ CASES = {
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
+    "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
+    "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -597,6 +613,27 @@ def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_mi
     every gain is within budget, where the at-mean reading misses W_post (0.60 SGD, 0.79 Adam:
     `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`)."""
     assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
+
+
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget_or_refuse(name):
+    """Break-it of the latent reading (K uses read independent draws, cross-use terms at one shared draw): the gates'
+    inputs share the shift's direction, so their pre-activations share W_post (shift) at every use. Adam's W_post /
+    S_post were predicted 1.32x / 1.34x of measured (16 streams, 8 sequences of 16, these 48 seeds; 1.36x at 192 seeds
+    on 4 streams), where the at-mean reading gives 1.15x; the same gates over a centred or zero-mean input match. The
+    head misses at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
+    try:
+        predicted = _predict("written_shared", name, 8, 16)
+    except FirstStepRefused:
+        return
+    assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
+
+
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_a_three_block_mhc_stack_matches_the_executed_step(name):
+    """The latent reading at depth: `multi_stream` with three blocks derives, every gain within budget (SGD's gains are
+    heavy-tailed: W_res2 1.57x at the first 32 seeds, 1.09x at 192)."""
+    assert _misses("multi_stream_3", name, _predict("multi_stream_3", name)) == []
 
 
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
