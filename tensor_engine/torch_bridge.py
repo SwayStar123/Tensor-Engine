@@ -71,7 +71,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
-            raise ValueError(f"{name}: trainable parameter has no beta clock rule")
+            raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
         betas = tuple(1 - (1 - beta) * factor.value(ratios)
                       for beta, factor in zip(base_betas, beta_factors))
         invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]

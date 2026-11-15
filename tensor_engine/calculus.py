@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError, LimitRefusal, UnsupportedMeasurementError, prefixed
+from .errors import DerivationError, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -3054,7 +3054,7 @@ class Chain(Optimizer):
         try:
             return self._unresolved(param, geometry).resolved(geometry)
         except (ValueError, DerivationError) as error:
-            raise prefixed(error, f"parameter {param.name}: ") from error
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
@@ -3085,7 +3085,7 @@ class Chain(Optimizer):
             return (unresolved.rank_reading(geometry)
                     or full_rank_premise(unresolved.resolved(geometry).assumes, geometry))
         except (ValueError, DerivationError) as error:
-            raise prefixed(error, f"parameter {param.name}: ") from error
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
@@ -3438,7 +3438,7 @@ class Assignment(Optimizer):
         try:
             return full_rank_premise(self._manifold_stated(param, geometry, optimizer, manifold), geometry)
         except (ValueError, DerivationError) as error:
-            raise prefixed(error, f"parameter {param.name}: ") from error
+            reraise_prefixed(error, f"parameter {param.name}: ")
 
     @staticmethod
     def _manifold_stated(param, geometry, optimizer, manifold) -> tuple:

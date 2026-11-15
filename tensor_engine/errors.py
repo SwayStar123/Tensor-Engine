@@ -29,9 +29,12 @@ class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
 
-def prefixed(error: Exception, prefix: str) -> Exception:
-    """``error`` re-raised under ``prefix``: a refusal stays a `DerivationError`, any other keeps `ValueError`."""
-    return (DerivationError if isinstance(error, DerivationError) else ValueError)(f"{prefix}{error}")
+def reraise_prefixed(error: Exception, prefix: str):
+    """Raise ``error`` under ``prefix``: a plain `ValueError` or `DerivationError` is rebuilt, a subclass (callers catch
+    some by name) or any other error propagates unchanged."""
+    if type(error) in (ValueError, DerivationError):
+        raise type(error)(f"{prefix}{error}") from error
+    raise error
 
 
 # What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any

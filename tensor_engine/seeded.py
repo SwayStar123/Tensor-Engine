@@ -304,7 +304,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                     continue
                 try:
                     path = pair_path(graph, first.param.name, last.param.name)
-                except ValueError:
+                except (ValueError, DerivationError):
                     continue
                 reached = {first.output.name} | {op.output.name for op, _ in path}
                 if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):

@@ -77,7 +77,7 @@ class FeatureSoftmax(Primitive):
                              f"{x.dims[-1] if x.dims else 'absent'}")
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
-            raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
+            raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
             raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "

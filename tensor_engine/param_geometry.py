@@ -65,7 +65,7 @@ def sequence_uses(op) -> Mono:
 def per_example(uses: Mono, where: str) -> Mono:
     """A hard use count ``uses`` (per step) without its batch factor."""
     if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+        raise DerivationError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
     return uses - Mono.of(batch=uses.get("batch"))
 
 
@@ -243,7 +243,7 @@ def norm_value(norm: ParamNorm, members: int, w) -> float:
     """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`) and, for a max of uses' norms, its uses."""
     import torch
     if norm.kind is None:
-        raise ValueError(f"no norm: {norm.reason}")
+        raise DerivationError(f"no norm: {norm.reason}")
     if norm.uses:
         return max(norm_value(use, members, part(use, w)) for use in norm.uses)
     ball = UnitBall.of(norm.kind, norm.flipped)
@@ -260,7 +260,7 @@ def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
     """c with `norm_value` <= c times the largest spectral norm of the blocks of a tensor of ``shape``: an entry, a
     column or a row is at most the spectral norm in l2."""
     if norm.kind is None:
-        raise ValueError(f"no norm: {norm.reason}")
+        raise DerivationError(f"no norm: {norm.reason}")
     _, rows, cols = block_shape(norm, members, shape)
     return 1 / UnitBall.of(norm.kind, norm.flipped).r(rows, cols)
 

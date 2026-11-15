@@ -17,7 +17,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from .errors import DerivationError, UnsupportedMeasurementError, prefixed
+from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -96,7 +96,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             scheduled = schedule(data, group, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
-            raise prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ") from error
+            reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 
@@ -1061,7 +1061,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise ValueError(f"transform {name}: required moment scale was not resolved")
+        raise DerivationError(f"transform {name}: required moment scale was not resolved")
     grade = output.grade
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)

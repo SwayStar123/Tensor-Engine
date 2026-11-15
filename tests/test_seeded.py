@@ -487,6 +487,15 @@ def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_la
         symmetric_pairs(d)
 
 
+def test_a_factor_used_twice_is_no_pair_rather_than_a_refusal():
+    g = Graph()
+    d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
+    h = g.gain(g.gain(h, "W_1", (copies, d)), "W_1b", (copies, d), param_name="W_1")
+    g.loss(g.linear(h, d_out, "W_2", zero_init=True))
+    assert symmetric_pairs(derive_for(g, SGD)) == []
+
+
 def test_symmetric_pairs_need_copies_and_equal_right_slices():
     assert symmetric_pairs(derive_for(_copied_pair(), SGD)) == [("W_1", "W_2", "copies")]
     distinct = _copied_pair(right_zero=False)

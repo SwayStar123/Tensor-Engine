@@ -33,11 +33,15 @@ def refusal_or_none(graph, optimizer):
     return None
 
 
+def zoo_graph(name):
+    built = ZOO[name](**REQUIRED.get(name, {}))
+    return built[0] if isinstance(built, tuple) else built    # slow_stream also returns its scales
+
+
 @pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
 @pytest.mark.parametrize("name", sorted(ZOO))
 def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
-    built = ZOO[name](**REQUIRED.get(name, {}))
-    refusal_or_none(built[0] if isinstance(built, tuple) else built, optimizer)    # slow_stream also returns its scales
+    refusal_or_none(zoo_graph(name), optimizer)
 
 
 @pytest.mark.parametrize("optimizer", SWEEP_OPTIMIZERS, ids=lambda o: o.name)
@@ -56,17 +60,6 @@ DEPTH = 2
 
 def executed_sizes(graph) -> dict:
     return {name: d.base_size or EXECUTED.get(name, 8) for name, d in graph.dims.items()}
-
-
-def refused(call):
-    """What ``call`` raises if that is a typed refusal with a reason (a bug fails), else None."""
-    try:
-        call()
-    except Exception as error:
-        assert isinstance(error, REFUSALS), f"{type(error).__name__}: {error}"
-        assert str(error).strip(), f"{type(error).__name__} refuses without a reason"
-        return type(error)
-    return None
 
 
 def executor_refusals(graph, optimizer) -> set:
@@ -101,11 +94,6 @@ def executor_refusals(graph, optimizer) -> set:
         assert set(kinds) <= {*by_name, "unsettled"}, kinds     # `unsettled`: no rules to run, not an error
         found |= {by_name[k] for k in kinds if k in by_name}
     return found
-
-
-def zoo_graph(name):
-    built = ZOO[name](**REQUIRED.get(name, {}))
-    return built[0] if isinstance(built, tuple) else built
 
 
 @functools.cache
@@ -160,3 +148,14 @@ def test_axis_link_failures_are_a_limit_refusal(monkeypatch):
     monkeypatch.setattr(primitive, "axis_links", joining_different_dims)
     with pytest.raises(LimitRefusal, match="join different dims"):
         index_spaces(graph)
+
+
+def test_a_prefixed_refusal_keeps_a_subclass_callers_catch_by_name():
+    from tensor_engine.errors import ScaleTooComplex, reraise_prefixed
+    with pytest.raises(DerivationError, match="^p: x$") as plain:
+        reraise_prefixed(DerivationError("x"), "p: ")
+    assert type(plain.value) is DerivationError
+    with pytest.raises(ScaleTooComplex, match="^x$"):
+        reraise_prefixed(ScaleTooComplex("x"), "p: ")
+    with pytest.raises(ValueError, match="^p: x$"):
+        reraise_prefixed(ValueError("x"), "p: ")
