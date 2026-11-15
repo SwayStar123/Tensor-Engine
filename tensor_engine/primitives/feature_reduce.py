@@ -198,7 +198,7 @@ class FeatureReduce(Primitive):
             repeated = sorted({k for dim in over if provenance.grows((dim,))
                                for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
             even = provenance.mean_sources(x, sweep.out)
-            odd = ", ".join(sweep.out.data_parity[x.name].odd_keys())      # the data's flips too (INDEPENDENT_DATA)
+            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
                       f"no flip of {', '.join(even)} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")

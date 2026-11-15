@@ -1649,6 +1649,23 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
+@pytest.mark.parametrize("origin", ["fixed_map", "capped_map"])
+def test_a_mean_over_an_input_of_no_declared_symmetry_is_coherent(origin):
+    """A frontend-made input's law is not declared sign-symmetric (INDEPENDENT_DATA covers dense data only), so even
+    an odd map of it may share a mean: a mean over c of tanh(z) is read coherent (0), the safe over-statement, and
+    rests on no data statement."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    b, c, o = g.dim("b"), g.dim("c", width=1), g.dim("o")
+    y = g.act(g.input("z", (c, b), encoding="dense", origin=origin), "tanh", name="y")
+    g.loss(g.linear(g.feature_reduce(y, (c,), (b,), "summed", "mean", (2,), False), o, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent
+    derivation = derive_for(g, ADAM)
+    assert (derivation.forward["summed"] - derivation.forward["y"]).get("width") == 0
+    assert INDEPENDENT_DATA not in derivation.stated
+
+
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     """sum_i w_i x over n copies of x with sigmoid weights (independent of x): x sum_i w_i ~ n E[w] x, not the CLT
     sqrt(n) the parity alone reads (odd in the values' source): the derivation reads it coherent, as executed (rms x16
