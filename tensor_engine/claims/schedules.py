@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -274,6 +274,7 @@ SDE_STEP_DIFFUSION = Claim(
 
 SDE_FILTER_PARTIAL_SUM = Claim(
     name="sde_filter_partial_sum",
+    bounds=Bounds.EXACT,
     used_by=("sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in "
              "sde._filter_gain, the readout's sums in sde._squared_weight_ratio)"),
     statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "

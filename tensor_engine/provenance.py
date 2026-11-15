@@ -35,8 +35,7 @@ From that the module derives what the engine otherwise configures:
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
 * `built_parts` / `derive_propagation`: for every contraction (a linear use with fan_in > fan_out), the SIZE of the part
   of its input's change that was built through its own weight's transpose (the Z-dot term of a product W x), which
-  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). It
-  replaces the `delta_propagation` choice.
+  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT).
 
 The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks these predictions.
 """
@@ -53,7 +52,7 @@ from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, is_mono, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Graph, Param, Tensor, along_scale
 from .overlap import overlap
@@ -621,7 +620,8 @@ COHERENT_AVERAGE = Stated(
     " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
-    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
+    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
+    consequence=("weighted_sum_coherent",))
 
 
 GIVEN_INPUT = Stated(
@@ -1449,7 +1449,7 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     shares = []
     for use in uses:
         x0, x1, x2 = a.share(use), b.share(use), c.share(use)
-        if not all(isinstance(x, Mono) for x in (x0, x1, x2)):
+        if not all(is_mono(x) for x in (x0, x1, x2)):
             shares.append((use, x2))
             continue
         d1, d2 = x1 - x0, x2 - x1

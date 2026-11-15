@@ -167,6 +167,7 @@ _THETA = "(2 - Real.exp (c0 * Rbar * Bd * (|γ| / ρ)))"
 
 PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL = Claim(
     name="prenorm_one_step_lower_alpha_one_small",
+    conditional_on=("zeta, mu, nu nonvanishing",),
     used_by=("the same reading as `prenorm_one_step_lower_alpha_one` in the small-c0 regime: the alignment θ derived from "
              "the per-block operator norms and the stream's scale"),
     statement=("The core with θ discharged: for per-block ‖W_l/√n‖ <= R_l (Σ R_l <= R̄ L), the stream's scale ρ <= r(x⁰_l) and "

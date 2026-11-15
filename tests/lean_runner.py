@@ -40,6 +40,14 @@ LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 
+def lean_required() -> bool:
+    """Whether `TE_REQUIRE_LEAN=1` demands Lean (a missing `lake` then aborts the run instead of skipping)."""
+    value = os.environ.get("TE_REQUIRE_LEAN", "0")
+    if value not in ("0", "1"):
+        raise pytest.UsageError(f"TE_REQUIRE_LEAN must be unset, 0 or 1, not {value!r}")
+    return value == "1"
+
+
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
     """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
     object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""

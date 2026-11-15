@@ -18,7 +18,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -178,6 +178,7 @@ CENTRED_RESPONSE_LAW = Stated(
     "its filter's DC-gain exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has "
     "m = A + gamma + (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, "
     "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
+    consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
@@ -211,7 +212,7 @@ FILTERED_RMS = Stated(
     "times the EMA's squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D "
     "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-)
+    consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
@@ -1232,8 +1233,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
-    if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
-        if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:
+    if (cap := data.transform.clip_premise) is not None and is_mono(lr):
+        if (binds := clip_binds(data.transform, update - lr if is_mono(update) else update)) is not None:
             unknown = Undetermined(binds)
             lr = decay = decoupled = update = step_diffusion = unknown
             eps = unknown if eps is not None else None

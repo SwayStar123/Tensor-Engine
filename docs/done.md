@@ -45,6 +45,12 @@
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.
+- **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
+  package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
+  computes from a two-sided claim resting on no undischarged `Stated` (`Claim.bounds` / `conditional_on` / `witness`,
+  `Stated.consequence` and regimes, a Lean sidedness verdict; current figures in [the generated map](formalization_map.md)); a
+  `linearWeightVjp` primcheck arm; behaviour dumps without `except Exception`; `LimitRefusal` in place of tp's broad
+  catch; small bugs.
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.

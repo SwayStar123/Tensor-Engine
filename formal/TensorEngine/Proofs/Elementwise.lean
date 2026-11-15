@@ -34,9 +34,18 @@ theorem act_sigmoid_forward_scaling_holds : act_sigmoid_forward_scaling := by
   simp
 
 theorem act_sigmoid_forward_identity_holds : act_sigmoid_forward_identity := by
-  refine ⟨fun z => ?_, ?_⟩
+  refine ⟨fun z => ?_, ?_, ?_⟩
   · simp only [sigmoid_real]
     exact ⟨Real.sigmoid_pos z, Real.sigmoid_lt_one z, sigmoid_ge z⟩
+  swap
+  · intro n M x hn hM
+    refine half_le_meanSquare_of_meanSquare_le x Ops.sigmoid M _ hn (by positivity) hM fun z hz => ?_
+    have hs : |z| ≤ Real.sqrt (2 * M + 1) := Real.abs_le_sqrt hz
+    have hlow : 1 / (1 + Real.exp (Real.sqrt (2 * M + 1))) ≤ Ops.sigmoid z := by
+      rw [sigmoid_real]
+      exact le_trans (one_div_le_one_div_of_le (by positivity)
+        (by linarith [Real.exp_le_exp.mpr hs])) (sigmoid_ge z)
+    exact pow_le_pow_left₀ (by positivity) hlow 2
   intro n R x hn hx
   simp only [sigmoid_real]
   refine ⟨le_meanSquare _ _ hn fun i => ?_, meanSquare_le_one _ fun i => ?_⟩

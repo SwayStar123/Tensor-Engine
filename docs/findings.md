@@ -18,6 +18,9 @@ remain unresolved at every count; 128 particles per unit is no supported boundar
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+Formalisation credit counts only claims whose bounds are shown to cover the engine's reads (counts: [the generated
+map](formalization_map.md)), pending derived totality ([log](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
+
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
 
@@ -381,10 +384,10 @@ before they are relied on.
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
-  - **What the Lean verifies** (`formalization_map.md`, 2026-10-04): of the hand-written lines, 7% are single-source
-    claims the engine reads (26% of the claims), 27% are the rule model and the theorems about it, 33% in all are
-    engine-related, 34% research. The rule-model share is tied to `rules.py` by a sampled differential test, not
-    proved, and its classification by statement evidence is generous.
+  - **What the Lean verifies:** [the generated map](formalization_map.md) gives current claim categories and line shares.
+    Engine credit requires declared exact bounds and discharged premises; `undeclared`, `one-sided` and `conditional`
+    claims receive no engine credit. Noncoherent linear init still assumes weight-input independence and vanishing Z-dot.
+    No engine `Stated` is proved yet, so every regime-read claim is conditional.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
@@ -602,6 +605,7 @@ before they are relied on.
 
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
+- [Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)
 - [TP selector uncertainty needs more than first-order errors](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)
 - [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)

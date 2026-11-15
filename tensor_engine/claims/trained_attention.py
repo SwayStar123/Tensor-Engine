@@ -26,7 +26,7 @@ Lemmas under `formal/TensorEngine/Proofs/TrainedAttention/Gauss*.lean` (namespac
 """
 from __future__ import annotations
 
-from .core import Claim, claim_exports  # noqa: F401
+from .core import Bounds, Claim, History, claim_exports  # noqa: F401
 
 AREA = "TrainedAttention"
 LEAN_IMPORTS: tuple[str, ...] = (
@@ -127,6 +127,7 @@ _NOT_COVERED = (
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",
+    bounds=Bounds.UPPER,
     used_by=("`Cond`'s entry bounds (`eE` ... `eU`, the gains' step bounds) from the executed Adam of the shipped "
              "optimizer: `AdamNet`, `cond_of_natural`"),
     statement=("Finite-horizon Adam entry bounds for arbitrary gradient sequences: steps are bounded by "
@@ -143,6 +144,7 @@ TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
 
 TRAINED_ATTENTION_SCORE_CONSTS = Claim(
     name="trained_attention_score_consts",
+    bounds=Bounds.UPPER,
     used_by=("`attnHd_adam_trained`: with a bounded number of heads the per-head conditions and the uniform bounds on "
              "the base scores and their changes follow from the operator-norm event (the softmax's Lipschitz bound "
              "needs |S|, |dS| bounded)"),
@@ -206,6 +208,8 @@ _ATTN_STATEMENT = (
 
 RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
     name="rule_model_attn_hd_adam_trained",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived attention block with a FIXED number of heads and a growing head_dim "
              "(`tests/models.py::attention_block(grow=\"head_dim\")`, `AttnHd.ops`) + Adam: no gradient independence, no "
              "assumed actions, no assumed per-head conditions"),
@@ -231,6 +235,8 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
 
 RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_hd_adam_trained_natural",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the natural form of `rule_model_attn_hd_adam_trained`: Adam and Gaussian init, the operator-norm and "
              "entry-bound hypotheses derived"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_hd_adam_trained`, with `Cond` DERIVED: (a) "
@@ -305,6 +311,7 @@ TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
 
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
     name="rule_model_attn_plain_adam_trained",
+    bounds=Bounds.UPPER,
     used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
              "no gradient independence, no assumed actions; conditional on N-independent per-head bounds that P43 "
              "refutes at growing heads, so it does not verify the rule, which reads head averages instead"),
@@ -338,6 +345,7 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
 
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_plain_adam_trained_natural",
+    bounds=Bounds.UPPER,
     used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
              "derived, the N-independent per-head bounds still hypotheses, refuted at growing heads by P43"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
@@ -374,6 +382,8 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
 
 TRAINED_ATTENTION_NONVACUOUS = Claim(
     name="trained_attention_nonvacuous",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of `rule_model_attn_hd_adam_trained`'s hypotheses on a GROWING ray (an integer-valued size "
              "cannot equal c N^v on every real N >= 1, so hypotheses stated that way would be vacuous; sizes here are "
              "Theta bounds)"),
@@ -477,6 +487,8 @@ _GW = "Rules.TrainedAttn.Gw."
 
 TRAINED_ATTENTION_GAUSSIAN_WITNESS = Claim(
     name="trained_attention_gaussian_witness",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_INDEPENDENT,
     used_by=("the fixed-shape Gaussian witness for the natural trained-attention theorem"),
     statement=("For fixed T,H >= 2 and distinct tokens, the Gaussian witness satisfies the natural theorem with "
                "beta=H and (K_S,K_Z,K_U)=(1,8,1). Its event has mass >= 1/2 above the proved threshold. The "

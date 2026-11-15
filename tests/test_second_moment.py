@@ -11,6 +11,7 @@ from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, d
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -120,7 +121,7 @@ def test_only_adam_and_lion_are_plain_torch_steps():
         opt = Chain(transform)
         rules = parameterize(derive_for(mlp(), opt), opt)
         assert all(rule.plain_step is transform.plain_step for rule in rules.values()), transform
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(LimitRefusal):
         Elementwise(power=2).limit_rule()
     names = [t.name for t in executed_transforms()]
     assert len(names) == len(set(names)) and Elementwise(power=2).name == "adam_power2"

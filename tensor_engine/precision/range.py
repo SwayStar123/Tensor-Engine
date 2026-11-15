@@ -18,7 +18,7 @@ from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
-from ..exponents import ONE, Mono, Scale
+from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
@@ -407,7 +407,7 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
     laws = tuple(dict.fromkeys(t.range_law.reason for t in members if t.range_law is not None))
     if laws:
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes), "; ".join(laws))
-    if any(not isinstance(t.rms, Mono) or t.key not in base for t in members):     # no single power law
+    if any(not is_mono(t.rms) or t.key not in base for t in members):              # no single power law
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))
     bounds = {t.key: window(fmt, 1, overflow_rate, underflow_rate) for t in members}

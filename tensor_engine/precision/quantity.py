@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from ..exponents import Mono, Scale
+from ..exponents import Mono, Scale, is_mono
 from ..sde import Undetermined
 
 
@@ -24,7 +24,7 @@ class Quantity:
     def at(self, ratios: Mapping[str, float]) -> float:
         if self.base is None:
             raise ValueError("no base value supplied")
-        if not isinstance(self.exponent, Mono):
+        if not is_mono(self.exponent):
             raise ValueError(f"piecewise ({self.exponent}): a value needs one power law")
         if self.open and any(ratios.get(axis, 1) != 1 for axis in self.open.axes):
             raise ValueError(f"{', '.join(sorted(self.open.axes))}: {self.open.why.reason}")
@@ -34,7 +34,7 @@ class Quantity:
         """The size along ``axis`` (other axes at their base) where the quantity reaches ``threshold``; None when it
         does not scale along ``axis``, is open along it, is piecewise, or no base value was supplied."""
         power = self.exponent.get(axis)
-        if (self.base is None or power == 0 or not isinstance(self.exponent, Mono)
+        if (self.base is None or power == 0 or not is_mono(self.exponent)
                 or (self.open and axis in self.open.axes)):
             return None
         return base_size * (threshold / self.base) ** (1 / float(power))
@@ -42,7 +42,7 @@ class Quantity:
 
 def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:
     """``scale`` as one power law, which a crossing needs: a piecewise (envelope) scale is `Undetermined`."""
-    if isinstance(scale, (Mono, Undetermined)):
+    if is_mono(scale) or isinstance(scale, Undetermined):
         return scale
     return Undetermined(f"{what} is piecewise ({scale}), not one power law")
 

@@ -17,6 +17,7 @@ from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _l
 from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
+from tensor_engine.errors import LimitRefusal
 
 
 
@@ -175,7 +176,7 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     base = torch.tensor(0.3, dtype=torch.float64)
     tangent = torch.tensor(0.2, dtype=torch.float64)
     x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
         smooth(torch.sigmoid, [x], [None], all_orders=True)

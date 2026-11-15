@@ -1,4 +1,6 @@
 """The primitive registry (`tensor_engine.primitives`): one class per op kind holds all of that kind's knowledge."""
+import math
+
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
@@ -59,13 +61,15 @@ def test_declared_monotonicity_and_sign_match_the_executed_function(fn):
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
 def test_declared_claims_are_the_ones_the_module_reads(kind):
     """A primitive's ``claims`` are the claims its module imports (and so reads through its globals, where a test can
-    patch them) and those its rule set reads by name from the claims package, and may add the shared helper's claim
-    that a node of its rule set reads (a `SumGains` reads `EQUICORRELATED_SUM` through `rules.sum_gains`)."""
+    patch them) and those its rule set reads by name from the claims package, and may add the claims the engine
+    helpers of its rule set's nodes read (`claim_readers.evaluator_claims`: a `SumGains` reads `EQUICORRELATED_SUM`
+    through `rules.sum_gains`)."""
     import sys
 
+    from tensor_engine.claim_readers import evaluator_claims
     from tensor_engine.claims.core import Claim
     from tensor_engine import claims
-    from tensor_engine.rulelang import SumGains, walk
+    from tensor_engine.rulelang import walk
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
@@ -73,8 +77,8 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     named, helped = set(held), set()
     if own_rules:
         named |= set(primitive.rule_set.claims())
-        if any(isinstance(n, SumGains) for _, roots in primitive.rule_set.roots() for r in roots for n in walk(r)):
-            helped = {"EQUICORRELATED_SUM"}
+        helped = set().union(*(evaluator_claims().get(type(n).__name__, ())
+                               for _, roots in primitive.rule_set.roots() for r in roots for n in walk(r)))
     assert named <= set(primitive.claims) <= named | helped
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
@@ -158,23 +162,25 @@ Z_DOT_CASES = {
 
 
 @pytest.mark.parametrize("case", Z_DOT_CASES)
-def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
-    """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
-    layers of its block); elsewhere W is drawn independently of x (`measurable.independent_of_weight`; the CLT
-    reading itself is measured by tests/test_conformance.py
+def test_forward_independence_readings_are_stated_where_an_input_may_depend_on_its_weight(case):
+    """Vanishing Z-dot and random forward independence: stated for a random-init use exactly where its input carries
+    another use of its weight (tied, or shared by the layers of its block); elsewhere W is drawn independently of x
+    (`measurable.independent_of_weight`; the CLT reading itself is measured by tests/test_conformance.py
     `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
     from tensor_engine import ADAM, derive_for, measurable
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     build, expected = Z_DOT_CASES[case]
     graph = build()
     d = derive_for(graph, ADAM)
     facts = measurable.analyse(graph)
-    stated = {op.output.name for op in graph.ops
-              if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
-    assert stated == expected(graph)
-    assert (VANISHING_Z_DOT in d.stated) == bool(stated)
     decided = {op.output.name for op in graph.ops if op.kind == "linear" and measurable.decided(op, facts)}
-    assert not decided & stated      # a use states it or records it derived, never both
-    assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
+    for premise in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE):     # the same certificate: x independent of W
+        stated = {op.output.name for op in graph.ops
+                  if op.kind == "linear" and premise in measurable.stated(op, facts)}
+        assert stated == expected(graph)
+        assert (premise in d.stated) == bool(stated)
+        assert not decided & stated      # a use states it or records it derived, never both
+        assert ({o.outcome for o in d.decided if o.name == premise.name} == {"derived"}) == bool(decided)
 
 
 def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init():
@@ -188,8 +194,45 @@ def test_an_undrawn_tied_weight_states_both_its_dependence_and_its_undrawn_init(
     assert {VANISHING_Z_DOT, UNDRAWN_INIT_READING} <= set(primitives.of(op).stated(op))
 
 
+
+@pytest.mark.parametrize("kind,bounds_stated", [
+    ("gain", True), ("scale", False), ("zero_factor", True), ("inf_factor", True), ("nan_factor", True),
+    ("table", True), ("nonzero_table", False), ("divided_table", False), ("buffer", True), ("add", False)])
+def test_multiplier_bounds_are_stated_only_where_the_multipliers_scale_is_open(kind, bounds_stated):
+    """A learned gain, a zero entry or a loaded table leaves them open; a constant factor or nonzero recorded
+    entries fix them by construction."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import LOADED_TABLE_ENTRIES, MULTIPLIER_SCALE_BOUNDS
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.linear(graph.input("x", width, encoding="dense"), width, "W")
+    if kind == "gain":
+        y = graph.gain(x, "y", (width,))
+    elif kind == "add":
+        y = graph.add(x, x, "y")
+    else:
+        factors = {"zero_factor": 0.0, "inf_factor": math.inf, "nan_factor": math.nan}
+        y = graph.scale(x, Mono(), "y", base_factor=factors.get(kind))
+        if kind == "table":
+            y.producer.attrs["table_value"] = [1, 0]
+        elif kind in ("nonzero_table", "divided_table"):
+            y.producer.attrs["table_value"] = [1, -0.5]
+            y.producer.attrs["table_divide"] = kind == "divided_table"
+        elif kind == "buffer":
+            y.producer.attrs["buffer"] = "fixed_table"
+    graph.loss(graph.linear(y, graph.dim("out"), "head"))
+    d = derive_for(graph, ADAM)
+    stated = d.stated
+    assert (MULTIPLIER_SCALE_BOUNDS in stated) is bounds_stated
+    derived = {o.outcome for o in d.decided if o.name == MULTIPLIER_SCALE_BOUNDS.name} == {"derived"}
+    assert derived is (not bounds_stated and kind != "add")     # stated or recorded derived, never both
+    assert (LOADED_TABLE_ENTRIES in stated) is (kind == "buffer")
+
+
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
 
     def stated(kind):
         g = Graph()
@@ -208,6 +251,8 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     # each layer is its weight's only use, so W is independent of its input
     assert all(VANISHING_Z_DOT not in stated(kind) for kind in ("dense", "conv", "lookup", "zero", "activation"))
     assert TESTED_USE_NONCANCELLATION in stated("zero")
+    assert all(RANDOM_FORWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero",
+                                                                  "activation"))
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
     assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 
@@ -246,11 +291,12 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
     """A coherent use's input beside its own rows is a CLT sum (`solve._forward`'s remainder): it rests on the vanishing
     Z-dot reading as any random-matrix forward does."""
     from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     g = M.deep_transformer(tied=True)
     derivation = derive_for(g, ADAM)
     readout = next(op for op in g.ops if op.output.name == "unembed")
     assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
+        VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
