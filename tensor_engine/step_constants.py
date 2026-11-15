@@ -1,7 +1,8 @@
 """First-step limit coefficients composed through a graph: each parameter's first-order function-space step per unit lr.
 
 Exponents say how a rule scales; this module computes the O(1) constants in front of them for the first optimizer step
-from the init, by composing per-primitive and per-transform rules (never a fitted number).
+from the init, by composing per-primitive and per-transform rules (never a fitted number). A refusal judges the base
+shape, not the width limit (mHC's gates concentrate under muP, yet at-mean misses its ln_f gain 26% at the base shape).
 
 * Forward: each op's init statistics (RMS, cross-position correlation: `Primitive.predict`; mean absolute value and the
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
@@ -164,8 +165,8 @@ class Stat:
     radial: float | None = 1.0
     oblique: bool = False
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
-    # a fixed number of streams: over any group the statistic keeps a Theta(1) relative variance at the shape (in the
-    # width limit too unless the factors' fluctuation vanishes against their mean, as mHC's sigmoid gates' under muP)
+    # a fixed number of streams: over any group the statistic's relative variance is not small at the shape (judged
+    # there, not in the width limit: Theta(1) for zero-mean gates or a fixed kv head, vanishing for mHC's under muP)
     gated: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
