@@ -64,7 +64,6 @@ PROTOCOL = {
     },
     "grid_points": {"W": 7, "L": 7, "D": 7, "P": 9},
     "seeds": [1, 2, 3],
-    "w_compared_seeds": 16,    # gate 2.1: the Engine's and SP's W seeds 2..n + 1 on seed 1's finite grid
     "peak_flops": 989e12,
     "contingency": 0.15,    # the Compute table's margin for grid extensions and failed or requeued jobs
     # Stage 1b.3: a 2-node job of `minutes` limit with SIGUSR1 `lead_minutes` before the end; the run is sized to `slices`
@@ -146,9 +145,14 @@ def kappa_seeds(look):
     return [seed for seed in verdicts.new_seeds(look) if seed not in PROTOCOL["seeds"]]
 
 
-def w_compared_seeds():
-    """Gate 2.1's compared seeds: 2..n + 1 at the registered n."""
-    return list(range(2, PROTOCOL["w_compared_seeds"] + 2))
+def w_look_seeds(walks, rows, arch, arm):
+    """The seeds gate 2.1's due look adds for one arm (none unless a later look is due), its walk cached in ``walks``."""
+    if (arch, arm) not in walks:
+        walks[arch, arm] = analyze.drift_walk(rows, arch, arm)
+    walk = walks[arch, arm]
+    if walk.status != "MISSING" or walk.look == 0:
+        return []
+    return verdicts.drift_seeds(walk.look)[verdicts.DRIFT_LOOKS[walk.look - 1]:]
 
 
 def target_runs(count):
@@ -564,7 +568,7 @@ def planned_runs(variant, stage, arch):
         parity = [(parity_config(variant), 1)] if arch == "llama" and PROTOCOL["variants"][variant]["parity"] else []
         return [(target, target_runs(seeds)), *parity]
     points = PROTOCOL["grid_points"][stage]
-    compared = points * PROTOCOL["w_compared_seeds"]
+    compared = points * verdicts.DRIFT_LOOKS[0]    # gate 2.1's first look; its later looks are not planned
     runs = sum(
         points + (compared if stage == "W" and arm in W_COMPARED_ARMS else 3 * seeds)    # 3: best ± one grid step
         for arm in stage_arms(stage)
@@ -699,7 +703,8 @@ def generate(variant, stage, phase, results):
                                 config["duration_factor"] = factor
                                 config["tokens"] = round(config["tokens"] * factor)
                             configs.append(config)
-    elif phase in ("extend", "seeds"):
+    elif phase in ("extend", "seeds", "w-seeds"):    # w-seeds: gate 2.1's due looks (`analyze.drift_walk`)
+        walks = {}
         keys = {
             (r["arch"], r["arm"], r["width"], r["depth"], r["tokens"], r.get("duration_factor", 1.0), json.dumps(r["reference"], sort_keys=True))
             for r in rows
@@ -719,7 +724,9 @@ def generate(variant, stage, phase, results):
             elif stage == "W" and key[1] in W_COMPARED_ARMS:    # gate 2.1's compared seeds: seed 1's finite grid
                 curve.sort(key=analyze.log2_lr)
                 chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
-                run_seeds = w_compared_seeds()
+                run_seeds = verdicts.drift_seeds(0) if phase == "seeds" else w_look_seeds(walks, rows, *key[:2])
+            elif phase == "w-seeds":
+                continue
             else:
                 optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]

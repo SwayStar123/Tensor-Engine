@@ -48,6 +48,10 @@
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.
+- **Gate 1a.1 by design (task 125, 2026-11-12; unverified until its cloud run).** Uses and vocabulary derived so
+  every reaching crossover lies below width 128, with a data-free certificate (`design.py`); a decay-exclusion test
+  per low-side row, levels α_A / α_B, registered looks at 2^-(k+1) of each share (Lean `spent_level`,
+  `sequential_rejection_level`); the count, its pilots and `seed_options.py` deleted. Open: todo item 27.
 - **Audit fixes 1 (task 127, 2026-11-11).** No `builtins.isinstance` patch (guarded `is_mono` / `is_envelope`, a
   package-wide scan); `TE_REQUIRE_LEAN=1` and a `lean skips: N` line; formalisation credit only where engine code
   computes from a two-sided claim resting on no undischarged `Stated` (`Claim.bounds` / `conditional_on` / `witness`,

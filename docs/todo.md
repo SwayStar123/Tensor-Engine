@@ -104,25 +104,35 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   deterministic when its inputs are and its lineage on empty inputs is empty; a same-rank random bias read once
   adds no lineage source (`Bias.lineage`: broadcast or reread only), so it is marked deterministic though random.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama: registered 46-seed pilot (planned count 66, total 112). → PROTOCOL change log
-    2026-11-10 (pilot size). Its multi-reach rows fail the gate: a row whose decay the count finds undetectable is
-    undetermined (user decision, change log 2026-11-11) until task 125's direct decay test replaces the rule.
+  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
+    decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
+    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`): the open side holds every law moved
+    past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out of K's box; the closed side every law of K moved past K's
+    extreme end ratio (`coord.family_end_ratio`); the planner sizes on both (change log 2026-11-13). Open, in order:
+    (1) Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's measured per-seed
+    distribution (`assumptions.GAUSSIAN_GATE_SEEDS`: few uses inflate them). (2) The selector pilot, then
+    `coord.LOOKS` (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering
+    family: drop it, with its certificate and planner term, once the bound's power is measured (it costs seeds).
+    (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
+    K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
-    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 55920-seed pilot (planned count 6758, ≈ 2.1 GPU-h with the gate; set by Engine keymask_1's decayed
-    mean ≈ 0.02 per seed inside K: resolving it with probability 0.95 is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
-    pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
+    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and
+    selector pilot are refused while its SP arm's evaluation is (`design.refusal`; diagnostics run beside it); the experts' and hc's
+    splits do not move with uses, so one reaching a gated row at or above width 128 refuses its design (1 × 32,
+    vocabulary 64; its derived arms' certificate not re-checked since task 125's merge); its module_conformance needs
+    more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
-    reaches of llama's stream change, vs (−0.0017, 0) at one), so a decay there is undetectable and the row
-    fails, undetermined (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run
-    certified no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
+    reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
+    uses); task 125's design puts every reaching crossover below width 128 and certifies d⊙K ∩ K = {0} per row
+    (`design.certificate`), so the gap is the decay test's seeds, not its null. A 136.7 s `polar_support` run certified
+    no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
     multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
-    screen reads a certified outer wedge (change log 2026-11-11); it costs power only (four tied reaches of integer
-    exponents: a row at exact T± 108, threshold 5.1, undetermined).
-  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
-    estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
-    (double well) / 58 (diverge) seeds. Open, P50: an interpolant with C⁰ locality and the
+    screen reads a certified outer wedge (change log 2026-11-11, outer wedge); it costs power only (four tied reaches
+    of integer exponents: a row at exact T± 108, threshold 5.1, undetermined).
+  - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): registered looks at 24 / 34 / 48 / 68 / 96 compared seeds, look k
+    spending 2^-(k+1) of each share (task 125, 2026-11-11); local C⁰ estimand and a joint t across widths (task 104). Open,
+    P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
     not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
     at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
     at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip
@@ -407,6 +417,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `transformer_glu`, `transformer_qk_norm`, and SGD of `transformer_plain`, `transformer_head_dim`,
     `dropout_attention*`, `untied_unit_logits`: cost, not a theory gap.
   → `research/tp_calculator.md`
+  - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
+    `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+  - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
+    declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
+    order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a
+    lower order is not gets a decided zero step there, though Θ(lr) (pre-existing); `Node.accept` flushes contributions
+    below `ROUNDING` × the reference, so an exactly computed small-scale gradient (a 1e-11 scale) is deleted unrefused
+    (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
+    does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
+    refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
 - **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
   steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
   from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
