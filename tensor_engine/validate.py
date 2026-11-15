@@ -1755,6 +1755,9 @@ norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
 FD_STEP = 1e-6      # `susceptibility`'s central-difference step, relative to each noise draw's Frobenius norm
+FULL_SUSCEPTIBILITY = 256   # `_basis`: matrices up to this many entries have J estimated in full, larger ones on a subspace
+SUBSPACE = 32               # that subspace's dimension
+DEGENERATE = math.sqrt(torch.finfo(torch.float64).eps)  # a probe this short (unit-scale) has no direction: dropped
 
 
 class Susceptibility(NamedTuple):
@@ -1769,24 +1772,61 @@ class Susceptibility(NamedTuple):
         return self.q / self.se
 
 
+def _noise(factor: torch.Tensor, shape, draws: int, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
+    """``draws`` matrices R = factor w, w ~ N(0, I) (vec R row-major), and each one's step t = `FD_STEP` |R|."""
+    noise = (torch.randn(draws, factor.shape[1], generator=generator, dtype=factor.dtype) @ factor.T).view(draws, *shape)
+    return noise, FD_STEP * noise.flatten(1).norm(dim=1)
+
+
+def _response(batched: Callable, noise: torch.Tensor, t: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
+    """Each draw's central difference (S(R + t h) - S(R - t h)) / 2t."""
+    shifted = t.view(-1, 1, 1) * h
+    return (batched(noise + shifted) - batched(noise - shifted)) / (2 * t.view(-1, 1, 1))
+
+
 def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, torch.Tensor], *, draws: int,
                    generator: torch.Generator) -> list[Susceptibility]:
     """Each probe's `Susceptibility` for the map ``step`` of one matrix, under the Gaussian law R = factor w,
     w ~ N(0, I) (vec R, row-major): the mean over ``draws`` of <S(R + tH) - S(R - tH), H> / (2t |H|^2), t = `FD_STEP` |R|,
     with common random numbers across sides and probes; the SE is the draws' (a CLT reading)."""
-    shape = next(iter(probes.values())).shape
-    noise = (torch.randn(draws, factor.shape[1], generator=generator, dtype=factor.dtype) @ factor.T).view(draws, *shape)
-    t = FD_STEP * noise.flatten(1).norm(dim=1)
+    noise, t = _noise(factor, next(iter(probes.values())).shape, draws, generator)
     batched = torch.func.vmap(step)
     rms = factor.norm().item()
     found = []
     for name, h in probes.items():
         h = h / h.norm()
-        shifted = t.view(-1, 1, 1) * h
-        quotients = ((batched(noise + shifted) - batched(noise - shifted)) * h).sum((1, 2)) / (2 * t)
+        quotients = (_response(batched, noise, t, h) * h).sum((1, 2))
         found.append(Susceptibility(name, quotients.mean().item() * rms,
                                     quotients.std().item() / math.sqrt(draws) * rms))
     return found
+
+
+def _least(step: Callable, factor: torch.Tensor, basis: torch.Tensor, shape, *, count: int, draws: int,
+           generator: torch.Generator) -> dict:
+    """The ``count`` directions of least mean susceptibility in the span of ``basis`` (orthonormal columns, vec
+    row-major): the eigenvectors of the smallest eigenvalues of sym(basis^T J basis), its columns J h estimated over
+    ``draws`` pilot draws (common random numbers across columns)."""
+    noise, t = _noise(factor, shape, draws, generator)
+    batched = torch.func.vmap(step)
+    columns = torch.stack([_response(batched, noise, t, h.view(shape)).mean(0).flatten() for h in basis.T], 1)
+    compressed = basis.T @ columns
+    vectors = torch.linalg.eigh((compressed + compressed.T) / 2).eigenvectors
+    return {f"least {i + 1}": (basis @ vectors[:, i]).view(shape) for i in range(min(count, basis.shape[1]))}
+
+
+def _basis(like: torch.Tensor, probes: Mapping[str, torch.Tensor], project: Callable,
+           generator: torch.Generator) -> torch.Tensor:
+    """Orthonormal columns (vec row-major) spanning ``project``'s image of the space of matrices ``like``, or above
+    `FULL_SUSCEPTIBILITY` entries of the span of ``probes`` and Gaussian directions, `SUBSPACE` in all."""
+    size = like.numel()
+    if size <= FULL_SUSCEPTIBILITY:
+        spanning = list(torch.eye(size, dtype=like.dtype))
+    else:
+        drawn = torch.randn(SUBSPACE - len(probes), size, generator=generator, dtype=like.dtype)
+        spanning = [h.flatten() for h in probes.values()] + list(drawn)
+    u, s, _ = torch.linalg.svd(torch.stack([project(h.view(like.shape)).flatten() for h in spanning], 1),
+                               full_matrices=False)
+    return u[:, s > DEGENERATE * s[0]]
 
 
 def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor) -> Callable | str:
@@ -1811,42 +1851,54 @@ def _tangent(h: torch.Tensor, weight: torch.Tensor, group: dict) -> torch.Tensor
 
 
 def _probes(gradients: torch.Tensor, principal: int, random: int, generator: torch.Generator) -> dict:
-    """The force direction (the mean gradient), the innovations' ``principal`` top principal directions and
-    ``random`` Gaussian ones, each a matrix of the gradients' shape."""
+    """The force direction (the mean gradient over the gradients' Frobenius RMS: no longer than 1), the innovations'
+    ``principal`` top principal directions and ``random`` Gaussian ones, each a matrix of the gradients' shape."""
     shape = gradients.shape[1:]
     innovations = (gradients - gradients.mean(0)).flatten(1)
     directions = torch.linalg.svd(innovations.T, full_matrices=False).U
-    return ({"force": gradients.mean(0)} | {f"principal {i + 1}": directions[:, i].view(shape) for i in range(principal)}
-            | {f"random {i + 1}": torch.randn(shape, generator=generator, dtype=gradients.dtype)
+    rms = gradients.flatten(1).norm(dim=1).square().mean().sqrt()
+    return ({"force": gradients.mean(0) / rms}
+            | {f"principal {i + 1}": directions[:, i].view(shape) for i in range(principal)}
+            | {f"random {i + 1}": (h := torch.randn(shape, generator=generator, dtype=gradients.dtype)) / h.norm()
                for i in range(random)})
 
 
 @dataclass(frozen=True)
 class SusceptibilityReading(CheckReading):
-    """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe."""
+    """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe and the probes it
+    dropped as degenerate (``dropped``: why)."""
     smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
+    dropped: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         super().__post_init__()
         object.__setattr__(self, "smallest", MappingProxyType({k: tuple(v) for k, v in self.smallest.items()}))
+        object.__setattr__(self, "dropped", MappingProxyType(dict(self.dropped)))
 
 
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
-                        draws: int = 1000, principal: int = 2, random: int = 2,
+                        draws: int = 1000, pilot: int = 200, principal: int = 2, random: int = 2, least: int = 2,
                         eps: float = DEFAULT_EPS) -> SusceptibilityReading:
     """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the
     base shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`,
     at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (a
     surrogate of the innovations' law of rank batches - 1, not the full-rank law the premise names, so a confirmed
-    reading is evidence at that rank only; zero mean: the weak force), probed by `susceptibility` along
-    `_probes` (tangent to a sphere's, where the step keeps one) on every layer and stack member. A margin is a seed's
-    smallest z = q / SE over them, over the one-sided Bonferroni critical z at `ERROR_RATE` over every probe read: the
-    premise holds where q - z_crit SE > 0. It validates; it sets no coefficient."""
+    reading is evidence at that rank only; zero mean: the weak force), probed by `susceptibility` on every layer and
+    stack member along `_probes` and the ``least`` directions of least susceptibility (`_least` on ``pilot`` draws
+    independent of the reading's), all tangent to a sphere's where the step keeps one. Up to `FULL_SUSCEPTIBILITY`
+    entries `_least` reads the whole (tangent) space, so its probes approach J's smallest eigenvalue; above it only a
+    `SUBSPACE`-dimensional random subspace holding the other probes, so there the reading covers that subspace, not
+    lambda_min. Probes too short to have a direction (a zero mean gradient, a probe normal to the sphere) are dropped.
+    A seed's smallest z = q / SE over its probes is decisive beyond the one-sided Bonferroni critical z at
+    `ERROR_RATE` over every probe read: its margin is z / z_crit, at least 1 where every probe is significantly
+    positive (q - z_crit SE > 0), at most -1 where one is significantly negative (refuted). An undecided seed gives no
+    margin: its parameter is ``partial`` (``unmeasured`` if no seed decides), so not confirmed and not refuted. It
+    validates; it sets no coefficient."""
     premises = set(mean_susceptibility.checks)
     stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
-    zs: dict[str, list[float]] = {name: [] for name in stating}
     smallest: dict[str, list[Susceptibility]] = {name: [] for name in stating}
     unmeasured: dict[str, str] = {}
+    dropped: dict[str, str] = {}
     probes_read = 0
     for seed in range(first_seed, first_seed + seeds) if stating else ():
         found = model.minibatch_gradients(seed, batches, eps)
@@ -1870,19 +1922,33 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                     if isinstance(step, str):
                         unmeasured.setdefault(name, f"{group['name']}: {step}")
                         continue
-                    probes = _probes(member, principal, random, generator)
-                    if group["sphere"]:
-                        probes = {k: _tangent(h, weight, group) for k, h in probes.items()}
                     factor = (member - member.mean(0)).flatten(1).T / math.sqrt(batches - 1)
+                    if not factor.norm() > 0:
+                        unmeasured.setdefault(name, f"{group['name']}: its minibatch gradients do not vary")
+                        continue
+                    project = (lambda h, w=weight, g=group: _tangent(h, w, g)) if group["sphere"] else (lambda h: h)
+                    probes = {k: project(h) for k, h in _probes(member, principal, random, generator).items()}
+                    for k in [k for k, h in probes.items() if not h.norm() > DEGENERATE]:
+                        dropped.setdefault(name, f"{group['name']}: probe {k} has norm {probes.pop(k).norm():.1e}, "
+                                                 "no direction")
+                    basis = _basis(member[0], probes, project, generator)
+                    probes |= _least(step, factor, basis, member.shape[1:], count=least, draws=pilot,
+                                     generator=generator)
                     readings += susceptibility(step, factor, probes, draws=draws, generator=generator)
             if readings:
-                least = min(readings, key=lambda r: r.z)
-                zs[name].append(least.z)
-                smallest[name].append(least)
+                smallest[name].append(min(readings, key=lambda r: r.z))
                 probes_read += len(readings)
     critical = float(stats.norm.isf(ERROR_RATE / max(probes_read, 1)))
-    return SusceptibilityReading({name: tuple(z / critical for z in found) for name, found in zs.items() if found},
-                                 unmeasured, smallest={name: found for name, found in smallest.items() if found})
+    margins, undecided = {}, {}
+    for name, found in smallest.items():
+        if decided := tuple(s.z / critical for s in found if not abs(s.z) < critical):
+            margins[name] = decided
+        if open_ := [s.z for s in found if abs(s.z) < critical]:
+            undecided[name] = (f"{len(open_)} of {len(found)} seeds undecided: smallest z {min(open_):.2f} within "
+                               f"+-{critical:.2f} (no probe significantly negative, one not significantly positive)")
+    return SusceptibilityReading(margins, {name: why for name, why in undecided.items() if name not in margins}
+                                 | unmeasured, {name: why for name, why in undecided.items() if name in margins},
+                                 smallest={name: found for name, found in smallest.items() if found}, dropped=dropped)
 
 
 mean_susceptibility.checks = CHECKS[mean_susceptibility.__name__]
