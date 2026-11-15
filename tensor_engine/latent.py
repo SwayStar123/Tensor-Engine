@@ -207,7 +207,6 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         raise FirstStepRefused(f"{worst[0]}: the latent quadrature's relative standard error {errors[worst]:.3g} at "
                                f"{REPLICAS} x {points} points exceeds {TOLERANCE}")
     first = draws[0]
-    keys = list(first.entries)
     for c in draws:
         for assumption in c.sc.stated:
             first.sc.state(assumption)
@@ -215,10 +214,13 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
 
     def mean(f) -> float:
         return float(np.mean([f(c) for c in draws]))
-    entries = {key: replace(first.entries[key], law=laws[key],
-                            jacobian=mean(lambda c, k=key: c.entries[k].jacobian),
-                            share=mean(lambda c, k=key: c.entries[k].share),
-                            logit_moment=mean(lambda c, k=key: c.entries[k].logit_moment)) for key in keys}
+
+    def entry_mean(key, field):     # a draw without a gradient for the use: no Jacobian, the others' readings
+        held = [getattr(c.entries[key], field) for c in draws if key in c.entries]
+        return float(np.sum(held)) / len(draws) if field == "jacobian" else float(np.mean(held))
+    entries = {key: replace(entry, law=laws[key], **{f: entry_mean(key, f) for f in ("jacobian", "share",
+                                                                                     "logit_moment")})
+               for key, entry in _entries(draws).items()}
     forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
     backward = {name: [mean(lambda c, n=name, i=i: c.backward[n][i]) for i in range(len(values))]
@@ -227,19 +229,35 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     return composed, laws, errors
 
 
+def _entries(draws) -> dict:
+    """Each parameter use's entry at the first draw with a gradient for it."""
+    entries = {}
+    for c in draws:
+        for key, entry in c.entries.items():
+            entries.setdefault(key, entry)
+    return entries
+
+
+def _law(c, key, entries) -> GradientLaw:
+    """The use's law at draw ``c``; where its gradient vanishes there, its law with a zero signal."""
+    held = c.entries.get(key)
+    template = entries[key].law
+    return held.law if held is not None else replace(template, delta=replace(template.delta, rms=0.0, abs_mean=0.0))
+
+
 def _quadrature(draws, replicas) -> tuple[dict, dict]:
     """Each parameter use's law mixed over every draw, and its gain's relative standard error over the scramblings
     (against the total gain for a gain below `NEGLIGIBLE` of it)."""
-    first = draws[0]
-    laws = {key: mixed_law([c.entries[key].law for c in draws]) for key in first.entries}
+    entries = _entries(draws)
+    laws = {key: mixed_law([_law(c, key, entries) for c in draws]) for key in entries}
 
-    def gain(key, law):
-        return first.entries[key].response(law, first.sc)[0].gain
-    pooled = {key: gain(key, law) for key, law in laws.items()}
+    def gain(key, mixed):
+        return entries[key].response(mixed, draws[0].sc)[0].gain
+    pooled = {key: gain(key, mixed) for key, mixed in laws.items()}
     total = sum(abs(g) for g in pooled.values())
     errors = {}
     for key in laws:
-        gains = [gain(key, mixed_law([c.entries[key].law for c in replica])) for replica in replicas]
+        gains = [gain(key, mixed_law([_law(c, key, entries) for c in replica])) for replica in replicas]
         scale = max(abs(pooled[key]), NEGLIGIBLE * total)
         errors[key] = float(np.std(gains, ddof=1)) / math.sqrt(len(replicas)) / scale if scale > 0 else 0.0
     return laws, errors

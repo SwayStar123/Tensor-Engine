@@ -543,7 +543,7 @@ def _at_mean(monkeypatch):
 
 
 POSITIVE = r"a per-use factor its op does not keep positive"
-RADIAL = r"orthogonality .* is not derived"
+RADIAL = r"orthogonality.* is not derived"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
 # of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
 DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written")
