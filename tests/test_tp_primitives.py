@@ -753,7 +753,9 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
         value.add_term(Fraction(-1, 8), torch.full(shape, 0.25, dtype=torch.float64), {})
         value.add_term(Fraction(-1, 4), leading.flip(axis) / 4, {})
     node = Node(value, model.act_axes(source), shape, "x")
+    node.refused = frozenset({"upstream refusal"})
     actual = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    assert "upstream refusal" in actual.refused
     assert actual.axes == model.act_axes(output)
     assert actual.shape == shape and actual.name == "prefix@0"
     seed = torch.linspace(-1, 1, 32, dtype=torch.float64).reshape(shape)
@@ -810,10 +812,35 @@ def test_series_prune_keeps_each_coordinates_leading_window():
     series.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
     series.prune()
     assert sorted(series.terms) == [far, 0]
-    assert series.terms[far].coef.tolist() == [5., 7.]
+    assert series.terms[far].coef.tolist() == [0., 7.]      # coordinate 0's own window has passed: zeroed
     alone = Series.of(torch.tensor([1., 1.], dtype=torch.float64), 0)
     alone.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
     assert sorted(alone.prune().terms) == [0]
+    deeper = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+    deeper.add_term(far, torch.tensor([0., 7.], dtype=torch.float64), {})
+    deeper.add_term(far - 2 * WINDOW, torch.tensor([3., 9.], dtype=torch.float64), {})
+    assert sorted(deeper.prune().terms) == [far, 0]       # coordinate 1's window ends at far - WINDOW
+
+
+def test_unrepresented_clt_inside_a_retained_deep_coordinates_window_is_refused():
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import WINDOW, Series
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    graph.loss(graph.linear(graph.input("x", feature, encoding="dense"), graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
+    far = Fraction(-3) * WINDOW
+    value = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+    value.add_term(far, torch.tensor([0., 7.], dtype=torch.float64), {})
+    value.prune()
+    # below lead - WINDOW, but inside the window of the retained row that first appears at `far`
+    model.tape._unrepresented("s", [far - WINDOW / 2], value)
+    assert model.tape.refusals and "s" in model.tape.refusals[0]
+    model.tape.refusals.clear()
+    model.tape._unrepresented("s", [far - 2 * WINDOW], value)
+    assert not model.tape.refusals
 
 
 def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():
@@ -1101,8 +1128,8 @@ def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
         d = derive_for(g, SGD)
         base = {"members": 4, "feature": 3, "out": 2, **({} if mono else {"top": k})}
         model = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=2, sample=8)
-        sn = Node(Series.of(scores), ("B", "P", over), scores.shape, "scores")
-        vn = Node(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
+        sn = Node.leaf(Series.of(scores), ("B", "P", over), scores.shape, "scores")
+        vn = Node.leaf(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
                   ("B", "P", over, feature), values.shape, "values")
         output = of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
         model.tape.backward([(output, Series.of(seed))])
@@ -1182,8 +1209,8 @@ def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
     model.ctx.ratios = {"width": 2}
     torch.testing.assert_close(of(routed.producer).run(routed.producer, [s, v], None, model.ctx),
                                torch_ops.route(s, v, 4, True, 1.0))
-    sn = Node(Series.of(s), ("B", "P", over), s.shape)
-    vn = Node(Series.of(v), ("B", "P", over, feature), v.shape)
+    sn = Node.leaf(Series.of(s), ("B", "P", over), s.shape)
+    vn = Node.leaf(Series.of(v), ("B", "P", over, feature), v.shape)
     with pytest.raises(NotImplementedError, match="growing-member limit rule"):
         of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
 
