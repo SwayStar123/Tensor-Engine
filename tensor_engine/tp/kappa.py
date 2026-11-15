@@ -8,12 +8,13 @@ replicas, at virtual widths V and 2V.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
-Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; h is small, not tiny, since a kink or a
-normaliser near a vanishing input makes L(c) smooth only on average.
+Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; a stencil leaving a normaliser row's smooth region
+(`LimitModel.smooth_reach`) or moving the input of one degenerate at init (`LimitModel.degenerate_at_init`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its own
-standard error (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation removed (`FirstStep.step_error`,
-conservative). A bound reaching kappa refuses.
+standard error (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation removed (`FirstStep.step_error`)
+with its paired standard error, the remainder beyond it assumed smaller inside the smooth region. A bound reaching
+kappa refuses.
 """
 from __future__ import annotations
 

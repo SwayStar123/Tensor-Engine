@@ -109,20 +109,28 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $h\lesssim\sqrt\epsilon/|\dot s|$) have variance $\sim\epsilon^{-3/2}/H$ at $k=1$. Central differences of the
   replica-averaged loss with common random numbers at $h\gg\sqrt\epsilon/|\dot s|$ do not: per-sample $L$ is bounded,
   $\mathbb EL$ is smooth (as smooth as $p$), the bias is $O(h^2)$ and the variance $\sim h^{k-4}$ (a sample within $h$ of the zero set,
-  probability $h^k$, adds $O(h^{-2})$). Admissible when $h$ and $h/2$ both exceed $\sqrt\epsilon/|\dot s|$ by a declared
-  factor and $|\kappa_h-\kappa_{h/2}|$ is within its own $2\,\mathrm{SE}$; $k$ is declared by the primitive feeding the
-  normaliser (delta rule $t+1$; a nondegenerate fixed-size Gaussian image its size), undeclared refuses. Refuse: R1, a
-  fixed-axis normaliser with $\dot o$ transverse to the support of $o$'s law at 0; R2, a growing-dim normaliser with
-  $\mathring m=0$ reached by the tangent; R3, no admissible $h$ where $k\le4$; R4, unless $\bar a>2\,\mathrm{SE}(a)$
-  and $\bar b>2\,\mathrm{SE}(b)$; R5, $u_h$ zero or non-finite.
+  probability $h^k$, adds $O(h^{-2})$), but the $O(h^2)$ constant reads $p''$ near the zero set, which the graph
+  does not give, so no step factor $F$ with $h/2\ge F\sqrt\epsilon/|\dot s|$ is derived and that regime is not used.
+  What the code checks instead is per-sample analyticity: along $o_0+cu$ a row's $s(c)+\epsilon$ ($s$ its statistic:
+  centred or plain mean square, l2 sum) is a quadratic in $c$ with complex zeros at $|c|=\sqrt{(s(o_0)+\epsilon)/s(u)}$,
+  so the normalisation is analytic on the stencil iff $s(o(c)-o_0)<s(o_0)+\epsilon$ at $c=\pm h,\pm h/2$ for every row
+  (a clamp: $|o(c)-o_0|<|o_0|-\epsilon$; $o(c)-o_0$ the realised change, $cu$ to first order); there the Taylor series in $c$ converges and Richardson's $h^2$ term is the
+  leading step error. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
+  input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init
+  (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
+  on the stencil (`LimitModel.smooth_reach`), no admissible $h$; a fixed-axis normaliser whose input vanishes with
+  order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$;
+  R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
+  detected beyond R3.
 - *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$), $\bar b/\bar a$
   with a delta-method SE, which bounds only the replica scatter at fixed $V$: not the $O(1/V)$ particle bias
-  (in-sample conditioning, the fluctuation Gram, `tp/program.py`), the ratio's $O(1/R)$, the $O(h^2)$ of differences,
-  nor what no replica sampled. "Bounded": finite variance uniformly in $\epsilon$ for the estimator used (R3), so the
-  SE is consistent. Report $\kappa$ at $2V$ and $h/2$: $\kappa_V-\kappa_{2V}$ is $\kappa_{2V}$'s $1/V$ bias,
-  $\tfrac13(\kappa_h-\kappa_{h/2})$ is $\kappa_{h/2}$'s $h^2$ error, each difference with its own SE (or
-  Richardson-extrapolate both); error $2\,\mathrm{SE}$ plus the two bias terms, at Gaussian coverage when the third
-  moment is finite, else Chebyshev ($\ge75\%$). The limit's $r^{-1/2}$ gap to finite width is not an MC error.
+  (in-sample conditioning, the fluctuation Gram, `tp/program.py`), the ratio's $O(1/R)$, the step error, nor what no
+  replica sampled. Reported at $2V$ and Richardson-extrapolated in $h$; the bound is the sum of: $t_{R-1}$-quantile SE
+  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
+  (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated) with its own $t$-quantile SE,
+  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term removed) with its paired $t$-quantile SE; the remainder beyond
+  $h^2$ is assumed below it inside the smooth region. No Chebyshev step: coverage is per term, not joint. The limit's
+  $r^{-1/2}$ gap to finite width is not an MC error.
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner
@@ -136,16 +144,15 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   The tangent program's limit is exact at fixed $B,P$, depth, up to the MC errors; closures stay right for exponents.
 - *What the engine gives.* `architecture_part` reads κ from the TP limit (`tensor_engine/tp/kappa.py`). $L_h$ is the
   held-out loss: the step from one probe batch, the loss on an independent one, run as one joint forward (the step
-  weighs the held-out rows 0). In-sample, $a$ is the batch fitting its own labels; held-out, a μP init under random
-  targets has $\mathbb Ea\approx0$, so κ needs a declared `DataLaw` with signal. The bound adds $t$-quantile
-  standard errors, the $V\to2V$ bias with its own SE (read as $O(1/V)$, stated) and the step error; κ is refused
-  when it reaches κ (R3/R4) or $\bar a,\bar b\le0$, R1/R2 where a step moves a normaliser input exactly zero at init
-  (the transverse case with a nonzero input is not detected). A fixed-axis normaliser reads its input's vanishing
-  order $k$, derived along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a
-  Gaussian matrix's image $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or
-  underived, every group upstream of it, and every group of its block when the block repeats, is refused (its
-  gradient reads $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta
-  rule's under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
+  weighs the held-out rows 0). The target is the population risk along the step; the held-out loss estimates it
+  without bias, while the in-sample loss adds a finite-batch self-fit term (the batch fitting its own labels). A μP
+  init under uniform targets has held-out $\mathbb Ea\to0$, so κ needs a declared `DataLaw` with skewed targets. The
+  bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
+  along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
+  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, every group
+  upstream of it, and every group of its block when the block repeats, is refused (its gradient reads
+  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled); the rest keep κ. This explains the delta rule's
+  under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$
