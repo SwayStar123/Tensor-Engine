@@ -348,18 +348,21 @@ class Series:
         return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
     def reaches(self, order, support: torch.Tensor) -> bool:
-        """Whether a part at ``order``, nonzero on ``support``, lies inside the window kept: the leading one, or the own
-        window of a deeper coordinate it is nonzero on (`prune`)."""
+        """Whether a part at ``order``, nonzero on ``support``, lies inside the window kept: the leading one, the own
+        window of a deeper coordinate it is nonzero on (`prune`), or a coordinate the series is zero on (it leads there)."""
         if self.is_zero or order >= self.lead - WINDOW:
             return True
+
+        def meets(mask):
+            return bool(torch.logical_and(*torch.broadcast_tensors(mask, support)).any())
         seen = None
         for e, t in self.items():
             nonzero = t.coef != 0
             new = nonzero if seen is None else nonzero & ~seen
-            if e - WINDOW <= order and bool(torch.logical_and(*torch.broadcast_tensors(new, support)).any()):
+            if e - WINDOW <= order and meets(new):
                 return True
             seen = new if seen is None else seen | new
-        return False
+        return meets(~seen)
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
