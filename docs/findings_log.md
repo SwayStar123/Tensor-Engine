@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
+
+PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5
+[6.1e4, 1.58e5] against an executed ~1e7: the raw input, not the statistic, was checked, and the stencil left the
+normalisation's analytic disc. Now refused (statistic zero by cancellation, moved by the step); with a live input the
+limit's 11.2 ± 2.5 covers the executed value. Break-it found the same gap by size, not order: l2 norms whose statistic
+is below eps at the base shape (limit 0.0022 vs executed 0.0003–0.0125, clamped 0.78 vs 0.003–0.06), now refused, as
+are stencils crossing a kink or top-k margin on unaveraged entries, or ρ² ≥ 3/7 (the h² term no longer bounds the rest).
+- mlp W_h (Adam, 32 paired replicas): κ_V 9.45, 8.73, 7.76, 7.77, 7.79, 7.63 at V = 4…128. Pairing V with 2V cuts the
+  bias difference's SE 6× (0.2 vs 1.2); the bias is a step between V = 8 and 16, not 1/V, so V-Richardson (2κ_2V − κ_V,
+  6.79 from V = 8, 16) is not adopted: its bound is no narrower than the paired one.
+
 ## 2026-11-14 — κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it
 
 Task 134 lead. κ = E[b]/E[a] is computed in the width limit (`tp.kappa`), superseding the rescale certificate.
