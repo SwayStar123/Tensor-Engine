@@ -8,16 +8,18 @@ How each builder is called validly is fuzzer data; nothing here is engine knowle
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 
-from .graphs import ACTIVATIONS, Recipe, _D, _tied, _V, _Writer
+from .graphs import ACTIVATIONS, Recipe, _D, _tied, _V, _Writer, consumes, replay
+from .shrink import kept, signatures
 
 MAX_EXPONENT = 2        # the most width growth a tensor or a weight may carry, so execution stays cheap
 MAX_RANK = 4
+MAX_LOSSES = 4
 KINDS = ("rms", "layer", "l2")
 
 
@@ -87,7 +89,7 @@ class _Soup:
         return self.rng.choice(self.fixed + self.exact)
 
     # ----- helpers: each appends steps for one op on a given tensor and returns its output, or None if inapplicable
-    def linear(self, x: _T, out: tuple | None = None, over: tuple | None = None) -> _T | None:
+    def linear(self, x: _T, out: tuple | None = None, over: tuple | None = None, laid: bool | None = None) -> _T | None:
         out = out or tuple(self.some_dim(x) for _ in range(2 if self.p(0.25) else 1))
         over = over or (x.dims if self.p(0.7) else self.suffix(x))
         result = x.dims[:len(x.dims) - len(over)] + out
@@ -96,7 +98,7 @@ class _Soup:
         kw = {"zero_init": True} if self.p(0.05) else {}
         if over != x.dims:
             kw["over"] = over
-        laid = self.p(0.7)
+        laid = self.p(0.7) if laid is None else laid
         if laid:
             kw["layout"] = ("batch", ONE, *result)
         return self.add(self.w("linear", x.v, out, self.w.name("W"), **kw), result, laid)
@@ -211,8 +213,10 @@ class _Soup:
         if not self.fits(dims):
             return None
         y = self.add(self.w("expand", x.v, dims, self.w.name("copies"), new=(at,)), dims)
-        if self.exps[copies.name] and self.p(0.6):      # a map applied along the growing copies
-            self.linear(y)
+        if self.exps[copies.name] and self.p(0.6):      # a map of each copy, then a reduction over the copies
+            mapped = self.linear(y, None, dims[at + 1:] or None, laid=True)
+            if mapped is not None and mapped.dims[at:at + 1] == (copies,) and self.p(0.6):
+                self.reduce(mapped, at)
         return y
 
     def b_contract(self) -> _T | None:
@@ -240,9 +244,9 @@ class _Soup:
 
     def b_feature_reduce(self) -> _T | None:
         x = self.pick(lambda t: t.laid)
-        if x is None:
-            return None
-        i = self.rng.randrange(len(x.dims))
+        return None if x is None else self.reduce(x, self.rng.randrange(len(x.dims)))
+
+    def reduce(self, x: _T, i: int) -> _T:
         keepdim = len(x.dims) == 1 or self.p(0.5)
         if self.one is None:
             self.one = self.dim("one", 1, 0, self.exact, exact=True)
@@ -293,12 +297,14 @@ class _Soup:
             if branch is None:
                 return None
             h = _T(self.w("residual", h.v, branch.v, self.w.name("res"), scale=scale, free_axes=("depth",)), x.dims)
-        self.tie = self.p(0.45)
+        self.tie = self.tie or self.p(0.8)
         return self.add(h.v, h.dims)
 
     def stream_read(self, h: _T) -> None:
-        v = self.w("norm", h.v, self.w.name("ln"), gain=self.p(0.7), kind=self.rng.choice(KINDS)) if self.p(0.7) else h.v
-        self.add(v, h.dims)
+        if self.p(0.7):
+            self.add(self.w("norm", h.v, self.w.name("ln"), gain=self.p(0.7), kind=self.rng.choice(KINDS)), h.dims)
+        else:
+            self.add(h.v, h.dims)
 
     def block_body(self, h: _T) -> _T | None:
         """A block's branch: a few ops on the stream's read, then a map back to the stream's dims."""
@@ -323,16 +329,17 @@ class _Soup:
 
 
 # builder -> weight; the stream is left out of a block's body
-STREAMLESS = {"linear": 6, "bias": 2, "act": 3, "mul": 2, "add": 2, "norm": 2, "reshape": 6, "expand": 6, "contract": 3,
-              "feature_reduce": 4, "position_reduce": 1, "mix": 3, "concat": 1, "gain": 1, "scale": 1,
-              "feature_softmax": 1, "softmax": 1, "stop_gradient": 1}
-SOUP = {**STREAMLESS, "stream": 2}
+STREAMLESS = {"linear": 6, "bias": 2, "act": 3, "mul": 2, "add": 2, "norm": 2, "reshape": 9, "expand": 6, "contract": 3,
+              "feature_reduce": 4, "position_reduce": 2, "mix": 3, "concat": 3, "gain": 1, "scale": 1,
+              "feature_softmax": 4, "softmax": 3, "stop_gradient": 1}
+SOUP = {**STREAMLESS, "stream": 3}
 
 
 def random_ops_recipe(rng: random.Random, *, steps: tuple[int, int] = (2, 8), widths: tuple[int, ...] = (4, 8, 16),
-                      dense: float = 0.6, extra_loss: float = 0.25) -> Recipe:
+                      dense: float = 0.6, extra_loss: float = 0.7) -> Recipe:
     """A random small op soup: embeddings of one or two data inputs (dense or one-hot), ``steps`` random builders
-    (`SOUP`) on the live tensors, then a loss through a final map to fixed classes (sometimes several losses)."""
+    (`SOUP`) on the live tensors, then a loss through a final map to fixed classes on the last unread tensor or, with
+    probability ``extra_loss``, on a random subset of the unread ones (up to `MAX_LOSSES`)."""
     s = _Soup(rng, widths)
     for k in range(rng.randint(1, 2)):
         if rng.random() < dense:
@@ -350,9 +357,25 @@ def random_ops_recipe(rng: random.Random, *, steps: tuple[int, int] = (2, 8), wi
             s.pool.append(raw)
     for _ in range(rng.randint(*steps)):
         s.step(SOUP)
-    for _ in range(1 + (not s.reduced and rng.random() < extra_loss)):
-        t = s.pick()
+    read = set().union(*(consumes(step) for step in s.w.steps))
+    heads = [t for t in s.pool if t.v.index not in read]     # a loss on each unread tensor keeps the soup live
+    if s.reduced or len(heads) > 1 and rng.random() > extra_loss:
+        heads = heads[-1:]
+    for t in rng.sample(heads, min(len(heads), MAX_LOSSES)):
         classes = s.dim("classes", 8, 0, s.fixed)
         s.w("loss", s.w("linear", t.v, classes, s.w.name("W_out")))
-    recipe = Recipe(tuple(s.w.dims), tuple(s.w.steps), depth=tuple(s.w.depth))
+    recipe = live(Recipe(tuple(s.w.dims), tuple(s.w.steps), depth=tuple(s.w.depth)))
     return _tied(recipe) if s.tie else recipe
+
+
+def live(recipe: Recipe) -> Recipe:
+    """The recipe without the steps whose outputs reach no loss (a dead parameter has no scales to measure), nor the
+    dims and streams they alone use."""
+    keep, pending = set(), [i for i, s in enumerate(recipe.steps) if s.builder == "loss"]
+    while pending:
+        if (i := pending.pop()) not in keep:
+            keep.add(i)
+            pending.extend(consumes(recipe.steps[i]))
+    pruned = kept(recipe, keep, signatures(recipe))
+    streams = replay(pruned)[0].tensors
+    return replace(pruned, depth=tuple(entry for entry in pruned.depth if entry[0] in streams))
