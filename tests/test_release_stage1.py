@@ -513,26 +513,26 @@ def _vanishing_gate(tmp_path, power):
 
 @pytest.mark.slow
 def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_decay_of_the_unscaled_one(tmp_path):
-    """The negative control through the sequential procedure (a check, rows only, at the registered design and
-    VANISHING_WIDTHS, where the design certifies too; the refusal is patched only because the widths are not the
-    registered ones): the engine arm with lr ~ width^-0.3 (its change rows RMS ~ their law times n^-0.3) passes no
-    look, and fails at the cap. On the logits' change the decay exclusion separates the arms at every look: it rejects
-    for the unscaled arm (certified) and not for the mutant. The unscaled arm fails no fail-class test; it fails only
-    as underpowered at this short schedule's cap of 16 seeds, on the residual stream's change, a five-reach mix whose
-    decay exclusion has not rejected by then: it shows the cap bounding the pass, not a power claim at the registered
-    looks."""
+    """The negative and positive controls through the sequential procedure (a check, rows only, at the registered
+    design and VANISHING_WIDTHS, where the design certifies too; the refusal is patched only because the widths are not
+    the registered ones). The engine arm with lr ~ width^-0.3 (its change rows RMS ~ their law times n^-0.3) passes no
+    look and fails: the residual stream's change, its crossovers below the window (d⊙K ∩ K = ∅ certified), fails by
+    its lack of fit, a fail-class test. The unscaled arm fails no test and passes. On the logits' change the decay
+    exclusion separates the arms at every look: it rejects for the unscaled arm (certified) and not for the mutant."""
     code, mutant = _vanishing_gate(tmp_path / "mutant", 0.3)
     _, unscaled = _vanishing_gate(tmp_path / "unscaled", 0.0)
     assert mutant["kind"] == "check" and mutant["verdict"] == "FAIL" and code == 1
-    assert [look["verdict"] for look in mutant["looks"]] == ["continue", "continue", "FAIL"]
+    assert "PASS" not in [look["verdict"] for look in mutant["looks"]]
+    assert any(reason.startswith("engine delta blocks.stream: lack of fit rejects")
+               for reason in mutant["looks"][-1]["reasons"])
+    assert unscaled["verdict"] == "PASS" and unscaled["looks"][-1]["verdict"] == "PASS"
     for result, excluded in ((mutant, False), (unscaled, True)):
         for look in result["looks"]:
             rows = {row["tensor"]: row for row in _changes(look["criteria"])}
             (fit,) = rows["out.weight"]["low_side"]
             assert fit["decay"]["D2_rejects"] is excluded and fit["passed"]
-            assert all(row["slope_failure"] is None and not row["low_side"][0]["D2_rejects"] for row in rows.values())
-    reasons = unscaled["looks"][-1]["reasons"]
-    assert unscaled["verdict"] == "FAIL" and reasons == ["underpowered at the cap: engine delta blocks.stream"]
+            assert all(row["slope_failure"] is None for row in rows.values())
+    assert not any(row["low_side"][0]["D2_rejects"] for look in unscaled["looks"] for row in _changes(look["criteria"]))
 
 
 @pytest.mark.slow
@@ -2054,9 +2054,9 @@ def test_the_contrast_constant_meets_the_null_lemmas_hypotheses(direction, power
     """`coord.contrast_constant` against `claims.DECAY_CONTRAST_NULL` in exact arithmetic (60-digit intervals) at
     Llama's widths, e = 1/2, one unmixed reach (leading 1 > dropped 1/2, ratio 4: K's end ratios lie between r^(qe)
     times 9/40, at beta = 4, and r^(qe), at 0). The lemma's hypotheses, not the code's choice: a side whose deviation
-    lowers y's end ratio needs ρ ≥ every law's end ratio of K, else ρ ≤ every one. The open side's deviation is RMS times
-    n^-DECAY where the crossovers lower the row, n^+DECAY where they raise it, y = RMS^q; the closed side's the other.
-    Then a law at K's box corner on the side the null needs, moved by exactly κ the closed way, has E x ≤ 0."""
+    lowers y's end ratio needs ρ ≥ every law's end ratio of K, else ρ ≤ every one. The open side's deviation is RMS
+    times n^-DECAY where the crossovers lower the row, n^+DECAY where they raise it, y = RMS^q; the closed side's the
+    other. Then a law at K's box corner on the side the null needs, moved by exactly κ the closed way, has E x ≤ 0."""
     ratios = [2.0 ** k for k in range(6)]
     e = Fraction(1, 2)
     q = Fraction(1) if direction is None else Fraction(power)

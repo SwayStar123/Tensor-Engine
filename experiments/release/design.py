@@ -125,8 +125,8 @@ def _bounded(direction, power, e, reached, mix, ratios, side):
     """(why not certified or None) that the row's decay bound on ``side`` (`coord.decay_contrast`) has power on its
     whole family: every law in it has E x > 0, its end ratio f_W / f_1 strictly on the unmoved side of the bound's
     constant c (`coord.contrast_constant`): K's least end ratio above c where the deviation lowers y, else its
-    greatest below, each an outward bound (`coord.family_end_ratio`; the closed side's c starts from its least or greatest by
-    `coord.closed_starts_least`)."""
+    greatest below, each an outward bound (`coord.family_end_ratio`; the closed side's c starts from its least or
+    greatest by `coord.closed_starts_least`)."""
     end = None if direction is None else coord.family_end_ratio(power, e, reached, mix, ratios,
                                                                  coord.closed_starts_least(direction, power))
     if isinstance(end, str):
