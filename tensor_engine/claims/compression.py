@@ -228,6 +228,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 ∀ (N a b : ℝ), 0 < N →
   N ^ a / N ^ b = N ^ ({c0_seq} * a + {c0_ratio} * b)
 """,
+    bounds=Bounds.EXACT,
 )
 
 KEYMASK_ATTENDING_COUNTS = Claim(
