@@ -403,21 +403,23 @@ def test_used_once_evaluator_hand_values_and_degenerate_input():
 
 def test_min_width_names_the_functions_that_read_its_claims():
     """For every rate claim, the `min_width` functions its `used_by` names (the backticked list after `min_width (`)
-    are exactly those the claim readers registry records as naming it (reading or mentioning), and each exists. The
+    are exactly those the claim readers registry records as naming it (reading, mentioning, or a reading only the
+    relaxed search follows: `_certificates` stores the claim in a `_Certificate`), and each exists. The
     pair rate and the three claims `residual_init_window` is built from are named by no `min_width` function and say
     they are the window's. The certificates' rates are computed from (evaluated); the window claims are only named:
     `min_width` writes their formulas out itself (shrink only)."""
     import re
 
     from tensor_engine import min_width
-    from tensor_engine.claim_readers import mentions, readers
+    from tensor_engine.claim_readers import mentions, readers, unresolved
     from tensor_engine.claims import rates_general
     window_parts = (RESIDUAL_INIT_RATE, EMBED_LAW, RMS_WINDOW)
     read, only_named = set(), set()
     for claim in rates.CLAIMS + rates_general.CLAIMS:
         computed = {label.removeprefix("min_width.") for label in readers().get(claim.name, ())
                     if label.startswith("min_width.")}
-        recorded = computed | {label.removeprefix("min_width.") for label in mentions().get(claim.name, ())
+        recorded = computed | {label.removeprefix("min_width.") for label in (*mentions().get(claim.name, ()),
+                                                                              *unresolved().get(claim.name, ()))
                                if label.startswith("min_width.")}
         listed = re.match(r"min_width \(((?:`[\w.]+`(?:, )?)+):", claim.used_by)
         named = set(re.findall(r"[\w.]+", listed.group(1))) if listed else set()
