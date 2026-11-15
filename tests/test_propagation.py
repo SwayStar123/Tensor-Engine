@@ -1008,7 +1008,7 @@ EXPERT_INPUTS = {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_
 def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
     """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
     product there. The expert inputs' shares are above that product where width and granularity grow together, and
-    requirements resting on their changes fail there: each is pinned at the whole change (`provenance.under_read`, a
+    requirements resting on their changes fail there: each is pinned at the whole change (`solve.under_read`, a
     bound owned by `share_owners`), and nothing fails. The routers' inits are floated on the joint rays (crossed
     fans): their shares, also above their per-axis products, are kept with no note."""
     d = derive_for(_expert_stack(), ADAM)
@@ -1025,13 +1025,14 @@ def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
 
 
 def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
-    """Negative control: with no share pinned (`provenance.under_read` keeping every one), the expert stack's derivation
+    """Negative control: with no share pinned (`solve.under_read` keeping every one), the expert stack's derivation
     fails requirements resting on the expert inputs' changes, on the rays where width and granularity grow together
     only."""
     monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
     d = derive_for(_expert_stack(), ADAM)
     assert EXPERT_INPUTS <= _above_per_axis(d)
-    assert d.violations and all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity"))
+    assert all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity"))
+    assert any(v.excess.at({"width": F(1), "granularity": F(1)}) > 0 for v in d.violations)
 
 
 def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():

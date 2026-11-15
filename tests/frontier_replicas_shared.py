@@ -215,7 +215,7 @@ ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "d
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' input shares are above their per-axis products where n and granularity grow together, where their held inits
 # read them at that product. On V4 the fixed point violates desiderata there, so they are pinned at the whole change
-# built (`provenance.under_read`, stated); on V4.1 (as last re-derived, on master) the built-part evaluations of these
+# built (`solve.under_read`, stated); on V4.1 (as last re-derived, on master) the built-part evaluations of these
 # and other uses exceed `exponents.MAX_MONOMIALS` and are pinned so (`provenance.capped_share`). The others keep their
 # derived shares (the indexers' None).
 PINNED_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}

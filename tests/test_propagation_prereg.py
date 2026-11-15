@@ -70,7 +70,7 @@ SHARES_PINNED = {
                      "inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); the indexers keep their None share"),
     "deepseek_v4": ("the routed experts' input shares are above their per-axis products where n and g grow together, "
                     "and requirements resting on them fail there: pinned at the whole change built "
-                    "(`provenance.under_read`), the inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD)"),
+                    "(`solve.under_read`), the inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD)"),
 }
 
 

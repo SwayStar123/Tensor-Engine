@@ -111,7 +111,7 @@ from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, across_overlaps, alon
                          backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, contractions,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, nonlinear_gradients, score_readers, share_owners,
-                         stated_for, under_read)
+                         stated_for, WHOLE_CHANGE_READ)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -374,7 +374,7 @@ class Derivation(DesiderataReport):
     joint_optimality_unchecked: list[Verdict] = field(default_factory=list)  # rules left at the product, inits held
     # use -> why the evaluation of its built share outgrew the scale cap (`provenance.derive_propagation`)
     capped_shares: dict[str, str] = field(default_factory=dict)
-    # use -> the note of its built share above its per-axis product, read by a held init (`provenance.under_read`):
+    # use -> the note of its built share above its per-axis product, read by a held init (`under_read`):
     # pinned at the bound (`Checked.BOUNDED`) or kept (`Checked.KEPT`)
     under_read: dict[str, Verdict] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
@@ -5532,6 +5532,42 @@ def _scoped(init: dict):
 UNSETTLED_SHARES = "the built shares of the changes "
 
 
+# a held init (`Derivation.held_inits`) keeps its per-axis rules on joint rays (`_solve_rows`' pins), so the solve reads
+# its use's share at the share's per-axis product there: a share above it on some ray (a min over pieces of opposite
+# signs, e.g. min(1, (n/g)^1/4): 1 on n = g, g^-1/4 per axis) is under-read by the solve. The returned rules are
+# evaluated at the share itself on every ray (`evaluate_at` without rates, `rules.built_share`, `Scale.le`); the
+# failed requirements resting on the use's change, by the engine's dependency closure (`rests_on`), decide: one, the
+# share is pinned at the bound (`JOINT_READ`); none, it is kept (`JOINT_KEPT`)
+JOINT_READ = f"the held init's per-axis rules under-read it where axes grow together: {WHOLE_CHANGE_READ}"
+JOINT_KEPT = ("the held init's rules, solved at its per-axis product, fail no requirement that rests on it by the "
+              "engine's dependency closure (`solve.rests_on`) at the share itself")
+
+
+def under_read(d: Derivation, shares: Propagation) -> dict[str, Verdict]:
+    """By use, for each share in ``shares`` of a held init's use above its per-axis product on some ray, its note: a
+    pin (`Checked.BOUNDED`, `JOINT_READ`) where a failed requirement of ``d`` (solved at ``shares``) rests on the use's
+    change, else kept (`Checked.KEPT`, `JOINT_KEPT`)."""
+    above = {}
+    for use, share in shares.shares:
+        if share is not None and _output_param(d.graph, use) in d.held_inits:
+            per_axis = Mono.from_dict({a: share.get(a) for a in share.axes})
+            if not share.le(per_axis):
+                above[use] = share, per_axis
+    if not above:
+        return {}
+    resting = rests_on(d.graph, {("delta", use): (use,) for use in above}, d.assumptions)
+    out = {}
+    for use, (share, per_axis) in above.items():
+        failed = [v for v in d.violations if use in resting.get((v.quantity, v.tensor), ())]
+        owners = share_owners(d.graph, use)
+        with message():
+            head = f"built share of {use}: {share}, above its per-axis product {per_axis} on some ray"
+            out[use] = (Verdict(Checked.BOUNDED, owners,
+                                f"{head}, and the requirement {failed[0].issue!r} resting on it fails: {JOINT_READ}")
+                        if failed else Verdict(Checked.KEPT, owners, f"{head}: {JOINT_KEPT}"))
+    return out
+
+
 @rule_memo.scope()
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
                          floated=None, implied=None) -> Derivation:
@@ -5549,7 +5585,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
     `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
     result can depend on the path. So is a share a held init under-reads where a failed requirement rests on it
-    (`provenance.under_read`).
+    (`under_read`).
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -5597,7 +5633,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
         evaluations = {}
         pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
-        joint = {}      # use -> its `provenance.under_read` pin: read as the whole change built for good
+        joint = {}      # use -> its `under_read` pin: read as the whole change built for good
 
         def evaluate(current):
             nonlocal weight, seen, trail, last, bound
@@ -5617,7 +5653,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                shares.default)
 
         def repinned(derivation, at) -> bool:
-            """Whether `provenance.under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
+            """Whether `under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
             nonlocal weight, seen, trail, last, bound
             found = {use: n for use, n in under_read(derivation, at).items() if n.kind is Checked.BOUNDED}
             if found:
@@ -7501,7 +7537,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                          f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
-                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step")
+                # its row: the change's, whose closure (`rests_on`) covers every trained scale the noise reads
+                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
         result[c] = noise
     return result
 

@@ -168,7 +168,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative, not maximal.
 - **Bounded built shares on task 131's Llama-MoE.** At seq=16 moe1 / moe4 at depth 4 were refused on 18 violated
   O(1) desiderata in blocks 1-3's MLP. Possibly the cause DeepSeek's experts had (findings 2026-11-15 'Held inits
-  under-read joint built shares', now pinned by `provenance.under_read`): to be confirmed by a re-run (~450 s, ~9 GB).
+  under-read joint built shares', now pinned by `solve.under_read`): to be confirmed by a re-run (~450 s, ~9 GB).
   The joint rule's exact reconstruction is `results/pro_prompts/P75_*`.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built

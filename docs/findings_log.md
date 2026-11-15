@@ -7,8 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis product;
 fine-grained experts' shares (min(1, (n/g)^1/4)) are above it where n and g grow together. The returned rules are
-evaluated at the share itself on every ray: where a failed requirement rests on the use's change (DeepSeek's experts),
-`provenance.under_read` pins the share at the bound; where none does (`moe_block`), it is kept, noted `Checked.KEPT`.
+evaluated at the share itself on every ray: where a failed requirement rests on the use's change by the engine's
+dependency closure (`solve.rests_on`; DeepSeek's experts), `solve.under_read` pins the share at the bound; where none
+does (`moe_block`), it is kept, noted `Checked.KEPT`.
 
 ## 2026-11-15 — A sum over a non-odd map of dense data is coherent
 
