@@ -229,11 +229,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
   Random backward independence (tasks 121, 123): readers state each gradient scale they read; first-step random
   maps also state `backward CLT constant` (exact init mean square, `Linear.first_step`). Lean
-  `event_program` (P51 1A) bounds each ordered transposed vector, within one pass and only at d_w ≳ 140 (1 + ρ) cap
-  / ε², but every stored parameter gradient sums them (`summed backward noncancellation`), so nothing is discharged
-  until the sum lemma (task 129, P51 4.5 / 1B, under global consumer ordering). The per-use guard that would read it is on `cl-208-chronology`
-  (source identity, order, caps, whole views, per-vector reads); the bridge "the pass in a topological order is a
-  GenX program" is not in Lean. Stated, not derived: `uncorrelated copy gradients` (every copy sum: expand, bias,
+  `event_program` (P51 1A) bounds each ordered transposed vector (not across steps, tied embeddings or
+  checkpointing), only at d_w ≳ 140 (1 + ρ) cap / ε², but every stored parameter gradient sums them (`summed
+  backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
+  consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
+  whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
+  Stated, not derived: `uncorrelated copy gradients` (every copy sum: expand, bias,
   gain, norm, lerp, nGPT step, sink, depth read),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
   Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
