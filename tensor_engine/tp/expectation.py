@@ -21,6 +21,8 @@ import math
 import numpy as np
 from scipy.special import erfc, gammaln
 
+from ..errors import KernelRefused
+
 _PHI0 = 1.0 / math.sqrt(2.0 * math.pi)
 _SQRT_PI = math.sqrt(math.pi)
 
@@ -124,7 +126,8 @@ def trapezoid(factors, cov, tol=1e-12):
     while np.any(disc(h) > tol * scale / 2):
         h *= 0.8
         if h < 1e-4:
-            raise ValueError("trapezoid: the factors' strip is too narrow for this covariance")
+            raise KernelRefused(f"trapezoid over a {k}-dimensional Gaussian: the factors' analyticity strip is too "
+                                "narrow for this covariance (step below 1e-4)")
     n = math.ceil(max(math.sqrt(k), 3.0) / h)
     while np.any(tails(h, n) > tol * scale / 2):
         n = math.ceil(1.25 * n)
@@ -213,7 +216,7 @@ def inverse_sqrt_mean(B, Pi, tol=1e-12):
     """(E[(g^T B g)^{-1/2}], error bound) for g ~ N(0, Pi): (2 / sqrt pi) int_0^inf prod (1 + 2 s^2 lam)^{-1/2} ds."""
     lam, _ = _whitened(B, Pi)
     if np.any((lam > 0).sum(-1) < 2):
-        raise ValueError("E[(g^T B g)^{-1/2}] is infinite when g^T B g has rank < 2 (E|w.g|^{-1} diverges)")
+        raise KernelRefused("E[(g^T B g)^{-1/2}] is infinite when g^T B g has rank < 2 (E|w.g|^{-1} diverges)")
     value, error = _mixture(lam, np.zeros(lam.shape[:-1] + (1,)), tol)
     return 2 / _SQRT_PI * value[..., 0], 2 / _SQRT_PI * error[..., 0]
 
@@ -229,7 +232,7 @@ def sign_gain(A, B, Pi, tol=1e-12):
     null = ~pos[..., :, None] & ~pos[..., None, :]
     thr = 8 * lam.shape[-1] * np.finfo(float).eps * np.abs(a).max((-2, -1))
     if np.any((rank == 0) | (rank < 2) & (np.where(null, np.abs(a), 0.0).max((-2, -1)) > thr)):
-        raise ValueError("E[(g^T A g)(g^T B g)^{-1/2}] is infinite: g^T B g has rank < 2 and g^T A g weighs its "
+        raise KernelRefused("E[(g^T A g)(g^T B g)^{-1/2}] is infinite: g^T B g has rank < 2 and g^T A g weighs its "
                          "null space (E|w.g|^{-1} diverges)")
     keep = pos | (rank >= 2)[..., None]
     d = np.where(keep, np.diagonal(a, axis1=-2, axis2=-1), 0.0)

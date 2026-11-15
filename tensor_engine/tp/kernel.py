@@ -16,21 +16,20 @@ import torch
 
 from .. import torch_ops
 from ..assumptions import KAPPA_AT_INIT, KERNEL_FIRST_ORDER_ERROR, DataLaw, Stated
-from ..errors import DerivationError, KernelRefused
+from ..errors import KernelRefused
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
 from .kappa import REPLICAS, _NO_GRADIENT, _class_constant, _uniform_targets, probe, unrun
 from .law import Law, Num, Recursion
 from .program import LimitModel
-from .reference import _where
 
 
 @dataclass(frozen=True)
 class ExactGain:
     """A group's exact a: the mean over replica draws of ``per_replica`` (each exact for its batches), ``error`` a bound
-    on ``a``'s numerical error (first order: `KERNEL_FIRST_ORDER_ERROR`; the default `law.Quadrature` backend's, a
-    standard error under one not ``bounded``), ``stated`` what it rests on."""
+    on ``a``'s numerical error (first order: `KERNEL_FIRST_ORDER_ERROR`; for Adam's sign gain on two Gaussian factors
+    an estimate that also carries its eps term's bound, `limits._sign`), ``stated`` what it rests on."""
     a: float
     per_replica: tuple[float, ...]
     error: float
@@ -41,7 +40,7 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> Recursion:
     """The recursion's forward on the step and held-out batches run as one (`kappa.probe`'s, step rows first), then its
     backward from each batch's mean cross-entropy at the r^0 logits; refused for logits that are random, growing or
     not read per position, or class-constant under uniform targets (`kappa._NO_GRADIENT`)."""
-    (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(batches[0][:2], batches[1][:2])] + [
+    (tokens, targets, inputs), step = [torch.cat(pair) for pair in zip(batches[0][:2], batches[1][:2])] + [
         {name: torch.cat((x, batches[1][2][name])) for name, x in batches[0][2].items()}], batches[0][0].shape[0]
     recursion = Recursion(limit, *tokens.shape)
     laws = {}
@@ -67,25 +66,29 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> Recursion:
     if law.exp == 0 and not law.constant_terms:
         raise KernelRefused(f"the logits {t.name} are random at r^0 (an integral over the vocabulary's law)")
     f0 = np.zeros(law.sizes) if law.exp is None or law.exp < 0 else law.values().v
-    if _uniform_targets(data) and _class_constant([torch.from_numpy(f0[held:])]):
+    if _uniform_targets(data) and _class_constant([torch.from_numpy(f0[step:])]):
         raise KernelRefused(_NO_GRADIENT)
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
-    seed = (p - np.eye(p.shape[-1])[targets.numpy()]) / (held * tokens.shape[1])
+    seed = (p - np.eye(p.shape[-1])[targets.numpy()]) / (step * tokens.shape[1])
     recursion.backward({key: Law.constant(seed, law.axes)})
     return recursion
 
 
-def _gain(recursion: Recursion, name: str, held: int) -> Num:
+def _gain(recursion: Recursion, name: str, step: int) -> Num:
     """Group ``name``'s a at r^0 (its transform's `LimitRule.kernel_gain`); refused where its gradient or the rule is
-    undetermined, or where the step does not move the logits at leading order."""
+    undetermined, where the step does not move the logits at leading order, or where it moves them above r^0 (with a
+    zero coefficient there, its lower order is not derived)."""
     uses = recursion.records.get(name, [])
     why = next((u for u in uses if isinstance(u, KernelRefused)), None)
     if why is not None:
         raise KernelRefused(f"its gradient flows back through what the kernel refuses: {why}")
     h = recursion.limit.hyper[name]
-    value, exp = (None, None) if not uses else _rule_gain(Gradient.of(recursion, uses, held), h)
+    value, exp = (None, None) if not uses else _rule_gain(Gradient.of(recursion, uses, step), h)
     if exp is None or exp < 0:
         raise KernelRefused("its first step does not move the logits at leading order (a -> 0 in the limit)")
+    if exp > 0 and np.all(np.abs(value.v) <= value.e):
+        raise KernelRefused(f"its first step's coefficient at r^{exp} is zero within its error bound "
+                            f"{float(value.e):.3g}: leading coefficient zero; its lower order not derived")
     if exp > 0:
         raise KernelRefused(f"its first step moves the logits like r^{exp}: the logits grow")
     return value
@@ -120,7 +123,7 @@ class Gradient:
     factors: list
 
     @staticmethod
-    def of(recursion: Recursion, uses: list, held: int) -> Gradient:
+    def of(recursion: Recursion, uses: list, step: int) -> Gradient:
         """Every use's factors stacked; the uses below the leading order of the product dropped (refused where two
         leading uses split their order differently between factors)."""
         orders = [sum(f.exp for f, _ in u) if all(f.exp is not None for f, _ in u) else None for u in uses]
@@ -137,7 +140,7 @@ class Gradient:
             raise ValueError(f"gradient factors on different rows {[f.row_axes for f, _ in factors]}")
         sizes = [s for a, s in zip(law.row_axes, law.sizes) if a not in over]
         batch = np.indices(sizes)[rows.index("B")].reshape(-1)
-        return Gradient(recursion, batch >= held, batch < held, factors)
+        return Gradient(recursion, batch >= step, batch < step, factors)
 
     def gram(self, k: int) -> tuple[Num, Fraction]:
         """Factor k's (coefficient, exponent) of sum over its entries of f(r) f(r') over row pairs."""
@@ -186,11 +189,6 @@ class Gradient:
 
 # ----- the entry point -------------------------------------------------------------------------------------------------
 
-def _reason(e: Exception) -> str:
-    """A refusal's reason; another failure's with where it was raised."""
-    return str(e) if isinstance(e, KernelRefused) else f"the kernel refuses ({type(e).__name__} at {_where(e)}): {e}"
-
-
 def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                       replicas: int = REPLICAS, seed: int = 0, groups=None) -> dict[str, ExactGain | Undetermined]:
     """Every stepped group's (of ``groups``, default all) exact a of a `torch_model.GraphModel` rendered for
@@ -214,16 +212,16 @@ def first_order_gains(model, optimizer, *, betas: tuple[float, float], batch: in
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         try:
             recursion = _replica(limit, batches, data)
-        except (NotImplementedError, ValueError, DerivationError) as e:      # every group's
-            refused.update({h: _reason(e) for h in groups if h not in refused})
+        except KernelRefused as e:      # every group's
+            refused.update({h: str(e) for h in groups if h not in refused})
             break
         for h in groups:
             if h in refused:
                 continue
             try:
                 gains[h].append(_gain(recursion, h, batch))
-            except (NotImplementedError, ValueError, DerivationError) as e:
-                refused[h] = _reason(e)
+            except KernelRefused as e:
+                refused[h] = str(e)
     found = {}
     for h in groups:
         if h in refused:

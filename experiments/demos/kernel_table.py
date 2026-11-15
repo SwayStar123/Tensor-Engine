@@ -2,11 +2,11 @@
 particle estimate (`tp.kappa.first_steps`' a and kappa) and the executed first step's a at one width
 (`tp.kappa.executed`). A validation, never an input.
 
-    python -m experiments.demos.kernel_table tanh-sgd [--replicas 16] [--width 256] [--seeds 32]
+    python -m experiments.demos.kernel_table kernel:tanh-sgd [--replicas 16] [--width 256] [--seeds 32]
     python -m experiments.demos.kernel_table dense|gdn [--replicas 4] [--virtual 8] [--width 0]
 
-A case is a test graph (`CASES` of the `tests.test_tp_kernel*` modules in `REGISTRY`) or a demo variant at CPU sizes
-(`tests.test_demos_dryrun.tiny`, Adam). Writes results/kernel_table/<case>.json (gitignored), prints a markdown table.
+A case is a test graph, <module>:<case> over the `CASES` of the `tests.test_tp_kernel*` modules in `REGISTRY` (each
+read by its adapter), or a demo variant at CPU sizes (`tests.test_demos_dryrun.tiny`, Adam). Writes results/kernel_table/<case>.json (gitignored), prints a markdown table.
 """
 from __future__ import annotations
 
@@ -24,23 +24,42 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import REPLICAS, VIRTUAL, executed, first_steps
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tests.test_tp_kappa import PROBE, _model
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "kernel_table"
-REGISTRY = ("tests.test_tp_kernel", "tests.test_tp_kernel_attention", "tests.test_tp_kernel_delta")
 DEMOS = ("dense", "gdn")
 
 
+def _mlp(module, spec):
+    build, optimizer = spec
+    return build(), optimizer, module.MLP_BASE
+
+
+def _attention(module, spec):
+    return module.head(spec[0]), spec[1], module.BASE
+
+
+def _delta(module, spec):
+    return module.gdn(spec[0]), spec[1], module.BASE
+
+
+def _maps(module, spec):
+    build, optimizer = spec
+    graph = build()
+    return graph, optimizer, module._base(graph)
+
+
+# short name -> (test module, its adapter from a `CASES` entry to (graph, optimizer, base sizes))
+REGISTRY = {"kernel": ("tests.test_tp_kernel", _mlp), "attention": ("tests.test_tp_kernel_attention", _attention),
+            "delta": ("tests.test_tp_kernel_delta", _delta), "maps": ("tests.test_tp_kernel_maps", _maps)}
+
+
 def _test_cases() -> dict:
-    """Name -> (module, builder, optimizer) over the registry modules that exist."""
+    """<short>:<case> -> (module, adapter, its `CASES` entry) over every registry module."""
     found = {}
-    for name in REGISTRY:
-        try:
-            module = importlib.import_module(name)
-        except ModuleNotFoundError as e:
-            if e.name != name:
-                raise
-            continue
-        found.update({case: (module, *spec) for case, spec in module.CASES.items()})
+    for short, (name, adapter) in REGISTRY.items():
+        module = importlib.import_module(name)
+        found.update({f"{short}:{case}": (module, adapter, spec) for case, spec in module.CASES.items()})
     return found
 
 
@@ -56,8 +75,9 @@ def _load(case: str):
     cases = _test_cases()
     if case not in cases:
         raise SystemExit(f"unknown case {case!r}: {sorted(cases) + list(DEMOS)}")
-    module, build, optimizer = cases[case]
-    return module._model(build(), optimizer, module.MLP_BASE), optimizer, module.PROBE
+    module, adapter, spec = cases[case]
+    graph, optimizer, base = adapter(module, spec)
+    return _model(graph, optimizer, base), optimizer, PROBE
 
 
 def _at_width(model: GraphModel, width: int) -> GraphModel:

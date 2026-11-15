@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.errors import KernelRefused
 from tensor_engine.tp.expectation import (damped_derivative_mean, inverse_sqrt_mean, isserlis, sign_gain,
                                           trapezoid)
 
@@ -153,10 +154,10 @@ def test_non_isotropic_against_polar_quadrature():
 
 
 def test_refuses_rank_one():
-    with pytest.raises(ValueError, match="rank < 2"):
+    with pytest.raises(KernelRefused, match="rank < 2"):
         sign_gain(np.eye(2), np.diag([1.0, 0.0]), np.eye(2))
-    with pytest.raises(ValueError, match="rank < 2"):
+    with pytest.raises(KernelRefused, match="rank < 2"):
         inverse_sqrt_mean(np.diag([1.0, 0.0]), np.eye(2))
     # Pi's null space is not B's: g lives on span(e_1), so g^T B g has rank 1
-    with pytest.raises(ValueError, match="rank < 2"):
+    with pytest.raises(KernelRefused, match="rank < 2"):
         inverse_sqrt_mean(np.eye(2), np.diag([1.0, 0.0]))

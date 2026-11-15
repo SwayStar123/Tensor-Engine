@@ -680,9 +680,10 @@ STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum o
 
 def _kernel_scaled(op, model, x, name: str, backward: bool):
     """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.law`),
-    None for an exactly zero input; refused over a fixed axis, where eps dominates a statistic of order above r^0 at
-    the base shape (or a clamp binds), and, ``backward``, where the statistic is zero, cancelled or eps-dominated
-    (R1 / R2: a step moving it is undetermined)."""
+    None for an exactly zero input; eps kept at the statistic's order, dropped above it, alone below it. Refused over a
+    fixed axis, where eps dominates a statistic of order above its own at the base shape (or a clamp binds), and,
+    ``backward``, where the statistic is zero, cancelled or of order below eps's (R1 / R2: a step moving it is
+    undetermined)."""
     from ..tp.law import Num
     over, kind, clamp = op.attrs["over"].extents, op.attrs.get("norm_kind", "rms"), op.attrs.get("clamp", False)
     if x.grow is None or tuple(over) != (x.grow,):
@@ -709,12 +710,15 @@ def _kernel_scaled(op, model, x, name: str, backward: bool):
     eps = _eps(op, model.limit.ctx)
     held = model.limit.eps_moments.get(op.output.name) if kind != "l2" and not clamp else None
     level = Fraction(0) if held is None else Fraction(held)
-    lowest = statistic.v.min()
-    if clamp and (order < 0 or order == 0 and lowest <= eps ** 2) or order > level and held is None and lowest <= eps:
-        raise KernelRefused(f"norm {name}: its {what} is eps-dominated at init (order r^{order}, smallest value at "
-                            f"the base shape {lowest:.3g} against eps {eps:g}): eps sets its output at the base shape, "
-                            "which the limit does not describe")
-    if not clamp and (order < level or order == level and held is None and lowest <= eps):
+    lowest, against = statistic.v.min(), _against(op, eps)
+    if clamp and (order < 0 or order == 0 and lowest <= against):
+        raise KernelRefused(f"norm {name}: its clamp binds at init (order r^{order}, smallest norm squared at the base "
+                            f"shape {lowest:.3g} against eps^2 {against:g}): a kink in its input")
+    if order > level and held is None and lowest <= against:     # `_degenerate`'s refusal, the estimand's
+        raise KernelRefused(f"norm {name}: its {what} is eps-dominated at the base shape (order r^{order}, smallest "
+                            f"value {lowest:.3g} against eps {eps:g}): the limit drops eps, but the base shape a is "
+                            "read at has its output set by eps, so a there is not the limit's")
+    if not clamp and order < level:
         if backward:
             raise KernelRefused(f"norm {name}: its {what} is eps-dominated at init (order r^{order}): {SINGULAR}")
         return centred, Num.of(np.full(x.rows, eps ** -0.5)), -level / 2

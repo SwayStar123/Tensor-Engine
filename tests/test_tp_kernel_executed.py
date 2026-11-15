@@ -5,7 +5,8 @@ The check is fit-free and has the finite-width term's rate from theory. At init 
 fluctuates at O(1/sqrt n) around its limit with mean zero, so its seed average has bias c/n (the first correction to a
 limit of a smooth functional of the width-n Gaussian fields is the second order, 1/n). The executed a at widths N and
 4N therefore extrapolates by (4 a(4N) - a(N)) / 3, whose bias is O(1/n^2): that value against the exact a is the main
-assertion. The rate is asserted too, independently of the exact a: d(4N) = a(4N) - exact against d(N) / 4.
+assertion. The rate is asserted too, jointly with the exact a: d(4N) = a(4N) - exact against d(N) / 4 (an error delta
+in the exact a shifts d(4N) - d(N) / 4 by -3 delta / 4).
 
 Both use the executed a over blocks of `BLOCK` seeds, each paired with the exact a's mean over the same seeds (the same
 step and held-out batches: `kernel.first_order_gains` replicas and `kappa.executed` seeds draw them alike), because the
@@ -13,14 +14,12 @@ batch scatter of a, which dominates an unpaired standard error, is then common t
 paired quantity is over the blocks, z the Student-t quantile at `kappa.TAIL` for its degrees of freedom, and the exact
 a's own error bound is added to the band."""
 import math
-from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
 import pytest
 from scipy import stats
 
-from tensor_engine import ADAM, SGD
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 
@@ -77,10 +76,11 @@ def test_the_exact_gain_is_the_width_limit_of_the_executed_first_step(name):
 
 @pytest.mark.parametrize("name", CASE_PARAMS)
 def test_the_finite_width_term_decays_as_one_over_n(name):
-    """d(4N) = d(N) / 4 within Z standard errors: the rate the extrapolation assumes, read without the exact a's value
-    beyond its additive offset (a 1/sqrt n term would leave d(4N) = d(N) / 2)."""
-    for h, (_, small, large) in _case(name).items():
-        assert _miss(large - small / 4) <= 0, (h, small.mean(), large.mean())
+    """d(4N) = d(N) / 4 within Z standard errors plus 3/4 of the exact a's error bound: the rate the extrapolation
+    assumes (a 1/sqrt n term would leave d(4N) = d(N) / 2), not independent of the exact a (its error delta shifts
+    d(4N) - d(N) / 4 by -3 delta / 4)."""
+    for h, (found, small, large) in _case(name).items():
+        assert _miss(large - small / 4, 0.75 * found.error) <= 0, (h, small.mean(), large.mean())
 
 
 @pytest.mark.parametrize("name", CASE_PARAMS)

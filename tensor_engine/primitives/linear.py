@@ -689,13 +689,16 @@ class Linear(Primitive):
         return model.zero(axes)
 
     def kernel_backward(self, op, model, xs, g, layer):
-        """W's gradient factors f g (its output side) and x (its input side); x's gradient f W^T g, a new Gaussian
-        image where its side grows (none into a graph input; refused into another fixed tensor: its Z-dot is not
-        derived)."""
+        """W's gradient factors f g (its output side) and x (its input side), refused for a detached use; x's gradient
+        f W^T g, a new Gaussian image where its side grows (none into a graph input; refused into another fixed tensor:
+        its Z-dot is not derived)."""
         name = f"{op.output.name}@{layer}"
         p, init, f = op.param, _kernel_init(op, model, name), model.factor(op)
         back = g.scale(f.coef, f.exp)
-        if not op.attrs.get("parameter_detached"):
+        if op.attrs.get("parameter_detached"):      # its step still moves this use, which no gradient records
+            model.record(op, layer, KernelRefused(f"{name}: a detached use of {p.name}: its step moves this use's "
+                                                  "output, which its gradient omits"))
+        else:
             model.record(op, layer, [(back, tuple(p.out_dims)), (xs[0], tuple(p.in_dims))])
         axes = model.axes(op.inputs[0])
         if init is None or back.exp is None:
