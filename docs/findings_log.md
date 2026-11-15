@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — Gate 2.1's looks: exact boundaries and a futility stop at the same level
+
+Proposal, awaiting owner confirmation. The weighted Bonferroni left level unspent: at each test's level the four nested
+t's cross by the last look with probability only 0.82–0.90 of it. Exact boundaries at the same cumulative spending
+(`experiments/sequential.py`: the t through a recursion on its cosine, checked against Monte Carlo; the sign counts on
+their binomial walk, checked against enumeration) give the last look 0.57–0.65 of each test's level instead of 0.50; on
+the same 300 draws per law, power at f = 1 rises 1–6 points (0.79–0.93 → 0.83–0.94; fixed 40: 0.87–0.97) and no null
+draw passes. A futility stop once the bounds exclude drift 0 cost no pass and cut the null's mean seeds 40 → 36.4; it
+fires on −τ draws of the cubic laws far more than on +τ (the laws' asymmetry). A stop on the bounds' centre outside ±τ
+loses most of the power at f = 1 (pilot). PROTOCOL "Seeds".
+
 ## 2026-11-13 — Gate 2.1's seeds: weighted-Bonferroni looks beat a blinded pilot; shape-reading estimators fail the double well
 
 Task 131 (`experiments/demos/seed_design.py`, the demos' width design, the release's calibration laws, noise × f). At f

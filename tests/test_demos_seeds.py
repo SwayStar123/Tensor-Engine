@@ -1,4 +1,4 @@
-"""Gate 2.1's registered looks (`plan.LOOKS`, `plan.SPENDING`, `plan.look_levels`) and the evaluated seed designs
+"""Gate 2.1's registered looks (`plan.LOOKS`, `plan.SPENDING`, `plan.SCHEDULE`, `plan.futile`) and the evaluated seed designs
 (`seed_design`: the looks simulated through the shipped path, the Clopper–Pearson bound, the generated block)."""
 from fractions import Fraction
 import hashlib
@@ -9,10 +9,10 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from experiments import coupled_optimum, verdicts
+from experiments import coupled_optimum, sequential
 from experiments.demos import plan, power, predictions, seed_design
 
-EQUAL = (Fraction(1, 4),) * 4    # equal shares over the four looks, written out (not read from seed_design)
+REPS = 3    # null draws (drift −τ) of the cubic law on which the futility stop ends some cell early
 
 
 def test_compared_seeds_are_mups_three_and_a_gated_arms_first_look_before_any_run():
@@ -25,35 +25,19 @@ def test_compared_seeds_are_mups_three_and_a_gated_arms_first_look_before_any_ru
         assert plan.compared([], "gdn", arm) == plan.COMPARED[:plan.LOOKS[0]]
 
 
-@pytest.mark.parametrize("share", [Fraction(1), Fraction(1, 4), Fraction(1, 10)])
-def test_share_levels_scale_every_share_exactly(share):
-    found = plan.share_levels(share)
-    assert found.keys() == verdicts.DRIFT_LEVELS.keys()
-    for key, level in found.items():
-        assert isinstance(level, Fraction) and level == verdicts.DRIFT_LEVELS[key] * share
-    assert sum(found.values()) == share * sum(verdicts.DRIFT_LEVELS.values())
+def test_schedule_spends_the_registered_cumulative_shares_at_the_looks():
+    """`plan.SCHEDULE` is the looks at `plan.SPENDING`: rising exact shares of each test's level, all of it by the last
+    look; seed_design compares it with and without the futility stop."""
+    assert plan.SCHEDULE == sequential.Looks(plan.LOOKS, plan.SPENDING)
+    assert list(plan.LOOKS) == sorted(set(plan.LOOKS)) and list(plan.SPENDING) == sorted(set(plan.SPENDING))
+    assert all(isinstance(share, Fraction) for share in plan.SPENDING) and plan.SPENDING[-1] == 1
+    assert seed_design.DESIGNS == ("registered", "no-futility") and seed_design.FUTILE["registered"] is plan.futile
 
 
-@pytest.mark.parametrize("design", seed_design.SPENDINGS)
-def test_spending_is_an_exact_split_of_the_level_over_the_looks(design):
-    shares = seed_design.SPENDINGS[design]
-    assert len(shares) == len(plan.LOOKS) and all(isinstance(share, Fraction) for share in shares)
-    assert sum(shares) == 1
-
-
-def test_look_levels_are_each_looks_registered_share_and_sum_to_the_whole_level():
-    """Look k's levels are DRIFT_LEVELS × SPENDING[k] exactly (seed_design's "registered" design is plan.SPENDING, its
-    "equal" the equal split); the looks' levels sum to the whole level per test; a seed count that is no look has none."""
-    assert seed_design.SPENDINGS == {"registered": plan.SPENDING, "equal": EQUAL}
-    assert seed_design.DESIGNS == ("fixed", "registered", "equal")
-    assert list(plan.LOOKS) == sorted(set(plan.LOOKS)) and list(plan.SPENDING) == sorted(plan.SPENDING)
-    found = [plan.look_levels(n) for n in plan.LOOKS]
-    for levels, share in zip(found, plan.SPENDING):
-        assert levels == {key: level * share for key, level in verdicts.DRIFT_LEVELS.items()}
-        assert all(isinstance(level, Fraction) for level in levels.values())
-    assert {key: sum(levels[key] for levels in found) for key in verdicts.DRIFT_LEVELS} == verdicts.DRIFT_LEVELS
-    with pytest.raises(ValueError):
-        plan.look_levels(plan.LOOKS[0] + 1)
+@pytest.mark.parametrize("bounds, futile", [([0.01, 0.3], True), ([-0.3, -0.01], True), ([-0.01, 0.3], False),
+                                            ([0.0, 0.3], False), ("no optimum", False), (None, False)])
+def test_futile_is_bounds_that_exclude_drift_zero(bounds, futile):
+    assert plan.futile(bounds) is futile
 
 
 def _replayed(job, decide):
@@ -69,39 +53,36 @@ def _replayed(job, decide):
     return out
 
 
-def _fixed(found, loss):
-    return power.fixed(found, plan.LOOKS[-1], "engine", loss)[0], plan.LOOKS[-1]
-
-
-def _sequential(spending):
+def _sequential(futile):
     def decide(found, loss):
-        with mock.patch.object(plan, "SPENDING", spending):
+        with mock.patch.object(plan, "futile", futile):
             return power.sequential(found, "engine", loss)[:2]
     return decide
 
 
-def test_simulate_reproduces_the_fixed_gate_draw_by_draw_and_flags_the_null():
-    """"fixed": `power.fixed` at the last look's seeds on each draw (±τ on independent draws); every draw's estimand is
+def test_simulate_reproduces_the_shipped_looks_draw_by_draw_and_flags_the_null():
+    """"registered": `power.sequential` (`plan.look`) on each draw (±τ on independent draws); every draw's estimand is
     in the null at drift ±τ and none is at drift 0 (these draws bracket the optimum at every width)."""
     for slope in (plan.TAU, -plan.TAU, 0.0):
-        job = ("cubic", 1.0, slope, "fixed", 2, 7)
+        job = ("cubic", 1.0, slope, "registered", 2, 7)
         found, out = seed_design.simulate(job)
-        assert found == job and [(passed, n) for passed, n, _ in out] == _replayed(job, _fixed)
+        assert found == job and [(passed, n) for passed, n, _ in out] == _replayed(job, _sequential(plan.futile))
         assert {in_null for _, _, in_null in out} == {slope != 0}
-    draws = [_replayed(("cubic", 1.0, slope, "fixed", 1, 7), lambda found, loss: loss(0, power.centre("engine"), 2))
+    draws = [_replayed(("cubic", 1.0, slope, "registered", 1, 7), lambda found, loss: loss(0, power.centre("engine"), 2))
              for slope in (plan.TAU, -plan.TAU)]
     assert draws[0] != draws[1]    # +τ and −τ do not share their noise
 
 
-def test_simulate_runs_each_sequential_design_at_its_own_spending():
-    """"registered" and "equal" replay `power.sequential` under their spending, draw by draw; on these draws the two
-    spendings stop at different looks, so a design run at the other's spending is caught."""
-    runs = {design: [(passed, n) for passed, n, _ in seed_design.simulate(("cubic", 0.5, 0.0, design, 5, 7))[1]]
-            for design in ("registered", "equal")}
-    assert runs == {design: _replayed(("cubic", 0.5, 0.0, design, 5, 7), _sequential(spending))
-                    for design, spending in (("registered", plan.SPENDING), ("equal", EQUAL))}
-    assert runs["registered"] != runs["equal"]
-    assert {n for _, n in runs["registered"] + runs["equal"]} <= set(plan.LOOKS)
+def test_simulate_runs_each_design_with_its_own_futility_stop():
+    """"registered" and "no-futility" replay `power.sequential` with and without `plan.futile`, draw by draw; on these
+    null draws the futility stop ends some cell early, so a design run with the other's stop is caught."""
+    job = lambda design: ("cubic", 1.0, -plan.TAU, design, REPS, 7)
+    runs = {design: [(passed, n) for passed, n, _ in seed_design.simulate(job(design))[1]]
+            for design in seed_design.DESIGNS}
+    assert runs == {design: _replayed(job(design), _sequential(seed_design.FUTILE[design]))
+                    for design in seed_design.DESIGNS}
+    assert runs["registered"] != runs["no-futility"]
+    assert {n for _, n in runs["registered"] + runs["no-futility"]} <= set(plan.LOOKS)
 
 
 @pytest.mark.parametrize("kind", ["beyond", "short"])
@@ -124,7 +105,7 @@ def test_a_draw_decided_without_the_test_has_no_estimand(design, kind, monkeypat
         best = int(near[np.argmin(found.mean[-1][near])])
         losses[0, -1, [j for j in range(len(found.offsets)) if j not in (best, best + 1)]] = np.inf
     passed, n, in_null = seed_design.simulate(("cubic", 1.0, plan.TAU, design, 1, 7))[1][0]
-    assert (passed, n, in_null) == (False, plan.LOOKS[-1] if design == "fixed" else plan.LOOKS[0], None)
+    assert (passed, n, in_null) == (False, plan.LOOKS[0], None)
     blocks = power.fixed(found, plan.LOOKS[-1], "engine", loss)[1]
     assert (blocks[-1] is None if kind == "beyond" else len(blocks[-1]) == 2) and None not in blocks[:-1]
 
@@ -185,27 +166,28 @@ def test_summarise_reads_power_at_zero_and_the_conditional_size_at_tau():
 
 def test_render_writes_one_row_per_design_and_its_ranges_between_its_markers():
     """One table row per design, then per design the range over the laws of power and seeds at each f and the largest
-    size and bound (the first law differs from the others in the "fixed" design)."""
+    size and bound (the first law differs from the others in the "registered" design)."""
     cell = {"f=0.5": {"power": 0.987, "seeds": 9.04}, "f=1.0": {"power": 0.5, "seeds": 30.0},
             "null": {"size": 0.0123, "bound": 0.0456, "draws": 280, "untested": 4, "unconditional": 0.0111,
                      "seeds": 39.96}}
     other = {"f=0.5": {"power": 1.0, "seeds": 8.0}, "f=1.0": {"power": 0.9, "seeds": 12.0},
              "null": {"size": 0.03, "bound": 0.07, "draws": 290, "untested": 0, "unconditional": 0.02, "seeds": 20.0}}
     first, *rest = power.LAWS
-    data = {"reps": 10, "seed": 3, "results": {"fixed": {first: other, **dict.fromkeys(rest, cell)},
-                                               "equal": dict.fromkeys(power.LAWS, cell)}}
+    data = {"reps": 10, "seed": 3, "results": {"registered": {first: other, **dict.fromkeys(rest, cell)},
+                                               "no-futility": dict.fromkeys(power.LAWS, cell)}}
     lines = seed_design.render(data).split("\n")
     assert lines[0] == seed_design.BLOCK[0] and lines[-1] == seed_design.BLOCK[1] and lines[-2] == ""
     assert lines[2].startswith("10 draws per law and drift, seed 3.")
     assert lines[4:6] == ["| design | " + " | ".join(power.LAWS) + " |", "|---" * (len(power.LAWS) + 1) + "|"]
     shown = "0.99 / 9.0 ; 0.50 / 30.0 ; 0.012 [0.046] (0.011; 4) / 40.0"
-    assert lines[6:8] == [f"| fixed | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
-                                                   *[shown] * len(rest)])} |",
-                          f"| equal | {' | '.join([shown] * len(power.LAWS))} |"]
+    assert lines[6:8] == [f"| registered | {' | '.join(['1.00 / 8.0 ; 0.90 / 12.0 ; 0.030 [0.070] (0.020; 0) / 20.0',
+                                                        *[shown] * len(rest)])} |",
+                          f"| no-futility | {' | '.join([shown] * len(power.LAWS))} |"]
     assert lines[8:-2] == [
         "", "Ranges over the laws:", "",
-        "- fixed: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 [bound ≤ 0.070]",
-        "- equal: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
+        "- registered: power 0.50–0.90 at f = 1, 0.99–1.00 at f = 0.5; seeds 12.0–30.0 / 8.0–9.0; size ≤ 0.030 "
+        "[bound ≤ 0.070]",
+        "- no-futility: power 0.50–0.50 at f = 1, 0.99–0.99 at f = 0.5; seeds 30.0–30.0 / 9.0–9.0; size ≤ 0.012 [bound ≤ 0.046]"]
 
 
 def test_seed_designs_block_is_current():

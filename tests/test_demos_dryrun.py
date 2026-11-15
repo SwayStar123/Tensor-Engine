@@ -206,10 +206,11 @@ def test_compared_seeds_run_on_seed_ones_finite_block():
     assert {c["seed"] for c in configs if c["arm"] == "mup"} == set(plan.COMPARED[:plan.MUP_SEEDS])
 
 
-def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds():
+def test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds(monkeypatch):
     """dense's optimum at -9, the hybrids' own at -8: kda's fixed there stops at the first look, gdn's drifting 3τ per
-    doubling continues to the second; X lists each hybrid's Engine at -9, every width, on the first look's 8 seeds
-    (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
+    doubling continues to the second (without the futility stop); X lists each hybrid's Engine at -9, every width, on
+    the first look's 8 seeds (`plan.fixed_seeds`) whatever look the hybrid's gate is at, and nothing else."""
+    monkeypatch.setattr(plan, "futile", lambda bounds: False)
     rows = (_curves(plan.SOURCE, "engine", _fixed(-9.0)) + _curves("kda", "engine", _fixed(-8.0))
             + _curves("gdn", "engine", _drifting(3 * plan.TAU, at=-8.0)))
     assert len(plan.compared(rows, "gdn", "engine")) == plan.LOOKS[1] and len(plan.compared(rows, "kda", "engine")) == 8
@@ -354,10 +355,12 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
     assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 
 
-def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant, predicting):
-    """A drift of a quarter octave per doubling (3τ) fails the Engine's "none" (on every look's seeds, so it runs to
-    the last) and passes SP's predicted direction at the first look: the "rises" path (the test on the negated lr axis)
-    and "falls"; SP's wrong direction also runs to the last look."""
+def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls(one_variant, predicting,
+                                                                                      monkeypatch):
+    """A drift of a quarter octave per doubling (3τ) fails the Engine's "none" and passes SP's predicted direction at
+    the first look: the "rises" path (the test on the negated lr axis) and "falls". The Engine's bounds and SP's in its
+    wrong direction exclude drift 0 at the first look: `plan.futile` stops them there, FAIL; without the futility stop
+    (on every look's seeds) they run to the last."""
     curves = lambda slope: [row for arm in ("engine", "sp")
                             for row in _curves("dense", arm, _drifting(slope), seeds=plan.COMPARED)]
     rows = curves(0.25)
@@ -365,19 +368,23 @@ def test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or
     assert found["dense", "engine"][:2] == ("none", "FAIL")
     assert found["dense", "engine"][2] == pytest.approx(0.25, abs=0.01)
     assert found["dense", "sp"][:2] == ("rises", "PASS") and found["dense", "sp"][2] == pytest.approx(0.25, abs=0.01)
-    assert plan.look(rows, "dense", "engine") == plan.LOOKS[-1] and plan.look(rows, "dense", "sp") == plan.LOOKS[0]
+    assert plan.look(rows, "dense", "engine") == plan.LOOKS[0] == plan.look(rows, "dense", "sp")
     rows = curves(-0.25)
     found = _verdicts(predicting, rows, "falls")
     assert found["dense", "engine"][1] == "FAIL" and found["dense", "sp"][:2] == ("falls", "PASS")
     found = _verdicts(predicting, rows, "rises")
-    assert found["dense", "sp"][:2] == ("rises", "FAIL") and plan.look(rows, "dense", "sp") == plan.LOOKS[-1]
+    assert found["dense", "sp"][:2] == ("rises", "FAIL") and plan.look(rows, "dense", "sp") == plan.LOOKS[0]
+    monkeypatch.setattr(plan, "futile", lambda bounds: False)
+    assert plan.look(rows, "dense", "sp") == plan.LOOKS[-1] == plan.look(rows, "dense", "engine")
 
 
-def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_look(one_variant, predicting):
+def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_look(one_variant, predicting,
+                                                                                    monkeypatch):
     """The Engine's fixed optimum at low noise passes at look 8: its compared seeds are the first 8 and W2 lists no
-    more runs. SP's optimum drifting τ per doubling (its prediction fixed) fails every look: W2 lists each next look's
-    new seeds (10..17 first) once the look before is in, until the last."""
+    more runs. SP's optimum drifting τ per doubling (its prediction fixed) fails every look (without the futility stop):
+    W2 lists each next look's new seeds (10..17 first) once the look before is in, until the last."""
     predicting("none")
+    monkeypatch.setattr(plan, "futile", lambda bounds: False)
     assert "W2" in plan.EXTENDING
     rows = _curves("dense", "engine", _fixed(-9.0)) + _curves("dense", "sp", _drifting(plan.TAU))
     assert plan.stops(rows, "dense", "engine", plan.LOOKS[0])
@@ -391,10 +398,12 @@ def test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_l
     assert plan.compared(rows, "dense", "engine") == FIRST
 
 
-def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predicting):
-    """SP drifting τ per doubling on the first two looks' seeds: the third look is next; without one run of seed 12
-    the second look's gate is Pending, naming that run, and the cell stays at the second look."""
+def test_a_missing_run_of_the_current_look_keeps_the_look(one_variant, predicting, monkeypatch):
+    """SP drifting τ per doubling on the first two looks' seeds (without the futility stop): the third look is next;
+    without one run of seed 12 the second look's gate is Pending, naming that run, and the cell stays at the second
+    look."""
     predicting("none")
+    monkeypatch.setattr(plan, "futile", lambda bounds: False)
     rows = _curves("dense", "sp", _drifting(plan.TAU), seeds=plan.COMPARED[:plan.LOOKS[1]])
     rows += _curves("dense", "engine", _fixed(-9.0))
     assert plan.look(rows, "dense", "sp") == plan.LOOKS[2]
@@ -419,31 +428,32 @@ def test_a_width_beyond_its_extended_grid_stops_the_cell_at_the_first_look(one_v
     rows += [{**plan.config("dense", "sp", width, lr, 1), plan.LOSS: 3 + lr}
              for lr in [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]]
     rows += _curves("dense", "engine", _fixed(-9.0))
-    gate = plan.width_gate(rows, "dense", "sp", FIRST, plan.look_levels(plan.LOOKS[0]))
+    gate = plan.width_gate(rows, "dense", "sp", FIRST, plan.SCHEDULE)
     assert gate[0] == "beyond grid, consistent" and gate[3] is False
     assert plan.stops(rows, "dense", "sp", plan.LOOKS[0]) and plan.compared(rows, "dense", "sp") == FIRST
     assert _new("W2", rows, "sp") == set()
     assert analyze.width_verdicts(rows)["dense", "sp"][1] == "beyond grid, consistent"
 
 
-def test_width_verdicts_read_the_stopping_looks_share_of_the_level(one_variant, predicting):
+def test_width_verdicts_read_the_stopping_looks_boundaries(one_variant, predicting):
     """At noise 0.016 the Engine's fixed optimum passes on the first look's seeds at the whole level but not at that
-    look's 1/20 share: the cell continues (its verdict waits for the second look's seeds), passes at the second look's
-    share, and its verdict is that look's test, whose bounds are wider than the whole level's on the same seeds."""
+    look's boundaries (`plan.SCHEDULE`): the cell continues (its verdict waits for the second look's seeds), passes at
+    the second look, and its verdict is that look's test, whose bounds are wider than the whole level's on the same
+    seeds."""
     predicting("none")
     sp = _curves("dense", "sp", _fixed(-9.0))
     rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016) + sp
-    gate = lambda seeds, levels: plan.width_gate(rows, "dense", "engine", seeds, levels)
-    assert gate(FIRST, verdicts.DRIFT_LEVELS)[0] == "PASS"
-    assert gate(FIRST, plan.look_levels(plan.LOOKS[0]))[0] == "FAIL"
+    gate = lambda seeds, looks=None: plan.width_gate(rows, "dense", "engine", seeds, looks)
+    assert gate(FIRST)[0] == "PASS"
+    assert gate(FIRST, plan.SCHEDULE)[0] == "FAIL"
     assert plan.look(rows, "dense", "engine") == plan.LOOKS[1]
     with pytest.raises(verdicts.Pending):
         analyze.width_verdicts(rows)
     rows = _curves("dense", "engine", _fixed(-9.0), noise=0.016, seeds=plan.COMPARED) + sp
     second = plan.COMPARED[:plan.LOOKS[1]]
     assert plan.compared(rows, "dense", "engine") == second
-    at_look = gate(second, plan.look_levels(plan.LOOKS[1]))
-    whole = gate(second, verdicts.DRIFT_LEVELS)
+    at_look = gate(second, plan.SCHEDULE)
+    whole = gate(second)
     assert analyze.width_verdicts(rows)["dense", "engine"] == ("none", "PASS", at_look[1], at_look[2])
     assert at_look[2][0] < whole[2][0] and whole[2][1] < at_look[2][1]
 
@@ -521,10 +531,10 @@ def test_a_seed_one_block_under_three_points_fails_the_gate_and_the_cell_stops(o
     curves = [plan.gate_curve(rows, "dense", "engine", w, FIRST) for w in plan.WIDTHS]
     verdict, slope, why = plan.drift_test(curves, [math.log2(w) for w in plan.WIDTHS], plan.TAU, "none")
     assert (verdict, slope) == ("FAIL", None) and f"{len(block)} point(s)" in why
-    verdict, slope, why, tested = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
+    verdict, slope, why, tested = plan.width_gate(rows, "dense", "engine", FIRST, plan.SCHEDULE)
     assert (verdict, slope, tested) == ("FAIL", None, False) and f"d{width} has {len(block)} point(s)" in why
     assert plan.stops(rows, "dense", "engine", plan.LOOKS[0]) and plan.look(rows, "dense", "engine") == plan.LOOKS[0]
-    assert plan.width_gate(clean, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))[::3] == ("PASS", True)
+    assert plan.width_gate(clean, "dense", "engine", FIRST, plan.SCHEDULE)[::3] == ("PASS", True)
 
 
 def test_the_curve_index_sees_a_replaced_record():

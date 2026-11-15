@@ -2,12 +2,13 @@
  "reps": 300,
  "seed": 7,
  "inputs": {
-  "experiments/verdicts.py": "539c1351106d7341ad09e51df4775275c184e4ed5f454204528db9aae64597b0",
+  "experiments/verdicts.py": "5bb43b7e1cb7e59b48cd7cb36802e3cf430777a791dd1cd869c730a9ab832a98",
+  "experiments/sequential.py": "ac2d831f7c4dea4a0c961710dfc748780aea2523db065404a3f2d6c91be068a1",
   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/coupled_optimum.py": "0b3d32835697d421162e32018fec566ed9586ae20e916ab3087fdc110c819fb5",
-  "experiments/demos/plan.py": "f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8",
-  "experiments/demos/power.py": "ebb869e2d793290ef2b89ddfc9a2aae5c5b5e6c59bbea5cf14e8d1c252040190",
-  "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
+  "experiments/demos/plan.py": "e315ffe28c30d7c79abcee30ddd530751c080ce5d1ba4567ec4adb6d0f8ec837",
+  "experiments/demos/power.py": "e16fac065dd1ad9f2ab0f0aa455fb2655d8ad4b58de9da0b3a6ce017d988bbe6",
+  "experiments/demos/seed_design.py": "e5f96257d99fb68a5d36fdd6041977ffaf25b6945ae01a491b0ce059beaafaf4",
   "experiments/release/sweep.py": "f388343dcee05b1b48abc85ad3dc5dafb9495d14ede94ced74fbee42b36ec979",
   "experiments/release/analyze.py": "621f1fe73a0eabc94bcc8c39f9d283a604892d2d30941103fdc7b67a1fa2ecce",
   "tensor_engine/claims/gate_level.py": "14cfa0e87a65d02eebd0bfe23f5e9ad9276a792c6d52f65ed4fd176c1591e561",
@@ -15,98 +16,6 @@
   "experiments/demos/predictions.json": "66d016a7d006c236288bebb557861735817722f59ad932d4e9b054347daa4278"
  },
  "results": {
-  "fixed": {
-   "cubic": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 40.0
-    },
-    "f=1.0": {
-     "power": 0.95,
-     "seeds": 40.0
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   },
-   "edge": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 40.0
-    },
-    "f=1.0": {
-     "power": 0.97,
-     "seeds": 40.0
-    },
-    "null": {
-     "size": 0.0016666666666666668,
-     "bound": 0.007881816463574881,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0016666666666666668,
-     "seeds": 40.0
-    }
-   },
-   "quartic": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 40.0
-    },
-    "f=1.0": {
-     "power": 0.8933333333333333,
-     "seeds": 40.0
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.005689907520823668,
-     "draws": 525,
-     "untested": 0,
-     "unconditional": 0.10166666666666667,
-     "seeds": 40.0
-    }
-   },
-   "mnar": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 40.0
-    },
-    "f=1.0": {
-     "power": 0.95,
-     "seeds": 40.0
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   },
-   "diverge": {
-    "f=0.5": {
-     "power": 0.9333333333333333,
-     "seeds": 40.0
-    },
-    "f=1.0": {
-     "power": 0.8666666666666667,
-     "seeds": 40.0
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   }
-  },
   "registered": {
    "cubic": {
     "f=0.5": {
@@ -114,8 +23,100 @@
      "seeds": 16.426666666666666
     },
     "f=1.0": {
-     "power": 0.9233333333333333,
-     "seeds": 35.38666666666666
+     "power": 0.9333333333333333,
+     "seeds": 34.77333333333333
+    },
+    "null": {
+     "size": 0.0,
+     "bound": 0.004980443380361347,
+     "draws": 600,
+     "untested": 0,
+     "unconditional": 0.0,
+     "seeds": 35.72
+    }
+   },
+   "edge": {
+    "f=0.5": {
+     "power": 1.0,
+     "seeds": 16.186666666666667
+    },
+    "f=1.0": {
+     "power": 0.9433333333333334,
+     "seeds": 34.45333333333333
+    },
+    "null": {
+     "size": 0.0,
+     "bound": 0.004980443380361347,
+     "draws": 600,
+     "untested": 0,
+     "unconditional": 0.0,
+     "seeds": 34.026666666666664
+    }
+   },
+   "quartic": {
+    "f=0.5": {
+     "power": 1.0,
+     "seeds": 17.546666666666667
+    },
+    "f=1.0": {
+     "power": 0.83,
+     "seeds": 38.666666666666664
+    },
+    "null": {
+     "size": 0.0,
+     "bound": 0.005689907520823668,
+     "draws": 525,
+     "untested": 0,
+     "unconditional": 0.08666666666666667,
+     "seeds": 39.68
+    }
+   },
+   "mnar": {
+    "f=0.5": {
+     "power": 1.0,
+     "seeds": 21.44
+    },
+    "f=1.0": {
+     "power": 0.9333333333333333,
+     "seeds": 35.28
+    },
+    "null": {
+     "size": 0.0,
+     "bound": 0.004980443380361347,
+     "draws": 600,
+     "untested": 0,
+     "unconditional": 0.0,
+     "seeds": 35.88
+    }
+   },
+   "diverge": {
+    "f=0.5": {
+     "power": 0.9333333333333333,
+     "seeds": 28.933333333333334
+    },
+    "f=1.0": {
+     "power": 0.85,
+     "seeds": 37.14666666666667
+    },
+    "null": {
+     "size": 0.0,
+     "bound": 0.004980443380361347,
+     "draws": 600,
+     "untested": 0,
+     "unconditional": 0.0,
+     "seeds": 36.46666666666667
+    }
+   }
+  },
+  "no-futility": {
+   "cubic": {
+    "f=0.5": {
+     "power": 1.0,
+     "seeds": 16.426666666666666
+    },
+    "f=1.0": {
+     "power": 0.9333333333333333,
+     "seeds": 34.77333333333333
     },
     "null": {
      "size": 0.0,
@@ -132,8 +133,8 @@
      "seeds": 16.186666666666667
     },
     "f=1.0": {
-     "power": 0.9266666666666666,
-     "seeds": 35.093333333333334
+     "power": 0.9433333333333334,
+     "seeds": 34.45333333333333
     },
     "null": {
      "size": 0.0,
@@ -147,19 +148,19 @@
    "quartic": {
     "f=0.5": {
      "power": 1.0,
-     "seeds": 17.573333333333334
+     "seeds": 17.546666666666667
     },
     "f=1.0": {
-     "power": 0.8033333333333333,
-     "seeds": 38.82666666666667
+     "power": 0.83,
+     "seeds": 38.666666666666664
     },
     "null": {
      "size": 0.0,
      "bound": 0.005689907520823668,
      "draws": 525,
      "untested": 0,
-     "unconditional": 0.085,
-     "seeds": 39.78666666666667
+     "unconditional": 0.09,
+     "seeds": 39.733333333333334
     }
    },
    "mnar": {
@@ -168,8 +169,8 @@
      "seeds": 21.44
     },
     "f=1.0": {
-     "power": 0.9233333333333333,
-     "seeds": 35.76
+     "power": 0.9333333333333333,
+     "seeds": 35.28
     },
     "null": {
      "size": 0.0,
@@ -182,104 +183,12 @@
    },
    "diverge": {
     "f=0.5": {
-     "power": 0.89,
+     "power": 0.9333333333333333,
      "seeds": 28.933333333333334
     },
     "f=1.0": {
-     "power": 0.79,
-     "seeds": 37.52
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   }
-  },
-  "equal": {
-   "cubic": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 15.6
-    },
-    "f=1.0": {
-     "power": 0.87,
-     "seeds": 36.08
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   },
-   "edge": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 15.226666666666667
-    },
-    "f=1.0": {
-     "power": 0.8733333333333333,
-     "seeds": 35.76
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   },
-   "quartic": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 17.013333333333332
-    },
-    "f=1.0": {
-     "power": 0.7133333333333334,
-     "seeds": 39.013333333333335
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.005689907520823668,
-     "draws": 525,
-     "untested": 0,
-     "unconditional": 0.07,
-     "seeds": 39.78666666666667
-    }
-   },
-   "mnar": {
-    "f=0.5": {
-     "power": 1.0,
-     "seeds": 20.773333333333333
-    },
-    "f=1.0": {
-     "power": 0.87,
-     "seeds": 36.53333333333333
-    },
-    "null": {
-     "size": 0.0,
-     "bound": 0.004980443380361347,
-     "draws": 600,
-     "untested": 0,
-     "unconditional": 0.0,
-     "seeds": 40.0
-    }
-   },
-   "diverge": {
-    "f=0.5": {
-     "power": 0.89,
-     "seeds": 28.426666666666666
-    },
-    "f=1.0": {
-     "power": 0.7366666666666667,
-     "seeds": 37.89333333333333
+     "power": 0.85,
+     "seeds": 37.14666666666667
     },
     "null": {
      "size": 0.0,
