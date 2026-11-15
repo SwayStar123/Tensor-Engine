@@ -342,20 +342,31 @@ def sign_count(n, level):
     return next(k for k in range(n + 2) if sign_tail(n, k) <= level)
 
 
-def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
+def _t_level(level, n, looks):
+    """A t's nominal level on n seeds for a test at ``level``: itself, or at look n of ``looks`` (`sequential.Looks`)."""
+    return level if looks is None else looks.t_level(level, n)
+
+
+def _sign_cut(level, n, looks):
+    """A sign test's count on n seeds at ``level``: `sign_count`, or at look n of ``looks`` (`sequential.Looks`)."""
+    return sign_count(n, level) if looks is None else looks.count(level, n)
+
+
+def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level, looks=None):
     """How far toward ``sign`` (±1) the argmin m* of the interpolant through the expected losses on ``grid`` can lie
     (``table``: seeds × grid losses, a non-finite loss missing): the far end of the m surviving the slope test
     (``slope_level``) and the gap test to each grid point (``gap_level`` / points), each a t where every seed has its
     support, else certified signs (``sign_level`` split the same way; a level 0 never cuts); the end opposite ``sign``
     is always kept, a knot by either piece. It errs only outward. Method and level (the signs' `claims.SIGN_REACH_LEVEL`):
-    PROTOCOL "Gate 2.1, size and power"."""
+    PROTOCOL "Gate 2.1, size and power"; with ``looks``, each test's level is spent over them (`sequential`)."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
-    kappa = _kappa(n, [slope_level] + [gap_level / points] * points)[:, None]
+    kappa = _kappa(n, [_t_level(slope_level, n, looks)] + [_t_level(gap_level / points, n, looks)] * points)[:, None]
     sign_level = Fraction(sign_level)
-    counts = np.array([sign_count(n, sign_level / 2)] + [sign_count(n, sign_level / (2 * points))] * points)[:, None]
+    counts = np.array([_sign_cut(sign_level / 2, n, looks)]
+                      + [_sign_cut(sign_level / (2 * points), n, looks)] * points)[:, None]
     gamma = _gamma(n, points)
 
     def far_end(j):    # the far end of piece j's kept set in t, or None where every part is cut
@@ -446,17 +457,17 @@ def _joint_parts(grid, table, weight, low, high):
     return [np.array(column) for column in zip(*found)]
 
 
-def joint_reach(curves, weights, regions, level, thresholds):
+def joint_reach(curves, weights, regions, level, thresholds, looks=None):
     """An upper bound on Σ w_k m_k over the m in Π_k ``regions``[k] (intervals of the widths' grid spans; ``curves``:
     per width (grid, seeds × grid losses, a non-finite loss missing), the same seeds, every w_k ≠ 0) that survive the
     joint one-sided t at ``level`` of T_s(m) = Σ_k w_k S'_{s,k}(m_k), a width's term dropped at its grid end opposite
     sign(w_k); −inf where every m is cut. Certified branch and bound over boxes of one piece per width, a box cut only
     where every slope support is observed; it stops once the bound is on a known side of each of ``thresholds``, erring
-    only outward. Method and level: PROTOCOL "Gate 2.1, size and power"."""
+    only outward. Method and level: PROTOCOL "Gate 2.1, size and power"; with ``looks``, the level is spent over them."""
     tables = [np.asarray(table, dtype=float) for _, table in curves]
     n = len(tables[0])
     gamma = _gamma(n, max(len(grid) for grid, _ in curves) + len(curves))
-    kappa = _kappa(n, level)
+    kappa = _kappa(n, _t_level(level, n, looks))
     parts = [_joint_parts(grid, table, w, *region) for (grid, _), table, w, region in zip(curves, tables, weights, regions)]
     w = np.asarray(weights, dtype=float)
     widths = range(len(parts))
@@ -517,13 +528,14 @@ DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "j
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
-def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
+def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, looks=None):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
     per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
-    "Gate 2.1, size and power". `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
+    "Gate 2.1, size and power"; with ``looks`` (`sequential.Looks`), at the look of the curves' seeds, each test's level
+    spent over the looks (demos PROTOCOL "Seeds"). `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
     best): no interpolant to locate an argmin on."""
     if short := [len(grid) for grid, _ in curves if len(grid) < 3]:
         raise NoOptimum(f"a width's grid has {short[0]} point(s): no interpolant")
@@ -535,11 +547,11 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
     thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
     bounds = []
     for side in (-1, 1):
-        reach = [argmin_reach(*curves[k], side * np.sign(a[k]), slope_level, gap_level, levels["sign"] / len(used))
-                 for k in used]
+        reach = [argmin_reach(*curves[k], side * np.sign(a[k]), slope_level, gap_level, levels["sign"] / len(used),
+                              looks) for k in used]
         regions = [(curves[k][0][0], r) if side * a[k] > 0 else (r, curves[k][0][-1]) for k, r in zip(used, reach)]
         bounds.append(side * joint_reach([curves[k] for k in used], side * a[used], regions, float(levels["joint"]),
-                                         thresholds[side]))
+                                         thresholds[side], looks))
     return {"slope": None if None in optima else float(a @ optima), "bounds": bounds,
             **drift_verdicts(bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 

@@ -22,13 +22,13 @@ def _gated(arm, verdict):
 
 def width_verdicts(rows):
     """Per variant and arm: the optimum's drift over WIDTHS against its prediction, `plan.width_gate` on the cell's
-    compared seeds: a gated arm's at its stopping look's level share (`plan.look`), μP's (3 seeds) at the whole level and
-    descriptive (`plan.GATED`)."""
+    compared seeds: a gated arm's at its stopping look (`plan.look`, `plan.SCHEDULE`), μP's (3 seeds) at the whole level
+    and descriptive (`plan.GATED`)."""
     out = {}
     for variant, arm in plan.cells():
         seeds = plan.compared(rows, variant, arm)
-        levels = plan.look_levels(len(seeds)) if arm in plan.GATED else verdicts.DRIFT_LEVELS
-        verdict, slope, bounds, _ = plan.width_gate(rows, variant, arm, seeds, levels)
+        looks = plan.SCHEDULE if arm in plan.GATED else None
+        verdict, slope, bounds, _ = plan.width_gate(rows, variant, arm, seeds, looks)
         out[variant, arm] = (plan.expected_drift(variant, arm), _gated(arm, verdict), slope, bounds)
     return out
 

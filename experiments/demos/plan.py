@@ -21,7 +21,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
-from experiments import verdicts
+from experiments import sequential, verdicts
 from experiments.demos import arm_d
 from experiments.release import analyze, sweep
 from experiments.release.config import RunConfig
@@ -43,7 +43,8 @@ POINTS = {"proxy": 9, "width": 7}      # half-octave lr grid points
 EXTENSION_ROUNDS = 3                   # at most 3 two-point extensions beyond an edge optimum (Px, Wx), then BeyondGrid
 PROXY_SEEDS = (1, 2, 3)                # P's seeds (seeds 2-3 are W2's, run early)
 LOOKS = (8, 16, 24, 40)                # gate 2.1's group-sequential looks, in compared seeds (Engine, SP)
-SPENDING = tuple(Fraction(k, 20) for k in (1, 3, 6, 10))    # each look's share of the level: a weighted Bonferroni
+SPENDING = tuple(Fraction(k, 20) for k in (1, 4, 10, 20))    # each test's level spent by each look, cumulative
+SCHEDULE = sequential.Looks(LOOKS, SPENDING)    # each look's boundaries from the looks' joint law
 COMPARED_SEEDS = LOOKS[-1]
 MUP_SEEDS = 3                          # μP's compared seeds: descriptive, not gated
 GATED = ("engine", "sp")
@@ -247,15 +248,16 @@ def _mirrored(curves):
     return [([-x for x in reversed(grid)], [row[::-1] for row in table]) for grid, table in curves]
 
 
-def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
-    """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
+def drift_test(curves, axis, tolerance, expected, looks=None):
+    """(verdict, slope, bounds) of `verdicts.optimum_drift` (at a look of ``looks``) for the predicted ``expected`` drift: "none"
     (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
     (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
     if key is None:
         return None, None, None
     try:
-        found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
+        found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance,
+                                       looks=looks)
     except verdicts.NoOptimum as failure:
         return "FAIL", None, str(failure)
     sign = -1 if expected == "rises" else 1
@@ -272,21 +274,12 @@ def expected_drift(variant, arm):
     return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
 
 
-def share_levels(share):
-    """Gate 2.1's level split (verdicts.DRIFT_LEVELS) at ``share`` of it."""
-    return {key: value * share for key, value in verdicts.DRIFT_LEVELS.items()}
-
-
-def look_levels(n):
-    """`share_levels` at look ``n``'s share (SPENDING)."""
-    return share_levels(SPENDING[LOOKS.index(n)])
-
-
-def width_gate(rows, variant, arm, seeds, levels):
-    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
-    whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
-    run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
+def width_gate(rows, variant, arm, seeds, looks=None):
+    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` (at their look of ``looks``, else at the
+    whole level): `drift_test`'s; a width whose optimum lies beyond its extended grid (`BeyondGrid`) decides without
+    the test, "beyond grid, consistent" where the prediction drifts that way, else FAIL (undetermined at the proxy: no
+    optimum to transfer); every seed-1 run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no
+    interpolant, whatever the seeds).
     ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
     try:
@@ -300,15 +293,22 @@ def width_gate(rows, variant, arm, seeds, levels):
     if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
         verdict = "FAIL" if expected in ("none", "falls", "rises") else None
         return verdict, None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
-    verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
+    verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, looks)
     return verdict, slope, bounds, verdict is not None
 
 
+def futile(bounds):
+    """Whether the gate's bounds (oriented so that U < 0 passes a one-sided cell) exclude drift 0, the TOST's power
+    alternative: at drift 0, before the last look, with probability at most each side's level spent by the last look
+    but one, summed over the sides. Stopping only removes passes: every level holds (PROTOCOL "Seeds")."""
+    return isinstance(bounds, list) and (bounds[0] > 0 or bounds[1] < 0)
+
+
 def stops(rows, variant, arm, n):
-    """Whether a gated cell stops at look ``n``: its gate passes at the look's share (`look_levels`), or its verdict
-    is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the look is absent."""
-    verdict, _, _, tested = width_gate(rows, variant, arm, COMPARED[:n], look_levels(n))
-    return verdict == "PASS" or not tested
+    """Whether a gated cell stops at look ``n`` (before the last): its gate passes there (SCHEDULE), its verdict is not
+    the test's (more seeds cannot move it), or it is `futile`; `verdicts.Pending` while a run of the look is absent."""
+    verdict, _, bounds, tested = width_gate(rows, variant, arm, COMPARED[:n], SCHEDULE)
+    return verdict == "PASS" or not tested or futile(bounds)
 
 
 def look(rows, variant, arm):
