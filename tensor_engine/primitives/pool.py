@@ -287,14 +287,15 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # at init the centred values' bias gradient has no coherent part: its mean over the batch x P_eff (T / r)
-        # blocks is one use's noise / sqrt(P_eff), above the engine's coherent reading by P_eff^-1/2 along compression
+        # gradients through the logits, p_j (v_j - out) g, are centred over each block: at init their mean over the
+        # P_eff = T / r blocks is noise, +1/2 along compression. The logit weights approach it from below (a block's
+        # coherent W_v term competes: +0.24 / +0.29 here, inside the allowance, so not a seen deviation, `stale`)
         graph = conformance_graph()
         offsets = {op.param.name: float(-self.gradient_positions(op, graph).get("compression") / 2)
-                   for op in graph.ops if op.kind == self.kind}
-        pooled = ("its gradient's mean over the batch x T / r blocks, of centred values with no coherent part at init: "
-                  "noise-dominated, one use's / sqrt(T / r), which the coherent reading (`rules.param_activation`) "
-                  "is not (measured +0.5 to +0.7; the training reading is the engine's)")
+                   for op in graph.ops if op.kind == self.kind and op.param is not None}
+        pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
+                  "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
+                  "(`rules.param_activation`; measured +0.57 to +0.71)")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
                                deviations=lambda: tuple(

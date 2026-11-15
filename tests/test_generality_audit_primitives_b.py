@@ -11,46 +11,74 @@ from tensor_engine.primitives.pool import conformance_graph, pool
 DT = torch.float64
 
 
-def _pooled_gradient_rms(r: int, loss: str) -> float:
-    """|dL/dW_v| of v = x W_v pooled uniformly (zero logits, the conformance graph's) over blocks of r, read out, in
-    float64: L the mean (or the sum) over the T / r pooled outputs."""
+BATCH, SEQ, FEATS, WIDTH = 64, 32, 8, 16
+
+
+def _executed_gradients(r: int, joined: bool) -> dict[str, torch.Tensor]:
+    """dL/dW of `_pooled_graph`'s function in float64 (zero logits: uniform pooling), L the mean over the loss's
+    positions of a fixed readout: the T / r pooled ones, or (``joined``) those and T more of a second map."""
     torch.manual_seed(0)
-    batch, seq, feats, width = 64, 32, 8, 16
-    x = torch.randn(batch, seq, feats, dtype=DT)
-    w_v = torch.randn(feats, width, dtype=DT, requires_grad=True)
-    out = pool(x @ w_v, torch.zeros(batch, seq, width, dtype=DT), r) @ torch.randn(width, dtype=DT)
-    return torch.autograd.grad(getattr(out, loss)(), w_v)[0].square().mean().sqrt().item()
+    x = torch.randn(BATCH, SEQ, FEATS, dtype=DT)
+    w = {name: torch.randn(FEATS if name != "W_post" else WIDTH, WIDTH, dtype=DT, requires_grad=True)
+         for name in ("W_v", "W_post", "W_full")}
+    out = pool(x @ w["W_v"], torch.zeros(BATCH, SEQ, WIDTH, dtype=DT), r) @ w["W_post"]
+    if joined:
+        out = torch.cat([out, x @ w["W_full"]], dim=1)
+    loss = (out @ torch.randn(WIDTH, dtype=DT)).mean()
+    return dict(zip(("W_v", "W_post"), torch.autograd.grad(loss, [w["W_v"], w["W_post"]])))
 
 
-def _no_pool_gradient():
-    """W_v's gradient derived for the same chain without the pool."""
-    control = Graph()
-    d = control.dim("d", width=1)
-    h = control.linear(control.input("x", control.dim("feats"), encoding="dense"), d, "W_in")
-    control.loss(control.linear(control.linear(h, d, "W_v"), control.dim("classes"), "W_out"))
-    return derive_for(control, ADAM).params["W_v"].grad
+def _pooled_graph(pooled: bool = True, joined: bool = False) -> Graph:
+    """x -> W_in -> W_v, pooled over blocks of r (the ``compression`` axis) or not, -> W_post, joined along the
+    positions with a second map of the input or not, -> the loss."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    v = g.linear(h, d, "W_v")
+    if pooled:
+        v = g.pool(v, g.linear(h, d, "W_z", zero_init=True), g.dim("block", compression=1), "pooled", bias=False)
+    out = g.linear(v, d, "W_post")
+    if joined:
+        out = g.concat([out, g.linear(h, d, "W_full")], (d,), "joined", along="positions")
+    g.loss(g.linear(out, g.dim("classes"), "W_out"))
+    return g
 
 
 def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     """GA2-Q-1: with a mean loss over the T / r pooled outputs, every one of W_v's T uses carries g / T: its gradient
     is compression^0, the no-pool chain's (`solve.mean_shares`: its T positions over the loss's T / r)."""
-    assert np.allclose([_pooled_gradient_rms(r, "mean") for r in (2, 4, 8)], _pooled_gradient_rms(1, "mean"),
-                       rtol=1e-9)   # executed: compression^0
-    assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == _no_pool_gradient()
+    rms = [_executed_gradients(r, joined=False)["W_v"].square().mean().sqrt().item() for r in (1, 2, 4, 8)]
+    assert np.allclose(rms[1:], rms[0], rtol=1e-9)   # executed: compression^0
+    expected = derive_for(_pooled_graph(pooled=False), ADAM).params["W_v"].grad
+    assert derive_for(_pooled_graph(), ADAM).params["W_v"].grad == expected
+    assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected
 
 
-def test_pool_upstream_gradient_without_position_lineage_shrinks_with_the_block(monkeypatch):
-    """The control: a sum over the pooled outputs (no mean) executes W_v's gradient at compression^-1, the per-use
-    reading the engine falls back to with the position lineage off (`USE_POSITIONS` then stated), which the mean
-    loss's does not match."""
-    from tensor_engine import solve
+def test_a_loss_over_more_positions_than_the_pool_shrinks_its_upstream_gradients():
+    """The control, derived and executed: the pooled outputs joined along the positions with T more, the loss's mean
+    runs over T + T / r, so every weight reaching it only through the pool gets (T / r) / (T + T / r) = 1 / (r + 1)
+    of its gradient: compression^-1, where the per-use mean without the lineage reads no change."""
+    for r in (1, 2, 4, 8):
+        alone, joined = _executed_gradients(r, joined=False), _executed_gradients(r, joined=True)
+        for name in ("W_v", "W_post"):
+            assert torch.allclose(joined[name], alone[name] / (r + 1), rtol=1e-9, atol=0), (r, name)
+    alone, joined = derive_for(_pooled_graph(), ADAM), derive_for(_pooled_graph(joined=True), ADAM)
+    assert joined.issues == []
+    for name in ("W_v", "W_post"):
+        assert joined.params[name].grad == alone.params[name].grad - Mono.of(compression=1), name
+
+
+def test_a_use_reaching_losses_of_different_counts_states_its_positions():
+    """Each loss input is its own mean: a use reaching losses at different position counts has a share that differs by
+    path, so it is not derived and `USE_POSITIONS` is stated for it; a use reaching one of them derives its share."""
     from tensor_engine.assumptions import USE_POSITIONS
-    sums = [_pooled_gradient_rms(r, "sum") for r in (1, 2, 4, 8)]
-    assert np.allclose(np.diff(np.log2(sums)), -1, atol=1e-9)    # executed: compression^-1
-    monkeypatch.setattr(solve, "position_counts", lambda graph: dict.fromkeys(graph.tensors))
-    d = derive_for(conformance_graph(), ADAM)
-    assert d.params["W_v"].grad == _no_pool_gradient() - Mono.of(compression=1)
-    assert USE_POSITIONS in d.stated
+    from tensor_engine.solve import mean_shares
+    g = _pooled_graph()
+    g.loss(g.linear(g.tensors["W_in"], g.dims["classes"], "W_full_out"))
+    shares = mean_shares(g)
+    assert shares["W_in"] is None and shares["W_v"] == Mono.of(compression=1) and shares["W_full_out"] == Mono()
+    d = derive_for(g, ADAM)
+    assert USE_POSITIONS in d.param_stated["W_in"] and USE_POSITIONS not in d.param_stated.get("W_v", ())
 
 
 @pytest.mark.xfail(strict=True, raises=ValueError,

@@ -38,7 +38,7 @@ from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, same_axes)
+                   same_positions, visible_counts, same_axes)
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -63,6 +63,7 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 
 class Keymask(Primitive):
     kind = "keymask"
+    position_count = same_positions
     carries_copies = True                   # one mask per position pair for every slice of the dims
     affine = True
     first_step_excluded = None

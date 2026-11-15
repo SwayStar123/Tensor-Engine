@@ -4,9 +4,10 @@ Per-finding detail behind `generality_audit.md` (ranks, efforts and closed items
 in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
-- **fixed**: per-tensor position counts (`counts.position_counts`); a use's gradient is scaled by its positions over the
-  loss's (`solve.mean_shares`). The pool case keeps one derived deviation: its biases' init gradient is noise-dominated.
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block` and its sum-loss / lineage-off control.
+- **fixed**: per-tensor position counts (`counts.position_counts`) scale each use by its positions over its loss's
+  (`solve.mean_shares`).
+- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`,
+  `test_a_loss_over_more_positions_than_the_pool_shrinks_its_upstream_gradients`.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1

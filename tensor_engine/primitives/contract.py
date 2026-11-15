@@ -17,7 +17,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes, unknown_value)
+                   derived_factor, first_step_keys, passes, query_positions, rescaled, same_axes, unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -70,6 +70,7 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    position_count = query_positions
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)

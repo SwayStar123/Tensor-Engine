@@ -44,7 +44,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
-                   rescaled)
+                   rescaled, same_positions)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -325,6 +325,7 @@ def _state(op, step):
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    position_count = same_positions
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "

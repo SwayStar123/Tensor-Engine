@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes, same_positions
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -23,6 +23,7 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    position_count = same_positions
 
     builders = ("rope",)
 

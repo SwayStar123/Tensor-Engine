@@ -11,12 +11,13 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes, same_positions)
 from .dependence import pointwise
 
 
 class Offset(Primitive):
     kind = "offset"
+    position_count = same_positions  # a table row per position, if any
     elementwise = True
     layout_preserving = True
     equivariant = True

@@ -1155,8 +1155,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    from tensor_engine.counts import count_scale
-    from tensor_engine.counts import layout_lead
+    from tensor_engine.counts import count_scale, layout_lead
     from tensor_engine.torch_ops import Context
 
     g = Graph()

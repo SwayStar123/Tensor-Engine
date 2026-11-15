@@ -22,8 +22,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions, rescaled,
-                   same_axes, weights_logits)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
+                   query_positions, rescaled, same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -42,6 +42,7 @@ OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_
 
 class Attend(Primitive):
     kind = "attend"
+    position_count = query_positions
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)

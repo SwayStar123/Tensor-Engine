@@ -12,7 +12,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes, same_positions)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -38,6 +38,7 @@ def _known_scale(op) -> bool:
 
 class Scale(Primitive):
     kind = "scale"
+    position_count = same_positions  # a table row per position, if any
     elementwise = True
     layout_preserving = True
     equivariant = True

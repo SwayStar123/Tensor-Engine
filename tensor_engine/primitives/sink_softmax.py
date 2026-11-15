@@ -29,7 +29,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, per_entry_support,
-                   Sums, gradient_formed, same_axes, visible_counts, weight_gradient)
+                   Sums, gradient_formed, same_axes, same_positions, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -38,6 +38,7 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    position_count = same_positions
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
     first_step_excluded = (

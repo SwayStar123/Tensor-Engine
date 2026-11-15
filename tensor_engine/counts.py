@@ -237,11 +237,12 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
 
 
 def _layout_positions(t, analysis: CountAnalysis) -> Positions | None:
-    """The position count of ``t``'s recorded layout (`layout_lead`), its largest term; None where it has none (an
-    input's own then: a symbol, so inputs of one unresolved count compare equal)."""
+    """The attained position count of ``t``'s recorded layout (`layout_lead`, `positive_count_scale`), its largest
+    term; None where it has none or none is certified (an input's own then: a symbol, so inputs of one unresolved count
+    compare equal)."""
     lead = layout_lead(t)
     if lead == ("mul",):
         return POSITION_FREE
-    scale = None if lead is None else analysis.raw(lead)
+    scale = None if lead is None else analysis.positive(lead)
     top = [] if scale is None else [term for term in scale if all(_dominates(term, other) for other in scale)]
     return Positions(None, top[0]) if top else None
