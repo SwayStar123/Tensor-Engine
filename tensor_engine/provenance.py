@@ -1743,9 +1743,9 @@ def broadcast_parameter_means(graph: Graph):
             over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
             if op.output.name in unread:
                 statistic = (f"mean loss-gradient contribution {over}, at init too (copies apart in the forward that "
-                             "reach the loss through no readout: their mean is not derived zero; read at most Theta(1))")
+                             "reach the loss through no readout: their mean is not derived zero)")
             else:
                 statistic = f"training-time mean loss-gradient contribution {over}"
-            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread)
+            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread, bound=True)
         out.append((op.output.name, mean))
     return out

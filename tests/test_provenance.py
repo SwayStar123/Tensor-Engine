@@ -15,7 +15,7 @@ from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
 from tensor_engine.tp.tape import Layout, regroup
-from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, _without_pruned, evaluate_resolved,
+from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _without_pruned, evaluate_resolved,
                                  unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
@@ -185,8 +185,8 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     derivation = derive_for(graph, ADAM)
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
-    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == f"{mean.statistic} is Theta(1); this loss/data " \
-        "statistic is not forced by graph structure"
+    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == f"{mean.statistic} is at most O(1); this " \
+        f"loss/data statistic is not forced by graph structure{UPPER_BOUND_MEAN}"
 
 
 def _stated_mean(derivation, param, output):

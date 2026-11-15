@@ -3398,7 +3398,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
-        built = mean.training_only and mean.exponent is not None
+        built = mean.bound and mean.exponent is not None
         value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
                  else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
@@ -4286,7 +4286,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
-            mean = replace(mean, training_only=False)
+            mean = replace(mean, training_only=False, bound=False)
         inferred_means[name] = mean
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
