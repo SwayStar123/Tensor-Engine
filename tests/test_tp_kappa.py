@@ -252,7 +252,7 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert _not_crossing(found), found
+    assert isinstance(found, FirstStep) or not any(w in found.reason for w in ("moves it", "smooth region")), found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
@@ -464,14 +464,16 @@ def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_
 
 
 def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
-    """Rows x0 of norms 5 and 2, a change of norm 0.5 on each, eps 1: a clamp's rho = |dx| / (|x0| - eps) = 0.5 / 1;
-    an l2 norm's sqrt(s(dx) / (s(x0) + eps)) = sqrt(0.25 / 5); no change reaches 0."""
+    """Rows x0 of norms 5 and 2, a change of norm 0.5 on each, eps 1, per row: a clamp's rho = |dx| / (|x0| - eps),
+    0.5 / 4 and 0.5 / 1; an l2 norm's sqrt(s(dx) / (s(x0) + eps)), sqrt(0.25 / 26) and sqrt(0.25 / 5); no change
+    reaches 0."""
     x0 = Series.of(torch.tensor([[3.0, 4.0], [0.0, 2.0]], dtype=torch.float64))
     x = Series.of(x0.coef(0) + torch.tensor([[0.3, 0.4], [0.0, 0.5]], dtype=torch.float64))
     clamp, l2 = (SimpleNamespace(attrs={"norm_kind": "l2", "clamp": c}) for c in (True, False))
-    assert math.isclose(_reach(clamp, x, x0, (1,), 1.0, 0, 1.0), 0.5)
-    assert math.isclose(_reach(l2, x, x0, (1,), 1.0, 0, 1.0), math.sqrt(0.25 / 5))
-    assert _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0) == 0.0
+    assert torch.allclose(_reach(clamp, x, x0, (1,), 1.0, 0, 1.0), torch.tensor([0.125, 0.5], dtype=torch.float64))
+    assert torch.allclose(_reach(l2, x, x0, (1,), 1.0, 0, 1.0),
+                          torch.tensor([0.25 / 26, 0.25 / 5], dtype=torch.float64).sqrt())
+    assert not _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0).any()
 
 
 def _growing(*names: str) -> SimpleNamespace:
