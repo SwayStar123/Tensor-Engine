@@ -9,7 +9,7 @@ from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pic
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
                    mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
-                   summed_stated, weight_gradient)
+                   weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -86,9 +86,6 @@ class Gain(Primitive):
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims()
-
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w

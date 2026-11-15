@@ -52,10 +52,10 @@ from itertools import product
 from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import ScaleTooComplex
+from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
-from .graph import Graph, Param, Tensor, along_scale
+from .graph import Graph, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -422,7 +422,6 @@ def _refuse_undetermined(out: InitProvenance) -> None:
     """Raise where the sweep budget left a verdict undetermined: a parity still changing (every verdict reads parities;
     argued to settle within two sweeps, not proved), or a contraction read through `apart`'s lineage while a source
     does not settle (it can reach any tensor, by graph edges or W^T feeds; more entries can turn either verdict)."""
-    from .errors import DerivationError
     if out.moving:
         raise DerivationError(f"init parities of {', '.join(out.moving)} do not settle within {SWEEP_BUDGET} sweeps: "
                               "the derivation's coherence verdicts are undetermined")
@@ -1008,9 +1007,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs whose forward scale its
     backward and its own gradient reading read; the tensors the loss's gradient reaches; per tensor, the trained
     parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a repeated block is upstream
-    of its own stream. A parameter's own gradient reading must read only regimes its op's `Primitive.stated` gives the
-    parameter (raises otherwise)."""
-    from . import primitives, rules
+    of its own stream."""
+    from . import rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
@@ -1029,14 +1027,9 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
-            with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
+            with claims_used(), regimes_read(1):
                 activation = rules.param_activation(op, unit, assumptions)
-            own[op] = readings(r for _, r in regimes)
-            stated = primitives.of(op).stated(op, assumptions)
-            unstated = [r.name for _, r in regimes if r not in stated]
-            if unstated:
-                raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
-                                   f"which its {op.kind}'s stated lacks")
+            own[op] = readings(own_regimes(op, assumptions))
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
@@ -1069,6 +1062,17 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             break
         entering = reached
     return flows, own, reads, live, upstream
+
+
+def own_regimes(op, assumptions) -> tuple[Stated, ...]:
+    """The regimes a trained parameter's own gradient reading (`rules.param_activation`) rests on: its rule's
+    `rulelang.Under`s it reads at ``op`` (a sum over copies: where it grows and is read independent), at unit scales
+    (the regimes read do not depend on them)."""
+    from . import rules
+    from .claims.core import claims_used, regimes_read
+    with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
+        rules.param_activation(op, [ONE] * len(op.inputs), assumptions)
+    return tuple(dict.fromkeys(r for _, r in regimes))
 
 
 def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
@@ -1480,7 +1484,7 @@ def copy_common(graph: Graph) -> list[str]:
     suppressed: the same sign in every copy. With no trainable weight on or after the copies' consumers (all frozen) nothing
     of the kind is built and the sum stays a CLT one. Structure only: the part's SIZE relative to the copies' gradient is a
     constant of the update (0.7 for V after two Adam steps at lr 0.1, growing for K, against r^-1/2 at init), its exponent is
-    that of the gradient."""
+    that of the gradient. Copies nothing separates (`identical_copies`) are coherent at either scale and not listed."""
     from .primitives import of
     producers = {op.output: op for op in graph.ops}
 
@@ -1495,8 +1499,9 @@ def copy_common(graph: Graph) -> list[str]:
         return seen
 
     out = []
+    identical = set(identical_copies(graph))
     for op in graph.ops:
-        if not of(op).copy_axes(op, repeated=True):
+        if not of(op).copy_axes(op, repeated=True) or op.output.name in identical:
             continue
         shared = upstream(op)
         reach, down = {op.output}, []
@@ -1511,11 +1516,117 @@ def copy_common(graph: Graph) -> list[str]:
     return out
 
 
+def identical_copies(graph: Graph) -> list[str]:
+    """The output names of the sums over copies (an ``expand``'s backward over `Primitive.copy_axes`, a trained
+    broadcast parameter's gradient over its output's axes no parameter axis indexes) whose copies' gradients are
+    identical at every step: along each summed axis that grows (each if none does) the copies read no random source
+    apart (`differs_along`; an expand's copies by construction) and no live path from them to the loss reads one along
+    them (`separated`), so training keeps them identical. Such a sum is coherent at either gradient scale
+    (claims.BROADCAST_BACKWARD_SUM: K^2 m^2, m the whole gradient); one whose copies a random source separates is a
+    CLT sum under `UNCORRELATED_COPY_GRADIENTS`. Refuses a sum where the two meet: its common part's size is not
+    derived."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+
+    def compute() -> list[str]:
+        out = []
+        for op in graph.ops:
+            axes = of(op).copy_axes(op, repeated=True)
+            if not axes:
+                if op.param is None or not op.param.trainable or not op.has_copies:
+                    continue
+                linked = linked_slots(op, of(op).axis_links(op))
+                axes = tuple(k for k in range(len(op.output.dims))
+                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                if not axes or total_size(tuple(op.output.dims[k] for k in axes)) != _summed_count(op):
+                    continue            # its gradient sums over a count no output axis carries (keys, sources)
+                if any(differs_along(graph, op.output, k) for k in axes):
+                    continue            # copies apart in the forward
+            growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
+            verdicts = {verdict for k in growing for verdict in separated(graph, op.output, k)}
+            if verdicts == {False}:
+                out.append(op.output.name)
+            elif len(verdicts) > 1:
+                raise DerivationError(
+                    f"{op.kind} {op.output.name}: some live path from its copies to the loss reads a random source "
+                    "along them and some reads none, so their gradients' common part is neither the whole gradient nor "
+                    "zero; its size is not derived")
+        return out
+    return rule_memo.once(("identical copies", graph), graph, compute)
+
+
+def _summed_count(op) -> Mono:
+    """The count a parameter's own gradient reading sums its copies over: its rule's `rulelang.Under` ``over`` (ONE if
+    none)."""
+    from .primitives import of
+    from .rulelang import Under, semantics, walk
+    counts = [semantics.quantity(n.over, op) for n in walk(of(op).rule_set.param_activation)
+              if isinstance(n, Under) and n.over is not None]
+    return mono_max(counts) if counts else ONE
+
+
+def differs_along(graph: Graph, t: Tensor, axis: int) -> bool:
+    """Whether ``t``'s entries along feature ``axis`` read a random source apart: a graph input or a parameter drawn per
+    entry (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant
+    init is no source: copies it reads alike stay alike."""
+    from .primitives import differs_at_init
+    random = {x.name for x in graph.tensors.values() if x.producer is None} | {
+        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
+    read = init_provenance(graph).lineage[t.name]
+    return bool((read.keys() & random) - lineage.copied_along(read, axis))
+
+
+def separated(graph: Graph, t: Tensor, axis: int) -> set[bool]:
+    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, whether an op on it reads a random
+    source along them: a parameter drawn per entry (`copies.shared`) or an operand apart along its linked axis
+    (`differs_along`: a graph input's data, a per-copy projection's output). A path ends unseparated where the copies
+    reach the loss or an op reads them along no output axis (alike: summed, normalised over), and separated at a random
+    source; a stream's last update carries them into its next block."""
+    from .copies import shared
+    from .onset import loss_upstream
+    from .primitives import of
+    from .primitives.base import linked_slots
+    from .roles import blocks
+    live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
+    streams = {b.output.name: b.stream for b in blocks(graph).values()}
+
+    def random(op, slot, x, k) -> bool:
+        if slot[0] == "param":
+            return not shared(op)
+        y = op.inputs[slot[1]] if slot[0] == "in" else None
+        return y is not None and not (y is x and slot[2] == k) and differs_along(graph, y, slot[2])
+
+    verdicts, seen, todo = set(), set(), [(t, axis)]
+    while todo:
+        x, k = todo.pop()
+        if (x.name, k) in seen:
+            continue
+        seen.add((x.name, k))
+        if x.name in loss:
+            verdicts.add(False)
+        if x.name in streams:
+            todo.append((streams[x.name], k))
+        for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
+            cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param is not None else None)
+            linked = linked_slots(op, of(op).axis_links(op))
+            for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
+                group = linked.get(("in", i, k), [("in", i, k)])
+                if any(random(op, slot, x, k) for slot in group):
+                    verdicts.add(True)
+                    continue
+                outs = [slot[1] for slot in group if slot[0] == "out"]
+                todo += [(op.output, m) for m in outs]
+                if not outs:
+                    verdicts.add(False)
+    return verdicts
+
+
 def broadcast_parameter_means(graph: Graph):
-    """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
+    """Return each broadcast-parameter use's structural zero, derived whole-gradient mean (identical copies,
+    `identical_copies`) or stated Theta(1) loss/data mean."""
     from .onset import invariances            # cycle: onset imports solve, which imports provenance
 
-    null = invariances(graph).null_uses
+    null, identical = invariances(graph).null_uses, set(identical_copies(graph))
     out = []
     for op in graph.ops:
         p = op.param
@@ -1523,6 +1634,8 @@ def broadcast_parameter_means(graph: Graph):
             continue
         if op.output.name in null:
             mean = BroadcastMean(None)
+        elif op.output.name in identical:
+            mean = BroadcastMean(Mono())
         elif not op.has_copies:
             mean = BroadcastMean(Mono(), training_only=True)
         else:

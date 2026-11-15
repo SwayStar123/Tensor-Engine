@@ -543,6 +543,7 @@ class StepContext:
     batch: int
     seq_len: int
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
+    identical: frozenset[str] = frozenset()             # sums over identical copies (`provenance.identical_copies`)
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
@@ -1167,6 +1168,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .onset import gradient_tracked
     from .primitives import of
+    from .provenance import identical_copies
     from .torch_model import param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1177,6 +1179,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     data = data or DataLaw()
     sc = StepContext(ctx, batch, seq_len,
                      tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag),
+                     identical=frozenset(identical_copies(graph)),
                      token_probs=data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)

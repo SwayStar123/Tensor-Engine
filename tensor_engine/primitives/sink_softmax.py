@@ -29,7 +29,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, per_entry_support,
-                   Sums, gradient_formed, same_axes, summed_stated, visible_counts, weight_gradient)
+                   Sums, gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -92,9 +92,6 @@ class SinkSoftmax(Primitive):
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
-
-    def stated(self, op, assumptions=None):
-        return super().stated(op, assumptions) + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""

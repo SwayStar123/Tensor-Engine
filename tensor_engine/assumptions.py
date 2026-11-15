@@ -597,8 +597,10 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
-    "Copies' gradients are read pairwise uncorrelated, so their sum is K s^2; identical copies (expand -> tanh -> "
-    "quadratic loss) give K^2 s^2.",
+    "Copies' gradients that a random source on their paths separates are read pairwise uncorrelated, so their sum is "
+    "K s^2. Identical copies (nothing on their paths separates them, `provenance.identical_copies`) are derived "
+    "coherent, K^2 s^2, and do not rest on it. It fails where the gradient reaching the separating weight has a "
+    "derivative of nonzero mean in that weight's output (no random map after it): their Stein term is common.",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 
@@ -1707,11 +1709,13 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: output tensors of the growing contractions (a linear use summing over a growing side, or
-        a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
+    init_coherent: output tensors of the growing sums that are coherent at init: contractions (a linear use summing
+        over a growing side, or a ``contract``) where E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
-        query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
-        derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+        query / key projections), and sums over identical copies (an expand's backward, a broadcast parameter's
+        gradient: nothing on the copies' paths separates them). They sum like a law of large numbers instead of the
+        CLT. None (default): derived from the graph's structure by `derive` (`provenance.init_coherence`,
+        `provenance.identical_copies`); a tuple overrides it.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

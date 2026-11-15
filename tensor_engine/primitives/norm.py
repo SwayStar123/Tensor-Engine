@@ -21,7 +21,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
-                   passes, refuse_unknown_gain, rescaled, summed_stated, unknown_value, weight_gradient, param_axes,
+                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
                    same_axes, suffix_axes)
 
 
@@ -163,8 +163,7 @@ class Norm(Primitive):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
         return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
                 + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
-                + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def upstream_stated(self, op, graph):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, graph) else ()
