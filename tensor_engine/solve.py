@@ -108,7 +108,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
-                         backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
+                         with_backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
                          init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
@@ -2913,20 +2913,27 @@ def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | 
     """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
     ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
     them where that reading is refused or does not settle. A fused parameter's every row slice is read
-    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
+    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole
+    gradient. An onset found by a reading rests on that reading's backward regimes (stated on ``d``)."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
-        sliced = parts.slice_gradients(d, scale)
+        sliced, state_sliced = parts.slice_gradients(d, scale)
     except DerivationError:
         return damped
-    found = []
+    found, whole, by_slice = [], [], []
     for name in damped:
         r = d.params[name]
         per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
-        at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
+        rows = per_block and sliced.get(name)
+        at = rows or [other.params[name].grad if name in other.params else None]
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)
+            (by_slice if rows else whole).append(name)
+    _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, d.graph, other.assumptions, other.scales, scale,
+                                              whole)
+    if by_slice:
+        _, d.param_stated = state_sliced(d.stated, d.param_stated, by_slice)
     return found
 
 
@@ -2989,7 +2996,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        init_regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, peaked)
+        if at_init is not None:
+            _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
+                                                      GradientScale.INIT, (n for n in peaked if n in at_init.params))
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
@@ -3008,8 +3017,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                         decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
                                f"{name}: its init-scale gradient nowhere above its training-scale one"
                                + (" (the NotMaximal gap at init)" if gap else ", equal on every ray"))
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
-                    d.param_stated[name] = tuple(dict.fromkeys(read))
+                    d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
     elif grows:
         # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
         # same lr over-steps by their ratio
@@ -3018,9 +3026,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         trained = other
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING, peaked)
-        for name, stated in regimes.items():
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
+        _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
+                                                  GradientScale.TRAINING, peaked)
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
@@ -3970,6 +3977,7 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
         why = (f"its {len(sampled)} sampled rules' {2 ** len(sampled)} joint points exceed the {MAX_SAMPLED_PROBES} "
                "evaluated")
         return verdicts | {label: _read_by_every_rule(verdicts[label], why) for label in sampled}
+    # its init-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
     # the init-scale gradient is read only where it sizes a step (`derive_uncertified`'s ``grad_init``)
     peaked = set() if optimizer is None or d.assumptions.gradient_scale != GradientScale.TRAINING else {
