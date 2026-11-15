@@ -406,11 +406,11 @@ fixes the traced fixture's two b_k failures on master.
 ## 2026-11-10 — The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms
 
 TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below the series' overall leading order, so a
-coordinate exactly zero at the top order lost its own leading terms (fixed-axis prefix products: row j first appears
-at order -j). The window now runs below each coordinate's own leading order (exactly: deeper orders are zeroed per
-coordinate). An unrepresented CLT refuses where it is nonzero inside any coordinate's kept window (`Series.reaches`),
-not only inside the leading one: the SGD LoRA stack's trained tokens / stream gradients are now refused (a coordinate
-first at r^-3/2 reaches W_up_A's r^-2 CLT).
+coordinate exactly zero at the top order lost its own leading terms (fixed-axis prefix products: row j first appears at
+order -j). The window now runs below each coordinate's own leading order (exactly: deeper orders are zeroed per
+coordinate). An unrepresented CLT refuses where it is nonzero inside any coordinate's kept window or on a coordinate the
+series is zero on (`Series.reaches`), not only inside the leading one: the SGD LoRA stack's trained tokens / stream
+gradients are now refused (a coordinate first at r^-3/2 reaches W_up_A's r^-2 CLT).
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 

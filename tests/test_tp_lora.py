@@ -317,6 +317,7 @@ def _assert_representative_stream_exclusions(excluded, trained_grads="decided"):
     assert all(r.name in ("tokens", "stream") for r, _ in excluded)
     grads = [r for r, _ in excluded if r.quantity == "grad" and r.step > 0]
     assert grads and all((r.kind == "refused") == (trained_grads == "refused") for r in grads)
+    assert all(r.kind != "refused" for r, _ in excluded if r not in grads)
     assert all(r.kind == "convention" for r, _ in excluded if r.name == "tokens" and r.kind != "refused")
     assert all(r.verdict == "agree" for r, _ in excluded
                if r.quantity != "delta" and r.kind not in ("convention", "refused"))
