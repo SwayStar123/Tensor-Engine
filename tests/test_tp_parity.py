@@ -1009,7 +1009,7 @@ def test_a_matrix_applied_to_a_refused_vector_conditions_its_later_products_on_i
 
 
 def test_an_unrepresented_clt_at_order_zero_is_refused():
-    """`Tape._unrepresented` keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
+    """An unrepresented CLT's floor (`Tape._add_sum`) keeps a CLT order of exactly 0 (a falsy Fraction): r^-1/2 summed over one growing dim."""
     from tensor_engine.tp.claim_bridge import sum_power
     graph = Graph()
     i, k = graph.dim("i", width=1), graph.dim("k", width=1)

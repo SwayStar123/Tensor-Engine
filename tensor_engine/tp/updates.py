@@ -58,13 +58,16 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         for ed, td in d.terms.items():
             for ex, tx in x.terms.items():
                 orders.setdefault(ed + ex, []).append((td, tx))
+    floor = merged(*(product_floor(d, x) for d, x in pairs))
     if not orders or not any(bool((td.coef.any(dim=0) & tx.coef.any(dim=0)).any())
                              for products in orders.values() for td, tx in products):
-        # every product exactly zero: no gradient (not a cancellation); an undetermined factor's refusal reaches the
-        # weight through its cotangent (`GrownMatrix.step`)
+        # every product exactly zero: no gradient (not a cancellation), unless the decided factors' floors make one; an
+        # undetermined factor's refusal reaches the weight through its cotangent (`GrownMatrix.step`)
+        if floor is not None and not any(d.undetermined or x.undetermined for d, x in pairs):
+            raise LimitRefusal(f"the gradient {UNDETERMINED}: every product of its decided orders is zero, its floor "
+                               f"r^{floor.order} is not")
         return None
     top = max(orders)
-    floor = merged(*(product_floor(d, x) for d, x in pairs))
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
         if floor is not None and best <= floor.order:
             raise LimitRefusal(f"the gradient {UNDETERMINED}: its order r^{best} (its top r^{top}, cancelled above it "

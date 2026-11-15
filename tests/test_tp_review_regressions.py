@@ -1023,3 +1023,33 @@ def test_a_max_pool_winner_is_not_decided_by_an_order_at_its_floor():
     assert ties == 0
     *_, ties = _max_pool_winners(Series(value.terms, Floor(Fraction(-1))), lambda t: t, (1, 1, 1, 2), config, False)
     assert ties == 1
+
+
+def test_a_floor_on_some_coordinates_above_every_decided_order_leaves_the_whole_series_undetermined():
+    """(1, 0) + (0, 7)/r^4, plus 5/r^3 on coordinate 0 (cut: its floor, there only), minus (1, 0): the executed value is
+    (5/r^3, 7/r^4), of order r^-3, so the decided r^-4 is no whole-series lead: refused; coordinate 1 alone is decided."""
+    graph = Graph()
+    d = graph.dim("d")
+    graph.input("x", d, encoding="dense")
+    tape = Tape(Layout(graph, {"d": 2}, 1))
+    axes, shape = ("B", "P", d), (1, 1, 2)
+
+    def leaf(orders, name):
+        return Node.leaf(Series({Fraction(e): Term(torch.tensor(c, dtype=torch.float64).reshape(shape), {})
+                                 for e, c in orders}), axes, shape, name)
+    a = tape.add(leaf([(0, [1., 0.]), (-4, [0., 7.])], "a"), leaf([(-3, [5., 0.])], "b"), "sum")
+    assert a.value.floor.order == -3 and not a.value.undetermined
+    s = tape.add(a, leaf([(0, [-1., 0.])], "minus"), "s")
+    assert s.value.lead == -4 and s.value.undetermined and s.refused == {f"s: {UNDETERMINED}"}
+    alone = s.value.map(lambda c: c[..., 1:])
+    assert alone.floor is None and alone.lead == -4 and not alone.undetermined
+
+
+def test_disjoint_decided_factors_with_floors_are_no_decided_zero_gradient():
+    """D (1, 0) with a floor r^-1 and X (0, 1): every product of their terms is zero, their floors' is not."""
+    from tensor_engine.tp.updates import leading_common
+    d = Series.of(torch.tensor([[1., 0.]], dtype=torch.float64)).floored(Floor(Fraction(-1)))
+    x = Series.of(torch.tensor([[0., 1.]], dtype=torch.float64))
+    with pytest.raises(LimitRefusal, match="every product of its decided orders is zero"):
+        leading_common([(d, x)])
+    assert leading_common([(Series(d.terms), x)]) is None

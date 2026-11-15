@@ -212,15 +212,16 @@ class Layout:
         the dim keeps its name). An unregistered key raises."""
         if not lost:
             return
-        for term in value.terms.values():
-            for _, parity, _ in term.parts():
-                for k in Parity.of(parity):
-                    if self.dims(k.removesuffix(OWN)) is None:
-                        raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
-                hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
-                if hit:
-                    raise LimitRefusal(f"{name}: the op loses {sorted(lost)} without summing them, and the "
-                                       f"sources {hit} vary along them: they are not mapped")
+        parities = [p for t in value.terms.values() for _, p, _ in t.parts()] + (
+            [] if value.floor is None else [value.floor.parity])      # its unknown part's too
+        for parity in parities:
+            for k in Parity.of(parity):
+                if self.dims(k.removesuffix(OWN)) is None:
+                    raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
+            hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
+            if hit:
+                raise LimitRefusal(f"{name}: the op loses {sorted(lost)} without summing them, and the "
+                                   f"sources {hit} vary along them: they are not mapped")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable

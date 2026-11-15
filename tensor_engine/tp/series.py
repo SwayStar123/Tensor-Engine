@@ -7,7 +7,7 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below each coordinate's own leading order, and zero below it (enough to see a change that is up to r^-1 smaller than its
+``WINDOW`` below each coordinate's own leading order, and recorded below it as the unknown floor (enough to see a change that is up to r^-1 smaller than its
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
@@ -269,7 +269,7 @@ class Floor:
         if self.support is None:
             return self
         weights = 1 + torch.rand(self.support.shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
-        support = fn(self.support * weights) != 0
+        support = fn(self.support * weights) != 0      # (a support has its series' full coefficient shape)
         return replace(self, support=support) if bool(support.any()) else None
 
 
@@ -317,7 +317,7 @@ def moment_floor(floor: Floor | None, moment, collapse=None) -> Floor | None:
 
 class Series:
     """``sum_e r^e coef_e`` with exact exponents e; a missing order above the ``floor`` (`Floor`, None: nothing was
-    pruned) is exactly zero."""
+    pruned), or off its support, is exactly zero."""
 
     __slots__ = ("terms", "floor")
 
@@ -363,8 +363,9 @@ class Series:
 
     @property
     def undetermined(self) -> bool:
-        """No term above the floor: not a decided zero."""
-        return self.floor is not None and self.lead is None
+        """No decided lead above the floor: not a decided zero, nor (a floor on some coordinates above every decided
+        order) a whole-series order; its decided coordinates still read alone (`map`)."""
+        return self.floor is not None and (self.lead is None or self.lead <= self.floor.order)
 
     def coef(self, e) -> torch.Tensor | None:
         t = self.terms.get(Fraction(e))
@@ -420,9 +421,9 @@ class Series:
 
     def floored(self, floor: Floor | None) -> "Series":
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
-        the series is undetermined, when they merge into it."""
+        no term is decided, when they merge into it."""
         self.floor = merged(self.floor, floor)
-        if self.undetermined and self.terms:
+        if self.floor is not None and self.lead is None and self.terms:
             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
         return self
 

@@ -252,7 +252,7 @@ class GrownMatrix:
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             applied = u.apply(x, transpose)
-            self.sampled |= not applied.prune().is_zero
+            self.sampled |= applied.prune().top is not None
             out = out + applied
         saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
         self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
@@ -1083,7 +1083,7 @@ class LimitModel:
             self.update_refused[key] = self.tape.refusal(f"{key} (update {t}): {UNDETERMINED}")
         if node.value.undetermined:
             node.refused |= self.tape.refusal(f"{key}: {UNDETERMINED}")
-        if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
+        if self.moves[key].top is not None:          # its gradient's sampled moments are not tracked
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
