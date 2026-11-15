@@ -18,7 +18,7 @@ from tests.cached import copied
 from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, NotDerived, NotMaximal
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
@@ -26,6 +26,7 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parts import below_maximum, sliced, split
+from tensor_engine.provenance import backward_regimes
 from tensor_engine.update_norms import Clipped, SignOrthogonal
 from tensor_engine.validate import BASE_EPS
 
@@ -415,10 +416,54 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
     steps = parts.row_block_steps(d, optimizer)
     assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
-    assert steps.stated == ((parts.ROW_BLOCK_SPECTRA,) if coupled else ())
-    assert steps.param_stated == ({"qkv.weight": (parts.ROW_BLOCK_SPECTRA,)} if coupled else {})
+    regimes = set(backward_regimes(d.graph, d.assumptions, d.scales)["qkv.weight"])    # the slices' gradients' own
+    assert set(steps.stated) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
+    assert set(steps.param_stated) <= {"qkv.weight"}
+    assert set(steps.param_stated.get("qkv.weight", ())) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
     assert (parts.ROW_BLOCK_SPECTRA in parameterize(d, optimizer)["qkv.weight"].assumes) == coupled
     assert not [i for i in d.issues if "qkv.weight" in i.params]
+
+
+@pytest.mark.parametrize("slicing", ["chunk", "unbind"])
+def test_every_init_scale_evaluation_states_its_backward_regimes(monkeypatch, slicing):
+    """Each init-scale gradient evaluation that sizes a peak-sized (SGD) step at training scale, on the whole graph or
+    its split one, rests on its backward regimes: its reader states each on the parameter it reads (a row-block step's,
+    on its `RowBlockSteps`; the whole graph's, on the derivation)."""
+    evaluations, by_steps = [], []
+
+    def recording(evaluate):
+        def recorded(*args, **kwargs):
+            evaluated = evaluate(*args, **kwargs)
+            if evaluated.assumptions.gradient_scale is GradientScale.INIT:
+                evaluations.append(evaluated)
+            return evaluated
+        return recorded
+
+    def stepping(*args, **kwargs):
+        start = len(evaluations)
+        steps = row_block_steps(*args, **kwargs)
+        by_steps.append((evaluations[start:], steps.param_stated))
+        del evaluations[start:]
+        return steps
+
+    for name in ("evaluate_resolved", "evaluated_copy"):
+        monkeypatch.setattr(solve, name, recording(getattr(solve, name)))
+    row_block_steps = parts.row_block_steps
+    monkeypatch.setattr(parts, "row_block_steps", stepping)
+    d = derived(lambda w: Attention(w, slicing), SGD)[1]
+    assert d.assumptions.gradient_scale is GradientScale.TRAINING
+    slices = parts.slices_of(d.graph)
+    owner = {name: part.param for name, part in slices.parts.items()}
+    # a split graph is read at its slices only; a row-block step's, at its split parameters' (not a bias split with them)
+    stepped = {name for name in owner if owner[name] in {s.param for s in slices.found}}
+    readings = [(evaluations, d.param_stated, set(owner)), *((found, stated, stepped) for found, stated in by_steps)]
+    assert any(e.graph is not d.graph for found, *_ in readings for e in found)     # a split graph's reading is read
+    assert any(e.graph is d.graph for e in evaluations)
+    for found, stated, read in readings:
+        for e in found:
+            for name, regimes in backward_regimes(e.graph, e.assumptions, e.scales).items():
+                if e.graph is d.graph or name in read:
+                    assert set(regimes) <= set(stated.get(owner.get(name, name), ())), name
 
 
 COLUMNS = Chain(Elementwise(moment="columns"), "adam_mini_columns")
@@ -734,7 +779,6 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, s
     """A slice's init-scale gradient below the matrix's is no onset where eps reads the whole matrix (Muon's Frobenius
     damping: sized at the whole gradient, which does not fall); where it is per row block (Adam's) the slice is below
     the eps sized at the smallest slice's trained gradient, and the step is stated."""
-    from tensor_engine.assumptions import GradientScale
     d = derive_for(bottlenecked_halves(), optimizer)
     low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)["W_ab"], key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)

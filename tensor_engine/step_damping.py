@@ -10,7 +10,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ, backward_regimes_at, scoped, zero_set
+from .provenance import PER_AXIS_KEPT, WHOLE_CHANGE_READ, scoped, with_backward_regimes, zero_set
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact: "undetermined" reads a value resting on no checked bound
@@ -199,11 +199,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained
-    init_regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, trained)
-    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(
-        regime for regimes in init_regimes.values() for regime in regimes))),
-        param_stated={name: tuple(dict.fromkeys(d.param_stated.get(name, ()) + init_regimes.get(name, ())))
-                      for name in dict.fromkeys((*d.param_stated, *init_regimes))})
+    stated, param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
+                                                 GradientScale.INIT, trained)
+    d = replace(d, stated=stated, param_stated=param_stated)
     E = {p: training.params[p].grad for p in trained}
     G0 = {p: at_init.params[p].grad for p in trained}
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it

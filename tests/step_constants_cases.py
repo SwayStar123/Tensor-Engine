@@ -2625,7 +2625,7 @@ ATTENTION_READS = ("attended", "probs", "W_v", "scores", "W_q", "W_k")
 # name -> (graph, frozen, base sizes, positions, {the tensor whose formed gradient a rule reads as Gaussian: read})
 GAUSSIAN_READS = {
     "linear": (_chain, (), {"in": 8, "hidden": 16, "out": 4}, 1, {"h": True}),
-    "linear_detached": (lambda: _chain(cut=True), (), {"in": 8, "hidden": 16, "out": 4}, 1, {"cut": False}),
+    "linear_cut": (lambda: _chain(cut=True), (), {"in": 8, "hidden": 16, "out": 4}, 1, {"cut": False}),
     "linear_parameter_detached": (lambda: _chain(detached=True), (), {"in": 8, "hidden": 16, "out": 4}, 1,
                                   {"h": False}),
     "attention": (_attention_graph, (), ATTENTION_BASE, 4, {**dict.fromkeys(ATTENTION_READS, True), "x": False}),

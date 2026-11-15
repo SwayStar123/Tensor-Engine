@@ -219,17 +219,16 @@ fixed-fan-out readout's W^T g (no Stated at all; a repeated gather cancels it, r
 reading a formed gradient as a Gaussian law. Now stated at every use: `uncorrelated copy gradients`, RBI at any
 fan-out, `gaussian backward law`.
 
-## 2026-11-11 — Five guard breaks: Theorem 1A controls per-vector norms, not sums
+## 2026-11-11 — Theorem 1A bounds per-vector norms, not sums
 
-Task 123. Lean `transpose_sandwich_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
-uses, inputs any measurable function of earlier outputs (norms, moments, the loss gradient), forward uses of each
-certified source first, every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta
-once u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes found the band controls each vector's norm only:
-sums of transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a
-repeated gather) add the Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n), and a
-scalar gain's gradient <h, W^T g> reads the Z-dot direction (n, not n^1/2). These are per-vector certificates only:
-every stored parameter gradient also sums batch/positions, so all retain the statement until the sum bound
-(P51 4.5 / 1B) is in Lean (PR #208 correction, 2026-11-12).
+Task 123. Lean `transpose_sandwich_program`: iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT` uses,
+inputs any measurable function of earlier outputs (norms, moments, the loss gradient), each certified source used
+forward first: every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta once
+u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes: the band bounds each vector's norm only. Sums of
+transposed vectors (copies by expand or mix, conv folds, two uses of one source meeting at a fan-in, a repeated gather)
+add their Z-dot parts (along W's input) coherently or cancel them (ratios ~ copies, ~ 1/n); a scalar gain's gradient
+<h, W^T g> reads the Z-dot direction (n, not n^1/2). Every stored parameter gradient also sums over batch/positions, so
+all keep the statement until the sum bound (P51 4.5 / 1B) is in Lean (PR #208 correction, 2026-11-12).
 
 ## 2026-11-11 — The norm backward is conditional at init: parity certificates are unsound through contractions
 

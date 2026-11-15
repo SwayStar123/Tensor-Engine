@@ -18,7 +18,7 @@ A transposed use of W0 is within [1, 1 + ρ] of its CLT size when its matrix's f
 can exceed the CLT term for ρ > 1) and can cancel it out of order; a norm's output gradient at init can have a Θ(1)
 radial share, up to 1 − Π(1 + ρ_w)⁻¹ (P39; [log](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it), [log](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)).
 At finite width the ordered band holds per transposed vector, simultaneously, on GenX programs (Lean, P51 1A);
-it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)).
+it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)).
 Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until the sum lemma ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)).
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
@@ -627,7 +627,7 @@ before they are relied on.
 - [Rank probes must reduce the counted rank](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
 - [Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws](findings_log.md#2026-11-11--three-readings-were-unstated-copy-sums-fixed-fan-out-readouts-gaussian-gradient-laws)
-- [Five guard breaks: Theorem 1A controls per-vector norms, not sums](findings_log.md#2026-11-11--five-guard-breaks-theorem-1a-controls-per-vector-norms-not-sums)
+- [Theorem 1A bounds per-vector norms, not sums](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)
 - [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
 - [A nonzero Z-dot coefficient does not make the limit non-Gaussian](findings_log.md#2026-11-10--a-nonzero-z-dot-coefficient-does-not-make-the-limit-non-gaussian)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)

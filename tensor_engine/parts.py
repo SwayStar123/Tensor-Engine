@@ -15,7 +15,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
+from .provenance import init_provenance, scoped, with_backward_regimes, zero_set
 
 
 @dataclass(frozen=True)
@@ -243,17 +243,17 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
     the split graph's evaluation does not settle."""
     if not coupled:
         return []
-    at = _gradients_by_slice(d, slices, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = None
+    readings = [(_split_evaluation(d, slices, None), coupled)]
     if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING:
-        evaluated = _split_evaluation(d, slices, GradientScale.INIT)
-        at_init = _by_slice(slices, evaluated)
-        names = [name for name, part in slices.parts.items() if part.param in peaked]
-        regimes = backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales, GradientScale.INIT, names)
-        for name, stated in regimes.items():
-            for regime in stated:
-                _state(steps, regime, [slices.parts[name].param])
+        readings.append((_split_evaluation(d, slices, GradientScale.INIT), peaked))
+    owner = {name: part.param for name, part in slices.parts.items()}
+    for evaluated, params in readings:      # each split evaluation read rests on its own backward regimes
+        steps.stated, steps.param_stated = with_backward_regimes(
+            steps.stated, steps.param_stated, slices.graph, evaluated.assumptions, evaluated.scales,
+            evaluated.assumptions.gradient_scale, [name for name in owner if owner[name] in params], owner)
+    at = _by_slice(slices, readings[0][0])
+    at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():

@@ -1071,11 +1071,18 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     return flows, own, reads, live, upstream
 
 
-def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
-                        parameters: Iterable[str]) -> dict[str, tuple[Stated, ...]]:
-    """Backward regimes at ``gradient_scale``, restricted to the parameters a reader evaluates."""
+def with_backward_regimes(stated: tuple[Stated, ...], param_stated: Mapping[str, tuple[Stated, ...]], graph: Graph,
+                          assumptions, scales: dict, gradient_scale: GradientScale, parameters: Iterable[str],
+                          owner: Mapping[str, str] | None = None) -> tuple[tuple[Stated, ...], dict]:
+    """``stated`` and ``param_stated`` with the backward regimes at ``gradient_scale`` of the ``parameters`` a reader
+    evaluates merged in, each under its ``owner`` (default itself; a slice's: its parameter)."""
     regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales)
-    return {name: regimes[name] for name in parameters if name in regimes}
+    merged = dict(param_stated)
+    for name in (name for name in parameters if name in regimes):
+        key = name if owner is None else owner[name]
+        merged[key] = tuple(dict.fromkeys(merged.get(key, ()) + regimes[name]))
+        stated += regimes[name]
+    return tuple(dict.fromkeys(stated)), merged
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:

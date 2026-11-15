@@ -108,7 +108,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
-                         backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
+                         with_backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
                          init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
@@ -2989,7 +2989,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        init_regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT, peaked)
+        if at_init is not None:
+            _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
+                                                      GradientScale.INIT, (n for n in peaked if n in at_init.params))
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
@@ -3008,8 +3010,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                         decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
                                f"{name}: its init-scale gradient nowhere above its training-scale one"
                                + (" (the NotMaximal gap at init)" if gap else ", equal on every ray"))
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
-                    d.param_stated[name] = tuple(dict.fromkeys(read))
+                    d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
     elif grows:
         # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
         # same lr over-steps by their ratio
@@ -3018,9 +3019,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         trained = other
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        regimes = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING, peaked)
-        for name, stated in regimes.items():
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
+        _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
+                                                  GradientScale.TRAINING, peaked)
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
