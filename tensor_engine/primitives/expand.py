@@ -12,6 +12,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import rulelang
+from ..errors import KernelRefused
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
@@ -207,6 +208,43 @@ class Expand(Gather, Primitive):
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
 
+    def kernel(self, op, model, xs, layer, name):
+        """The input's rows copied (a fixed repeat gathers rows; a growing axis repeated by a fixed ratio repeats
+        particles, its coordinates' law unchanged); a random tensor along a new growing axis is refused (its coordinates
+        would be identical, not i.i.d.)."""
+        x, plan = xs[0], _copies(op, model, name)
+        if x.exp is None:
+            return model.zero(plan.out_axes)
+        if x.grow is not None and plan.new_grow:
+            raise KernelRefused(f"{name}: a random tensor copied along the new growing axis {plan.new_grow[0].name}: "
+                                "its coordinates there are identical, not independent")
+        if x.grow is None and model.shaped(plan.in_axes)[0] is not None:
+            raise KernelRefused(f"{name}: a deterministic tensor over a growing axis: no kernel map")
+        grow, sizes = model.shaped(plan.out_axes)
+        return x.gather(plan.row_maps(model)[0], plan.out_axes, sizes, grow)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """The gradient summed over the copies: a new growing axis by its mean, a repeated growing axis by the sum of
+        its repeats' independent coordinates, fixed copies exactly."""
+        name, plan = f"{op.output.name}@{layer}", _copies(op, model, f"{op.output.name}@{layer}")
+        grow_in, sizes = model.shaped(plan.in_axes)
+        if g.exp is None:
+            return [None if op.inputs[0].producer is None else model.zero(plan.in_axes)]
+        if g.grow is None and model.shaped(plan.out_axes)[0] is not None:
+            raise KernelRefused(f"{name}: a deterministic gradient over a growing axis: no kernel map")
+        if plan.new_grow:
+            g = model.reduce(g, tuple(a for a in g.axes if a != plan.new_grow[0]))
+        if plan.repeat_grow:
+            out_dim, copies = plan.repeat_grow
+            axes = tuple(grow_in if a == out_dim else a for a in g.axes)
+            g = model.summed_copies(g, axes, copies) if copies > 1 else replace(g, axes=axes, grow=grow_in)
+        summed = plan.row_maps(model)[1]
+        back = None
+        for column in summed:
+            part = g.gather(column, plan.in_axes, sizes, grow_in)
+            back = part if back is None else back + part
+        return [None if op.inputs[0].producer is None else back]
+
 
 def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: float):
     """The input gradient of fixed entries c copied along growing axes, x = c (x) 1, under g = h - a (h . x^) x^ of
@@ -274,3 +312,47 @@ def expand_copies(x, sources: tuple, out_dims: tuple, size):
                 raise ValueError(f"expand: {out_dims[j]} ({want}) is not a multiple of its input's size ({have})")
             x = x.repeat_interleave(want // have, dim=lead + j)
     return x
+
+
+class _copies:
+    """An expand's copying on the tape: its axes, what is new or repeated (a fixed ratio each), and the row maps."""
+
+    def __init__(self, op, model, name: str):
+        self.sources = op.attrs["sources"]
+        self.in_dims, self.out_dims = op.inputs[0].dims, op.output.dims
+        self.in_axes, self.out_axes = model.axes(op.inputs[0]), model.axes(op.output)
+        if self.in_axes != ("B", "P", *self.in_dims) or self.out_axes != ("B", "P", *self.out_dims):
+            raise KernelRefused(f"{name}: copies of a tensor in a non-canonical physical layout: no kernel map")
+        self.new_grow, self.repeat_grow, self.ratio = [], None, {}
+        for j, (d, src) in enumerate(zip(self.out_dims, self.sources)):
+            if src is None:
+                if model.grows(d):
+                    self.new_grow.append(d)
+                continue
+            have, want = self.in_dims[src], d
+            if model.grows(have) != model.grows(want):
+                raise KernelRefused(f"{name}: the axis {have.name} repeated into {want.name}, "
+                                    f"{'growing' if model.grows(want) else 'fixed'} from "
+                                    f"{'growing' if model.grows(have) else 'fixed'}: no kernel map")
+            self.ratio[j] = model.size(want) // model.size(have) if not model.grows(want) \
+                else model.limit.layout.base[want.name] // model.limit.layout.base[have.name]
+            if model.grows(want):
+                self.repeat_grow = (want, self.ratio[j])
+
+    def row_maps(self, model) -> tuple:
+        """(per output row, the input row it copies; per input row, the output rows summed into it) over the rows
+        left by each side's growing axis."""
+        out_grow, in_grow = model.shaped(self.out_axes)[0], model.shaped(self.in_axes)[0]
+        out_rows = [a for a in self.out_axes if a != out_grow]
+        in_rows = [a for a in self.in_axes if a != in_grow]
+        grid = np.indices([model.size(a) for a in out_rows]).reshape(len(out_rows), -1)
+        coords = {}
+        for a, index in zip(out_rows, grid):
+            if isinstance(a, str):
+                coords[a] = index
+            elif self.sources[self.out_dims.index(a)] is not None:
+                j = self.out_dims.index(a)
+                coords[self.in_dims[self.sources[j]]] = index // self.ratio[j]
+        in_sizes = [model.size(a) for a in in_rows]
+        target = np.ravel_multi_index([coords[a] for a in in_rows], in_sizes)
+        return target, np.argsort(target, kind="stable").reshape(math.prod(in_sizes), -1).T

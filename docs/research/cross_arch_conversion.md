@@ -201,8 +201,13 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     **Norms over a growing axis** (RMS, Layer, L2 with clamp): per-row deterministic affine maps (the mean, the moment
     $m(i)$ against $\epsilon$ at their exponents, $\|x\|\sim\sqrt n$ against the clamp); backward $g/\sqrt{m+\epsilon}$,
     the projection $n\,\mathbb E[ng]$ and Layer's $\mathbb E[g]$ being 0 (odd in the readout); $m=0$ refused (R1).
-    **Fixed linear maps over fixed axes** (RoPE, short convolution, reshape, expand): a Gaussian's image is Gaussian;
-    a non-Gaussian input refused (a mix of rows is not a term). **A normaliser over a fixed axis** (QK-norm, the delta
+    **Fixed linear maps over fixed axes** (RoPE, short convolution, reshape, expand): a Gaussian's image is Gaussian
+    (RoPE: its coefficient matrices mixed by the position's rotation, the transpose backward), a non-Gaussian input
+    refused (a mix of rows is not a term); a growing axis split into a growing and a fixed one carries independent
+    copies, folded back it is one law only where every slice has the same pair law (else a mixture: refused; RoPE's
+    per-pair frequencies make it so, a rotation along the growing axis too); a repeat of a growing axis keeps the law
+    (backward: the sum of independent copies), of a fixed one gathers rows (backward: row sums); a mapped parameter is
+    read where the map is a bijection of its entries (a table's transpose: still an i.i.d. matrix). **A normaliser over a fixed axis** (QK-norm, the delta
     rule's $\ell_2$ over $d_k$): refused, its output a direction of a $d$-dimensional Gaussian whose consumers read
     joint laws of $2d$ and more entries. **Attention** (single-sequence keys, as executed with its mask). Scores
     $s=f\sum_{d\in D}q(t,d)k(u,d)$ over a growing $D$: the LLN part $f\,n\,\mathbb E[qk']$ (`Recursion.lln`),

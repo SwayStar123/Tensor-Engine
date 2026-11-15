@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
+import torch
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..errors import KernelRefused
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -217,8 +220,70 @@ class Rope(Primitive):
                                       "it at its virtual size")
         return model.linear_map(op, xs[0], model.fn(op), name)
 
+    def kernel(self, op, model, xs, layer, name):
+        return _rotated(op, model, xs[0], name, transpose=False)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """The transposed rotation (the opposite angles)."""
+        return [_rotated(op, model, g, f"{op.output.name}@{layer}", transpose=True)]
+
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _rotated(op, model, law, name: str, transpose: bool):
+    """``law`` through the op's rotation (or its transpose), the same per-position orthogonal matrix on the rows of the
+    rotated fixed axis: a centred Gaussian's image is the Gaussian with its coefficient matrices mixed; a deterministic
+    tensor's is its values mixed; anything else is refused (a mix of rows is not a term)."""
+    axes, over = model.axes(op.output), op.attrs["over"]
+    if "buffer" in op.attrs or axes[:2] != ("B", "P") or op.attrs.get("position_axis", 1) != 1:
+        raise KernelRefused(f"{name}: rope with a module buffer for frequencies or off the canonical (batch, position) "
+                            "axes: no kernel map")
+    if model.grows(over):
+        raise KernelRefused(f"{name}: rope rotating pairs of the growing axis {over.name}: its angle varies with the "
+                            "pair index, so the rotated coordinates are not identically distributed")
+    if law.exp is None:
+        return model.zero(axes)
+    if law.grow is None and model.shaped(axes)[0] is not None:
+        raise KernelRefused(f"{name}: a deterministic tensor over a growing axis: no kernel map")
+    from ..tp.law import IDENTITY, Gauss, Num, Term
+    rotation = Num.of(_rotation(op, model, law))
+    if transpose:
+        rotation = rotation.T
+    if law.constant_terms:
+        values = rotation @ law.values().map(lambda v: v.reshape(-1))
+        return replace(law, terms=(Term(values),))
+    gauss = law.gaussian
+    if gauss is None:
+        raise KernelRefused(f"{name}: rope of a non-Gaussian law: a rotation mixes rows, which is not a term of the "
+                            "law")
+    mixed = Gauss({f: rotation @ a for f, a in gauss.parts.items()})
+    return replace(law, terms=(Term(Num.of(np.ones(law.rows)), ((IDENTITY, mixed),)),))
+
+
+def _rotation(op, model, law) -> np.ndarray:
+    """The rotation's matrix over ``law``'s rows (output row, input row): at each position, the pairs (i, i + d/2) turned
+    by that position's angle (`torch_ops.rope`)."""
+    from ..torch_ops import rope_angles
+    over = op.attrs["over"]
+    d, position = model.size(over), law.row_axes.index("P")
+    frequencies = op.attrs.get("frequencies")
+    angles = rope_angles(model.size("P"), d, op.attrs.get("base", ROPE_BASE), op.attrs.get("position_scale", 1),
+                         frequencies=None if frequencies is None else torch.tensor(frequencies, dtype=torch.float64))
+    cos, sin = np.cos(angles.numpy()), np.sin(angles.numpy())
+    sign = -1.0 if op.attrs.get("inverse") else 1.0
+    feature = law.row_axes.index(over)
+    index = np.indices(law.sizes).reshape(len(law.sizes), -1)
+    p, f = index[position], index[feature]
+    pair, second = f % (d // 2), f >= d // 2
+    other = index.copy()
+    other[feature] = (f + d // 2) % d
+    partner = np.ravel_multi_index(tuple(other), law.sizes)
+    matrix = np.zeros((law.rows, law.rows))
+    rows = np.arange(law.rows)
+    matrix[rows, rows] = cos[p, pair]
+    matrix[rows, partner] = np.where(second, sign, -sign) * sin[p, pair]
+    return matrix
 
 
 def _frequencies(op, ctx):

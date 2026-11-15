@@ -605,23 +605,28 @@ class Recursion:
         particle = a.grow if a.grow is not None else b.grow
         if particle is not None and particle not in over:
             raise ValueError(f"a gram not over the particle {particle.name}")
-        pair = self.expect(a, b)
         fixed = [x for x in over if x != particle]
         ia, ib = [a.row_axes.index(x) for x in fixed], [b.row_axes.index(x) for x in fixed]
         keep_a = [i for i in range(len(a.sizes)) if i not in ia]
         keep_b = [i for i in range(len(b.sizes)) if i not in ib]
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        sa = [letters[i] for i in range(len(a.sizes))]
+        sb = [letters[len(a.sizes) + i] for i in range(len(b.sizes))]
+        for i, j in zip(ia, ib):
+            sb[j] = sa[i]
+        out = "".join(sa[i] for i in keep_a) + "".join(sb[i] for i in keep_b)
+        shape = (math.prod(a.sizes[i] for i in keep_a), math.prod(b.sizes[i] for i in keep_b))
+        if particle is None and a.constant_terms and b.constant_terms:      # two deterministic tensors: no row pairs
+            va, vb = a.values(), b.values()
 
-        def contract(m):
-            m = m.reshape(*a.sizes, *b.sizes)
-            letters = "abcdefghijklmnopqrstuvwxyz"
-            sa = [letters[i] for i in range(len(a.sizes))]
-            sb = [letters[len(a.sizes) + i] for i in range(len(b.sizes))]
-            for i, j in zip(ia, ib):
-                sb[j] = sa[i]
-            out = "".join(sa[i] for i in keep_a) + "".join(sb[i] for i in keep_b)
-            m = np.einsum(f"{''.join(sa)}{''.join(sb)}->{out}", m)
-            return m.reshape(math.prod(a.sizes[i] for i in keep_a), math.prod(b.sizes[i] for i in keep_b))
-        g = pair.map(contract)
+            def product(x, y):
+                return np.einsum(f"{''.join(sa)},{''.join(sb)}->{out}", x, y).reshape(shape)
+            g = Num(product(va.v, vb.v), product(np.abs(va.v), vb.e) + product(va.e, np.abs(vb.v))
+                    + product(va.e, vb.e))
+        else:
+            def contract(m):
+                return np.einsum(f"{''.join(sa)}{''.join(sb)}->{out}", m.reshape(*a.sizes, *b.sizes)).reshape(shape)
+            g = self.expect(a, b).map(contract)
         exp = a.exp + b.exp
         if particle is not None:
             g, exp = g * self.limit.layout.base[particle.name], exp + 1
@@ -787,6 +792,55 @@ class Recursion:
                 parts[family] = Num(v, e)
             self._splits[key] = Gauss(parts)
         return self._splits[key]
+
+    def merge(self, law: Law, axes: tuple) -> Law:
+        """``law`` with one fixed row axis folded into its growing axis (a reshape [n, k] -> [n k]; the result on
+        ``axes``), exact where every slice along the folded axis has one pair law: the folded coordinates (n, k) are
+        then identically distributed, and sums over them (n k) E are `split`'s transpose. Else refused: the merged
+        coordinates are a mixture of the slices' laws, not one term."""
+        grow, sizes = self.shaped(axes)
+        rows = [a for a in axes if a != grow]
+        gone = [a for a in law.row_axes if a not in rows]
+        if law.grow is None or grow is None or len(gone) != 1 or len(rows) != len(law.row_axes) - 1 \
+                or any(a not in law.row_axes for a in rows):
+            raise ValueError(f"a merge of {law.axes} onto {axes}")
+        gone, copies = gone[0], self.size(gone[0])
+        if self.limit.layout.base[grow.name] != self.limit.layout.base[law.grow.name] * copies:
+            raise ValueError(f"a merge of {law.grow.name} x {copies} onto {grow.name} of another base size")
+        grid = np.indices(sizes).reshape(len(sizes), -1)
+        slices = [np.ravel_multi_index([np.full(grid.shape[1], k) if a == gone else grid[rows.index(a)]
+                                        for a in law.row_axes], law.sizes) for k in range(copies)]
+        if not self._alike(law, slices):
+            raise KernelRefused(f"a merge of the fixed axis {gone} into the growing axis {grow.name}: its slices have "
+                                "different pair laws (e.g. a rotation, mask or coefficient per slice), so the merged "
+                                "coordinates are a mixture of laws, not one i.i.d. law")
+        return law.gather(slices[0], tuple(axes), sizes, grow)
+
+    @staticmethod
+    def _alike(law: Law, slices: list) -> bool:
+        """Whether every slice's coefficients and Gaussian pair covariances equal the first's (up to the round-off of
+        the same sums: a few ulps relative to the largest entry)."""
+        def same(a, b) -> bool:
+            return np.allclose(a, b, rtol=0.0, atol=1e-13 * max(1.0, float(np.abs(a).max(initial=0.0))))
+        first = slices[0]
+        if not all(same(t.coef.v[first], t.coef.v[s]) for t in law.terms for s in slices[1:]):
+            return False
+        gausses = list({id(g): g for t in law.terms for _, g in t.factors}.values())
+        covs = [g.cov(h).v for g in gausses for h in gausses]
+        return all(same(c[np.ix_(first, first)], c[np.ix_(s, s)]) for c in covs for s in slices[1:])
+
+    def summed_copies(self, law: Law, axes: tuple, copies: int) -> Law:
+        """The sum of ``copies`` independent copies of ``law``'s coordinates (the transpose of repeating a growing
+        axis ``copies`` times: a source coordinate's gradient sums its repeats' independent coordinates), on ``axes``."""
+        grow, _ = self.shaped(axes)
+        rows = np.arange(law.rows)
+        out = None
+        for k in range(copies):
+            terms = tuple(Term(t.coef, tuple((f, self._copied(g, rows, np.full(law.rows, k), copies))
+                                             for f, g in t.factors)) for t in law.terms)
+            part = Law(tuple(axes), law.sizes, grow, law.exp, terms)
+            out = part if out is None else out + part
+        return out
 
     def record(self, op, layer: int, factors: list[tuple[Law, tuple]]) -> None:
         """A use's gradient of its parameter per entry: summed over rows, the product of independent ``factors`` (a
