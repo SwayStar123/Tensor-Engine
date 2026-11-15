@@ -39,6 +39,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
+  is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
+  classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
+- **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
+  (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
@@ -457,7 +462,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules
   that open PRs rewrite:
-  - Credit: engine-read claims with undeclared `bounds` receive no exact credit; sidedness outside the Lean verdict's
+  - Credit: engine-read claims with undeclared `bounds` take exact credit only when Lean finds them total; sidedness outside the Lean verdict's
     predicates is declared by hand; the AbsInt certificates' stated sets are per kind (`statedTable`, from
     `Primitive.assumes`), so op-dependent `stated()` (linear and contraction forward premises, scale's multiplier
     bounds, loaded tables) is missing from Lean (the Lean `Node` needs the op's attributes); the duration rule

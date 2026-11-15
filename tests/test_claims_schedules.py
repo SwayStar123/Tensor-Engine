@@ -219,8 +219,8 @@ def test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step():
     assert torch.allclose(g, torch.tensor([[-q], [q]], dtype=torch.float64))
     assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
     read = claim_readers.readers()[WEIGHT_DECAY_EQUILIBRIUM.name]
-    assert fm.claim_category(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read) == fm.UNDECLARED
+    assert fm.claim_category(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read, total=frozenset()) == fm.UNDECLARED
     exact = replace(WEIGHT_DECAY_EQUILIBRIUM, bounds=Bounds.EXACT)
     assert "decay equilibrium" in fm.conditions(exact)
-    assert fm.claim_category(exact, "Schedules", read) == fm.CONDITIONAL
-    assert fm.claim_bridge(exact, "Schedules", read, set()) == (fm.CONDITIONAL, False)
+    assert fm.claim_category(exact, "Schedules", read, total=frozenset()) == fm.CONDITIONAL
+    assert fm.claim_bridge(exact, "Schedules", read, set(), total=frozenset()) == (fm.CONDITIONAL, False)
