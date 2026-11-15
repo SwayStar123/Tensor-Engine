@@ -125,7 +125,7 @@ theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.1 (n N) (X N ω)).1))
 
 /-- SiLU, from claims.ACT_BOUNDED_FORWARD: ms(silu x) ≤ ms x for every input. -/
 theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
@@ -134,7 +134,7 @@ theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inr (Or.inl hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.1 (n N) (X N ω)).2.2.1))
 
 /-- The sigmoid, from claims.ACT_SIGMOID_FORWARD: ms(σ(x)) ≤ 1 (an empty vector has mean square 0). -/
 theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
@@ -234,7 +234,9 @@ theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Opti
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest)
       (fun N => ∫ ω, (∑ j, ∑ c, (Ops.expandCopies (K N) (X N ω) j c) ^ 2) / ((n N : ℝ) * K N)) :=
   FwdHypPrim.expand hk (EQ_nonneg n X) (fun N _ => integral_congr_ae (ae_of_all _ fun ω =>
-    (expand_forward_identity_holds (n N) (K N) (X N ω)).2 (hK N)))
+    by obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (hK N).ne'
+       rw [hk]
+       exact_mod_cast (expand_forward_identity_holds (n N) k (X N ω)).2))
 
 /-- RoPE at any position, from claims.ROPE_ROTATION: a rotation of each pair keeps the mean square. -/
 theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
@@ -340,7 +342,7 @@ theorem fwdHyp_act_gelu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
   FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inl hf))) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.1 (n N) (X N ω)).2.2.2.1))
 
 /-- ReLU6, from claims.ACT_BOUNDED_FORWARD: ms(relu6 x) ≤ ms x for every input. -/
 theorem fwdHyp_act_relu6_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu6")
@@ -350,8 +352,7 @@ theorem fwdHyp_act_relu6_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.
   FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inr (Or.inl hf)))) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
       rw [one_mul]
-      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
-        (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.1))
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2.1 (n N) (X N ω)).2.2.2.2.1))
 
 /-- Hardswish, from claims.ACT_BOUNDED_FORWARD: ms(hardswish x) ≤ ms x for every input. -/
 theorem fwdHyp_act_hardswish_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "hardswish")
@@ -361,8 +362,7 @@ theorem fwdHyp_act_hardswish_of_claim {op : OpInfo} (hk : op.kind = "act") (hf :
   FwdHypPrim.actBounded hk (Or.inr (Or.inr (Or.inr (Or.inr hf)))) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
       rw [one_mul]
-      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
-        (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.2.1))
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2.1 (n N) (X N ω)).2.2.2.2.2))
 
 /-- An activation the act rule reads without a forward claim (identity, gelu_tanh, sin: output ~ input), from
     claims.ACT_LIPSCHITZ at the base point 0 (φ(0) = 0): ms(φ x) ≤ (7/4)² ms x for every input. -/
@@ -428,23 +428,13 @@ theorem fwdHyp_act_sqrt_softplus_of_claim [∀ N, IsProbabilityMeasure (volume :
       have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).2
       nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)]))
 
-/-- abs, from claims.ACT_ABS_FORWARD: positively homogeneous with |±1| = 1, so abs(z)² = z² and ms(abs x) = ms x for
-    every input. -/
+/-- abs, from claims.ACT_ABS_FORWARD: ms(abs x) = ms x for every input. -/
 theorem fwdHyp_act_abs_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
-    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
-  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by
-    have h := act_abs_forward_identity_holds.1
-    rcases le_or_gt 0 z with hz | hz
-    · have e := h z 1 hz
-      rw [mul_one, show Ops.absAct (1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e]
-    · have e := h (-z) (-1) (by linarith)
-      rw [neg_mul_neg, mul_one, show Ops.absAct (-1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e, neg_sq]
-  exact FwdHypPrim.actAbs hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
-    simp only [one_mul, Ops.meanSquare_eq, hsq, le_refl]))
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) :=
+  FwdHypPrim.actAbs hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω =>
+    (act_abs_forward_identity_holds.2.1 (n N) (X N ω)).le))
 
 /-- exp, from claims.ACT_EXP_FORWARD: ms(exp x) ≤ e^(2R) ≤ e^(2R) (ms x + 1), given every input entry in [-R, R] at
     every N ≥ 1 (`hR`: assumptions.bounded_input_range, as the engine states; an empty vector has mean square 0). -/

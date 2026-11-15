@@ -91,6 +91,7 @@ namespace TensorEngine
 #print axioms Ops.lerpMix_real
 #print axioms Ops.gelu_real
 #print axioms Ops.geluVjp_real
+#print axioms concat_forward_sandwich
 #print axioms Gelu.hasDerivAt_normCdf
 #print axioms Gelu.normCdf_add_neg
 #print axioms Gelu.normCdf_eq_integral

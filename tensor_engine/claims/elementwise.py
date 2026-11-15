@@ -26,17 +26,17 @@ ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
-               "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
+               "homogeneous, relu(|c| z) = |c| relu(z), so scaling the input by N^x scales the output by "
                "exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For "
-               "a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): "
-               "E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the "
+               "a Gaussian pre-activation z ~ N(0, s^2) (the unit-scaling assumption of constants.py): "
+               "E[relu(z)^2] = s^2 / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the "
                "output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; "
                "Gauss-Hermite quadrature on the kink is not."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1, 2)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+(∀ (c z : ℝ), Ops.relu (|c| * z) = |c| * Ops.relu z) ∧
+  ∀ s : ℝ, ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 (s ^ 2).toNNReal) = s ^ 2 * {k_second_moment}
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -78,6 +78,7 @@ ACT_GELU_EXACT = Claim(
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
     bounds=Bounds.UPPER,
+    terms_kind="bound",     # the rules read [x] as an upper bound; ATTAINS names the lower-bound claims
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
              "O(1))"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
@@ -86,18 +87,17 @@ ACT_BOUNDED_FORWARD = Claim(
                "Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); "
                "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); "
                "|relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). "
-               "Hence for a vector with every entry "
-               "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), "
-               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), "
-               "ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) "
-               "when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an "
+               "Hence for every vector ms(tanh x) <= min(ms(x), 1) and ms(act x) <= ms(x) for silu, gelu, relu6 "
+               "and hardswish (ms = mean square); with every entry bounded by R also ms(x) / (1 + R)^2 <= "
+               "ms(tanh x), ms(x) / (1 + exp R)^2 <= ms(silu x), Phi(-R)^2 ms(x) <= ms(gelu x) and, when R <= 3, "
+               "(1/2 - R/6)^2 ms(x) <= ms(hardswish x). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an "
                "all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] "
                "is an upper bound only. So for an O(1)-bounded input "
                "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
                "for tanh, silu and gelu; for a large "
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
-               "requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has "
-               "unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input "
+               "requirement). Only the lower bounds need |x_i| <= R; a Gaussian input has "
+               "unbounded entries, which they do not cover (it needs a tail bound; for a Gaussian input "
                "see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower)."),
     terms=((("x", F(1)),),),
     lean_identity="""
@@ -106,16 +106,17 @@ ACT_BOUNDED_FORWARD = Claim(
   (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
   (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6) ∧
   (∀ z : ℝ, |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z|) ∧
-  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+  (∀ (n : ℕ) (x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
-    Ops.meanSquare n x / (1 + R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ∧
     Ops.meanSquare n (fun i => Ops.silu (x i)) ≤ Ops.meanSquare n x ∧
-    Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i)) ≤ Ops.meanSquare n x ∧
-    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i)) ∧
     Ops.meanSquare n (fun i => Ops.relu6 (x i)) ≤ Ops.meanSquare n x ∧
-    Ops.meanSquare n (fun i => Ops.hardswish (x i)) ≤ Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => Ops.hardswish (x i)) ≤ Ops.meanSquare n x) ∧
+  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+    Ops.meanSquare n x / (1 + R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ∧
+    Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
+    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i)) ∧
     (R ≤ 3 → (1 / 2 - R / 6) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.hardswish (x i)))
 """,
     lean_scaling="""
@@ -179,15 +180,16 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
     used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
-    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
-               "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian "
-               "pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) |c z| = |c| |z|, so scaling "
+               "the input by N^x scales the output by exactly the same factor whatever the input's distribution: "
+               "exponent x (deterministic). (2) |z|^2 = z^2, so ms(abs x) = ms(x) for every vector and, for a "
+               "Gaussian pre-activation z ~ N(0, s^2), E[|z|^2] = s^2: the output's RMS is the input's, constant 1."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
-  ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+(∀ (c z : ℝ), Ops.absAct (c * z) = |c| * Ops.absAct z) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.absAct (x i)) = {k_second_moment} * Ops.meanSquare n x) ∧
+  ∀ s : ℝ, ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 (s ^ 2).toNNReal) = s ^ 2 * {k_second_moment}
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -1222,9 +1224,8 @@ CONCAT_FORWARD = Claim(
     used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
              "parts; total = the largest part's size) and the training term of its backward"),
     statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
-               "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
-               "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "
-               "ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact "
+               "(m + n) ms(cat(a, b)) = m ms(a) + n ms(b), the size-weighted mean (exact); so ms(cat) is the max of "
+               "the shares m ms(a) / (m + n), n ms(b) / (m + n) up to a factor 2 (`concat_forward_sandwich`). Stated for two parts; k parts: the exact "
                "identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times "
                "the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, "
                "m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and "
@@ -1239,12 +1240,7 @@ CONCAT_FORWARD = Claim(
     term_constants=(1.0, 1.0),          # (m ms(a) + n ms(b)) / (m + n), exactly
     lean_identity="""
 ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
-  ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧
-  (0 < m + n → Ops.meanSquare (m + n) (Ops.concat2 a b) ≤ max (Ops.meanSquare m a) (Ops.meanSquare n b)) ∧
-  ((m : ℝ) / (m + n) * Ops.meanSquare m a ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
-  ((n : ℝ) / (m + n) * Ops.meanSquare n b ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
-  (Ops.meanSquare (m + n) (Ops.concat2 a b)
-    ≤ 2 * max ((m : ℝ) / (m + n) * Ops.meanSquare m a) ((n : ℝ) / (m + n) * Ops.meanSquare n b))
+  ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b
 """,
     lean_scaling="""
 ∀ (N α β sa sb t : ℝ), 0 < N →
@@ -1258,15 +1254,15 @@ EXPAND_FORWARD = Claim(
     used_by="rules.forward / rules.delta (expand: [x], repeated features keep their scale)",
     statement=("A feature vector repeated K times per feature as executed (`Ops.expandCopies` = "
                "torch.repeat_interleave; the key/value heads shared by several query heads in grouped-query "
-               "attention): the copies are exact, sum_j sum_c out_jc^2 = K sum_j x_j^2, so (K >= 1) the "
-               "mean square over the n K output entries equals the input's. Deterministic. Exponent x. The "
+               "attention): the copies are exact, sum_j sum_c out_jc^2 = K sum_j x_j^2, so for K + 1 >= 1 copies the "
+               "mean square over the n (K + 1) output entries equals the input's. Deterministic. Exponent x. The "
                "copies are perfectly correlated, which matters downstream (their gradients add coherently "
                "or independently: `broadcast_backward_sum`) but not for the scale."),
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (n K : ℕ) (x : Fin n → ℝ),
   ∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2 = (K : ℝ) * ∑ j, x j ^ 2 ∧
-  (0 < K → (∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2) / ((n : ℝ) * K) = Ops.meanSquare n x)
+  (∑ j, ∑ c, (Ops.expandCopies (K + 1) x j c) ^ 2) / ((n : ℝ) * (K + 1)) = Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -1291,7 +1287,7 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", "Ops.residualStack_eq",
-                                   "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real",
+                                   "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real", "concat_forward_sandwich",
                                    "Gelu.hasDerivAt_normCdf", "Gelu.normCdf_add_neg", "Gelu.normCdf_eq_integral",
                                    # the earlier independence versions of the weakened (pairwise-uncorrelated)
                                    # identities, proved as corollaries of the new ones

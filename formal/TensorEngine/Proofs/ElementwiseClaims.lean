@@ -13,34 +13,35 @@ namespace TensorEngine
 open Ops
 
 theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, abs_relu6_facts, abs_hardswish_facts, ?_⟩
+  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, abs_relu6_facts, abs_hardswish_facts,
+    fun n x => ?_, fun n R x hx => ?_⟩
   · simpa only [tanhAct_real] using abs_tanh_facts z
-  intro n R x hx
-  obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
-  have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧
-      |x i| / (1 + |x i|) ≤ |Ops.tanhAct (x i)| := fun i => by
-    simpa only [tanhAct_real] using abs_tanh_facts (x i)
-  refine ⟨?_, ?_, ?_, ?_, ?_, hg1, hg2, ?_, ?_, fun hR => ?_⟩
-  · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (hT i).1
-  · exact meanSquare_le_one _ fun i => by
-      simpa using pow_le_pow_left₀ (abs_nonneg _) (hT i).2.1 2
+  all_goals have hT : ∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧
+      |z| / (1 + |z|) ≤ |Ops.tanhAct z| := fun z => by simpa only [tanhAct_real] using abs_tanh_facts z
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i)) x 1
+        fun i => by simpa using sq_le_of_abs_le (hT (x i)).1
+    · exact meanSquare_le_one _ fun i => by
+        simpa using pow_le_pow_left₀ (abs_nonneg _) (hT (x i)).2.1 2
+    · simpa using meanSquare_le_mul (fun i => Ops.silu (x i)) x 1
+        fun i => by simpa using sq_le_of_abs_le (abs_silu_facts (x i)).1
+    · simpa using meanSquare_le_mul (fun i => Ops.gelu (x i)) x 1
+        fun i => by simpa using sq_le_of_abs_le (Gelu.bounded_forward.1 (x i)).1
+    · simpa using meanSquare_le_mul (fun i => Ops.relu6 (x i)) x 1
+        fun i => by simpa using sq_le_of_abs_le (abs_relu6_facts (x i)).1
+    · simpa using meanSquare_le_mul (fun i => Ops.hardswish (x i)) x 1
+        fun i => by simpa using sq_le_of_abs_le (abs_hardswish_facts (x i)).1
+  refine ⟨?_, ?_, (Gelu.bounded_forward.2 n R x hx).2, fun hR => ?_⟩
   · have := mul_meanSquare_le (fun i => Ops.tanhAct (x i)) x (1 / (1 + R) ^ 2) fun i => by
       have hR : 0 ≤ R := le_trans (abs_nonneg _) (hx i)
-      refine sq_div_le_of (by positivity) (le_trans ?_ (hT i).2.2)
+      refine sq_div_le_of (by positivity) (le_trans ?_ (hT (x i)).2.2)
       exact div_le_div_of_nonneg_left (abs_nonneg _) (by positivity) (by linarith [hx i])
     simpa [div_eq_mul_inv, mul_comm] using this
-  · simpa using meanSquare_le_mul (fun i => Ops.silu (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (abs_silu_facts (x i)).1
   · have := mul_meanSquare_le (fun i => Ops.silu (x i)) x (1 / (1 + Real.exp R) ^ 2) fun i => by
       refine sq_div_le_of (by positivity) (le_trans ?_ (abs_silu_facts (x i)).2)
       exact div_le_div_of_nonneg_left (abs_nonneg _) (by positivity)
         (by linarith [Real.exp_le_exp.mpr (hx i)])
     simpa [div_eq_mul_inv, mul_comm] using this
-  · simpa using meanSquare_le_mul (fun i => Ops.relu6 (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (abs_relu6_facts (x i)).1
-  · simpa using meanSquare_le_mul (fun i => Ops.hardswish (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (abs_hardswish_facts (x i)).1
   · refine mul_meanSquare_le (fun i => Ops.hardswish (x i)) x _ fun i => ?_
     have hc : 0 ≤ 1 / 2 - R / 6 := by linarith
     have h : |x i| * (1 / 2 - R / 6) ≤ |Ops.hardswish (x i)| :=
@@ -50,13 +51,17 @@ theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
     nlinarith
 
 theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
-  refine ⟨fun c z hc => ?_, gaussian_relu_sq⟩
-  simp only [relu_real]
-  rw [mul_max_of_nonneg _ _ hc, mul_zero]
+  refine ⟨fun c z => ?_, fun s => ?_⟩
+  · simp only [relu_real]
+    rw [mul_max_of_nonneg _ _ (abs_nonneg c), mul_zero]
+  · rw [gaussian_relu_sq, Real.coe_toNNReal _ (sq_nonneg s)]
 
 theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
-  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩
-  simpa [absAct_real] using integral_sq_gaussianReal_zero v
+  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by rw [absAct_real, sq_abs]
+  refine ⟨fun c z => by rw [absAct_real, absAct_real, abs_mul], fun n x => ?_, fun s => ?_⟩
+  · simp only [meanSquare_eq, hsq, one_mul]
+  · simp only [hsq, mul_one]
+    rw [integral_sq_gaussianReal_zero, Real.coe_toNNReal _ (sq_nonneg s)]
 
 theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
   refine ⟨fun s => ?_, fun s hs0 hs1 z => ?_⟩
