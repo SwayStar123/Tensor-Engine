@@ -177,17 +177,15 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if they differ."""
+    """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if rendering ``d`` under it would
+    differ from a derivation made with it (moves, eps, issues or premises)."""
     if d.row_steps is not None and d.row_steps[0] is optimizer:
         return None
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
     held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
-    # a premise ``d`` already rests on for the same parameter is no difference: the step adds no assumption
-    covered = all(s in d.param_stated.get(name, ()) for name, items in steps.param_stated.items() for s in items)
-    if covered and set(steps.stated) <= set(d.stated):
-        steps = replace(steps, stated=held.stated, param_stated=held.param_stated)
-    if steps == held:
+    same = (steps.shifts, steps.eps_gradients, steps.issues) == (held.shifts, held.eps_gradients, held.issues)
+    if same and _premises_kept(d, steps, held):
         return None
     by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
     found = [f"{name} moves its slices {shift}" for name, shift in steps.shifts.items()]
@@ -195,6 +193,15 @@ def row_steps_mismatch(d, optimizer) -> str | None:
     found += list(steps.issues) + [s.name for s in steps.stated]
     return (f"derived with {by}, whose step over its sliced parameters' row slices is not {optimizer.name}'s"
             f"{': ' + '; '.join(found) if found else ''}")
+
+
+def _premises_kept(d, steps: RowBlockSteps, held: RowBlockSteps) -> bool:
+    """Whether rendering ``d`` under ``steps`` states exactly its premises: each already on ``d`` for its parameter,
+    and none of ``held``'s left over (``d`` does not say which of them only ``held`` added)."""
+    if not set(held.stated) <= set(steps.stated) <= set(d.stated):
+        return False
+    return all(set(held.param_stated.get(name, ())) <= set(steps.param_stated.get(name, ()))
+               <= set(d.param_stated.get(name, ())) for name in {*steps.param_stated, *held.param_stated})
 
 
 def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:

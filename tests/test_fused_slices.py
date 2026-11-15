@@ -539,7 +539,10 @@ def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, in
     if build is Pooled:
         hidden, summed = slices(stepped, "fused.weight")
         assert stepped.grad[hidden] != stepped.grad[summed]
-    if stepped.row_steps == (optimizer, parts.RowBlockSteps()):
+    step = stepped.row_steps[1]
+    # adds nothing: no move, eps or issue, and every premise it states already on the parameter in ``plain``
+    if not (step.shifts or step.eps_gradients or step.issues) and all(
+            set(items) <= set(plain.param_stated.get(name, ())) for name, items in step.param_stated.items()):
         assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
     else:
         with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
