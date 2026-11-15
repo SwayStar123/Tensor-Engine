@@ -2,10 +2,10 @@
 
 The claims are about the *mathematical* transform (plain Mathlib matrices, sums, square roots, the continuous
 functional calculus): the transforms are executed by `torch_optim.py`, and the Newton-Schulz
-iteration behind Muon belongs to the Updates area. Exceptions state executed Lean ops: `spectral_entry_scale`
-(`Ops.orthogonalise`) and `adam_damping` (`Ops.adamUpdate`).
-Where a claim restates an executed recursion (Adam's moments, Lion's momentum, SGD momentum) the recursion is
-the one of the executed code (zero-initialised EMAs, bias correction by 1 - beta^t).
+iteration behind Muon belongs to the Updates area. Exceptions state executed Lean ops: `spectral_entry_scale` and
+`orthogonal_damping` (`Ops.orthogonalise`), `adam_damping`, `sign_step` and `sgd_momentum` (`Ops.adamEma`,
+`Ops.biasCorrection`, `Ops.adamUpdate`). Where a claim restates an executed recursion (`adam_step_bound`) it is the
+one of the executed code (zero-initialised EMAs, bias correction by 1 - beta^t).
 
 Notation: a gradient block G has fan_out rows and fan_in columns, entries of scale N^g. The engine's exponent
 rules read each claim through `Claim.exponent` (see `tensor_engine/calculus.py`).
@@ -18,8 +18,8 @@ from .core import Bounds, F, Claim, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
-# Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
-# of `spectral_entry_scale`) and Adam's `Ops.adamUpdate` with its EMA weights (`adam_damping`)
+# Lean modules the generated statements import: the executed Muon (`Ops.orthogonalise`) and EMAs (`Ops.adamEma`,
+# `Ops.adamUpdate`) over ℝ
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.OpsReal.Updates")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
@@ -46,17 +46,16 @@ RANK_ONE_FROBENIUS = Claim(
     name="rank_one_frobenius",
     used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam "
              "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F)"),
-    statement=("A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and "
-               "b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm "
-               "||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in "
+    statement=("A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m and b in R^n, has "
+               "||G||_F^2 = sum_ij (a_i b_j)^2 = ||a||^2 ||b||^2 (exact): with a, b of RMS alpha, beta its entries "
+               "have RMS alpha*beta and ||G||_F^2 = m n (alpha beta)^2. With m = N^fan_out, n = N^fan_in "
                "and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). Statement about the "
                "mathematical matrix a b^T (Mathlib `Matrix.vecMulVec`), not an executable op; the engine's "
                "assumption that the gradient is rank-one-like is a hypothesis of the rule, not of this identity."),
     terms=((("entry", F(1)), ("fan_in", F(1, 2)), ("fan_out", F(1, 2))),),
     lean_identity="""
-∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (α β : ℝ),
-  ∑ i, a i ^ 2 = m * α ^ 2 → ∑ j, b j ^ 2 = n * β ^ 2 →
-  ∑ i, ∑ j, (Matrix.vecMulVec a b i j) ^ 2 = m * n * (α * β) ^ 2
+∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
+  ∑ i, ∑ j, (Matrix.vecMulVec a b i j) ^ 2 = (∑ i, a i ^ 2) * ∑ j, b j ^ 2
 """,
     lean_scaling="""
 ∀ (N g fi fo : ℝ), 0 < N →
@@ -586,23 +585,22 @@ ADAM_STEP_BOUND = Claim(
 SIGN_STEP = Claim(
     name="sign_step",
     used_by="calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0)",
-    statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c > 0 "
-               "(degree-0 homogeneity). Lion's step is sign(b1 m + (1 - b1) g) with the executed momentum "
-               "m_{t+1} = b2 m_t + (1 - b2) g_t: the argument is linear in the gradient sequence, so scaling "
-               "every gradient by c = N^gamma leaves the step unchanged (entry exponent 0, no damping)."),
+    statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for "
+               "c = exp(s) > 0 (degree-0 homogeneity). Lion's step at step t + 1 is sign(b1 m_t + (1 - b1) g_(t+1)) "
+               "with the executed zero-initialised momentum m <- b2 m + (1 - b2) g (`Ops.adamEma`, "
+               "`Elementwise.filtered`): the argument is linear in the gradient sequence, so scaling every gradient "
+               "by c = N^gamma leaves the step unchanged (entry exponent 0, no damping)."),
     terms=((("grad", F(0)),),),
     lean_identity="""
-(∀ x : ℝ, x ≠ 0 → |((SignType.sign x : SignType) : ℝ)| = 1) ∧
-(∀ x c : ℝ, 0 < c → SignType.sign (c * x) = SignType.sign x)
+(∀ x : ℝ, |((SignType.sign x : SignType) : ℝ)| = if x = 0 then 0 else 1) ∧
+∀ x s : ℝ, SignType.sign (Real.exp s * x) = SignType.sign x
 """,
     lean_scaling="""
-∀ (b1 b2 N γ : ℝ), 0 < N →
-  ∀ (g m m' : ℕ → ℝ), m 0 = 0 → m' 0 = 0 →
-    (∀ t, m (t + 1) = b2 * m t + (1 - b2) * g t) →
-    (∀ t, m' (t + 1) = b2 * m' t + (1 - b2) * (N ^ γ * g t)) →
-    ∀ t : ℕ,
-      ((SignType.sign (b1 * m' t + (1 - b1) * (N ^ γ * g t)) : SignType) : ℝ)
-        = N ^ ({c0_grad} * γ) * ((SignType.sign (b1 * m t + (1 - b1) * g t) : SignType) : ℝ)
+∀ (N γ b1 b2 : ℝ), 0 < N → ∀ (g : ℕ → ℝ) (t : ℕ),
+  ((SignType.sign (b1 * Ops.adamEma b2 (fun k => (1 - b2) * (N ^ γ * g k)) t + (1 - b1) * (N ^ γ * g (t + 1)))
+      : SignType) : ℝ)
+    = N ^ ({c0_grad} * γ)
+      * ((SignType.sign (b1 * Ops.adamEma b2 (fun k => (1 - b2) * g k) t + (1 - b1) * g (t + 1)) : SignType) : ℝ)
 """,
 )
 
@@ -611,85 +609,92 @@ SIGN_STEP = Claim(
 SGD_MOMENTUM = Claim(
     name="sgd_momentum",
     used_by="calculus.Identity.entry (SGD: Q(G) = G, entry g; the update is homogeneous of degree 1 in the gradient)",
-    statement=("The executed SGD momentum buffer m_{t+1} = b m_t + g_t (zero-initialised) is the exact weighted "
-               "sum m_t = sum_{j<t} b^(t-1-j) g_j, so the update is linear: scaling every gradient by "
-               "c = N^gamma scales the update by c (degree 1, entry exponent = gradient exponent, "
-               "`noise_powers` e = 1), unlike the normalising transforms (degree 0)."),
+    statement=("The executed SGD momentum buffer m <- b m + g (zero-initialised, `Momentum.HEAVY_BALL`, "
+               "`Ops.adamEma` with increments g) is the exact weighted sum m_t = sum_{1<=k<=t} b^(t-k) g_k, so the "
+               "update is linear: scaling every gradient by c scales the update by c (degree 1, entry exponent = "
+               "gradient exponent, `noise_powers` e = 1), unlike the normalising transforms (degree 0)."),
     terms=((("grad", F(1)),),),
     lean_identity="""
-∀ (b : ℝ) (g m : ℕ → ℝ), m 0 = 0 → (∀ t, m (t + 1) = b * m t + g t) →
-  ∀ t : ℕ, m t = ∑ j ∈ Finset.range t, b ^ (t - 1 - j) * g j
+∀ (b c : ℝ) (g : ℕ → ℝ) (t : ℕ),
+  Ops.adamEma b g t = ∑ k ∈ Finset.Icc 1 t, b ^ (t - k) * g k ∧
+    Ops.adamEma b (fun k => c * g k) t = c * Ops.adamEma b g t
 """,
     lean_scaling="""
-∀ (b N γ : ℝ), 0 < N →
-  ∀ (g m m' : ℕ → ℝ), m 0 = 0 → m' 0 = 0 →
-    (∀ t, m (t + 1) = b * m t + g t) →
-    (∀ t, m' (t + 1) = b * m' t + N ^ γ * g t) →
-    ∀ t : ℕ, m' t = N ^ ({c0_grad} * γ) * m t
+∀ (N γ b : ℝ), 0 < N → ∀ (g : ℕ → ℝ) (t : ℕ),
+  Ops.adamEma b (fun k => N ^ γ * g k) t = N ^ ({c0_grad} * γ) * Ops.adamEma b g t
 """,
 )
 
 # ------------------------------------------------------------------------------------------------ eps
+
+def _ema2(stat: str) -> str:
+    """The executed zero-initialised second-moment EMA at step t, v <- b2 v + (1 - b2) stat_k (`Ops.adamEma`)."""
+    return f"Ops.adamEma b2 (fun k => (1 - b2) * {stat}) t"
+
+
+def _second_moments(c: str, e: str) -> tuple[str, str, str, str]:
+    """`SecondMoment.update`'s statistics for the gradients c g (c = "" for g) with ``e`` added to g^2, bias-corrected:
+    Adam's (one coordinate; eps1 enters as `add_(eps * (1 - b2))`), Adafactor's R C^T / sum R at (i, j), Adam-mini's
+    row-i and column-j means."""
+    def square(i: str, j: str) -> str:
+        x = f"({c}g k {i} {j})" if c else f"g k {i} {j}"
+        return f"({x} * {x} + {e})"
+    x = f"({c}g k)" if c else "g k"
+    corrected = " / Ops.biasCorrection b2 t"
+    row = _ema2(f"∑ l, {square('i', 'l')}")
+    row_total = _ema2(f"∑ l, {square('r', 'l')}")
+    column = _ema2(f"∑ r, {square('r', 'j')}")
+    return (_ema2(f"{x} * {x} + {e} * (1 - b2)") + corrected,
+            f"({row} / ∑ r, {row_total})\n        * {column}{corrected}",
+            _ema2(f"((∑ l, {square('i', 'l')}) / n)") + corrected,
+            _ema2(f"((∑ r, {square('r', 'j')}) / m)") + corrected)
+
+
+_ADAM_V, _FACTORED_V, _MINI_ROWS_V, _MINI_COLS_V = _second_moments("", "e")
+_ADAM_V_C, _FACTORED_V_C, _MINI_ROWS_V_C, _MINI_COLS_V_C = _second_moments("c * ", "c ^ 2 * e")
 
 ADAM_DAMPING = Claim(
     name="adam_damping",
     used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
              "eps1 added to g^2, twice that)"),
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
-               "second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient "
-               "sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent "
-               "= the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is "
-               "homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when "
-               "eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums "
-               "of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
+               "second-moment EMA v_t = b2 v + (1 - b2) g^2 (`Ops.adamEma`, `Ops.biasCorrection`), is homogeneous of "
+               "degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling "
+               "reading, exponent = the gradient's). Exact for every c, b2 and eps1 (the identity): the bias-corrected "
+               "second moment of `SecondMoment.update` is homogeneous of degree 2 when eps1 scales as g^2, for Adam's "
+               "EMA of g^2 + eps1, Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of "
+               "g^2 + eps1; V = 0 while sum R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
                "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
                "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
                "(`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which "
-               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
-               "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
-               "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
-               "gradient makes Adam momentum SGD with lr / eps."),
+               "`Elementwise.execute` runs) scaling every gradient by c = exp(s) > 0 is dividing eps by c, and "
+               "scaling lr and eps with c scales the step by c. Separately (`EXTRA_THEOREMS`, "
+               "`adamUpdate_small_gradient`): with eps fixed the update on gradients c g is (c / eps) m up to "
+               "(c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient "
+               "makes Adam momentum SGD with lr / eps."),
     terms=((("grad", F(1)),),),
-    lean_identity="""
-(∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-  ∀ (c : ℝ), 0 < c →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
-      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
-  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
-    (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
-    (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
-    (∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
-    (∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, (g t i j ^ 2 + e)) →
-    (∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) →
-    ∀ (t : ℕ) (i : Fin m) (j : Fin n),
-      (R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t) = c ^ 2 * ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t))) ∧
-  (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ) (w w' : ℕ → Fin n → ℝ),
-    (∀ i, v 0 i = 0) → (∀ i, v' 0 i = 0) → (∀ j, w 0 j = 0) → (∀ j, w' 0 j = 0) →
-    (∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, (g t i j ^ 2 + e)) / n)) →
-    (∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n)) →
-    (∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m)) →
-    (∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)) →
-    ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
-      (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
-  (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
-    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
-  (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
-    (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
-      c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-  (∀ (b1 b2 eps c : ℝ), 0 < eps → 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
-    |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
-      (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+    lean_identity=f"""
+(∀ (b2 c e : ℝ) (g : ℕ → ℝ) (t : ℕ),
+    {_ADAM_V_C}
+      = c ^ 2 * ({_ADAM_V})) ∧
+  (∀ (b2 c e : ℝ) (m n : ℕ) (g : ℕ → Fin m → Fin n → ℝ) (t : ℕ) (i : Fin m) (j : Fin n),
+    {_FACTORED_V_C}
+      = c ^ 2 * ({_FACTORED_V})) ∧
+  (∀ (b2 c e : ℝ) (m n : ℕ) (g : ℕ → Fin m → Fin n → ℝ) (t : ℕ),
+    (∀ i : Fin m, {_MINI_ROWS_V_C}
+        = c ^ 2 * ({_MINI_ROWS_V})) ∧
+      ∀ j : Fin n, {_MINI_COLS_V_C}
+        = c ^ 2 * ({_MINI_COLS_V})) ∧
+  (∀ (b1 b2 eps s : ℝ) (a : ℕ → ℝ) (t : ℕ),
+    Ops.adamUpdate b1 b2 eps (fun k => Real.exp s * a k) t = Ops.adamUpdate b1 b2 (eps / Real.exp s) a t) ∧
+  ∀ (b1 b2 epsBar etaBar s : ℝ) (a : ℕ → ℝ) (t : ℕ),
+    (etaBar * Real.exp s) * Ops.adamUpdate b1 b2 (epsBar * Real.exp s) (fun k => Real.exp s * a k) t =
+      Real.exp s * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)
 """,
     lean_scaling="""
-∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-  ∀ (N γ : ℝ), 0 < N →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+∀ (N γ b2 : ℝ), 0 < N → ∀ (g : ℕ → ℝ) (t : ℕ),
+  Real.sqrt (Ops.adamEma b2 (fun k => (1 - b2) * (N ^ γ * g k) * (N ^ γ * g k)) t / Ops.biasCorrection b2 t)
+    = N ^ ({c0_grad} * γ) * Real.sqrt (Ops.adamEma b2 (fun k => (1 - b2) * g k * g k) t / Ops.biasCorrection b2 t)
 """,
 )
 
@@ -698,18 +703,19 @@ ORTHOGONAL_DAMPING = Claim(
     used_by=("calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, "
              "`torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), "
              "dual.Dual.eps (each block's G / (||G||_F + eps))"),
-    statement=("The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under "
-               "G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); "
-               "||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, "
-               "whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by "
-               "N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the "
-               "mathematical normalisation, not an executable op (the executed `orthogonalise` also runs "
-               "Newton-Schulz, a separate item)."),
+    statement=("The normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for "
+               "c = exp(s) > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps), any eps), and so is "
+               "the executed Muon step `Ops.orthogonalise` (= `torch_optim.orthogonalise`: this normalisation, then "
+               "Newton-Schulz) for any step count: ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps "
+               "tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: "
+               "if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob."),
     terms=((("frob", F(1)),),),
     lean_identity="""
-∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ), 0 < c → 0 ≤ ε →
-  ∀ i j, c * G i j / (Real.sqrt (∑ i', ∑ j', (c * G i' j') ^ 2) + c * ε)
-    = G i j / (Real.sqrt (∑ i', ∑ j', G i' j' ^ 2) + ε)
+(∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (s ε : ℝ) (i : Fin m) (j : Fin n),
+  Real.exp s * G i j / (Real.sqrt (∑ i', ∑ j', (Real.exp s * G i' j') ^ 2) + Real.exp s * ε)
+    = G i j / (Real.sqrt (∑ i', ∑ j', G i' j' ^ 2) + ε)) ∧
+  ∀ (m n k : ℕ) (G : Fin m → Fin n → ℝ) (s ε : ℝ),
+    Ops.orthogonalise k (Real.exp s * ε) (fun i j => Real.exp s * G i j) = Ops.orthogonalise k ε G
 """,
     lean_scaling="""
 ∀ (N Fr x ε₀ : ℝ), 0 < N →
@@ -724,13 +730,12 @@ KRONECKER_DAMPING = Claim(
     statement=("Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue "
                "lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be "
                "of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e "
-               "f_eps(lambda) (exact, lambda, eps >= 0, c > 0), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) "
-               "is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by "
+               "f_eps(lambda) (exact for every c, lambda, eps and e, with Mathlib's real power), i.e. the damped "
+               "step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by "
                "N^lam, lambda + eps scales by N^lam."),
     terms=((("lam", F(1)),),),
     lean_identity="""
-∀ (c lam ε e : ℝ), 0 < c → 0 ≤ lam → 0 ≤ ε →
-  (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
+∀ (c lam ε e : ℝ), (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
 """,
     lean_scaling="""
 ∀ (N ℓ x ε₀ : ℝ), 0 < N →
@@ -742,7 +747,7 @@ GRAFT_NORM = Claim(
     name="graft_norm",
     used_by="calculus.Grafted.entry (Q1#Q2: the step has the direction of Q2 and the Frobenius norm of Q1)",
     statement=("Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step "
-               "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS "
+               "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly (0 when B = 0). So the RMS of S's entries is the RMS "
                "of A's: with entries of scale N^norm_entry for Q1 the grafted step's entry scale is the same "
                "(`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement. The step's action on its "
                "inputs, which sets the lr, is not read from Frobenius ~ spectral at low stable rank (Qiu et al. "
@@ -750,9 +755,9 @@ GRAFT_NORM = Claim(
                "(`rules.update_gains`). About mathematical matrices, not an executable op."),
     terms=((("norm_entry", F(1)),),),
     lean_identity="""
-∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ), ∑ i, ∑ j, B i j ^ 2 ≠ 0 →
+∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ),
   Real.sqrt (∑ i, ∑ j, (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) * B i j) ^ 2)
-    = Real.sqrt (∑ i, ∑ j, A i j ^ 2)
+    = if ∑ i, ∑ j, B i j ^ 2 = 0 then 0 else Real.sqrt (∑ i, ∑ j, A i j ^ 2)
 """,
     lean_scaling="""
 ∀ (N s fi fo : ℝ), 0 < N →
@@ -935,7 +940,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("adamUpdate_small_gradient",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -26,10 +26,9 @@ open Ops Matrix Polynomial
 /-! ### Frobenius norms -/
 
 theorem rank_one_frobenius_identity_holds : rank_one_frobenius_identity := by
-  intro m n a b α β ha hb
+  intro m n a b
   simp only [Matrix.vecMulVec_apply, mul_pow]
-  rw [← Finset.sum_mul_sum, ha, hb]
-  ring
+  rw [← Finset.sum_mul_sum]
 
 theorem rank_one_frobenius_scaling_holds : rank_one_frobenius_scaling := by
   intro N g fi fo hN
@@ -350,53 +349,39 @@ theorem kronecker_singular_map_scaling_holds : kronecker_singular_map_scaling :=
 /-! ### Exponential moving sums (SGD momentum, Adam / Lion moments) -/
 
 
-theorem sgd_momentum_identity_holds : sgd_momentum_identity := by
-  intro b g m hm0 hrec t
-  have := ema_closed b 1 g m hm0 (fun t => by rw [hrec t, one_mul]) t
-  rw [this, one_mul]
+theorem sgd_momentum_identity_holds : sgd_momentum_identity :=
+  fun b c g t => ⟨Ops.adamEma_eq_sum b g t, adamEma_smul b c g t⟩
 
 theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
-  intro b N γ hN g m m' hm0 hm0' hrec hrec' t
-  have := ema_scale b 1 (N ^ γ) g m m' hm0 hm0' (fun t => by rw [hrec t, one_mul])
-    (fun t => by rw [hrec' t, one_mul]) t
-  rw [this, one_mul]
+  intro N γ b _ g t
+  rw [one_mul]
+  exact adamEma_smul b (N ^ γ) g t
 
 /-! ### Adam -/
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
-    rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
-  · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
-    have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
-      block_ema_scale b2 (c ^ 2) (fun t => ∑ j, (g t i j ^ 2 + e)) (fun t => ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e))
-        (fun t => R t i) (fun t => R' t i) (hR0 i) (hR0' i)
-        (fun t => sum_sq_add_scale _ _ c e) (fun t => hR t i) (fun t => hR' t i) t
-    have hc' : ∀ j, C' t j = c ^ 2 * C t j := fun j =>
-      block_ema_scale b2 (c ^ 2) (fun t => ∑ i, (g t i j ^ 2 + e)) (fun t => ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e))
-        (fun t => C t j) (fun t => C' t j) (hC0 j) (hC0' j)
-        (fun t => sum_sq_add_scale _ (fun i => g t i j) c e) (fun t => hC t j) (fun t => hC' t j) t
-    have hs : ∑ k, R' t k = c ^ 2 * ∑ k, R t k := by simp [hr, Finset.mul_sum]
-    rw [hr i, hc' j, hs]
-    by_cases h : c ^ 2 = 0
-    · simp [h]
-    · field_simp
-  · intro b2 m n c e g v v' w w' hv0 hv0' hw0 hw0' hv hv' hw hw' t
-    refine ⟨fun i => ?_, fun j => ?_⟩
-    · rw [block_ema_scale b2 (c ^ 2) (fun t => (∑ j, (g t i j ^ 2 + e)) / n)
-        (fun t => (∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n) (fun t => v t i) (fun t => v' t i)
-        (hv0 i) (hv0' i) (fun t => by rw [sum_sq_add_scale, mul_div_assoc]) (fun t => hv t i)
-        (fun t => hv' t i) t, mul_div_assoc]
-    · rw [block_ema_scale b2 (c ^ 2) (fun t => (∑ i, (g t i j ^ 2 + e)) / m)
-        (fun t => (∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m) (fun t => w t j) (fun t => w' t j)
-        (hw0 j) (hw0' j) (fun t => by rw [sum_sq_add_scale _ (fun i => g t i j), mul_div_assoc])
-        (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
+  refine ⟨?_, ?_, ?_, fun b1 b2 eps s => adamUpdate_scale_damping b1 b2 eps _ (Real.exp_pos s),
+    fun b1 b2 epsBar etaBar s => adamStep_scale b1 b2 epsBar etaBar _ (Real.exp_pos s)⟩
+  · intro b2 c e g t
+    simp only [sq_increment_scale, adamEma_smul, mul_div_assoc]
+  · intro b2 c e m n g t i j
+    simp only [sum_sq_increment_scale, mul_left_comm (1 - b2) (c ^ 2), adamEma_smul]
+    rw [← Finset.mul_sum]
+    rcases eq_or_ne (c ^ 2) 0 with h | h
+    · rw [h]
+      simp
+    · rw [mul_div_mul_left _ _ h]
+      ring
+  · intro b2 c e m n g t
+    exact ⟨fun i => by simp only [sum_sq_increment_scale, mul_div_assoc, mul_left_comm (1 - b2) (c ^ 2), adamEma_smul],
+      fun j => by simp only [sum_sq_increment_scale, mul_div_assoc, mul_left_comm (1 - b2) (c ^ 2), adamEma_smul]⟩
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
-  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-  rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+  intro N γ b2 hN g t
+  rw [one_mul]
+  simp only [sq_increment_scale', adamEma_smul, mul_div_assoc]
+  exact sqrt_sq_mul (Real.rpow_pos_of_pos hN γ) _
 
 theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
   intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n
@@ -458,27 +443,46 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
 
 theorem sign_step_identity_holds : sign_step_identity := by
   constructor
-  · intro x hx
-    rcases lt_or_gt_of_ne hx with h | h
-    · simp [sign_neg h]
-    · simp [sign_pos h]
-  · intro x c hc
-    rw [sign_mul, sign_pos hc, one_mul]
+  · intro x
+    split_ifs with hx
+    · simp [hx]
+    · rcases lt_or_gt_of_ne hx with h | h
+      · simp [sign_neg h]
+      · simp [sign_pos h]
+  · intro x s
+    rw [sign_mul, sign_pos (Real.exp_pos s), one_mul]
 
 theorem sign_step_scaling_holds : sign_step_scaling := by
-  intro b1 b2 N γ hN g m m' hm0 hm0' hm hm' t
+  intro N γ b1 b2 hN g t
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
-  have e1 : m' t = N ^ γ * m t := ema_scale b2 (1 - b2) (N ^ γ) g m m' hm0 hm0' hm hm' t
-  have : b1 * m' t + (1 - b1) * (N ^ γ * g t) = N ^ γ * (b1 * m t + (1 - b1) * g t) := by rw [e1]; ring
-  rw [this, sign_mul, sign_pos hc, one_mul, zero_mul, Real.rpow_zero, one_mul]
+  have e : b1 * Ops.adamEma b2 (fun k => (1 - b2) * (N ^ γ * g k)) t + (1 - b1) * (N ^ γ * g (t + 1))
+      = N ^ γ * (b1 * Ops.adamEma b2 (fun k => (1 - b2) * g k) t + (1 - b1) * g (t + 1)) := by
+    simp only [mul_left_comm (1 - b2) (N ^ γ), adamEma_smul]
+    ring
+  rw [e, sign_mul, sign_pos hc, one_mul, zero_mul, Real.rpow_zero, one_mul]
 
 /-! ### Damping -/
 
-theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
-  intro m n G c ε hc hε i j
+/-- The normalisation `G / (‖G‖_F + ε)` is invariant under `G ↦ c G`, `ε ↦ c ε` for `c > 0`. -/
+lemma frobenius_normalise_scale {m n : ℕ} (G : Fin m → Fin n → ℝ) {c : ℝ} (hc : 0 < c) (ε : ℝ) (i : Fin m)
+    (j : Fin n) :
+    c * G i j / (Real.sqrt (∑ i', ∑ j', (c * G i' j') ^ 2) + c * ε)
+      = G i j / (Real.sqrt (∑ i', ∑ j', G i' j' ^ 2) + ε) := by
   have : ∑ i', ∑ j', (c * G i' j') ^ 2 = c ^ 2 * ∑ i', ∑ j', G i' j' ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
   rw [this, sqrt_sq_mul hc, ← mul_add, mul_div_mul_left _ _ hc.ne']
+
+theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
+  refine ⟨fun m n G s ε i j => frobenius_normalise_scale G (Real.exp_pos s) ε i j, ?_⟩
+  intro m n k G s ε
+  have hx : (Real.sqrt (∑ i, ∑ j, (Real.exp s * G i j) ^ 2) + Real.exp s * ε)⁻¹
+        • Matrix.of (fun i j => Real.exp s * G i j)
+      = (Real.sqrt (∑ i, ∑ j, G i j ^ 2) + ε)⁻¹ • Matrix.of G := by
+    ext i j
+    simp only [Matrix.smul_apply, Matrix.of_apply, smul_eq_mul, ← div_eq_inv_mul]
+    exact frobenius_normalise_scale G (Real.exp_pos s) ε i j
+  apply Matrix.of.injective
+  simp only [Ops.orthogonalise_eq, hx]
 
 theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   intro N Fr x ε₀ hN
@@ -486,8 +490,18 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e hc hlam hε
-  rw [← mul_add, Real.mul_rpow (sq_nonneg c) (add_nonneg hlam hε)]
+  intro c lam ε e
+  rw [← mul_add]
+  rcases eq_or_ne c 0 with rfl | hc
+  · rcases eq_or_ne e 0 with rfl | he
+    · simp
+    · simp [Real.zero_rpow (neg_ne_zero.2 he)]
+  have hc2 : 0 < c ^ 2 := by positivity
+  rcases le_or_gt 0 (lam + ε) with hx | hx
+  · exact Real.mul_rpow hc2.le hx
+  · rw [Real.rpow_def_of_neg (mul_neg_of_pos_of_neg hc2 hx), Real.rpow_def_of_neg hx, Real.rpow_def_of_pos hc2,
+      Real.log_mul hc2.ne' hx.ne, add_mul, Real.exp_add]
+    ring
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
   intro N ℓ x ε₀ hN
@@ -498,7 +512,10 @@ theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
 /-! ### Grafting -/
 
 theorem graft_norm_identity_holds : graft_norm_identity := by
-  intro m n A B hB
+  intro m n A B
+  split_ifs with hB
+  · rw [hB]
+    simp
   have hBnn : 0 ≤ ∑ i, ∑ j, B i j ^ 2 :=
     Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg _
   have hAnn : 0 ≤ ∑ i, ∑ j, A i j ^ 2 :=

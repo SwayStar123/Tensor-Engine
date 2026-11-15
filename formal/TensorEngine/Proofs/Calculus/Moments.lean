@@ -50,19 +50,6 @@ lemma second_moment_scale (b2 c : ℝ) (g v v' : ℕ → ℝ) (hv0 : v 0 = 0) (h
     (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) : ∀ t, v' t = c ^ 2 * v t :=
   ema_scale b2 (1 - b2) (c ^ 2) (fun t => g t ^ 2) v v' hv0 hv0' hv (fun t => by rw [hv' t, mul_pow])
 
-/-- Scaling a block's gradients by `c` and `e` by `c ^ 2` scales the block sum of `g ^ 2 + e` by `c ^ 2`. -/
-lemma sum_sq_add_scale {ι : Type*} (s : Finset ι) (f : ι → ℝ) (c e : ℝ) :
-    ∑ j ∈ s, ((c * f j) ^ 2 + c ^ 2 * e) = c ^ 2 * ∑ j ∈ s, (f j ^ 2 + e) := by
-  rw [Finset.mul_sum]
-  exact Finset.sum_congr rfl (fun _ _ => by ring)
-
-/-- The block EMAs of `g ^ 2 + e` scale by `c ^ 2` (`x` the block's input, scaled the same way). -/
-lemma block_ema_scale (b2 c2 : ℝ) (x x' : ℕ → ℝ) (v v' : ℕ → ℝ) (h0 : v 0 = 0) (h0' : v' 0 = 0)
-    (hx : ∀ t, x' t = c2 * x t)
-    (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * x t)
-    (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * x' t) : ∀ t, v' t = c2 * v t :=
-  ema_scale b2 (1 - b2) c2 x v v' h0 h0' hv (fun t => by rw [hv', hx])
-
 /-- Each term of `m_t = (1 - b1) Σ_j b1^(t-1-j) g_j` is dominated by the second moment's. -/
 lemma adam_abs_m_le (b1 b2 : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
     (g m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)

@@ -3,11 +3,35 @@ import TensorEngine.OpsReal.Updates
 /-!
 # Eps damping on the executed Adam update
 
+The executed EMA (`Ops.adamEma`) is linear in its increments, so the second moments scale by `c²`.
 Scaling every gradient by `c > 0` is dividing eps by `c` (`Ops.adamUpdate`); scaling lr and eps with `c` scales the
 step by `c`; with eps fixed and small gradients the update is momentum SGD with lr / eps up to a quadratic remainder.
 -/
 
 namespace TensorEngine
+
+/-- The executed zero-initialised EMA is linear in its increments. -/
+theorem adamEma_smul (b c : ℝ) (inc : ℕ → ℝ) (t : ℕ) :
+    Ops.adamEma b (fun k => c * inc k) t = c * Ops.adamEma b inc t := by
+  induction t with
+  | zero => simp [Ops.adamEma]
+  | succ t ih =>
+    rw [Ops.adamEma, Ops.adamEma, ih]
+    ring
+
+/-- A second-moment increment of the gradient `c x` (with `c ^ 2 e` added to `x²`) is `c ²` times that of `x`. -/
+theorem sq_increment_scale (b c x e : ℝ) :
+    (1 - b) * (c * x) * (c * x) + c ^ 2 * e * (1 - b) = c ^ 2 * ((1 - b) * x * x + e * (1 - b)) := by
+  ring
+
+theorem sq_increment_scale' (b c x : ℝ) : (1 - b) * (c * x) * (c * x) = c ^ 2 * ((1 - b) * x * x) := by
+  ring
+
+/-- A block sum of `(c x)² + c² e` is `c²` times that of `x² + e`. -/
+theorem sum_sq_increment_scale {ι : Type*} (s : Finset ι) (f : ι → ℝ) (c e : ℝ) :
+    ∑ j ∈ s, (c * f j * (c * f j) + c ^ 2 * e) = c ^ 2 * ∑ j ∈ s, (f j * f j + e) := by
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun _ _ => by ring
 
 /-- Positive rescaling of all gradients moves exactly into Adam's damping term. -/
 theorem adamUpdate_scale_damping (b1 b2 eps c : ℝ) (hc : 0 < c)
