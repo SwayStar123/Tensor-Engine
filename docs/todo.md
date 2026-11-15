@@ -26,14 +26,33 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G1 and G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G10 (math refereed,
   P67–P76), G1 and G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
-- **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
-  Claude review and a cloud verification each; the TP-gaps stack #187 → #188 → #191 → #193 → #194 → #195 → #196.
+- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
+  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+- **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
+  Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
+  - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
+    random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
+    delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+  - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
+    two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
+  - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
+    (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
+    weight copy per slice (share one weight across slice views, so a real vocabulary fits).
+  - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
+    seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
+  - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
+    golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
+    1200 s on master.
+  - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
+    KDA's per-channel decay energy stated, not computed (P54).
+  - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
+    most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
 
