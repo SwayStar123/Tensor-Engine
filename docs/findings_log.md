@@ -397,8 +397,10 @@ g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendere
 
 TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below the series' overall leading order, so a
 coordinate exactly zero at the top order lost its own leading terms (fixed-axis prefix products: row j first appears
-at order -j). The window now runs below each coordinate's own leading order. The zoo sweep gains 2-10 compared rows
-per attention graph, all `agree`; no verdict changed.
+at order -j). The window now runs below each coordinate's own leading order (exactly: deeper orders are zeroed per
+coordinate). An unrepresented CLT refuses where it is nonzero inside any coordinate's kept window (`Series.reaches`),
+not only inside the leading one: the SGD LoRA stack's trained tokens / stream gradients are now refused (a coordinate
+first at r^-3/2 reaches W_up_A's r^-2 CLT).
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
