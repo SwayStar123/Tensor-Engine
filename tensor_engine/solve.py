@@ -2913,20 +2913,27 @@ def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | 
     """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
     ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
     them where that reading is refused or does not settle. A fused parameter's every row slice is read
-    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
+    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole
+    gradient. An onset found by a reading rests on that reading's backward regimes (stated on ``d``)."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
-        sliced = parts.slice_gradients(d, scale)
+        sliced, state_sliced = parts.slice_gradients(d, scale)
     except DerivationError:
         return damped
-    found = []
+    found, whole, by_slice = [], [], []
     for name in damped:
         r = d.params[name]
         per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
-        at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
+        rows = per_block and sliced.get(name)
+        at = rows or [other.params[name].grad if name in other.params else None]
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)
+            (by_slice if rows else whole).append(name)
+    _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, d.graph, other.assumptions, other.scales, scale,
+                                              whole)
+    if by_slice:
+        _, d.param_stated = state_sliced(d.stated, d.param_stated, by_slice)
     return found
 
 
@@ -3970,6 +3977,7 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
         why = (f"its {len(sampled)} sampled rules' {2 ** len(sampled)} joint points exceed the {MAX_SAMPLED_PROBES} "
                "evaluated")
         return verdicts | {label: _read_by_every_rule(verdicts[label], why) for label in sampled}
+    # its init-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
     # the init-scale gradient is read only where it sizes a step (`derive_uncertified`'s ``grad_init``)
     peaked = set() if optimizer is None or d.assumptions.gradient_scale != GradientScale.TRAINING else {
