@@ -210,14 +210,21 @@ def test_coordinates_a_fixed_size_statistic_couples_are_correlated():
                               "'inp.weight' within one group a fixed-size statistic couples"]
 
 
-def test_rope_spreads_each_entry_over_its_pair():
-    """A rotated entry reads its pair's: x + rope(x) reads one source entry at the same coordinates."""
+def test_rope_reads_each_entry_and_its_pair():
+    """A rotated entry reads its own and its pair's (i +- d/2): x + rope(x) reads one source entry at the same
+    coordinates, and each half of rope(x) meets the other half of x."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     g.loss(g.linear(g.add(x, g.rope(x, "rot", over=d), "sum"), vocab, "head"))
     assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("sum", "add", "embed", "rot", "embed")]
+    read = provenance.init_provenance(g).lineage
+    half = Fraction(1, 2)
+    first, second = {0: (Fraction(0), half)}, {0: (half, Fraction(1))}
+    assert [any(lineage.meet(p, q) for p in lineage.sliced(read["rot"], a)["embed"]
+                for q in lineage.sliced(read["embed"], b)["embed"])
+            for a, b in ((first, second), (second, first))] == [True, True]
 
 
 def test_a_top_k_selector_read_from_its_own_scores_is_correlated():
@@ -1551,6 +1558,34 @@ def _rotated_normed_copies(g, x, c):
     return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
 
 
+def _rotated_normed_heads(g, x, c):
+    """`_rotated_normed_copies` on independent heads (a map to (c, h)): a rotated entry reads only its pair within its
+    head, so the sum over c is a CLT sum."""
+    h, b = g.dim("h"), g.dim("b", width=1)
+    normed = g.norm(g.rope(g.linear(x, (c, h), "W_u"), "ru", over=h), "n", gain=False, over=(h,))
+    rows = g.linear(normed, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
+def _rotated_self(g, x, c):
+    """S[a] = sum_c rope(k)[a, c]^2 (rotated over c): the rotation keeps |k[a]|, coherent."""
+    a = g.dim("a", width=1)
+    k = g.linear(x, (a, c), "W_k")
+    rot = g.rope(k, "rk", over=c)
+    return g.contract(rot, rot, over=(c,), name="summed"), k.name
+
+
+def _tied_scaled_heads(g, x, c):
+    """t = (W z) (W (s z)) on (c, h) (W tied over a growing e, s a random scalar copied along e), one V along c over
+    the fixed h: V t_c has the mean s sigma^2 |z|^2 sum_h V[b, h] at every c, so its sum over c is coherent."""
+    h, b, one, e = g.dim("h"), g.dim("b", width=1), g.dim("one", base_size=1), g.dim("e", width=1)
+    z = g.linear(x, e, "W_e")
+    s = g.expand(g.linear(x, one, "W_s"), (e,), "s", new=())
+    t = g.mul(g.linear(z, (c, h), "W_t"), g.linear(g.mul(z, s, "sz"), (c, h), "t2", shared="W_t"), "t")
+    rows = g.linear(t, b, "W", over=(h,))
+    return g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False), "W"
+
+
 def _broadcast_bias(g, x, c):
     """sum_c (z[c, b] + B[b]) = sum_c z[c, b] + C B[b]: one random bias along c (coherent)."""
     b = g.dim("b", width=1)
@@ -1591,14 +1626,15 @@ def _copied_and_repeated(g, x, c):
 
 
 @pytest.mark.parametrize("build, coherent", [
-    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
+    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True),
+    (_rotated_normed_heads, False), (_rotated_self, True), (_tied_scaled_heads, True), (_broadcast_bias, True),
     (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
     (_copied_and_repeated, True)])
 def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
-    rotated or not, a broadcast random bias, a copied or repeated scale of a self product, one copied and one
-    repeated) is coherent; copied scales of independent operands leave a CLT sum: the derived growth of rms(summed) /
-    rms(reference) is the executed one."""
+    rotated or not, a rotated self product, two uses of one tied weight multiplied, a broadcast random bias, a copied
+    or repeated scale of a self product, one copied and one repeated) is coherent; independent rotated heads through a fixed-head norm or copied scales of
+    independent operands leave a CLT sum: the derived growth of rms(summed) / rms(reference) is the executed one."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
@@ -1606,7 +1642,7 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     g.loss(g.linear(summed, vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
-    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "h": 4, "one": 1})
+    growth = _growth(g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1})
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == coherent

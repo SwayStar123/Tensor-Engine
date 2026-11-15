@@ -190,6 +190,23 @@ def placed(lineage: dict, axis: int, at: tuple) -> dict:
     return {name: frozenset(map(move, pieces)) for name, pieces in lineage.items()}
 
 
+def paired(lineage: dict, axis: int) -> dict:
+    """Each coordinate i of feature ``axis`` (of even extent d) also reading what i +- d/2 reads (a rotate-half pair):
+    an own piece's halves placed onto each other, a spread piece's region widened along ``axis`` to its pair's."""
+    half = Fraction(1, 2)
+    halves = ((Fraction(0), half), (half, Fraction(1)))
+
+    def pair(p):
+        swapped = [q for h, other in zip(halves, reversed(halves))
+                   for q in placed(sliced({"": {p}}, {axis: h}), axis, other).get("", ())]
+        if p.own:
+            return {p, *swapped}
+        spans = [q.region[axis] for q in (p, *swapped)]
+        hull = (min(lo for lo, _ in spans), max(hi for _, hi in spans))
+        return {replace(p, region=p.region[:axis] + (hull,) + p.region[axis + 1:])}
+    return {name: frozenset(q for p in pieces for q in pair(p)) for name, pieces in lineage.items()}
+
+
 def overlaps(a: tuple, b: tuple) -> bool:
     """Whether intervals ``a`` and ``b`` share a point."""
     return max(a[0], b[0]) < min(a[1], b[1])
@@ -234,14 +251,22 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
     entries; None: unknown), correlating them: a spread piece (but one read through a norm, `normed`), a centred one
     or an own one copied or repeated along the axis spanning more than one of them, or two pieces whose regions meet
     off the axis reading overlapping entries (an own piece alone reads distinct entries along an axis it reads its
-    frame along and does not repeat)."""
+    frame along and does not repeat, and so do two of one frame that read it by one map; two spread pieces of one
+    region and coupling read as one does)."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
 
+    def one_read(p, q):
+        if not p.own and not q.own:
+            return p.region == q.region and p.coupled == q.coupled
+        f = _frame_axis(p, axis)
+        return (p.own and q.own and (p.frame, p.via) == (q.frame, q.via) and f is not None
+                and f == _frame_axis(q, axis) and axis not in p.repeats | q.repeats and _line(p, axis) == _line(q, axis))
+
     def overlap(p, q):
         off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region)) if k != axis)
-        return off_axis and read_overlap(p, q)
+        return off_axis and not one_read(p, q) and read_overlap(p, q)
 
     def shared(p):
         copy = p.own and (_frame_axis(p, axis) is None or axis in p.repeats)
