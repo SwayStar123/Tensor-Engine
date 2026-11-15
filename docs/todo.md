@@ -44,7 +44,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's backward
     through a sliced init pulls one VJP per slice into the other operand (`Tape.bilinear`'s ``pull``: a GPT-2
-    vocabulary's init pass takes 11 s, a step over 35 min).
+    vocabulary's init pass takes 11 s, a step over an hour).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution

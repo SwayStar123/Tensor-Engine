@@ -38,6 +38,7 @@ from enum import Enum
 from fractions import Fraction
 
 import torch
+from torch.utils._pytree import tree_map
 
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
@@ -223,7 +224,7 @@ class SliceView(torch.Tensor):
             return args[0]
         if func is torch.ops.aten.any.default:
             return args[0].slices.live[list(args[0].ids)].any()
-        return func(*map(_dense, args), **{k: _dense(v) for k, v in (kwargs or {}).items()})
+        return func(*tree_map(_dense, args), **tree_map(_dense, kwargs or {}))
 
 
 def _dense(c):
