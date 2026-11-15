@@ -84,7 +84,7 @@ class Expand(Gather, Primitive):
     claims = rule_set.claims()
 
     def invariance(self, op, out, copies):
-        # copies keep a shift the same at every feature one; one input entry per position: every change is one
+        # a copied shift stays the same at every feature; with one input entry per position every change is one
         single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
         return [passes(out, {FEATURES}) | ({ANY} if single else set())]
 

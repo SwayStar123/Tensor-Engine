@@ -780,6 +780,12 @@ EXACT_CANCELLATION = Stated(
     "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
     "(`LOSS_INVARIANT_PARAMETER`).")
 
+CROSS_ENTROPY_SHIFT = Stated(
+    "shift-invariant loss",
+    "The loss is the cross-entropy over a loss input's one feature dim (its classes) or, for a pairwise one, over its "
+    "keys (`validate._objective`), so it ignores a shift the same at every class (key): logsumexp. A parameter whose "
+    "gradient is zero only through that shift is live under another loss (MSE, BCE, a z-loss).")
+
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
