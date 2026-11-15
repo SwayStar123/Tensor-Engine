@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from ..assumptions import SPREAD_ATTENTION, SPREAD_ATTENTION_BEYOND_SAMPLE, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
@@ -71,6 +71,9 @@ class Softmax(Primitive):
 
     def axis_links(self, op):
         return same_axes(op, [0])
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + (SPREAD_ATTENTION_BEYOND_SAMPLE,)
 
     builders = ("softmax",)
 

@@ -510,13 +510,15 @@ def _exp_of_data() -> Graph:
 
 
 def test_undeclared_data_facts_count_unchecked():
-    """Uniform ids and bounded dense entries are facts of data the derivation is not given: stated, so unchecked."""
+    """Uniform ids and bounded dense entries are facts of data the derivation is not given: the first's check reads
+    no undeclared ids, the second is stated; both unchecked."""
     _, ids = reach.analyse(MODEL)
     d = derive_for(_exp_of_data(), ADAM)
     dense = _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
-    for data, name in ((ids, "uniform ids"), (dense, "bounded data entries at x")):
-        assert data["stated"][name]["rung"] == data["stated"][name]["status"] == Rung.STATED.value
+    for data, name, status in ((ids, "uniform ids", "unmeasured"), (dense, "bounded data entries at x", "stated")):
+        assert data["stated"][name]["status"] == status
         assert reach.unchecked(data) == reach.unchecked(_without(data, name)) + 1
+    assert set(ids["stated"]["uniform ids"]["unmeasured"].values()) == {"ids are not declared data"}
 
 
 def _norm_mlp(eps: float) -> Graph:
@@ -603,9 +605,10 @@ def _reported_unchecked(dump: dict, model: str) -> int:
 
 
 def _availability(data: dict) -> dict:
-    """``data`` as a tool counting a check's existence (its rung) would: what the controls must tell apart."""
-    return {**data, "stated": {n: dict(a, status="checked" if a["rung"] == Rung.CHECKABLE.value else a["status"])
-                               for n, a in data["stated"].items()}}
+    """``data`` as a tool counting the norm eps check's existence (its rung) would: what the controls must tell
+    apart."""
+    eps = NORM_EPS_DOMINANCE.name
+    return {**data, "stated": {**data["stated"], eps: dict(data["stated"][eps], status="checked")}}
 
 
 def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
@@ -637,7 +640,7 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
 def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
     d = derive_for(_norm_mlp(1e3), ADAM)
     rules_list = [parameterize(d, ADAM)]
-    (run,) = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM)).values()
+    run = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
     assert run.status == "refuted"
     for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
                  lambda v: v.partial.__setitem__("norm", "r")):

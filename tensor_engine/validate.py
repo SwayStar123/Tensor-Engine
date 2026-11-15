@@ -36,16 +36,17 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
+from .assumptions import CHECKS, NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNIFORM_IDS, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
-from .param_geometry import ParamGeometry
+from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
+from .primitives.base import weights_logits
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
@@ -979,14 +980,15 @@ def engine_slope(m, axis, ratios) -> float:
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
-    """Execute the user's FX graph, retaining every node's value. Nodes at ``reference_positions`` execute their reference
-    path (forward and backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their
-    intermediates are retained under ``(node, role)``."""
+    """Execute the user's FX graph, retaining every node's floating value (``values``) and other tensor (``ids``). Nodes
+    at ``reference_positions`` execute their reference path (forward and backward; `fused_reference`), checked equal
+    to the fused op in float64 at each pass, and their intermediates are retained under ``(node, role)``."""
 
     def __init__(self, model, inputs, stacks, reference_positions=frozenset()):
         super().__init__(_symbolic_trace(model, inputs))
         self.reference_positions = reference_positions
         self.values = {}
+        self.ids = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
         self.positions = _node_positions(self.module, stacks)
@@ -1083,6 +1085,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
             if value.requires_grad:
                 value.retain_grad()
             self.values[node.name] = value
+        elif isinstance(value, torch.Tensor) and not value.is_complex():
+            self.ids[node.name] = value
         return value
 
 
@@ -1503,14 +1507,23 @@ class ShippedModel:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
 
-    def executions(self, ops, seed: int) -> dict:
-        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+    def _base_build(self) -> tuple[dict, Mapping] | str:
+        """(each dim's base size, each block's base depth), or why there is no base build."""
         graph = self.derivation.graph
         base = {d.name: d.base_size for d in graph.dims.values() if d.base_size is not None} | dict(self.base or {})
         base_depth = self.base_depth if self.base_depth is not None else graph.base_depths
         missing = [d for d in graph.dims if d not in base] + [s for s in roles.blocks(graph) if s not in base_depth]
         if missing:     # the build sizes every dim and block, not only the checked ops' own
-            return {op: f"no base build: no base size for {', '.join(missing)}" for op in ops}
+            return f"no base build: no base size for {', '.join(missing)}"
+        return base, base_depth
+
+    def executions(self, ops, seed: int) -> dict:
+        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+        build = self._base_build()
+        if isinstance(build, str):
+            return {op: build for op in ops}
+        base, base_depth = build
+        graph = self.derivation.graph
         independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
         model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
                                           base_depth=base_depth, data=self.data, derivation=self.derivation,
@@ -1530,6 +1543,14 @@ class ShippedModel:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
 
+    def predicted_rms(self, seq: int, batch: int) -> dict:
+        """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
+        base, base_depth = self._base_build()
+        d = self.derivation
+        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
+                           init_law=self.init_law)
+        return model.predicted_rms(seq, batch=batch)
+
 
 @dataclass(frozen=True)
 class UserModule:
@@ -1548,6 +1569,11 @@ class UserModule:
 
     undeclared = ShippedModel.undeclared
 
+    def predicted_rms(self, seq: int, batch: int) -> dict:
+        """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`)."""
+        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law)
+        return model.predicted_rms(seq, batch=batch)
+
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
         return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
@@ -1558,9 +1584,15 @@ class UserModule:
         return _node_positions(_symbolic_trace(model, self.example(model)), self.traced.stack_outside)
 
     def _located(self, op) -> list | str:
-        """Per input of ``op``: (its structural position, its executed layout), or why one is not located."""
+        """Per input of ``op``: (its structural position, its executed layout), or why one is not located; an id input
+        (`Traced.integer_inputs`): ("ids", its FX node's position), None."""
         found = []
         for t in op.inputs:
+            if (node := self.traced.integer_inputs.get(t.name)) is not None:
+                if node not in self._base_positions:
+                    return f"{t.name}: its ids' FX node {node!r} is absent from the base build"
+                found.append((("ids", self._base_positions[node]), None))
+                continue
             try:
                 position, role = _structural_position(self.traced, self._base_positions, t.name)
             except UnsupportedMeasurementError as error:
@@ -1594,7 +1626,8 @@ class UserModule:
             if op in out:
                 continue
             try:
-                values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout)
+                values = [self._encoded(recorder, t, position[1]) if layout is None else
+                          [x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout)
                            else None for x in _recorded_values(recorder, t.name, position)]
                           for t, (position, layout) in zip(op.inputs, found)]
             except UnsupportedMeasurementError as error:
@@ -1608,6 +1641,14 @@ class UserModule:
             else:
                 out[op] = [(xs, None, None) for xs in zip(*values)]
         return out
+
+    def _encoded(self, recorder, t, position) -> list:
+        """Graph input ``t`` as executed (`torch_ops.ENCODINGS`) from the ids its FX node at ``position`` holds."""
+        from .torch_ops import ENCODINGS
+        ids = [recorder.ids[node] for node, at in recorder.positions.items() if at == position and node in recorder.ids]
+        if not ids:
+            raise UnsupportedMeasurementError(f"{t.name}: no integer FX node at {position} recorded its ids")
+        return [ENCODINGS[t.encoding].build(x.long(), self.traced.base_sizes[t.dims[0].name]) for x in ids]
 
 
 def _executed_upstream(graph, op) -> list:
@@ -1705,6 +1746,175 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
+
+
+NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
+KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
+
+
+def _collisions(ids: np.ndarray) -> np.ndarray:
+    """Per row of ``ids``, the pairs of its entries holding one id, sum_i n_i (n_i - 1) / 2."""
+    ids = np.sort(ids, axis=-1)
+    index = np.broadcast_to(np.arange(ids.shape[-1]), ids.shape)
+    starts = np.ones(ids.shape, dtype=bool)
+    starts[..., 1:] = ids[..., 1:] != ids[..., :-1]
+    return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
+
+
+def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
+    """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
+    uniform over ``size``: fixed-seed Monte Carlo, drawn in chunks."""
+    ids = np.asarray(ids).ravel()
+    observed, rng, beyond = _collisions(ids), np.random.default_rng(0), 0
+    chunk = max(1, 2 ** 22 // max(ids.size, 1))
+    for start in range(0, draws, chunk):
+        beyond += int((_collisions(rng.integers(0, size, (min(chunk, draws - start), ids.size))) >= observed).sum())
+    return (1 + beyond) / (1 + draws)
+
+
+def _lookup_reads(d) -> dict:
+    """Per op stating `UNIFORM_IDS`, the indices of the id inputs it reads under it (`param_geometry.LOOKUP_ENCODINGS`)."""
+    return {op: [i for i, t in enumerate(op.inputs)
+                 if is_lookup_input(t) and UNIFORM_IDS in LOOKUP_ENCODINGS[t.encoding].stated]
+            for op in d.graph.ops if UNIFORM_IDS in of(op).stated(op, d.assumptions)}
+
+
+def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the ids executed at every
+    seed (once per forward: a graph input), pooled over seeds, batch and positions, against as many uniform ids
+    (`collision_p_value`); margin p / level, `ERROR_RATE` split over the inputs tested. The ids are the law itself:
+    read only where they are declared data."""
+    from .torch_ops import ENCODINGS
+    if seeds < 1:
+        raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
+    reads = _lookup_reads(model.derivation)
+    unmeasured = {op.output.name: "it reads no id input" for op, found in reads.items() if not found}
+    if not model.inputs_are_data:
+        unmeasured |= {op.output.name: "ids are not declared data" for op in reads}
+    ops = [op for op in reads if op.output.name not in unmeasured]
+    pooled: dict[str, tuple[int, list]] = {}       # id input -> (its size, its ids at each seed)
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        try:
+            executed = model.executions(ops, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in ops}
+        read = set()
+        for op in ops:
+            runs = executed[op]
+            for i in reads[op] if op.output.name not in unmeasured else ():
+                t = op.inputs[i]
+                if isinstance(runs, str) or not runs:
+                    unmeasured[op.output.name] = runs or "not executed"
+                elif t.name not in read:        # once per forward: a graph input
+                    x = runs[0][0][i]
+                    try:
+                        ids = ENCODINGS[t.encoding].ids(x).cpu().numpy()
+                    except UnsupportedMeasurementError as error:
+                        unmeasured[op.output.name] = str(error)
+                        continue
+                    read.add(t.name)
+                    size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
+                    pooled.setdefault(t.name, (size, []))[1].append(ids)
+    tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
+    p = {t: collision_p_value(np.concatenate(pooled[t][1]), pooled[t][0]) for t in set().union(*tested.values())}
+    level = ERROR_RATE / max(len(p), 1)
+    return CheckReading({name: (min(p[t] for t in inputs) / level,) for name, inputs in tested.items()}, unmeasured)
+
+
+uniform_ids.checks = CHECKS[uniform_ids.__name__]
+
+
+def _normaliser(op) -> tuple | None:
+    """(the op normalising the logits behind the weights ``op`` states spread for, the logits' input index): ``op``
+    where its logits are one of its inputs, else its weights' producer; None if neither."""
+    for o in (op, *(t.producer for t in op.inputs if weights_logits(t) is not None)):
+        logits = of(o).logits(o)
+        if found := [i for i, t in enumerate(o.inputs) if t is logits]:
+            return o, found[0]
+    return None
+
+
+def _row_variances(model, op, i: int, executions, predicted: dict) -> np.ndarray | str:
+    """Per sampled row of the normalising ``op``'s executions (logits input ``i``) with two or more unmasked keys: its
+    scores' variance over them (unbiased) over the logits' predicted mean square at that execution's layer (0 / 0
+    reads 0); or why none is read. Unmasked: the keys ``op`` weights on the logits zeroed where finite (a masked
+    logit is -inf, or masked by the op). ``predicted``: `predicted_rms` by (batch, positions), filled as read."""
+    shape = tuple(executions[0][0][i].shape[:2])
+    if shape not in predicted:
+        try:
+            predicted[shape] = model.predicted_rms(shape[1], shape[0])[op.inputs[i].name]
+        except NotImplementedError as error:
+            predicted[shape] = f"no predicted score RMS: {error}"
+    rms = predicted[shape]
+    if isinstance(rms, str) or len(rms) not in (1, len(executions)):
+        return rms if isinstance(rms, str) else f"{len(executions)} executions of {len(rms)} predicted layers"
+    out = []
+    for (xs, w, ctx), layer_rms in zip(executions, rms if len(rms) > 1 else rms * len(executions)):
+        if op.param is not None and w is None:
+            return f"{op.output.name}: its parameter as used is not recorded"
+        scores = xs[i].double()
+        zeroed = [*xs[:i], torch.where(scores.isfinite(), 0.0, scores), *xs[i + 1:]]
+        unmasked = of(op).run(op, zeroed, w, ctx) > 0
+        if not scores[unmasked].isfinite().all():
+            raise FloatingPointError(f"{op.output.name}: a non-finite unmasked score at init")
+        keys = unmasked.sum(KEY_AXIS)
+        mean = torch.where(unmasked, scores, 0.0).sum(KEY_AXIS, keepdim=True) / keys.clamp(min=1).unsqueeze(KEY_AXIS)
+        variance = (torch.where(unmasked, scores - mean, 0.0) ** 2).sum(KEY_AXIS)[keys >= 2] / (keys[keys >= 2] - 1)
+        out.append(torch.where(variance == 0, 0.0, variance / layer_rms ** 2).cpu().numpy())    # one key: weight 1
+    return np.concatenate(out)
+
+
+def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
+    scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
+    predicted RMS, less where rows share a part), against 1 across seeds (`_log_mean_margin`), `ERROR_RATE` split over
+    the ops: the seeds' own spread is the noise, since the engine predicts no finite-width score law beyond the mean
+    square. Read where the logits are evidence about the user's data (`model.undeclared`)."""
+    if seeds < 2:
+        raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
+    d = model.derivation
+    stating = [op for op in d.graph.ops if SPREAD_ATTENTION in of(op).stated(op, d.assumptions)]
+    normalising = {op: _normaliser(op) for op in stating}
+    unmeasured = {op.output.name: ("it reads no weights normalised from logits" if found is None else
+                                   model.undeclared(found[0])) for op, found in normalising.items()}
+    unmeasured = {name: why for name, why in unmeasured.items() if why is not None}
+    sites = [op for op in stating if op.output.name not in unmeasured]
+    ops = list(dict.fromkeys(normalising[op] for op in sites))
+    means: dict[str, list[float]] = {op.output.name: [] for op in sites}
+    predicted: dict[tuple[int, int], list | str] = {}
+    for seed in range(first_seed, first_seed + seeds) if ops else ():
+        try:
+            executed = model.executions([op for op, _ in ops], seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op, _ in ops}
+        rows = {(op, i): executed[op] if isinstance(executed[op], str) else
+                _row_variances(model, op, i, executed[op], predicted) if executed[op] else "not executed"
+                for op, i in ops}
+        for site in sites:
+            found = rows[normalising[site]]
+            if isinstance(found, str) or not found.size:
+                unmeasured.setdefault(site.output.name, found if isinstance(found, str) else
+                                      "no row with two unmasked keys executed")
+            else:
+                means[site.output.name].append(float(found.mean()))
+    k = stats.t.ppf(1 - ERROR_RATE / max(len(sites), 1), seeds - 1)
+    return CheckReading({name: (_log_mean_margin(np.array(found), k),) for name, found in means.items()
+                         if name not in unmeasured}, unmeasured)
+
+
+def _log_mean_margin(ratios: np.ndarray, k: float) -> float:
+    """exp(-b / 2), b the one-sided Student-t lower bound (``k`` its quantile) on the mean log of the seeds' mean-square
+    ``ratios``: at least 1 where E[ratio] <= 1 is not rejected (E log <= log E; on the log the seeds' spread is not
+    proportional to the scale); 0 for an infinite ratio, inf for a zero one (constant scores: uniform weights)."""
+    if np.isinf(ratios).any():
+        return 0.0
+    if (ratios == 0).any():
+        return math.inf
+    logs = np.log(ratios)
+    return math.exp(-(logs.mean() - k * logs.std(ddof=1) / math.sqrt(len(logs))) / 2)
+
+
+spread_attention.checks = CHECKS[spread_attention.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
