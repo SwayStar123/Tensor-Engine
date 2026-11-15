@@ -34,15 +34,8 @@ from experiments.reporting import quadratic_vertex
 OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's centre for the arm
 
 
-def _validate_grid_coordinate(name, value, *, positive=False):
-    if not math.isfinite(value) or (positive and value <= 0):
-        qualifier = "positive " if positive else "finite "
-        raise ValueError(f"{name} must be {qualifier}and finite, got {value}")
-
-
 def fit_optimum(log2_lrs, losses):
-    """Vertex of a parabola in (log2 lr, log loss) through the minimum and up to two neighbours each
-    side; None at a grid edge or if not convex."""
+    """Fit log loss around the grid minimum, using up to two neighbours each side; None at an edge or nonconvex fit."""
     x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
     finite = np.isfinite(y)
     if not finite.any():
@@ -53,6 +46,12 @@ def fit_optimum(log2_lrs, losses):
     keep = [k for k in range(max(0, i - 2), min(len(x), i + 3)) if finite[k]]
     vertex, a = quadratic_vertex(x[keep], y[keep])
     return vertex if a > 0 else None
+
+
+def _validate_grid_coordinate(name, value, *, positive=False):
+    if not math.isfinite(value) or (positive and value <= 0):
+        qualifier = "positive " if positive else "finite "
+        raise ValueError(f"{name} must be {qualifier}and finite, got {value}")
 
 
 def mean_val(records, log2_lr):

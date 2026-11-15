@@ -471,11 +471,11 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     layout.add_source("U", [h])
     kept, merged = (regroup(t.producer, base) for t in (y, z))
     assert layout.regrouped({"V": -1}, kept) == {"V": -1}
-    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
-    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
-    assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
+    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b], [a])[1:] == layout.sum_of({}, [b], [a])[1:]
+    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d], ())[1:] == layout.sum_of({"U": -1}, [h], ())[1:]
+    assert layout.sum_of({"U": -1}, [d], [h]) == layout.sum_of({}, [d], [h])      # a source of h left unmerged
     carried = layout.regrouped({"U": -1}, merged)
-    assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
+    assert layout.sum_of(par_mul(carried, {"U": -1}), [d], [h]) == layout.sum_of({}, [d], [h])   # one draw: U U is even
 
 
 def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
@@ -553,8 +553,8 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     assert split_graph.tensors["summed"].producer.attrs["over"] == (copy_axis,)
     layout = Layout(split_graph, base, 2)
     layout.add_source("W", split_graph.params["W"].shape)
-    assert layout.sum_of({"W": -1}, [copy_axis])[1:] == (Fraction(1), False)
-    assert layout.sum_of({"W": -1}, [row_axis])[1:] == (Fraction(1, 2), True)
+    assert layout.sum_of({"W": -1}, [copy_axis], [row_axis])[1:] == (Fraction(1), False)
+    assert layout.sum_of({"W": -1}, [row_axis], [copy_axis])[1:] == (Fraction(1, 2), True)
 
     g = Graph()             # a weight's output side of two b axes: each its own space, the reader's prefix the first
     b = g.dim("b", width=1)
@@ -752,10 +752,10 @@ def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     layout.add_source("S", [a])
     parity = par_mul(par_mul({"S": -1}, layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))),
                      layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("c")),)))
-    lln = layout.sum_of({}, [e])
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [a])[2]
+    lln = layout.sum_of({}, [e], [a, b, c])
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [a], [b, c])[2]
 
 
 def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
@@ -771,7 +771,7 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
     layout.add_source("S", [a])
     layout.add_source("T", [b])
     view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
-    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b]))
+    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b], ()))
     x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
     assert basis.odd(view).tolist() == [False]
@@ -1723,8 +1723,9 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     biased.layout = ("batch", 2, 2, heads)
     total = g.feature_reduce(biased, heads, (), "total", "sum", (3,), False)
     read = init_provenance(g)
-    assert lineage.repeated_along({"table": read.lineage[biased.name]["table"]}, 0, heads.extent) == (
-        [] if per_head else ["table"])
+    (piece,) = read.lineage[biased.name]["table"]
+    assert piece.frame == lineage.Frame((heads,) if per_head else (), lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[biased.name], 0, heads.extent) == ([] if per_head else ["table"])
     (record,) = [c for c in read.contractions if c.op == "total"]
     assert record.coherent is (not per_head)
 
@@ -1738,6 +1739,23 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     result = of(total.producer).run(total.producer, [values], None, ctx)
     row_sums = table.sum(-1) if per_head else 8 * table
     torch.testing.assert_close(result[0], weight.sum() + row_sums[torch.tensor([[0, 1], [1, 0]])])
+
+
+@pytest.mark.parametrize("per_head", [True, False])
+def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
+    """A drawn table read by two score biases is a source of its own: each read lays its columns on the heads they are
+    added along, its rows gathered (read at fixed, untracked rows), so it repeats along heads only when shared by them."""
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None
+    dims = (heads,) if per_head else ()
+    first = g.score_bias(scores, "first", rows, ((0, 1), (1, 0)), dims=dims, zero_init=False, param_name="table")
+    second = g.score_bias(first, "second", rows, ((1, 0), (0, 1)), dims=dims, zero_init=False, param_name="table")
+    read = init_provenance(g)
+    (piece,) = read.lineage[first.name]["table"]
+    assert piece.own and piece.frame == lineage.Frame(dims, lineage.WHOLE, (rows,))
+    assert lineage.repeated_along(read.lineage[second.name], 0, heads.extent) == ([] if per_head else ["table"])
 
 
 def test_physical_index_of_positions_keeps_lineage():
@@ -1765,7 +1783,7 @@ def test_unrecorded_order_keeps_its_canonical_feature_permutation():
     x.layout = None
     y = g.reshape(x, (b, a), "transposed", order=(0, 1, 3, 2))
     read = init_provenance(g)
-    assert read.lineage[y.name] == lineage.permuted(read.lineage[x.name], (1, 0))
+    assert read.lineage[y.name] == lineage.copied(read.lineage[x.name], (1, 0))
     assert all(p.own for p in read.lineage[y.name][x.name])
     values = torch.arange(6).reshape(1, 1, 3, 2)
     result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
@@ -1830,7 +1848,7 @@ def test_unrecorded_conv_physical_shape_spreads_channel_lineage():
     torch.testing.assert_close(reduced, weight.flatten()[indices].sum(-1))
 
 
-def test_expand_repeating_an_existing_axis_spreads_lineage():
+def test_expand_repeating_an_existing_axis_reads_it_as_a_repeat():
     from types import SimpleNamespace
     from tensor_engine.primitives import of
 
@@ -1839,7 +1857,7 @@ def test_expand_repeating_an_existing_axis_spreads_lineage():
     x = g.input("x", small)
     y = g.expand(x, (large,), "repeat", new=())
     read = init_provenance(g)
-    assert all(not p.own for p in read.lineage[y.name][x.name])
+    assert all(p.own and p.repeats == {0} for p in read.lineage[y.name][x.name])
     assert lineage.repeated_along(read.lineage[y.name], 0, large.extent) == [x.name]
     values = torch.tensor([[[2.0, 5.0]]])
     result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda dim: dim.base_size))

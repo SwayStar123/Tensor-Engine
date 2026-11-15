@@ -15,7 +15,7 @@ from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, S
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.update_norms import ADAFACTOR, Clipped
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -70,6 +70,9 @@ def test_every_damped_transform_states_its_below_damping_degree():
     for transform in (Identity(), Elementwise(damped=False)):
         assert transform.eps(probe, Mono(), Mono()) is None
         assert transform.below_damping_degree() is None
+
+    assert Grafted(Identity(), Identity()).below_damping_degree() is None
+    assert Grafted(Elementwise(damped=False), SignOrthogonal()).below_damping_degree() is None
 
     graph = mlp()
     geometry = param_geometry(graph)

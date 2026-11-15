@@ -205,6 +205,17 @@ class Linear(Primitive):
                 return (*layout[:feature_start], *op.output.dims)
         return None
 
+    def layout_map(self, op, layout):
+        """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
+        channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""
+        x_dims, y_dims = op.inputs[0].dims, op.output.dims
+        trailing = len(x_dims) <= len(layout) and layout[len(layout) - len(x_dims):] == x_dims
+        if len(x_dims) != len(y_dims) or any(layout.count(d) != 1 for d in x_dims) or not (
+                trailing or "kernel" in op.attrs):
+            return None
+        swap = dict(zip(x_dims, y_dims))
+        return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
+
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
@@ -355,6 +366,7 @@ class Linear(Primitive):
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
+        # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
         if not _selects(op):                # its input's norm (over a growing side, only what that already reads)
             read.append(lineage.normed(lineage.norms(ins[0]) if grows else ins[0], op.output.dims))
         if other in sweep.out.transposes[op.inputs[0].name]:
@@ -435,6 +447,9 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
+    def gradient_positions(self, op, graph):
+        return semantics.quantity(POSITIONS, op)
+
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
         weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
@@ -462,7 +477,7 @@ class Linear(Primitive):
                                      contribution - factor - entry - g + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))
+            sums.append(weight_gradient(op, d, self.gradient_positions(op, d.graph)))
         return tuple(sums)
 
     def base_counts(self, op, graph):
@@ -650,12 +665,13 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
     holds (`param_geometry.LookupLaw`)."""
-    from .route import selects_every_member       # cycle: route imports base
+    from . import of                              # cycles: the package and route import this module
+    from .route import selects_every_member
     if "support_over" in op.attrs and not selects_every_member(op):
         raise NotImplementedError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
+    s = weight_gradient(op, d, of(op).gradient_positions(op, d.graph), law.share(op.inputs[0].size, sequence_uses(op)))
     return replace(s, what="row gradient", assumes=s.assumes + law.stated)

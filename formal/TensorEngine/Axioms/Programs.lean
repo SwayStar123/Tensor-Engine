@@ -20,6 +20,7 @@ namespace TensorEngine
 #print axioms netsor_hypotheses_satisfiable_identity_holds
 #print axioms netsor_moment_master_theorem_identity_holds
 #print axioms netsor_rank_stability_identity_holds
+#print axioms netsor_rank_stability_general_identity_holds
 #print axioms netsor_moment_master_stable_identity_holds
 #print axioms netsor_mlp_sgd_step_limit_free_identity_holds
 #print axioms netsor_mlp_t_steps_free_identity_holds
@@ -32,6 +33,7 @@ namespace TensorEngine
 #print axioms netsor_later_use_pivot_identity_holds
 #print axioms netsor_mlp_t_steps_identity_holds
 #print axioms netsor_yang_zdot_identity_holds
+#print axioms netsor_zdot_identification_identity_holds
 #print axioms netsor_mlp_t_steps_executed_identity_holds
 #print axioms training_step_exact_identity_holds
 #print axioms training_step_mup_limit_identity_holds
@@ -145,7 +147,6 @@ namespace TensorEngine
 #print axioms Programs.limit_unique
 #print axioms Programs.cholRec_classmap
 #print axioms Programs.gvarsT_false
-#print axioms Programs.zG_false
 #print axioms Programs.netsorGen_reduces_to_reuse
 #print axioms Programs.netsorGen_agrees_fwdThenBwd
 #print axioms Programs.nonDegenerateG_example
@@ -320,6 +321,7 @@ namespace TensorEngine
 #print axioms Programs.Training.relu_adam_moving_event_iff_fails_beta2_zero
 #print axioms Programs.cholRec_cvp_deg
 #print axioms Programs.gs_bilin0
+#print axioms Programs.gs_bilin0_cross
 #print axioms Programs.pivot_zero_of_span
 #print axioms Programs.dir_mem_span
 #print axioms Programs.GenX.rowPivot_measure

@@ -86,7 +86,7 @@ class Bias(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
@@ -162,22 +162,29 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
-        # a drawn b's entries: each stored axis at the axis it is added along (`axis_links`), repeated along the
-        # others; a stored axis no output axis indexes (a table's rows read at fixed indices) is gathered
+        # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the
+        # output axis it is added along (`axis_links`), copies along the others, leading ones none indexes gathered (a
+        # table read at fixed rows), a sliced one in its block of the stored parameter
         read = super().lineage(op, ins, sweep)
-        p = op.param
-        if p.name in sweep.out.zero or _shifts(op, sweep):
+        if not _draw(op, sweep):
             return read
-        bias = lineage.source(p.name, p.shape)
-        if op.attrs.get("param_slice") is not None:
-            bias = lineage.sliced(bias, {0: op.attrs["param_slice"]})
-        to = [None] * len(p.shape)
+        stored, to = self._stored_axes(op)
+        gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
+        along = tuple(to[gathered:])
+        bias = lineage.source(op.param.name, op.output.dims, along=along,
+                              block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
+        return lineage.merged([read, bias])
+
+    def _stored_axes(self, op) -> tuple[tuple, list]:
+        """The stored dims read (a sliced bias: its slice's) and the output axis each is added along (None: none)."""
+        stored = op.attrs["bias_dims"] if op.attrs.get("param_slice") is not None else op.param.out_dims
+        to = [None] * len(stored)
         for group in self.axis_links(op):
-            outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]
+            outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]  # x's axes are y's
             for slot in group:
                 if slot[0] in ("param", "attr") and len(outs) == 1:
-                    to[len(p.group_dims) + slot[2]] = outs[0]
-        return lineage.merged([read, lineage.moved(bias, tuple(to), len(op.output.dims))])
+                    to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
+        return tuple(stored), to
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -277,8 +284,12 @@ def _shifts(op, sweep) -> bool:
     return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
 
 
+def _draw(op, sweep) -> bool:
+    """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
+    return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
+
+
 def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
-    flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    p = op.param
-    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread
+    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
+    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
+    return _draw(op, sweep) and op.param.name in sweep.out.reread

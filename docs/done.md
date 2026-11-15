@@ -1,4 +1,8 @@
 # Done
+- **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
+  of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
+  size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
+  keeps own pieces; a slice of a repeat axis reads whole entries; a contract drops sources an operand copies.
 - **Delta-rule mixers (task 133, 2026-11-12).** Gated DeltaNet and Kimi Delta Attention derive along width at fixed
   sequence (`unresolved == []`), their decay gates' rules read from structure (hidden; readout / input through KDA's
   fixed rank, the TP limit's, not the cut's), and pass module conformance and coord at the release levels. P52-P54:
@@ -26,6 +30,13 @@
   fixed-member bracket now needs scores floored at a positive constant and capped): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **Master Theorem coverage (task 136, 2026-11-12).** Gap table against TP I–VI (`formalization.md` "Master Theorem
+  coverage"). In Lean: Gaussian initial vectors and deterministic width-dependent scalars (G1, partly), TP2's BP-like
+  master theorem with its Gaussian limit for NETSOR⊤ (G2; TP2's literal BP-like definition is wrong both ways, tp2
+  9a#21), Lean's limit is Yang's Z at zero pivots (G3, square), rank / zero stability for any vectors and Yang's
+  asRankStab in both forms (G4, square), TP3's Lʳ, conditional-mean and distributional modes for moment-free NETSOR⊤
+  (G6, partly). Refereed gpt-6-pro answers: the parameter-controlled master theorems are false (P70), G5a holds on
+  paper (P76), G7–G10 are closed on paper with corrected statements (P67–P68, P71–P74).
 - **Exact limits of geometric stream sweeps (task 115, 2026-11-11).** DeepSeek's mHC built sweeps approach their fixed
   point geometrically; the exact solve refused them only because its free pass held 36-72 monomials (cap 32), so they
   swept to the 200-sweep cap unsettled. A `free` block now holds four times the cap (a tractability budget fitted to
@@ -33,11 +44,9 @@
   case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
   uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
   need not be the least fixed point (`_creeping`).
-- **Moonshots 4 (task 106, 2026-11-11).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
-  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
-  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
-  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
-  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
+- **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
+  selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
+  failure modes recorded.
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.

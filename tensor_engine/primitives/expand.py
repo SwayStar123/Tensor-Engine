@@ -28,16 +28,6 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
-    def lineage(self, op, ins, sweep):
-        # each copied axis keeps its coordinates, repeated along the new axes; a repeat (an axis larger than its
-        # source) is spread
-        to = [None] * len(op.inputs[0].dims)
-        for (_, j), (_, _, i) in self.axis_links(op):
-            to[i] = j
-        if None in to:
-            return lineage.spread(ins[0], op.output.dims)
-        return lineage.moved(ins[0], tuple(to), len(op.output.dims))
-
     def position_map(self, op):
         return POSITION_WISE  # copies features within a position
 
@@ -77,6 +67,12 @@ class Expand(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def lineage(self, op, ins, sweep):
+        # x's pieces, the new axes copies of them; an axis larger than its source repeats it
+        linked = {link[0][1] for link in self.axis_links(op)}
+        sources = op.attrs["sources"]
+        return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
@@ -158,11 +154,15 @@ class Expand(Gather, Primitive):
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
         # features (shared key heads copied to every query head, whether a new axis or a repeat of a fixed kv dim) is
         # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
-        # odd under a source (`Tape._summed`)
-        dims_in = op.inputs[0].dims
-        copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
-                       if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
+        # odd under a source (`Tape._summed`). A growing axis repeating another growing one carries its entries: their
+        # sources vary along it (a segment, as a regroup's, `Layout.regrouped`), not a drop
+        dims_in, grows = op.inputs[0].dims, model.layout.grows
+        pairs = list(zip(op.output.dims, op.attrs["sources"]))
+        copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(dims_in[src])))
+        repeats = tuple((frozenset({dims_in[src].name}), frozenset({d.name})) for d, src in pairs
+                        if src is not None and grows(d) and grows(dims_in[src]) and d.name != dims_in[src].name)
+        axes = model.map_axes(op, xs[0], name)
+        return model.fixed_map(xs[0], model.fn(op), axes, name, sums=copies, segments=repeats)
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

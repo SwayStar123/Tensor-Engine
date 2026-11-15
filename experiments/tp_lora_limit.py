@@ -93,13 +93,15 @@ def trace_orders(d, opt, opt_name, steps, pre_steps, seed, fewer: int = 1) -> li
                         LimitModel.VIRTUAL // fewer, LimitModel.SAMPLE // fewer)
     trace = model.train(tokens, targets, steps)
     if trace.saturated is not None:      # `LimitModel.train` stops there and reports it
-        raise Saturated(trace.issues[-1])
+        raise Saturated(trace.saturation)
+    if trace.refusals:
+        raise RuntimeError(f"the limit refused: {trace.refusals}")
     return tp_orders(trace, steps)
 
 
 def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dict:
-    """Per arm, the verdict rows of the limit, each row larger than the engine's marked noise where ``pairs``
-    full-count replica seeds tell the particle error to dominate it (`compare.particle_noise`): the Z-dot estimates of
+    """Per arm, the verdict rows of the limit, each row larger than the engine's marked unresolved where ``pairs``
+    full-count replica seeds flag the particle error as dominating it (`compare.particle_noise`): the Z-dot estimates of
     the frozen base's Gaussian matrices leave an O(1) Monte Carlo term, which hides a real r^-1/2 change (a lazy
     arm's)."""
     opt = OPTS[opt_name]
@@ -135,9 +137,9 @@ def classify(r: dict, steps: int) -> str:
     larger = [row for row in late if row[6].startswith("TP LARGER") or row[6].startswith("TP larger")]
     if larger:
         return "unstable (TP above the claim: " + ", ".join(sorted({row[1] for row in larger})[:4]) + ")"
-    noisy = [row for row in late if row[6].startswith("noise")]
+    unresolved = [row for row in late if row[6].startswith("unresolved")]
     if r["lazy"]:
-        return "lazy as claimed (r^-1/2 changes sit under the noise floor: %d noise rows)" % len(noisy)
+        return "lazy as claimed (r^-1/2 changes sit under the particle noise: %d unresolved rows)" % len(unresolved)
     if any(row[6].startswith("TP smaller") for row in late):
         return "below the claim: " + ", ".join(sorted({row[1] for row in late if row[6].startswith("TP smaller")})[:4])
     return "maximal"
