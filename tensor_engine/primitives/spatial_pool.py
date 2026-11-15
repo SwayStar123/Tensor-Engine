@@ -61,9 +61,10 @@ def _max_pool_windows(value, config, adaptive):
 
 
 def _max_pool_winners(value, physical, shape, config, adaptive):
+    """(winner per window, output shape, the series whose orders decided them, windows tied: `select.topk_mask`)."""
     import torch
 
-    from ..tp.select import lexicographic_max     # tp imports torch, which primitives load lazily
+    from ..tp.select import _compare, topk_mask     # tp imports torch, which primitives load lazily
     from ..tp.series import Series
 
     zero = physical(torch.zeros(shape, dtype=torch.float64))
@@ -73,15 +74,23 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     valid = valid.expand_as(indices)
     if not bool(valid.any(-1).all()):
         raise NotImplementedError("max pooling has an all-padding window (-inf), requiring a structural output mask")
-    keys = []
-    for _, term in value.items():
+    candidates = Series()
+    for e, term in value.items():
         flat = physical(term.coef.expand(shape)).flatten(2)
-        candidates = flat.unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
-        keys.append(candidates)
-    chosen, used, ties = lexicographic_max(keys, valid)
-    winners = indices.gather(-1, chosen).squeeze(-1)
-    selection = Series({e: term for (e, term), needed in zip(value.items(), used) if needed})
-    return winners, out_shape, selection, ties
+        candidates.add_term(e, flat.unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices), {})
+    if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
+        raise ValueError("max pooling over a non-finite entry has no limit selection")
+    chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
+    position = chosen.to(torch.int64).argmax(-1, keepdim=True)
+    orders = sorted(candidates.terms, reverse=True)
+    used = set()
+    if orders:
+        keys = [candidates.terms[e].coef for e in orders]
+        every = torch.arange(indices.shape[-1]).expand(indices.shape)
+        _, first, _ = _compare(keys, position, every)
+        used = {orders[i] for i in first[..., 0, :][valid].unique().tolist() if i < len(orders)}
+    selection = Series({e: term for e, term in value.items() if e in used})
+    return indices.gather(-1, position).squeeze(-1), out_shape, selection, ties
 
 
 def _pool(kind, value, config):
@@ -215,19 +224,21 @@ class SpatialPool(Reshape):
         config = dict(op.attrs["spatial_pool"])
         kind = config.pop("kind")
         if "max" in kind:
+            from ..tp.select import TIED, refuse_untracked
+            refuse_untracked(xs[0], model.refuse, name)
             winners, out_shape, selection, ties = _max_pool_winners(xs[0].value, source.physical, xs[0].shape,
                                                                     config, kind == "adaptive_max")
             if ties:
-                model.issue(f"{name}: {ties} pooling windows tie in every kept order (broken by first index, as torch "
-                            "does; exact only if no lower order was dropped)")
+                model.refuse(f"{name}: {TIED} at {ties} windows")
 
             def pool(value):
                 physical = source.physical(value)
                 return target.tape(physical.flatten(2).gather(-1, winners).reshape(out_shape))
         else:
             pool = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-        return model.fixed_map(xs[0], pool, model.act_axes(op.output), name,
-                               selection=selection if "max" in kind else None)
+            selection = None
+        return model.fixed_map(xs[0], pool, model.act_axes(op.output), name, selection=selection,
+                               data=(xs[0],) if selection is not None else ())
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

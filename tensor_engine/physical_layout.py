@@ -44,7 +44,9 @@ class PhysicalLayout:
         if self.axes.count("batch") != 1 or tuple(a for a in self.axes if isinstance(a, Dim)) != tensor.dims:
             raise ValueError(f"{tensor.name}: malformed physical layout {self.shape} for {tensor.dims}")
         if shape and self.recorded is not None:
-            roles = lambda layout: tuple(a if a == "batch" or isinstance(a, Dim) else None for a in expanded(layout))
+            def roles(layout):
+                return tuple(a if a == "batch" or isinstance(a, Dim) else None for a in expanded(layout))
+
             if roles(shape) != roles(self.recorded) or any(
                     isinstance(a, int) and isinstance(b, int) and a != b for a, b in zip(shape, self.recorded)):
                 raise ValueError(f"{tensor.name}: physical layout disagrees with the executed shape")

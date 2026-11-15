@@ -2600,7 +2600,7 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
     model = _fixed_map_model(graph, {"feature": 2})
-    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    node = Node.leaf(value, model.act_axes(x), tuple(leading.shape), "x")
     tape = model.tape
 
     actual = of(output.producer).limit(output.producer, model, [node], 0, "transform@0")
@@ -2652,7 +2652,7 @@ def test_spatial_max_pool_tp_tied_leading_winner_matches_torch(kind):
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
     model = _fixed_map_model(graph, {"feature": 1})
-    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    node = Node.leaf(value, model.act_axes(x), tuple(leading.shape), "x")
     tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
@@ -2722,7 +2722,7 @@ def test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle(kind):
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
     model = _fixed_map_model(graph, {"feature": 1})
-    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    node = Node.leaf(value, model.act_axes(x), tuple(leading.shape), "x")
     tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
@@ -2784,7 +2784,7 @@ def test_spatial_pool_lexicographic_series_and_scatter(kind, config, tie):
         if tie == "persistent":
             last.fill_(4)
         value.add_term(Fraction(-3, 4), last, {})
-    node = Node(value, model.act_axes(x), shape, "x")
+    node = Node.leaf(value, model.act_axes(x), shape, "x")
     actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
     fn = torch.nn.functional.max_pool2d if kind == "max" else torch.nn.functional.adaptive_max_pool2d
     seed = torch.arange(1, math.prod(actual.shape) + 1, dtype=torch.float64).reshape(actual.shape)
@@ -2815,7 +2815,7 @@ def test_spatial_max_pool_selection_keeps_nonlinear_source_metadata():
     model.layout.add_source("z", (feature,))
     coefficients = torch.tensor([[[[-1., 1.]], [[1., -1.]]]], dtype=torch.float64)
     value = Series.of(coefficients, parity={"z": -1}, dependencies=Families.of({"family"}))
-    node = Node(value, model.act_axes(x), tuple(coefficients.shape))
+    node = Node.leaf(value, model.act_axes(x), tuple(coefficients.shape))
     actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
     torch.testing.assert_close(actual.value.coef(0), torch.ones(actual.shape, dtype=torch.float64))
     assert dict(actual.value.terms[0].parity) == {"z": 0}
@@ -2839,7 +2839,7 @@ def test_spatial_pool_ignores_noise_below_a_separated_winner():
     leading = torch.tensor([[[[2., 1.]]]], dtype=torch.float64)
     value = Series.of(leading)
     value.add_term(Fraction(-1), leading.flip(-1), {"noise": -1}, dependencies=Families.of({"noise"}))
-    node = Node(value, model.act_axes(x), tuple(leading.shape))
+    node = Node.leaf(value, model.act_axes(x), tuple(leading.shape))
     actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
     assert not actual.value.terms[0].parity
     assert not actual.value.terms[0].dependencies
@@ -2862,7 +2862,7 @@ def test_spatial_pool_all_padding_window_is_explicitly_unsupported():
     model = _fixed_map_model(graph, {"feature": 1})
     value = torch.ones(1, 1, 1, 1, dtype=torch.float64)
     assert torch.isneginf(torch.nn.functional.max_pool2d(value, 2, dilation=2, padding=1)).all()
-    node = Node(Series.of(value), model.act_axes(x), tuple(value.shape))
+    node = Node.leaf(Series.of(value), model.act_axes(x), tuple(value.shape))
     with pytest.raises(NotImplementedError, match="all-padding window"):
         of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
 
@@ -2894,7 +2894,7 @@ def test_spatial_map_then_physical_reshape_preserves_executed_order(kind):
     model = _fixed_map_model(graph, {"feature": 2})
     model.ctx = SimpleNamespace(size=model.layout.vsize)
     coefficients = torch.arange(12, dtype=torch.float64).reshape(1, 2, 2, 3)
-    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     intermediate = of(mapped.producer).limit(mapped.producer, model, [node], 0, "mapped@0")
     actual = of(output.producer).limit(output.producer, model, [intermediate], 0, "tokens@0")
     oracle = coefficients.clone().requires_grad_()
@@ -2918,7 +2918,7 @@ def test_spatial_map_rejects_conflicting_verified_storage():
                                   input_shape=("batch", feature, 1, 2), input_sizes=(1, 2, 1, 2))
     model = _fixed_map_model(graph, {"feature": 2})
     coefficients = torch.ones(1, 2, 2, dtype=torch.float64)
-    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     with pytest.raises(ValueError, match="physical layout disagrees"):
         of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
 
@@ -2935,7 +2935,7 @@ def test_spatial_transform_with_unrecorded_layout_is_refused_by_name(transform):
     out = graph.spatial_transform(x, "pad", transform)
     model = _fixed_map_model(graph, {"feature": 2})
     coefficients = torch.ones(1, 2, 2, dtype=torch.float64)
-    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     with pytest.raises(NotImplementedError, match="x: the physical layout is not recorded"):
         of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
 
@@ -3141,7 +3141,8 @@ def test_pairwise_reshape_refuses_a_physical_index():
         of(op).limit(op, model, [node], 0, "mapped")
 
 
-def test_spatial_max_pool_tie_through_every_kept_order_takes_the_first_index_and_is_reported():
+def _max_pool_limit(coefficients, noise=None):
+    """The limit of a 2x2 max pool over ``coefficients`` ({order: array}); (model, input node, output node)."""
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
@@ -3153,15 +3154,52 @@ def test_spatial_max_pool_tie_through_every_kept_order_takes_the_first_index_and
     x.layout = ("batch", feature, 2, 2)
     pooled = graph.spatial_pool(x, "pool", {"kind": "max", "kernel_size": 2}, input_shape=("batch", feature, 2, 2),
                                 input_sizes=(1, 1, 2, 2))
-    value = torch.ones(1, 1, 2, 2, dtype=torch.float64)
+    value = Series()
+    for e, coef in coefficients.items():
+        value.add_term(e, coef, {})
     model = _fixed_map_model(graph, {"feature": 1})
-    node = Node(Series.of(value), model.act_axes(x), tuple(value.shape), "x")
-    actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
-    model.tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
-    leaf = value.clone().requires_grad_()
-    torch.nn.functional.max_pool2d(leaf, 2).backward()
-    torch.testing.assert_close(node.grad.coef(0), leaf.grad)
-    assert len(model.issues) == 1 and "tie in every kept order" in model.issues[0]
+    node = Node.leaf(value, model.act_axes(x), (1, 1, 2, 2))
+    if noise is not None:
+        node.set_noise(lambda: noise)
+    return model, node, of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
+
+
+@pytest.mark.parametrize("coefficients", [
+    {Fraction(0): torch.ones(1, 1, 2, 2, dtype=torch.float64)},
+    {Fraction(0): torch.tensor([1., 1., 0., 0.], dtype=torch.float64).reshape(1, 1, 2, 2),
+     Fraction(-1): torch.tensor([3., 3., 5., 5.], dtype=torch.float64).reshape(1, 1, 2, 2)},
+], ids=["one-order", "two-orders"])
+def test_spatial_max_pool_tie_through_every_kept_order_is_refused(coefficients):
+    model, node, actual = _max_pool_limit(coefficients)
+    assert any("selection ties" in r for r in model.refusals) and not model.issues
+    assert actual.refused
+
+
+def test_spatial_max_pool_rounding_level_difference_is_a_tie():
+    leading = torch.ones(1, 1, 2, 2, dtype=torch.float64)
+    leading[0, 0, 0, 1] += 1e-13      # below `ROUNDING` of the entries: the limit does not decide it
+    model, _, actual = _max_pool_limit({Fraction(0): leading})
+    assert any("selection ties" in r for r in model.refusals) and actual.refused
+
+
+def test_spatial_max_pool_separated_winner_is_not_refused():
+    leading = torch.tensor([1., 2., 0., 0.], dtype=torch.float64).reshape(1, 1, 2, 2)
+    model, _, actual = _max_pool_limit({Fraction(0): leading})
+    assert not model.refusals and not actual.refused
+
+
+def test_spatial_max_pool_untracked_noise_is_refused():
+    from tensor_engine.tp.tape import Unknown
+
+    leading = torch.tensor([1., 2., 0., 0.], dtype=torch.float64).reshape(1, 1, 2, 2)
+    model, _, actual = _max_pool_limit({Fraction(0): leading}, noise=Unknown("a test sum"))
+    assert any("not tracked" in r for r in model.refusals) and actual.refused
+
+
+def test_spatial_max_pool_nan_entry_is_not_decided():
+    leading = torch.tensor([1., float("nan"), 0., 0.], dtype=torch.float64).reshape(1, 1, 2, 2)
+    with pytest.raises(ValueError, match="non-finite"):
+        _max_pool_limit({Fraction(0): leading})
 
 
 ALIBI_BASE = {"vocab": 16, "d": 16, "heads": 2, "head_dim": 8}

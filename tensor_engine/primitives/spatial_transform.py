@@ -158,6 +158,7 @@ class SpatialTransform(Gather, Primitive):
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Series     # tp imports torch, which primitives load lazily
+        from ..tp.tape import Node
 
         model.validate_axes(xs[0], op.inputs[0], op, name)
         shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
@@ -168,7 +169,7 @@ class SpatialTransform(Gather, Primitive):
         linear = lambda value: transform(value) - constant
         out = model.fixed_map(xs[0], linear, model.act_axes(op.output), name)
         if bool(constant.any()):
-            out.value = out.value + Series.of(constant)
+            return model.tape.add(out, Node.leaf(Series.of(constant), out.axes, out.shape), name)
         return out
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

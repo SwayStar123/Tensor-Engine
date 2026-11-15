@@ -149,8 +149,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
   → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: unfold and spatial maps on unrecorded
-  layouts (e.g. a traced tensor unfold, which records none), all-padding max-pool windows, a max-pool tie through every kept order (first index; exact only if `Series.prune` dropped no
-  order, which it does not record: reported as an issue), step-1
+  layouts (e.g. a traced tensor unfold, which records none), all-padding max-pool windows, a max-pool tie through every kept order (`Series.prune` records no dropped order: refused), step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
   a table scale's fluctuation RMS (no joint law with the table) is refused; a traced module cannot declare

@@ -35,30 +35,6 @@ def refuse_untracked(node, refuse, name: str) -> None:
         refuse(f"{name}: {UNTRACKED} {noise.where}")
 
 
-def lexicographic_order(keys: list[torch.Tensor], allowed: torch.Tensor):
-    """Rank the final axis by coefficient keys, preserving storage order on persistent ties."""
-    keys = [torch.where(allowed, 0.0, -torch.inf), *keys]
-    index = torch.arange(allowed.shape[-1], device=allowed.device).expand(allowed.shape)
-    for key in reversed(keys):
-        order = torch.argsort(key.gather(-1, index), dim=-1, descending=True, stable=True)
-        index = index.gather(-1, order)
-    return index
-
-
-def lexicographic_max(keys: list[torch.Tensor], allowed: torch.Tensor):
-    """First maximal coordinate under exact equality of the retained coefficients (a tie through every retained
-    order takes the first index, as torch does), whether each key separated still-tied candidates, and the number of
-    rows still tied after every key. Such a tie is exact only if the series dropped no order (`Series.prune` keeps no
-    record): else a dropped order decides it and the forward value is right to the retained order, not the routing."""
-    remaining, used = allowed, []
-    for key in keys:
-        maximum = key.masked_fill(~remaining, -torch.inf).max(-1, keepdim=True).values
-        keep = remaining & (key == maximum)
-        used.append(bool((remaining & ~keep).any()))
-        remaining = keep
-    return remaining.to(torch.int64).argmax(-1, keepdim=True), used, int((remaining.sum(-1) > 1).sum())
-
-
 def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None):
     """(mask, ties): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
@@ -71,7 +47,11 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
     if not keys:
         keys = [torch.zeros(shape, dtype=torch.float64).movedim(dim, -1)]
     ok = torch.ones(shape, dtype=torch.bool).movedim(dim, -1) if allowed is None else allowed.movedim(dim, -1)
-    index = lexicographic_order(keys, ok)
+    keys.insert(0, torch.where(ok, 0.0, float("-inf")).to(keys[0].dtype))
+    index = torch.arange(n).expand(keys[0].shape)
+    for key in reversed(keys):                   # stable sorts from the least significant key up
+        order = torch.argsort(key.gather(-1, index), dim=-1, descending=True, stable=True)
+        index = index.gather(-1, order)
     k = min(k, n)
     chosen = torch.zeros_like(ok).scatter(-1, index[..., :k], True) & ok
     ties = 0
