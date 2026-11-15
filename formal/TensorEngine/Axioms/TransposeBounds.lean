@@ -19,7 +19,7 @@ namespace TensorEngine
 #print axioms TransposeBounds.sandwich_limit_witness
 #print axioms TransposeBounds.sandwich_limit_reuse_witness
 #print axioms TransposeBounds.sandwich_limit_ordered_witness
-#print axioms TransposeBounds.event_witness
-#print axioms TransposeBounds.program_witness
+#print axioms TransposeBounds.event_core_witness
+#print axioms TransposeBounds.event_program_witness
 
 end TensorEngine

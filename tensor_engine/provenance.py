@@ -1004,10 +1004,11 @@ _PROBE = Mono.of(width=1)
 
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
-    scale their trained readings, `Stated.trained`) for each input the gradient reaches; per trained parameter op, the
-    regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs whose forward scale its
-    backward and its own gradient reading read; the tensors the loss's gradient reaches; per tensor, the trained
-    parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a repeated block is upstream
+    scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
+    vectors) for each input the gradient reaches; per trained parameter op, the regimes its own gradient reading
+    (`rules.param_activation`) rests on; per op, the inputs whose forward scale its backward and its own gradient
+    reading read; the tensors the loss's gradient reaches; per tensor, the trained parameters upstream of it along the
+    flow). stop_gradient and frozen parameters cut it; a repeated block is upstream
     of its own stream. A parameter's own gradient reading must read only regimes its op's `Primitive.stated` gives the
     parameter (raises otherwise)."""
     from . import primitives, rules
@@ -1016,7 +1017,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     training = assumptions.gradient_scale == GradientScale.TRAINING
 
     def readings(regimes):
-        return tuple(dict.fromkeys((r.trained or r) if training else r for r in regimes))
+        read = [(r.trained or r) if training else r for r in regimes]
+        return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them

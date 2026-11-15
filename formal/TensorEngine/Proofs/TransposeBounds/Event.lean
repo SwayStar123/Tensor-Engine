@@ -14,9 +14,22 @@ namespace TensorEngine.TransposeBounds
 variable {F G K : Type*} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G]
   [InnerProductSpace ℝ G] [NormedAddCommGroup K] [InnerProductSpace ℝ K]
 
+/-- The band arithmetic: a forward part P ≤ (ρ + 4√ρ√x + 4x) Δ and a fresh part V within (4√x + 4x) Δ of (1 − q) Δ,
+q ≤ x, put P + V in [1 − (5x + 4√x), 1 + ρ + 4(1 + √ρ)√x + 8x] times Δ (`event_core`'s last step and
+`band_arith`'s). -/
+theorem event_band {ρ x q Δ P V : ℝ} (hq0 : 0 ≤ q) (hqx : q ≤ x) (hΔ : 0 ≤ Δ)
+    (hP0 : 0 ≤ P) (hP : P ≤ (ρ + 4 * √ρ * √x + 4 * x) * Δ) (hV : |V - (1 - q) * Δ| ≤ (4 * √x + 4 * x) * Δ) :
+    (1 - (5 * x + 4 * √x)) * Δ ≤ P + V ∧ P + V ≤ (1 + ρ + (4 * (1 + √ρ) * √x + 8 * x)) * Δ := by
+  have hV' := abs_le.1 hV
+  have hsx : 0 ≤ √x := Real.sqrt_nonneg x
+  have hsr : 0 ≤ √ρ := Real.sqrt_nonneg ρ
+  constructor
+  · nlinarith [mul_le_mul_of_nonneg_right hqx hΔ]
+  · nlinarith [mul_nonneg hq0 hΔ]
+
 /-- **Theorem 1A's deterministic core.** T the matrix, S the span of its forward inputs, y its transposed output on δ
 (⟪s, y⟫ = ⟪T s, δ⟫ on S), Ξ the fresh transpose table, Pc its projection off S (P_S^⊥), x = t / d. -/
-theorem transpose_event_bound (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : K →ₗ[ℝ] F) (Pc : F →ₗ[ℝ] F)
+theorem event_core (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : K →ₗ[ℝ] F) (Pc : F →ₗ[ℝ] F)
     (δ : G) (y p : F) (c : K) (ρ x q : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hq0 : 0 ≤ q) (hqx : q ≤ x)
     (hadj : ∀ s ∈ S, ⟪s, y⟫ = ⟪T s, δ⟫)
     (hop : ∀ s ∈ S, ‖T s‖ ≤ (√ρ + 2 * √x) * ‖s‖)
@@ -47,14 +60,10 @@ theorem transpose_event_bound (S : Submodule ℝ F) (T : F →ₗ[ℝ] G) (Ξ : 
     have hr : √ρ ^ 2 = ρ := Real.sq_sqrt hρ
     have hs : √x ^ 2 = x := Real.sq_sqrt hx
     nlinarith
-  have hg := abs_le.1 (hgram c)
+  have hg := hgram c
   rw [hc] at hg
-  have hd : 0 ≤ ‖δ‖ ^ 2 := by positivity
-  have hsx : 0 ≤ √x := Real.sqrt_nonneg x
-  have hsr : 0 ≤ √ρ := Real.sqrt_nonneg ρ
-  constructor
-  · nlinarith [sq_nonneg ‖p‖, mul_le_mul_of_nonneg_right hqx hd]
-  · nlinarith [mul_le_mul_of_nonneg_right hq0 hd]
+  rw [hsplit]
+  exact event_band hq0 hqx (sq_nonneg _) (sq_nonneg _) hp2 hg
 
 /-- Condition (1.3) with constant 64 (P51 has 1024; any constant ≥ 64 works): x ≤ ε²/(64 (1 + ρ)) makes both errors at most ε. -/
 theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0 < ε) (hε1 : ε ≤ 1)
@@ -78,11 +87,11 @@ theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0
   have hx2 : 8 * √x ≤ ε := by nlinarith [sq_nonneg (8 * √x - ε)]
   constructor <;> nlinarith [sq_nonneg ε]
 
-/-- `transpose_event_bound`'s hypotheses are jointly satisfiable (q a free real, not dim S / d = 1/2): in F = ℝ²,
+/-- `event_core`'s hypotheses are jointly satisfiable (q a free real, not dim S / d = 1/2): in F = ℝ²,
 S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at ε = 1), T = ⟪e₀, ·⟫, Pc the projection on e₁ and
 Ξ c = √(1 - x) c e₁, the hypotheses hold at δ = c = 1 with y = e₀ + √(1 - x) e₁: both the forward part p = e₀ and the fresh part Pc (Ξ c)
 are nonzero. -/
-theorem event_witness :
+theorem event_core_witness :
     let e : Fin 2 → EuclideanSpace ℝ (Fin 2) := fun i => EuclideanSpace.single i 1
     let x : ℝ := 1 / 2500
     let S : Submodule ℝ (EuclideanSpace ℝ (Fin 2)) := Submodule.span ℝ {e 0}

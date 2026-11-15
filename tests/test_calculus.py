@@ -8,7 +8,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
-                                       READOUT_COHERENCE, TESTED_USE_NONCANCELLATION,
+                                       READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
@@ -423,7 +423,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT,
+        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SUMMED_BACKWARD_NONCANCELLATION,
+                     BACKWARD_ALIGNMENT,
                      TESTED_USE_NONCANCELLATION, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)

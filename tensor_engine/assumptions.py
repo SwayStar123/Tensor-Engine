@@ -228,13 +228,16 @@ class Stated:
     type declaring it supplies its fields, never on a module constant; never on a claim's premise.
 
     ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
-    `provenance.backward_regimes`); not part of its identity."""
+    `provenance.backward_regimes`); not part of its identity. ``summed``: for a reading of one backward vector, the
+    premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
+    (`provenance._gradient_flow`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
     trained: Stated | None = field(default=None, compare=False, repr=False)
+    summed: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
@@ -553,6 +556,13 @@ UNDRAWN_INIT_READING = Stated(
     "inputs of nonzero mean.",
 )
 
+SUMMED_BACKWARD_NONCANCELLATION = Stated(
+    "summed backward noncancellation",
+    "A stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors over "
+    "batch, positions, a shared weight's uses and depth-tied layers; the sum is read as not cancelling at leading "
+    "order, at init and at training gradient scale. claims.TRANSPOSE_EVENT_PROGRAM bounds each vector, not their sums (task 129, P51 Theorem 1B).",
+)
+
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "trained random backward independence",
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
@@ -560,24 +570,27 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
     "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
     "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
-    "per-use certificate. Batch, position, shared and depth-tied accumulation sums at training scale are assumed "
-    "not to cancel at leading order here too.",
+    "per-use certificate.",
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant; batch, position, shared and depth-tied accumulation sums are assumed not "
-    "to cancel at leading order. Lean bounds each ordered transposed vector "
-    "of a GenX program (P51 Theorem 1A, claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT "
-    "size), not their sums (task 129). For a fan ratio growing with width only the operator-norm upper bound "
+    "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
+    "transposed vector of a GenX program whose forward uses of W0 all precede its transposed ones (P51 Theorem 1A, "
+    "claims.TRANSPOSE_EVENT_PROGRAM: within [1 - eps, 1 + rho + eps] of the CLT size), only within one forward-"
+    "backward pass (a training step's next forward use follows them) and only at d_w >= 64 ln 9 (1 + rho) cap / "
+    "eps^2 for cap uses: batch x seq = 10^6 at eps = 0.1 needs d_w >= 1.4 10^10 (1 + rho), so at no realistic "
+    "width. For a fan ratio growing with width only the operator-norm upper bound "
     "(claims.PROPAGATION_SPLIT) applies: 1 + rho grows with rho, as for a fixed-rank bottleneck B (d x r) when "
     "A's gradient reads B^T g. Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1). At "
     "training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
 BACKWARD_CLT_CONSTANT = Stated(

@@ -2,7 +2,8 @@
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
                                        declared_positions)
 from tensor_engine.exponents import ONE, Envelope
@@ -210,7 +211,8 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     assert all(VANISHING_Z_DOT not in stated(kind) for kind in ("dense", "conv", "lookup", "zero", "activation"))
     assert TESTED_USE_NONCANCELLATION in stated("zero")
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
-    assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
+    assert all(s not in stated(kind) for kind in ("dense", "conv", "lookup", "zero")
+               for s in (RANDOM_BACKWARD_INDEPENDENCE, SUMMED_BACKWARD_NONCANCELLATION))
 
 
 def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_them():
@@ -293,12 +295,14 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. Each scale states its own reading only."""
+    a zero-init R reads no random backward. Each scale states its own reading only; V's gradient, summing those
+    vectors, states their sums' noncancellation at both."""
     from tensor_engine import ADAM, derive_for
 
     assumptions = Assumptions(gradient_scale=gradient_scale)
     d = derive_for(_readout_chain(), ADAM, assumptions)
     assert _carried(d, _random_backward(assumptions)) == {"V"}
+    assert _carried(d, SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
     other = TRAINED_RANDOM_BACKWARD_INDEPENDENCE if gradient_scale == "init" else RANDOM_BACKWARD_INDEPENDENCE
     assert _carried(d, other) == set()
 
@@ -314,11 +318,13 @@ def test_derive_reports_the_backward_regimes_without_an_optimizer():
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
 def test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes(cut):
     assert _carriers(_readout_chain(cut)) == set()
+    assert _carriers(_readout_chain(cut), SUMMED_BACKWARD_NONCANCELLATION) == set()
 
 
 def test_random_backward_independence_passes_a_frozen_parameter():
     """A frozen W still reads W^T g on V's gradient path; it carries nothing itself."""
     assert _carriers(_readout_chain("frozen W")) == {"V"}
+    assert _carriers(_readout_chain("frozen W"), SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
 
 
 @pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
@@ -377,6 +383,7 @@ def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_wid
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
     random = {name for name, found in regimes.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found}
     assert random == {"V", "W"}
+    assert {name for name, found in regimes.items() if SUMMED_BACKWARD_NONCANCELLATION in found} == random
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_in", "fixed_fan_in"])

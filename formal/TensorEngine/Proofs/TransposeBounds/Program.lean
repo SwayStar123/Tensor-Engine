@@ -1,7 +1,9 @@
 /- P51 Theorem 1A (§1.1, §2.3) on the executed program: with probability ≥ 1 − δ, every transposed use of every certified
    ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through `Ops.linearT`) has
    (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers have the law of
-   the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`, a union bound. -/
+   the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`, a union bound.
+   `Ordered` spans all K instructions: one training step already leaves it (the next forward use follows the
+   transposed ones). The hypotheses need d_w > 64 ln 9 (1 + ρ_w) cap / ε²: cap counts every use, batch × seq too. -/
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.TransposeBounds.ProgramBound
 import TensorEngine.Proofs.Programs.General.X.MlpNet
@@ -118,7 +120,7 @@ lemma band_exec (W : Idx M N → ℝ) {w : Fin M} {m d : ℕ} (hd : 0 < d)
     If u ≥ cap, |Wc| 4 9^cap e^{-u} ≤ δ and u/d_w ≤ ε²/(64 (1 + ρ_w)) for every w ∈ Wc, then with probability ≥ 1 − δ
     every transposed use k of every source, y = `Ops.linearT (1/√d)` T δ_k on the first m_w coordinates δ_k of its
     executed input, satisfies (1 − ε) ρQ ≤ R ≤ (1 + ρ_w + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ_k‖²/d, ρ_w = m_w/d_w. -/
-theorem transpose_sandwich_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
+theorem event_program (hX : Meas X) (Wc : Finset (Fin M)) (m d : Fin M → ℕ)
     (hd : ∀ w ∈ Wc, m w ≤ N ∧ d w ≤ N) (hO : ∀ w ∈ Wc, Ordered mat tr w K)
     (hpF : ∀ w ∈ Wc, ∀ G : Fin N → Fin K → ℝ, ∀ t < K, mat t = w → tr t = false →
       ∀ i : Fin N, d w ≤ (i : ℕ) → xin X G t i = 0)
@@ -265,17 +267,17 @@ lemma meas_wcol (n a b : ℕ) : Measurable fun G : Fin n → Fin a → ℝ => wc
 noncomputable def wipn {n : ℕ} (x y : Fin n → ℝ) : ℝ := (∑ i, x i * y i) / n
 
 /-- Witness program: moment feedback in the inputs; matrix 0's forward inputs supported on d = 2^19 and its transposed
-    ones on m = 2^15 (N = 2^20); matrix 1 uncertified, used transposed before forward. -/
-noncomputable def witX : InMap := fun {_} a G i =>
+    ones on m (N = 2^20); matrix 1 uncertified, used transposed before forward. -/
+noncomputable def witX (m : ℕ) : InMap := fun {_} a G i =>
   if a = 0 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
   else if a = 1 then wcol G 0 i
   else if a = 2 then wcol G 1 i * wipn (wcol G 1) (wcol G 1)
   else if a = 3 then (if (i : ℕ) < 2 ^ 19 then Real.sin (wcol G 2 i) else 0)
-  else if a = 4 then (if (i : ℕ) < 2 ^ 15 then wcol G 3 i * wipn (wcol G 3) (wcol G 3) else 0)
-  else if a = 5 then (if (i : ℕ) < 2 ^ 15 then wcol G 4 i else 0)
+  else if a = 4 then (if (i : ℕ) < m then wcol G 3 i * wipn (wcol G 3) (wcol G 3) else 0)
+  else if a = 5 then (if (i : ℕ) < m then wcol G 4 i else 0)
   else 0
 
-lemma measWitX : Meas witX := by
+lemma measWitX (m : ℕ) : Meas (witX m) := by
   intro n a
   have hc := meas_wcol n a
   refine Measurable.of_eval fun i => ?_
@@ -295,21 +297,21 @@ lemma measWitX : Meas witX := by
 def witMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 2 then 1 else 0
 def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
 
-/-- `transpose_sandwich_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used
-    transposed before forward, certified source 0 rectangular and padded (m = 2^15, ρ_w = 1/16, d = 2^19 < N = 2^20) with
-    two forward then two transposed uses among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m),
-    cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
-theorem program_witness :
+/-- `event_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used transposed
+    before forward, certified source 0 the top-left m × 2^19 block of a 2^20 square, any m ≤ 2^19 (ρ_w = m / 2^19 up to
+    1: rectangular at m = 2^15, ρ_w = 1/16; the 1 + ρ side at m = 2^19), with two forward then two transposed uses
+    among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m), cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
+theorem event_program_witness (m : ℕ) (hm : m ≤ 2 ^ 19) :
     matsLaw 2 (2 ^ 20) {W | ∃ w ∈ ({0} : Finset (Fin 2)), ∃ k < 6, witMat k = w ∧ witTr k = true ∧
-      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
-          ≤ (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk (2 ^ 15) (2 ^ 19) (blk W w))
-              (topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ) ∧
-        (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk (2 ^ 15) (2 ^ 19) (blk W w))
-              (topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ)
-          ≤ (1 + ((2 ^ 15 : ℕ) : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV (2 ^ 15) (xin witX (gvarsT witMat witTr witX (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
+      ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
+          ≤ (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk m (2 ^ 19) (blk W w))
+              (topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ) ∧
+        (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk m (2 ^ 19) (blk W w))
+              (topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ)
+          ≤ (1 + (m : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
       ≤ ENNReal.ofReal (1 / 2) := by
-  have h := transpose_sandwich_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr witX measWitX
-    {0} (fun _ => 2 ^ 15) (fun _ => 2 ^ 19) (fun _ _ => ⟨by norm_num, by norm_num⟩)
+  have h := event_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr (witX m) (measWitX m)
+    {0} (fun _ => m) (fun _ => 2 ^ 19) (fun _ _ => ⟨hm.trans (by norm_num), by norm_num⟩)
     (fun w hw s t hs ht hms hmt hts htt => by
       rw [Finset.mem_singleton.1 hw] at hms hmt
       simp only [witMat, witTr, decide_eq_true_eq, decide_eq_false_iff_not] at hms hmt hts htt
@@ -336,8 +338,7 @@ theorem program_witness :
         by_cases h12 : t = 1 ∨ t = 2
         · simp [h12] at hmt
         · omega
-      have hi' : ¬ ((i : ℕ) < 2 ^ 15) := not_lt.2 hi
-      norm_num at hi'
+      have hi' : ¬ ((i : ℕ) < m) := not_lt.2 hi
       rcases h45 with rfl | rfl <;> simp [xin, witX, hi'])
     2 (fun w hw => by
       rw [Finset.mem_singleton.1 hw]
@@ -358,7 +359,14 @@ theorem program_witness :
     rw [← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 7)]
     nlinarith
   · intro w _
-    norm_num
+    show (7 : ℝ) / ((2 ^ 19 : ℕ) : ℝ) ≤ (1 / 10) ^ 2 / (64 * (1 + (m : ℝ) / ((2 ^ 19 : ℕ) : ℝ)))
+    have hm' : (m : ℝ) ≤ 524288 := by
+      have h := hm
+      norm_num at h
+      exact_mod_cast h
+    have h1 : (m : ℝ) / 524288 ≤ 1 := (div_le_one (by norm_num)).2 hm'
+    rw [show ((2 ^ 19 : ℕ) : ℝ) = 524288 by norm_num, div_le_div_iff₀ (by norm_num) (by positivity)]
+    linarith
 
 
 end TensorEngine.TransposeBounds

@@ -327,9 +327,12 @@ ASSUMPTION_DISPOSITIONS = {
     ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term for an uncorrelated cotangent is layer_norm_backward_lower_init",
     "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
-        "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant; retained "
-        "at every use: every stored parameter gradient sums transposed vectors. Lean bounds each ordered vector (P51 "
-        "Theorem 1A, research toward task 129's sum lemma), which does not discharge it"),
+        "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean "
+        "bounds each ordered vector within one pass at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no "
+        "realistic width, which does not discharge it"),
+    "summed backward noncancellation": ("conditional modelling assumption, not proved — a stored gradient's sum of "
+        "W0^T g vectors over batch, positions, shared and depth-tied uses does not cancel at leading order; stated "
+        "with every random backward reading it sums (task 129's sum lemma, P51 Theorem 1B)"),
     "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "

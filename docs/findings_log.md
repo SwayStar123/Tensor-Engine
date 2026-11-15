@@ -221,7 +221,7 @@ fan-out, `gaussian backward law`.
 
 ## 2026-11-11 — Five guard breaks: Theorem 1A controls per-vector norms, not sums
 
-Task 123. Lean `transpose_sandwich_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
+Task 123. Lean `event_program`: for iid Gaussian sources read by counted `Ops.linear`/`Ops.linearT`
 uses, inputs any measurable function of earlier outputs (norms, moments, the loss gradient), forward uses of each
 certified source first, every transposed vector has (1-eps) rho Q <= R <= (1+rho+eps) rho Q with probability >= 1-delta
 once u/d <= eps^2/(64(1+rho)) (P51: 1024). Five break-it passes found the band controls each vector's norm only:

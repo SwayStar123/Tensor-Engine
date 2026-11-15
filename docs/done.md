@@ -12,7 +12,7 @@
   step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
   follow-up task.
 - **P51 Theorem 1A in Lean; three unstated readings stated (task 123, PR #208).**
-  `transpose_sandwich_program` bounds each ordered transposed vector of a GenX program: research toward task 129,
+  `event_program` bounds each ordered transposed vector of a GenX program: research toward task 129,
   since every stored parameter gradient sums those vectors and keeps RBI (the per-use guard is on
   `cl-208-chronology`). Trained reading split out; copy sums, fixed-fan-out backward products and Gaussian gradient
   laws now stated.
