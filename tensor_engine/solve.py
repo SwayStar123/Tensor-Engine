@@ -110,7 +110,7 @@ from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          with_backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
-                         init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
+                         copy_sums, identical_copies, init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -2982,7 +2982,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     if training and grows:
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
-        init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
         if isinstance(other, ScaleTooComplex):     # no gradient is read: ``d`` is unsettled below, no rule rendered
             at_init, unsettled = None, (f"outgrew the scale cap ({other})",)
         elif isinstance(other, DerivationError):
@@ -3450,6 +3449,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
+            if refused := [c.refused for c in copy_sums(graph) if c.refused]:
+                raise DerivationError(refused[0])
             derivation = _derive(graph, assumptions, init_independent_of, init)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
@@ -4244,7 +4245,8 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
+    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`)
+    and the sums over identical copies (`provenance.identical_copies`);
     ``coherent_averages`` None -> the averages over a growing count whose operands meet
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
@@ -4286,9 +4288,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
         assumptions = replace(assumptions, broadcast_means=means)
     if assumptions.init_coherent is None:
-        contractions = init_coherence(graph)
-        assumptions = replace(assumptions,
-                              init_coherent=tuple(graph.tensors[c.op] for c in contractions if c.coherent))
+        coherent = [c.op for c in init_coherence(graph) if c.coherent] + identical_copies(graph)
+        assumptions = replace(assumptions, init_coherent=tuple(graph.tensors[name] for name in coherent))
     else:
         _check_coherent_tensors(graph, assumptions)
     return assumptions
@@ -6326,7 +6327,7 @@ COPY_COMMON_PREFIX = "common part of copy sum at "
 def _copy_stated(site: str) -> Stated:
     """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
-                  "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
+                  "the copies' gradients' mean (zero at init: each is odd under a readout read after them, `provenance.copy_sums`) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved "
                   "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
                   f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")

@@ -67,7 +67,6 @@ from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
-from ..claims import core
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
@@ -1486,14 +1485,6 @@ def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
     shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
     return (SHIFTED_ZEROS,) if shifted and visible_keys(op.output) is None else ()
-
-
-def summed_stated(op: Op, stated: tuple[Stated, ...], over) -> tuple[Stated, ...]:
-    """``stated`` where ``op``'s trained parameter's gradient sums over a growing count ``over`` (a rule
-    expression), as its rule's `rulelang.broadcast_pick` reads it; the two must agree (`provenance._gradient_flow`
-    fails closed)."""
-    trained = op.param is not None and op.param.trainable
-    return stated if trained and core.growing(semantics.quantity(over, op)) else ()
 
 
 def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

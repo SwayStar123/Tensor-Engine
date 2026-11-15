@@ -46,7 +46,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, summed_stated, weight_gradient, same_axes)
+                   product_sum, weight_gradient, same_axes)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -186,12 +186,10 @@ class DepthRead(Primitive):
         return op.attrs["positions"]
 
     def stated(self, op, assumptions=None):
-        """Conditions behind depth mixing, the query update's action on tested keys and its gradient's sums."""
+        """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
-        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
-                + summed_stated(op, (COEFFICIENT_GRADIENT_INDEPENDENCE,), FEATURES)
-                + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), SOURCES))
+        return super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,) + update
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)

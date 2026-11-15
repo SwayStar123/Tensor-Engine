@@ -21,7 +21,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, summed_stated,
+                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -235,9 +235,8 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        own = ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op)
-               else ())
-        return own + summed_stated(op, (UNCORRELATED_COPY_GRADIENTS,), COPIES)
+        return ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op)
+                else ())
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
