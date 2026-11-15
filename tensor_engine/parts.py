@@ -211,10 +211,20 @@ def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None)
     """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
     identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
     settle."""
-    if slices.graph is None:
-        return {}
-    at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
-                              gradient_scale)
+    return {} if slices.graph is None else _by_slice(slices, _split_evaluation(d, slices, gradient_scale))
+
+
+def _split_assumptions(d, slices: Slices) -> Assumptions:
+    """``d``'s assumptions on the split graph, each name followed by its slices' copies."""
+    return _aliased(d.assumptions, slices.copies, originals=False)
+
+
+def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None):
+    """``d``'s point evaluated on the split graph (at ``gradient_scale`` if given)."""
+    return solve.evaluated_copy(d, slices.graph, _split_assumptions(d, slices), slices.copies, gradient_scale)
+
+
+def _by_slice(slices: Slices, at) -> dict[str, Mono | None]:
     return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
 
 
@@ -237,11 +247,13 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         return []
     at = _gradients_by_slice(d, slices, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = (_gradients_by_slice(d, slices, GradientScale.INIT)
-               if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
-    if at_init is not None:
+    at_init = None
+    if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING:
+        evaluated = _split_evaluation(d, slices, GradientScale.INIT)
+        at_init = _by_slice(slices, evaluated)
         names = [name for name, part in slices.parts.items() if part.param in peaked]
-        regimes = backward_regimes_at(slices.graph, assumptions, at_init.scales, GradientScale.INIT, names)
+        regimes = backward_regimes_at(slices.graph, _split_assumptions(d, slices), evaluated.scales,
+                                      GradientScale.INIT, names)
         for name, stated in regimes.items():
             for regime in stated:
                 _state(steps, regime, [slices.parts[name].param])
