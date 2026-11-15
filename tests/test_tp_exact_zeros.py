@@ -12,7 +12,7 @@ from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series, Term
-from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
@@ -81,8 +81,8 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     leading = Tape(layout)
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
-    assert plain.value.floor == Fraction(-1, 2)     # the third order of the r^-1/6 correction: a second-order expansion's
-    assert plain.value.terms.keys() == {e for e in out.value.terms if e > plain.value.floor}
+    assert plain.value.floor.order == Fraction(-1, 2)     # the third order of the r^-1/6 correction: a second-order expansion's
+    assert plain.value.terms.keys() == {e for e in out.value.terms if e > plain.value.floor.order}
     for e, term in plain.value.terms.items():
         torch.testing.assert_close(term.coef, out.value.terms[e].coef, rtol=1e-10, atol=1e-12)
     expected = {e for e in radial.terms if e >= radial.lead - WINDOW}
@@ -218,7 +218,7 @@ MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 @pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
-    A, and the gates that make them, get exactly no gradient and no update at any step, read from the closed-form
+    A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
     coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there)."""
     graph = _mhc(0.0)
@@ -230,10 +230,16 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
     assert sorted(read.terms) == [-1, Fraction(-1, 2), 0]
     top, lower = (read.terms[e].coef.flatten() for e in (0, Fraction(-1, 2)))
     assert float(torch.dot(top, lower).abs() / (top.norm() * lower.norm())) < 0.9
-    for step, (grads, updates) in enumerate(zip(trace.grads, trace.updates)):
-        assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre")), step
-        assert updates["S_pre__0"] is None and updates["W_pre__0"] is None, step
-        assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None, step
+    grads, updates = trace.grads[0], trace.updates[0]
+    assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre"))
+    assert updates["S_pre__0"] is None and updates["W_pre__0"] is None
+    assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None
+    later = trace.grads[1]
+    if optimizer is ADAM:       # Adam's step reads its gradients' leading orders: the copies stay exact, so the zero stands
+        assert all((name, 0) not in later for name in ("A", "S_pre", "W_pre"))
+    else:       # SGD's carries their floors into the copies, identical only above it (exchangeability, not a parity)
+        assert all(later[(name, 0)].undetermined and ("grad", 1, (name, 0)) in trace.refused
+                   for name in ("A", "S_pre", "W_pre"))
     tested = {name for _, name, _ in trace.resolution.floors}
     assert "A@0" not in tested and "A@1" in tested
 
@@ -241,7 +247,7 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
 @pytest.mark.slow
 def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (three seeds, width ratio 32), at the first and the second step."""
+    network computes (three seeds, width ratio 32), at the first step."""
     tokens, targets = _tokens()
     graph = conformance_graph()
     for op in graph.ops:
@@ -249,9 +255,12 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
                           gradients=True, ratios=(32,))
-    for key in [(t, (f"grad {name}", 0)) for t in (0, 1) for name in ("A", "S_pre")]:
+    for key in [(0, (f"grad {name}", 0)) for name in ("A", "S_pre")]:
         row = cmp.rows[key]
         assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key), key
+    # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): refused, not compared
+    assert all((1, (f"grad {name}", 0)) not in cmp.rows for name in ("A", "S_pre"))
+    assert any(UNDETERMINED in why for why in cmp.refusals)
 
 
 def _gated(eps: float) -> Graph:

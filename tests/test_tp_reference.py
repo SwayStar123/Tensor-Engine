@@ -219,7 +219,9 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
     for r in result.rows:
         if r.quantity in STEP_QUANTITIES and r.step - STEP_QUANTITIES[r.quantity][1] >= fixed:
             quantity = STEP_QUANTITIES[r.quantity][0]
-            rests = r.kind == "real" and r.verdict.startswith("TP smaller") and ahead.rests_on_alignment(quantity, r.name)
+            verdict = r.verdict.removeprefix("open (limit refused): ")     # refused: the query's undetermined Adam step
+            rests = r.kind in ("real", "refused") and verdict.startswith("TP smaller") and ahead.rests_on_alignment(
+                quantity, r.name)
             assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
             cited |= {(r.quantity, r.name, r.step)} if rests else set()
     assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited

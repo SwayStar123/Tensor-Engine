@@ -29,8 +29,8 @@ def _leading(series: Series) -> Fraction:
 
 def _clt_correction(series: Series) -> tuple[Fraction, Term]:
     exponent = _leading(series) - Fraction(1, 2)
-    if series.floor is not None and exponent <= series.floor:
-        raise SubleadingUndefined(f"n^{exponent} is at or below the orders pruned at n^{series.floor}: undetermined")
+    if series.floor is not None and exponent <= series.floor.order:
+        raise SubleadingUndefined(f"n^{exponent} is at or below the orders pruned at n^{series.floor.order}: undetermined")
     term = series.terms.get(exponent)
     if term is None:
         raise SubleadingUndefined(f"series has no n^-1/2 correction below leading order n^{series.lead}")

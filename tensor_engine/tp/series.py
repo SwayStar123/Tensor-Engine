@@ -250,23 +250,65 @@ def highest(*orders) -> Fraction | None:
     return max(given) if given else None
 
 
-def product_floor(*xs: "Series", shift=0) -> Fraction | None:
-    """The floor of a product of ``xs`` (orders add, plus ``shift``): each factor's floor times the others' tops."""
+@dataclass(frozen=True)
+class Floor:
+    """The unknown part of a series: nonzero contributions lost to a window, at orders at or below ``order``, each of
+    a parity ``parity`` bounds (`par_merge`)."""
+    order: Fraction
+    parity: Parity = Parity()
+
+    def shifted(self, e, parity=None) -> "Floor":
+        """At ``e`` more orders, of ``parity`` (default its own)."""
+        return Floor(self.order + Fraction(e), self.parity if parity is None else Parity.of(parity))
+
+
+def merged(*floors: Floor | None) -> Floor | None:
+    """The union of unknown parts: the highest order, the merged parity (two parts' orders overlap below it)."""
+    given = [f for f in floors if f is not None]
+    if not given:
+        return None
+    return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)))
+
+
+def dropped(terms: dict) -> Floor | None:
+    """The floor of dropping ``terms`` (order -> `Term`)."""
+    if not terms:
+        return None
+    return Floor(max(terms), functools.reduce(par_merge, (p for t in terms.values() for _, p, _ in t.parts())))
+
+
+def product_floor(*xs: "Series", shift=0) -> Floor | None:
+    """The floor of a product of ``xs`` (orders add, plus ``shift``; parities multiply): each factor's floor times the
+    others' tops and parities (`Series.parity`)."""
     tops = [x.top for x in xs]
     if None in tops:
         return None
-    return highest(*(x.floor + sum(tops) - top + Fraction(shift) for x, top in zip(xs, tops) if x.floor is not None))
+    floors = []
+    for i, x in enumerate(xs):
+        if x.floor is not None:
+            others = functools.reduce(par_mul, (y.parity for j, y in enumerate(xs) if j != i), Parity())
+            floors.append(x.floor.shifted(sum(tops) - tops[i] + Fraction(shift), par_mul(x.floor.parity, others)))
+    return merged(*floors)
+
+
+def moment_floor(floor: Floor | None, moment, collapse=None) -> Floor | None:
+    """``floor`` through a particle sum (``moment(parity)``: (coefficient, power, CLT), `tape.Layout.sum_of`): its
+    power, and a CLT's (or an unrepresented one's) parity ``collapse``-d (default even), as `bilinear` does a term's."""
+    if floor is None:
+        return None
+    coef, power, clt = moment(floor.parity)
+    return floor.shifted(power, (collapse or (lambda parity: {}))(floor.parity) if clt or coef == 0 else None)
 
 
 class Series:
-    """``sum_e r^e coef_e`` with exact exponents e; a missing order above ``floor`` is exactly zero. ``floor``: every
-    order at or below it lost a nonzero contribution to a window (unknown; None: nothing was pruned)."""
+    """``sum_e r^e coef_e`` with exact exponents e; a missing order above the ``floor`` (`Floor`, None: nothing was
+    pruned) is exactly zero."""
 
     __slots__ = ("terms", "floor")
 
-    def __init__(self, terms: dict | None = None, floor=None):
+    def __init__(self, terms: dict | None = None, floor: Floor | None = None):
         self.terms: dict[Fraction, Term] = dict(terms or {})
-        self.floor: Fraction | None = None if floor is None else Fraction(floor)
+        self.floor = floor
 
     @staticmethod
     def of(coef: torch.Tensor, exp=0, parity: dict | None = None, origin=Origin.ALGEBRAIC, *,
@@ -281,7 +323,14 @@ class Series:
     @property
     def top(self) -> Fraction | None:
         """The highest order the series may hold (None: exactly zero)."""
-        return highest(self.lead, self.floor)
+        return highest(self.lead, None if self.floor is None else self.floor.order)
+
+    @property
+    def parity(self) -> Parity:
+        """A parity of every part, the unknown one included: their merge."""
+        parities = [p for t in self.terms.values() for _, p, _ in t.parts()]
+        parities += [] if self.floor is None else [self.floor.parity]
+        return functools.reduce(par_merge, parities) if parities else Parity()
 
     @property
     def is_zero(self) -> bool:
@@ -299,9 +348,9 @@ class Series:
 
     def leading(self) -> "Series":
         """The leading order alone: the orders below it are dropped (its floor)."""
-        if not self.terms:
-            return Series(floor=self.floor)
-        return Series({self.lead: self.terms[self.lead]}, highest(self.floor, *(e for e in self.terms if e != self.lead)))
+        lead = self.lead
+        return Series({e: t for e, t in self.terms.items() if e == lead},
+                      merged(self.floor, dropped({e: t for e, t in self.terms.items() if e != lead})))
 
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
@@ -323,7 +372,7 @@ class Series:
             self.terms[e] = Term.of(existing + list(parts), combined)
 
     def __add__(self, other: "Series") -> "Series":
-        out = Series(self.terms, highest(self.floor, other.floor))
+        out = Series(self.terms, merged(self.floor, other.floor))
         for e, t in other.terms.items():
             out.add_parts(e, t.parts(), t.origin)
         return out.prune()
@@ -340,7 +389,7 @@ class Series:
         if c == 0:
             return Series()
         return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()},
-                      None if self.floor is None else self.floor + e)
+                      None if self.floor is None else self.floor.shifted(e))
 
     def times(self, s: "Scalar") -> "Series":
         return self.scale(s.coef, s.exp)
@@ -349,11 +398,13 @@ class Series:
         """Apply a linear map to every order (parity unchanged)."""
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}, self.floor).prune()
 
-    def floored(self, floor) -> "Series":
-        """Raise the floor to ``floor`` (None: keep it), dropping the orders at or below it (incomplete)."""
-        self.floor = highest(self.floor, floor)
+    def floored(self, floor: Floor | None) -> "Series":
+        """Merge ``floor`` into the floor, and the orders at or below it (incomplete) with them."""
+        self.floor = merged(self.floor, floor)
         if self.floor is not None:
-            self.terms = {e: t for e, t in self.terms.items() if e > self.floor}
+            below = {e: t for e, t in self.terms.items() if e <= self.floor.order}
+            self.floor = merged(self.floor, dropped(below))
+            self.terms = {e: t for e, t in self.terms.items() if e not in below}
         return self
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
@@ -370,7 +421,7 @@ class Series:
         self.floored(None)
         if self.terms:
             top = max(self.terms)
-            self.floored(highest(*(e for e in self.terms if e < top - window)))
+            self.floored(dropped({e: t for e, t in self.terms.items() if e < top - window}))
         return self
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
@@ -397,7 +448,7 @@ class Series:
         return Series({e: t.mapped(lambda c: c.detach()) for e, t in self.terms.items()}, self.floor)
 
     def __repr__(self) -> str:
-        parts = [f"r^{e}: {t}" for e, t in self.items()] + ([] if self.floor is None else [f"floor r^{self.floor}"])
+        parts = [f"r^{e}: {t}" for e, t in self.items()] + ([] if self.floor is None else [f"floor r^{self.floor.order}"])
         return "Series(" + ("; ".join(parts) if parts else "0") + ")"
 
 
@@ -432,11 +483,11 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
     output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
     for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented). The floor: the inputs' pruned orders under the largest
-    power any parity's particle sum has (an even one's law of large numbers)."""
+    r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does."""
     shift = Fraction(shift)
-    out = Series(floor=product_floor(a, b, shift=shift + (0 if moment is None else moment(Parity())[1])))
     collapse = collapse or (lambda parity: {})
+    floor = product_floor(a, b, shift=shift)
+    out = Series(floor=floor if moment is None else moment_floor(floor, moment, collapse))
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if moment is None:
@@ -495,6 +546,32 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
             b = x.top if x.top is not None else Fraction(0)
         out.append((b, x.terms.get(b)))
     return out
+
+
+def smooth_order(xs: list[Series], degrees: list, shift=0) -> Fraction:
+    """The order a smooth map of ``xs`` expands at (`smooth`): ``shift`` plus each homogeneous input's degree times its
+    base point."""
+    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(base_points(xs, degrees), degrees) if d is not None),
+                                 Fraction(0))
+
+
+def smooth_parity(xs: list[Series], roles: list) -> Parity:
+    """A parity of every order of a smooth map of ``xs`` (`smooth`'s ``roles``), its unknown part's included: the
+    product of a linear input's parity (`Series.parity`) and a nonlinear one's generic parity (any degree of it)."""
+    out = Parity()
+    for x, role in zip(xs, roles):
+        if role != "independent":
+            out = par_mul(out, x.parity if role == "linear" else par_generic(x.parity))
+    return out
+
+
+def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: list, shift=0) -> Floor | None:
+    """The floor that a cotangent's unknown part ``floor`` gives a smooth map linear in it (its last input; ``degrees`` and
+    ``roles`` as in `smooth`, for ``xs`` and it): at the map's order, of its parity bound."""
+    if floor is None:
+        return None
+    unknown = Series(floor=floor)
+    return Floor(smooth_order(xs + [unknown], degrees, shift), smooth_parity(xs + [unknown], roles))
 
 
 def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree, name):
@@ -607,7 +684,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
-    out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
+    out_e = smooth_order(xs, degrees, shift)
     pars = [t.parity if t is not None else {} for _, t in bases]
     active = [True] * len(xs) if active is None else active
     base_dependencies = Families().union(
@@ -645,7 +722,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
                 corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
-        lost = highest(x.floor, *(e for e in x.terms if e - b < -window))
+        lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
         if lost is not None:
             floors.append(out_e + lost - b)
     max_degree = None
@@ -678,7 +755,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
                       if not any(roles[i] == "linear" and [j for _, j in combo].count(i) > 1 for _, i in combo)
                       and (degree == 3 or sum(d for d, _ in combo) < -window))
     operation = name or getattr(fn, "__name__", "smooth map")
-    out = Series(floor=highest(*floors))
+    out = Series(floor=Floor(max(floors), smooth_parity(xs, roles)) if floors else None)
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:

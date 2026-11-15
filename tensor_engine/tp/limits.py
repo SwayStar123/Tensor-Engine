@@ -13,7 +13,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import Families, Scalar, Series, par_merge, sum_origin
+from .series import Families, Floor, Scalar, Series, merged, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 
@@ -144,7 +144,7 @@ class Orthogonal(LimitRule):
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         if u.is_zero:       # an undetermined u: a normalised step, at most O(lr mult), unknown
-            return Series(floor=None if u.floor is None else h.lr.exp + h.mult.exp)
+            return Series(floor=None if u.floor is None else Floor(h.lr.exp + h.mult.exp, u.floor.parity))
         e = u.lead
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
@@ -194,16 +194,22 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None, "lost": False}
+        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None, "unknown": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
-        """From an undetermined gradient that may reach the EMAs' order on, the step is unknown: at most O(lr mult)."""
+        """An undetermined gradient that may reach the EMAs' order (``unknown``) leaves the steps unknown: at most O(lr
+        mult), or, where a larger eps damps it, eps's ratio below."""
         lead = g.lead
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
-        state["lost"] |= g.undetermined and (state["adam"].top is None or g.floor >= state["adam"].top)
-        if state["lost"]:
-            return Series(floor=h.lr.exp + h.mult.exp)
+        if g.undetermined and (state["adam"].top is None or g.floor.order >= state["adam"].top):
+            state["unknown"] = merged(state["unknown"], g.floor)
+        unknown, eps = state["unknown"], state["adam"].eps
+        if unknown is not None:
+            parity = unknown.parity if state["par"] is None else par_merge(unknown.parity, state["par"])
+            if eps is None or eps.exp <= unknown.order:
+                return Series(floor=Floor(h.lr.exp + h.mult.exp, parity))
+            unknown = Floor(h.lr.exp + h.mult.exp + unknown.order - eps.exp, parity)
         if lead is not None:
             term = g.terms[lead]
             if state["top"] is None or lead > state["top"]:
@@ -220,7 +226,7 @@ class AdamEntrywise(LimitRule):
         for shift, psi in (steps or {}).items():
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
                          state["origin"], dependencies=state["dependencies"])
-        return out.prune()
+        return out.floored(unknown).prune()
 
 
 LINEAR = Linear()

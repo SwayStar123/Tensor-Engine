@@ -525,7 +525,7 @@ class Norm(Primitive):
                                shift=Fraction(-power, 2))
         else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
+                               radial=None if clamp else (_share(op, _eps(op, model.ctx)), dims))
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
@@ -544,7 +544,12 @@ def _held_eps(op, model, x, axes, dims, name, held):
     scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
     return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
                              [0 if 2 * lead >= held else None], axes, odd=True, name=name,
-                             radial=(lambda a: radial_share(op, a, eps), dims))
+                             radial=(_share(op, eps), dims))
+
+
+def _share(op, eps: float):
+    """`radial_share` as a map of x; None at eps = 0, where it is identically zero."""
+    return None if eps == 0 else lambda a: radial_share(op, a, eps)
 
 
 def radial_share(op, x, eps):

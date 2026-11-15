@@ -65,7 +65,7 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, highest, par_generic,
+from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
                      par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup, undetermined_gradient
@@ -130,7 +130,7 @@ def mark_init(value: Series, init: Series | None) -> Series:
 
 def with_init(init: Series, moves: Series) -> Series:
     """Combine initialization and unpruned updates before choosing the retained window."""
-    out = Series(moves.terms, highest(init.floor, moves.floor))
+    out = Series(moves.terms, merged(init.floor, moves.floor))
     for e, t0 in init.terms.items():
         tm = moves.terms.get(e)
         out.terms[e] = t0 if tm is None else _with_init_parts(t0, tm.parts(), sum_origin(t0.origin, tm.origin))
@@ -239,7 +239,8 @@ class GrownMatrix:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
             if x.floor is not None:
-                out.floor = x.floor + self.scale.exp + max(hat_shift, dot_shift)
+                out.floor = x.floor.shifted(self.scale.exp + max(hat_shift, dot_shift),
+                                            self.gauss.unknown_parity(x.floor.parity, transpose))
             for e, t in x.terms.items():
                 parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
@@ -521,6 +522,7 @@ class LimitModel:
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
         self._runtime_shapes = {}
+        self.drawn = set()      # the keys a fresh draw (`Primitive.noise_channel`) reaches in this pass
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
@@ -714,6 +716,8 @@ class LimitModel:
         elif self._on_init_batch():
             out.value = mark_init(out.value, self.init_values.get(key))
         values[key] = out
+        if primitive.noise_channel(op) is not None or any(self._key(t, layer, block) in self.drawn for t in op.inputs):
+            self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
         """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
@@ -998,7 +1002,7 @@ class LimitModel:
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         moved = self.moves.get(key, Series())
-        moves = Series(moved.terms, highest(moved.floor, delta.floor))
+        moves = Series(moved.terms, merged(moved.floor, delta.floor))
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
         self.moves[key] = moves
@@ -1022,7 +1026,8 @@ class LimitModel:
         first = dict(self.forward(tokens, step=step, inputs=inputs))
         second = dict(self.forward(tokens, step=step, inputs=inputs))
         self.tape.clear()
-        noise = {k: (first[k].value - second[k].value).scale(2 ** -0.5) for k in first}
+        # a tensor no fresh draw reaches is the same random variable in both passes
+        noise = {k: (first[k].value - second[k].value).scale(2 ** -0.5) if k in self.drawn else Series() for k in first}
         undetermined = {k: self.tape.refusal(f"{k[0]}@{k[1]} (noise): {UNDETERMINED}") for k in first
                         if noise[k].undetermined}
         self.noise_refused = {k: first[k].refused | second[k].refused | undetermined.get(k, frozenset()) for k in first

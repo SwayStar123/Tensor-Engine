@@ -36,7 +36,7 @@ from ..solve import DerivationError
 from . import BASE_EPS
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
-from .series import Series
+from .series import UNDETERMINED, Series
 
 
 ZERO_TOL = 1e-9
@@ -202,6 +202,9 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                       kind="agree" if verdict == "agree" else "real")
             if row.kind == "real" and aligned:
                 _add_note(row, _alignment_note(ahead))
+            if any(s.undetermined for s in series):
+                row.verdict, row.kind = f"open (limit refused): {row.verdict}", "refused"
+                _add_note(row, f"reads: {name}@{axis} (deviation {step}): {UNDETERMINED}")
             rows.append(row)
     return rows
 
@@ -724,7 +727,8 @@ def _refused(rows: list[Row], reads: dict, refusals: list[str]) -> list[Row]:
     for r in rows:
         why = reads.get(read_key(r.quantity, r.name, r.step))
         if why:
-            r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+            if r.kind != "refused":
+                r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
             _add_note(r, "reads: " + "; ".join(sorted(why)))
     return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"open (limit refused): {why}", kind="refused")
                    for why in refusals]

@@ -33,8 +33,8 @@ from ..errors import LimitRefusal
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import (ROUNDING, UNDETERMINED, Families, Origin, Scalar, Series, WINDOW, derivation_origin, highest,
-                     odd_product, par_merge, par_mul, product_floor, product_origin, sum_origin)
+from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Scalar, Series, WINDOW, derivation_origin,
+                     merged, odd_product, par_merge, par_mul, product_floor, product_origin, sum_origin)
 
 
 @dataclass
@@ -62,10 +62,10 @@ def leading_common(pairs: list[tuple[Series, Series]]):
                              for products in orders.values() for td, tx in products):
         return None         # every product exactly zero: no gradient (not a cancellation)
     top = max(orders)
-    floor = highest(*(product_floor(d, x) for d, x in pairs))
+    floor = merged(*(product_floor(d, x) for d, x in pairs))
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
-        if floor is not None and best <= floor:
-            raise LimitRefusal(f"the gradient {UNDETERMINED}: it cancels from r^{top} to above r^{floor}")
+        if floor is not None and best <= floor.order:
+            raise LimitRefusal(f"the gradient {UNDETERMINED}: it cancels from r^{top} to above r^{floor.order}")
         norm, scale = _residue(orders[best])
         if norm > ROUNDING * scale:
             break
@@ -166,7 +166,8 @@ class FiniteRank:
         left, right, k, base, grow = (self.x, self.d, self.k.T, self.base_out, self.grow_out) if transpose else \
             (self.d, self.x, self.k, self.base_in, self.grow_in)
         along = _along(self.along, transpose)
-        out = Series(floor=product_floor(left, right, y, shift=self.exp + sum_power(grow, zero_mean=False)))
+        floor = product_floor(left, right, y, shift=self.exp + sum_power(grow, zero_mean=False))
+        out = Series(floor=None if floor is None else Floor(floor.order, par_merge(left.parity, Parity())))
         for er, tr in right.terms.items():
             for ey, ty in y.terms.items():
                 if odd_product(along(par_mul(tr.parity, ty.parity)), {}):
@@ -461,8 +462,9 @@ class AdamPairs:
         if not self.live:
             return Series()
         grow, totals = (self.grow_out, self.total_rows) if transpose else (self.grow_in, self.total_cols)
-        out = Series(floor=None if y.floor is None or not totals else
-                     y.floor + self.exp + max(totals) + sum_power(grow, zero_mean=False))
+        par = self.par_x if transpose else self.par_d
+        out = Series(floor=None if y.floor is None or not totals else Floor(
+            y.floor.order + self.exp + max(totals) + sum_power(grow, zero_mean=False), par_merge(par, Parity())))
         for ey, ty in y.terms.items():
             along = _along(self.along, transpose)
             if odd_product(along(par_mul(self.par_d if transpose else self.par_x, ty.parity)), {}):
@@ -472,11 +474,9 @@ class AdamPairs:
             if transpose:
                 sums = {s: moment(blk, ty.coef[self.rows], self.base_out, self.resolution, self.name)
                         for s, blk in self.total_rows.items()}
-                par = self.par_x
             else:
                 sums = {s: moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name)
                         for s, blk in self.total_cols.items()}
-                par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
                 out.add_term(self.exp + shift + ey + sum_power(grow, zero_mean=False), mean, par,
                              product_origin(self.origins[shift], ty.origin),
