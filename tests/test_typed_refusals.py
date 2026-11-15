@@ -82,7 +82,7 @@ def executor_refusals(graph, optimizer) -> set:
             try:
                 validate.measure(graph, optimizer, axis, (1.0, 2.0), base, depth, derivation=d, **MEASURE)
             except KeyError as missing:     # a stack the caller names its base blocks of
-                assert missing.args[0] not in depth, missing
+                assert any(a.startswith("depth") for a in graph.scaling_axes) and missing.args[0] not in depth, missing
                 depth[missing.args[0]] = DEPTH
                 continue
             except Exception as error:
@@ -96,9 +96,10 @@ def executor_refusals(graph, optimizer) -> set:
         assert isinstance(error, REFUSALS), f"limit_reference: {type(error).__name__}: {error}"
         found.add(type(error))
     else:
+        by_name = {c.__name__: c for c in REFUSALS}
         kinds = [o.kind for o in reference.out_of_reach if o.category == "run refusal"]
-        assert set(kinds) <= {c.__name__ for c in REFUSALS}, kinds
-        found |= {LimitRefusal for _ in kinds}
+        assert set(kinds) <= {*by_name, "unsettled"}, kinds     # `unsettled`: no rules to run, not an error
+        found |= {by_name[k] for k in kinds if k in by_name}
     return found
 
 
@@ -134,3 +135,28 @@ def test_the_fast_cases_reach_every_layers_refusal():
 @pytest.mark.parametrize("name", sorted(ZOO))
 def test_zoo_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
     zoo_refusals(name, optimizer.name)
+
+
+def test_axis_link_failures_are_a_limit_refusal(monkeypatch):
+    from tensor_engine.model_zoo.models import copy_sum
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.spaces import index_spaces
+    graph = copy_sum()
+    op = next(op for op in graph.ops if op.kind == "linear")
+    primitive = type(of(op))
+    declared = primitive.axis_links
+    last = len(op.output.dims) - 1
+    assert op.inputs[0].dims[0] != op.output.dims[last]
+
+    def joining_different_dims(self, other):
+        return (*declared(self, other), (("in", 0, 0), ("out", last))) if other is op else declared(self, other)
+
+    def undeclared(self, other):
+        raise NotImplementedError("undeclared")
+
+    monkeypatch.setattr(primitive, "axis_links", undeclared)
+    with pytest.raises(LimitRefusal, match="undeclared"):
+        index_spaces(graph)
+    monkeypatch.setattr(primitive, "axis_links", joining_different_dims)
+    with pytest.raises(LimitRefusal, match="join different dims"):
+        index_spaces(graph)

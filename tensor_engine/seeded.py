@@ -78,7 +78,7 @@ def stochastic_rounding_seed(u: float) -> float:
 def _use(graph: Graph, name: str) -> Op:
     ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
     if len(ops) != 1:
-        raise ValueError(f"{name}: a seeded escape needs a parameter with one use, found {len(ops)}")
+        raise DerivationError(f"{name}: a seeded escape needs a parameter with one use, found {len(ops)}")
     return ops[0]
 
 
@@ -229,7 +229,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
-        raise ValueError(f"{name}: its use is detached, so no weight gradient sums over its examples")
+        raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
     examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
@@ -369,7 +369,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
                    decayed: bool = True) -> EscapeScaling:
     """The pair's `EscapeScaling` from its `blocks`, `reduction_seed`, and both factors' 1 - beta1 and per-step
     decay lr wd read off ``rules`` (`parameterize`'s; None: ``parameterize(d, optimizer)``). ``decayed``: False when
-    the base weight decay is 0. Undetermined (ValueError) where the two factors' exponents differ: heavy ball and
+    the base weight decay is 0. Undetermined (`DerivationError`) where the two factors' exponents differ: heavy ball and
     decay then act on the mode's factors differently, not as one scalar per eigenmode."""
     rules = parameterize(d, optimizer) if rules is None else rules
     momentum, decay = set(), set()

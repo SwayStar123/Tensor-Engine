@@ -29,6 +29,11 @@ class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
 
+def prefixed(error: Exception, prefix: str) -> Exception:
+    """``error`` re-raised under ``prefix``: a refusal stays a `DerivationError`, any other keeps `ValueError`."""
+    return (DerivationError if isinstance(error, DerivationError) else ValueError)(f"{prefix}{error}")
+
+
 # What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
 # other error escaping a public call is a bug.
 REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)

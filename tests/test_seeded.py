@@ -11,7 +11,7 @@ from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
@@ -476,6 +476,15 @@ def test_reduction_seed_counts_positions_and_exposure():
     for name in ("router", "expert"):
         assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + exposures[name].scale
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
+
+
+def test_symmetric_pairs_map_the_limits_index_space_refusal_to_the_derivation_layers(monkeypatch):
+    def refuse(graph):
+        raise LimitRefusal("axis links join different dims")
+    d = derive_for(_copied_pair(), SGD)
+    monkeypatch.setattr("tensor_engine.seeded.index_spaces", refuse)
+    with pytest.raises(DerivationError, match="join different dims"):
+        symmetric_pairs(d)
 
 
 def test_symmetric_pairs_need_copies_and_equal_right_slices():

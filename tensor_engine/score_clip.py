@@ -106,13 +106,13 @@ def _score_components(score: Op) -> tuple[tuple[Tensor, Tensor], ...]:
         raise DerivationError(f"{score.output.name}: contracted feature concatenations must occur on both score operands")
     left_cat, right_cat = cats
     if left_cat.attrs["axis"] != right_cat.attrs["axis"]:
-        raise ValueError(f"{score.output.name}: concatenated score operands use different contracted axes")
+        raise DerivationError(f"{score.output.name}: concatenated score operands use different contracted axes")
     if len(left_cat.inputs) != len(right_cat.inputs):
-        raise ValueError(f"{score.output.name}: cannot pair concatenated score operands")
+        raise DerivationError(f"{score.output.name}: cannot pair concatenated score operands")
     pairs = tuple(zip(left_cat.inputs, right_cat.inputs))
     count = len(score.attrs["over"])
     if any(a.dims[-count:] != b.dims[-count:] for a, b in pairs):
-        raise ValueError(f"{score.output.name}: concatenated score component contracted shapes do not match")
+        raise DerivationError(f"{score.output.name}: concatenated score component contracted shapes do not match")
     return pairs
 
 

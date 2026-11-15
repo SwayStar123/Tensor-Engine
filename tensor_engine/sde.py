@@ -17,7 +17,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from .errors import DerivationError, UnsupportedMeasurementError
+from .errors import DerivationError, UnsupportedMeasurementError, prefixed
 from .exponents import Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -95,8 +95,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
-        except ValueError as error:
-            raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            raise prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ") from error
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 

@@ -1125,14 +1125,14 @@ def _recorded_values(recorder, name, position, role=None):
         return recorder.streams(position[1])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
-        raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
+        raise UnsupportedMeasurementError(f"{name}: traced tensor has no FX node at structural position {position}")
     if role is not None:
         if missing := [node for node in selected if (node, role) not in recorder.values]:
-            raise ValueError(f"reference path for {missing[0]} produced no role {role}")
+            raise UnsupportedMeasurementError(f"reference path for {missing[0]} produced no role {role}")
         return [recorder.values[node, role] for node in selected]
     non_tensors = [node for node in selected if node not in recorder.values]
     if non_tensors:
-        raise ValueError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
+        raise UnsupportedMeasurementError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
     return [recorder.values[node] for node in selected]
 
 

@@ -23,6 +23,7 @@ from dataclasses import fields, replace
 from . import solve
 from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
+from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
@@ -345,7 +346,6 @@ def _starved(graph, rules, training) -> list[Finding]:
 
 
 def _seeded(derivation, optimizer, rules) -> list[Finding]:
-    from .errors import DerivationError
     from .seeded import escape_scaling, symmetric_pairs
     found = []
     for left, right, axis in symmetric_pairs(derivation):
