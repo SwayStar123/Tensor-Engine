@@ -181,26 +181,62 @@ def _bits(mask: int):
 
 
 class Slices:
-    """The slices of one random init along its fixed dims ``dims`` (`program.LimitModel._slices`): the weight ``value``
-    and each entry's slice (``index``, row-major over ``dims``, broadcast along the growing axes). Its parts are
-    `SliceView`s sharing the weight."""
+    """The slices of one tensor along its fixed dims ``dims`` (`program.LimitModel._slices`): ``value`` and each entry's
+    slice (``index``, row-major over ``dims``, broadcasting to ``value``). Its parts are `SliceView`s sharing it."""
 
     def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple):
         self.value, self.index, self.count, self.dims = value, index, count, dims
-        flat = index.expand(value.shape).reshape(-1)
+        self.derived: dict = {}         # pointwise maps of it (`SliceView.__torch_dispatch__`)
 
-        def per_slice(x):
-            return x.new_zeros(count).scatter_reduce(0, flat, x.reshape(-1), "amax")
-        self.peaks = per_slice(value.abs())                 # each slice's largest |entry| (`_peak`)
-        self.live = per_slice((value != 0).to(value.dtype)) > 0
+    def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
+        """``x`` (``value``'s shape) reduced over each slice."""
+        flat = self.index.expand(self.value.shape).reshape(-1)
+        return x.new_zeros(self.count).scatter_reduce(0, flat, x.reshape(-1), reduce)
+
+    @functools.cached_property
+    def peaks(self) -> torch.Tensor:
+        """Each slice's largest |entry| (`_peak`)."""
+        return self.per_slice(self.value.abs(), "amax")
+
+    @functools.cached_property
+    def live(self) -> torch.Tensor:
+        """Whether each slice has a nonzero entry."""
+        return self.per_slice((self.value != 0).long(), "sum") > 0
+
+    @functools.cached_property
+    def totals(self) -> torch.Tensor:
+        """Each slice's sum of an integer ``value``."""
+        return self.per_slice(self.value.long(), "sum")
 
     def views(self) -> list["SliceView"]:
         return [SliceView(self, (i,)) for i in range(self.count)]
 
+    def index_on(self, axes: tuple, shape: tuple) -> torch.Tensor | None:
+        """Each entry's slice in a tensor of ``axes`` holding each of the slices' dims once at full size; else None."""
+        if any(axes.count(d) != 1 for d in self.dims):
+            return None
+        index = _coordinates(tuple(axes.index(d) for d in self.dims), tuple(shape))
+        return index if index.numel() == self.count else None
+
+    def aligned(self, other: "Slices") -> bool:
+        return self.count == other.count and self.value.shape == other.value.shape and (
+            self.index is other.index or torch.equal(self.index, other.index))
+
+
+@functools.lru_cache(maxsize=64)
+def _coordinates(dims: tuple, shape: tuple) -> torch.Tensor:
+    """Row-major coordinates over the dims at positions ``dims`` of ``shape``, broadcasting to it (one tensor per
+    layout, so views indexed alike are aligned by identity, `Slices.aligned`)."""
+    index = torch.zeros((), dtype=torch.long)
+    for k in dims:
+        index = index * shape[k] + torch.arange(shape[k]).reshape([-1 if j == k else 1 for j in range(len(shape))])
+    return index
+
 
 class SliceView(torch.Tensor):
-    """The entries of the slices ``ids`` of a `Slices` (zero elsewhere), never stored: every op but ``any`` and
-    ``detach`` runs on `dense`, the masked weight the slices' parts are."""
+    """The entries of the slices ``ids`` of a `Slices` (zero elsewhere), never stored: ``any``, ``detach``, an integer
+    ``sum`` and a zero-preserving pointwise map of views of aligned slices (`_pointwise`) read the slices' structure;
+    every other op runs on `dense`."""
 
     @staticmethod
     def __new__(cls, slices: Slices, ids: tuple):
@@ -223,9 +259,41 @@ class SliceView(torch.Tensor):
     def __torch_dispatch__(cls, func, types, args=(), kwargs=None):
         if func is torch.ops.aten.detach.default:
             return args[0]
+        if func._schema.is_mutable:         # would write into a temporary dense copy
+            raise TypeError(f"{func} writes into a SliceView, which holds no storage")
         if func is torch.ops.aten.any.default:
             return args[0].slices.live[list(args[0].ids)].any()
+        if func is torch.ops.aten.sum.default and not (args[0].dtype.is_floating_point or args[0].dtype.is_complex):
+            return args[0].slices.totals[list(args[0].ids)].sum()
+        if torch.Tag.pointwise in func.tags:
+            out = _pointwise(func, args, kwargs or {})
+            if out is not None:
+                return out
         return func(*tree_map(_dense, args), **tree_map(_dense, kwargs or {}))
+
+
+def _pointwise(func, args, kwargs) -> SliceView | None:
+    """A pointwise map of views of the same slices of aligned `Slices` and scalars, zero where they are all zero: the
+    view of the map of their whole values (computed once per map and slices, `Slices.derived`); else None."""
+    leaves = list(args) + list(kwargs.values())
+    views = [x for x in leaves if isinstance(x, SliceView)]
+    first = views[0].slices
+    if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
+            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()
+            for x in leaves):
+        return None
+    key = (func, tuple(kwargs)) + tuple(("view", id(x.slices)) if isinstance(x, SliceView) else (
+        ("scalar", x.item(), x.dtype) if isinstance(x, torch.Tensor) else x) for x in leaves)
+
+    def call(of):
+        values = [of(x) if isinstance(x, SliceView) else x for x in leaves]
+        return func(*values[:len(args)], **dict(zip(kwargs, values[len(args):])))
+    if key not in first.derived:
+        at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
+        first.derived[key] = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else (
+            Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims), [x.slices for x in views])
+    found = first.derived[key]
+    return None if found is None else SliceView(found[0], views[0].ids)
 
 
 def _dense(c):
@@ -593,7 +661,7 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None, unmet=None) -> Series:
+             collapse=None, nonzero=None, dropped=None, sliced=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims, ``moment(parity)`` the (coefficient, power of r, CLT) of a pair's
@@ -610,18 +678,17 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
     r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does.
 
-    ``unmet(ca, cb)``: an exactly zero fn(ca, cb) (and fn(ca^2, cb^2)), as a zero array, without evaluating it; else
-    None (`tape.Tape._unmet`)."""
+    ``sliced(ca, cb, square)``: fn(ca, cb) (fn(ca^2, cb^2) with ``square``) from a structure of a sliced operand
+    (`tape.Tape._sliced`), or None to evaluate it."""
     shift = Fraction(shift)
     collapse = collapse or (lambda parity: {})
     floor = product_floor(a, b, shift=shift)
     out = Series(floor=floor if moment is None else moment_floor(floor, moment, collapse))
-    unmet = unmet or (lambda ca, cb: None)
 
     def apply(ca, cb, square=False):
-        zero = unmet(ca, cb)
-        if zero is not None:
-            return zero
+        known = None if sliced is None else sliced(ca, cb, square)
+        if known is not None:
+            return known
         return fn(ca * ca, cb * cb) if square else fn(ca, cb)
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():

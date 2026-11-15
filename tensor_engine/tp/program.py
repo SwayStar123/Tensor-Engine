@@ -475,12 +475,9 @@ class LimitModel:
         return Node.leaf(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
 
     def _slices(self, value: torch.Tensor, axes: tuple) -> Slices | None:
-        """The slices of a random init along its fixed axes that are parity sources of their own besides the whole
-        init (`Layout.along`), if it has a growing axis: a moment over the growing axes between different slices (a
-        router's or a readout's rows, two tokens' embedding rows) is then exactly zero, until a merge past `MAX_PARTS`
-        parts leaves the merged keys mixed: those moments are sampled and null-tested. The slices share the init
-        (`SliceView`). Assumes the init law is invariant under flipping one slice, as every engine law is (iid symmetric
-        entries, or orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not."""
+        """The slices of a random init along its fixed axes, each a parity source (`Layout.along`), if it has a growing
+        axis: moments between slices are exactly zero until a merge past `MAX_PARTS` mixes their keys. Assumes the init
+        law invariant under flipping one slice (iid symmetric entries, or rows / columns of an orthogonal matrix)."""
         shape = value.shape
         fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
         count = math.prod(shape[k] for k in fixed)

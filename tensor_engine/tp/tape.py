@@ -24,8 +24,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, SliceView, Term, WINDOW,
-                     bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
+from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Slices, SliceView, Term,
+                     WINDOW, bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED, crossover
@@ -771,14 +771,12 @@ class Tape:
         weight per output entry), broadcast along the rest (`_weighted`)."""
         terms = self.layout.particles(moment)
         self._keeps_axes((a, b), axes, name, moment)
-        blank = fn(a.zeros(self.dtype), b.zeros(self.dtype))
-        shape = tuple(blank.shape)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
                                 moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
                                 nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
-                                dropped=lambda: self.dropped.add(name),
-                                unmet=self._unmet(fn, a, b, torch.zeros_like(blank)))
+                                dropped=lambda: self.dropped.add(name), sliced=self._sliced(fn, a, b, axes))
+        shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
         operands = (a, b)
@@ -788,17 +786,31 @@ class Tape:
             inp, other = operands[i], operands[1 - i].value if other is None else other
             floor = self._sum_floor(product_floor(g, other, shift=shift), _broadcast_dims(node.axes, inp.axes), inp.axes)
             out = Series(floor=floor)
+            split = {}
+
+            def through(c):
+                """cg -> the VJP of cg through fn at the other operand's part ``c``."""
+                return _linear_vjp(lambda u: fn(u, c) if i == 0 else fn(c, u), inp.zeros(self.dtype))
+
+            def sliced(co, cg, square):
+                """That VJP (of cg^2 at co^2 with ``square``) at a slice view, a view of one VJP (`_split`), or None."""
+                key = id(co.slices), id(cg), square
+                if key not in split:
+                    w, full = (cg * cg, co.slices.value * co.slices.value) if square else (cg, co.slices.value)
+                    split[key] = self._split(lambda x: through(x)(w)[0], co.slices, inp.axes, full)
+                return None if split[key] is None else SliceView(split[key], co.ids)
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
-                    def at(u, c):
-                        return fn(u, c) if i == 0 else fn(c, u)
-                    back = _linear_vjp(lambda u: at(u, co), inp.zeros(self.dtype))
-                    back2 = _linear_vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
+                    once = square = None
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
+                            back = [sliced(co, cg, s) if isinstance(co, SliceView) else None for s in (False, True)]
+                            if None in back:
+                                once = once or through(co)
+                                square = square or through(co * co)
+                                back = [once(cg)[0], square(cg * cg)[0]]
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
-                            self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
-                                               back2(cg * cg)[0], dg | do, origin)
+                            self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po, back[1], dg | do, origin)
             return out.prune()
 
         if weighted is None:
@@ -810,43 +822,68 @@ class Tape:
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
         return self.record(node, [a, b], vjp, exact=True)
 
-    def _unmet(self, fn, a: Node, b: Node, blank: torch.Tensor):
-        """`series.bilinear`'s ``unmet``: the slices of an init in one operand (`series.SliceView`) on which the other
-        is zero along the init's fixed dims (each a dim of it), certified by one product with their union (and one of
-        the squares) per part of the other being exactly zero. Since fn is linear in the slices and they are drawn
-        independently from a continuous law (or as rows of one orthogonal matrix), that product is almost surely zero
-        only if each slice's is; a nonzero one (fn not reading the dim alike in both operands) certifies none."""
-        unread = {}
+    def _sliced(self, fn, a: Node, b: Node, axes: tuple):
+        """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their
+        dims (`_unread`), else a view of one product at all slices where certified (`_split`)."""
+        unread, split, blank = {}, {}, []
         for k, (x, y) in enumerate(((a, b), (b, a))):
             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
-                ids = self._unread(s, y)
-                union = SliceView(s, tuple(sorted(ids))).dense() if ids else None
-                if ids and not any(bool((fn(u, v) if k == 0 else fn(v, u)).any())
-                                   for t in y.value.terms.values() for c, _, _ in t.parts()
-                                   for u, v in ((union, c), (union * union, c * c))):
-                    unread[k, id(s)] = ids
+                unread[k, id(s)] = self._unread(fn if k == 0 else (lambda u, v: fn(v, u)), s, y)
 
-        def unmet(ca, cb):
-            for k, c in enumerate((ca, cb)):
-                if isinstance(c, SliceView) and unread.get((k, id(c.slices)), frozenset()).issuperset(c.ids):
-                    return blank
+        def sliced(ca, cb, square):
+            for k, (c, other) in enumerate(((ca, cb), (cb, ca))):
+                if not isinstance(c, SliceView):
+                    continue
+                if unread[k, id(c.slices)].issuperset(c.ids):
+                    if not blank:
+                        blank.append(torch.zeros_like(fn(a.zeros(self.dtype), b.zeros(self.dtype))))
+                    return blank[0]
+                key = k, id(c.slices), id(other), square
+                if key not in split:
+                    w, full = (other * other, c.slices.value * c.slices.value) if square else (other, c.slices.value)
+                    split[key] = self._split((lambda u: fn(u, w)) if k == 0 else (lambda u: fn(w, u)), c.slices, axes,
+                                             full)
+                if split[key] is not None:
+                    return SliceView(split[key], c.ids)
             return None
-        return unmet
+        return sliced
 
-    @staticmethod
-    def _unread(slices, y: Node) -> frozenset:
-        """The slices whose fixed coordinates ``y`` (holding each of their dims once) is zero at in every part."""
-        if any(y.axes.count(d) != 1 for d in slices.dims) or y.value.is_zero:
+    def _unread(self, fn, slices: Slices, y: Node) -> frozenset:
+        """The slices ``y`` (holding their dims) is zero at in every part, certified by fn of a random probe on them and
+        each part (and its square) being exactly zero: almost surely only if fn of each slice is, whatever the init."""
+        index = slices.index_on(y.axes, y.shape)
+        if index is None or y.value.is_zero:
             return frozenset()
-        index = torch.zeros((), dtype=torch.long)
-        for d in slices.dims:
-            k = y.axes.index(d)
-            index = index * y.shape[k] + torch.arange(y.shape[k]).reshape([-1 if j == k else 1 for j in range(len(y.shape))])
         live = torch.zeros(y.shape, dtype=torch.bool)
-        for t in y.value.terms.values():
-            for c, _, _ in t.parts():
-                live |= (c != 0).expand(y.shape)
-        return frozenset(range(slices.count)) - frozenset(index.expand(y.shape)[live].unique().tolist())
+        parts = [c for t in y.value.terms.values() for c, _, _ in t.parts()]
+        for c in parts:
+            live |= (c != 0).expand(y.shape)
+        ids = frozenset(range(slices.count)) - frozenset(index.expand(y.shape)[live].unique().tolist())
+        if not ids:
+            return ids
+        on = torch.zeros(slices.count, dtype=torch.bool)
+        on[list(ids)] = True
+        probe = self._probe(slices.value) * on[slices.index]
+        return frozenset() if any(bool(fn(probe, w).any()) for c in parts for w in (c, c * c)) else ids
+
+    def _split(self, linear, slices: Slices, axes: tuple, full: torch.Tensor) -> Slices | None:
+        """``linear(full)`` as `Slices` along ``axes``, its result's, when the map (linear in the init) keeps each slice
+        on that slice's coordinates there: then each slice's image is exactly its slice of that one (disjoint supports).
+        Certified per bit of the slice index: a random probe on the slices with the bit set (clear) maps to exactly zero
+        on the coordinates of those with it clear (set), almost surely only if no slice reaches another's; else None."""
+        probe, ids = self._probe(slices.value), torch.arange(slices.count)
+        for bit in range(max(1, (slices.count - 1).bit_length())):
+            side = (ids >> bit) & 1 == 1
+            for on in (side, ~side):
+                image = linear(probe * on[slices.index])
+                index = slices.index_on(axes, image.shape)
+                if index is None or bool((image * ~on[index]).any()):
+                    return None
+        return Slices(linear(full), index, slices.count, slices.dims)
+
+    def _probe(self, like: torch.Tensor) -> torch.Tensor:
+        """A standard Gaussian draw shaped like ``like``, independent of the run's inits (fixed seed)."""
+        return torch.randn(like.shape, generator=torch.Generator().manual_seed(0), dtype=self.dtype)
 
     def _bilinear_noise(self, a: Node, b: Node, moment: tuple, axes: tuple, name: str) -> Exact | Unknown:
         n = noises((a, b))
