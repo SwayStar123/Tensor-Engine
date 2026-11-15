@@ -26,7 +26,8 @@ FIXED_MIXING = Stated(
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
-    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
+    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)",
+    consequence=("weighted_sum_orthogonal",))
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
