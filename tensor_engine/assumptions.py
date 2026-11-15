@@ -1691,9 +1691,10 @@ class Assumptions:
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
         (`ExactRank`, a rank="auto" reading).
-    fraction_steps: the parameters whose executed step is not their transform's but rescaled by a size of the whole
-        step (`calculus.Constraint.rescales_step`: a normalised sphere step), set by `solve.derive_for`: no coherent /
-        own split of their structure is derived where their gradient reaches only selected rows (`route._unsplit`).
+    fraction_steps: the trained parameters whose executed step reads a size of the whole step (`grades.rescaled` of
+        `Optimizer.records_for`: a normalised sphere step, a measured RMS match, a graft), set by `solve.derive_for`:
+        no coherent / own split of their structure is derived where the route reaches only selected members
+        (`route._trained_uses`).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is

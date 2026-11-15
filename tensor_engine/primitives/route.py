@@ -143,12 +143,20 @@ def _fixed_selection(op: Op) -> bool:
     return op.attrs["top"] == ONE and not provenance.count_grows(op.inputs[0].dims[0].size)
 
 
+RESCALED = " rescaled by the whole step"      # `_trained_uses`: a split structure its executed step does not keep
+
+
 def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, Structure | str]:
-    """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by
-    update structure."""
+    """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by the
+    update structure their executed step keeps: a split one (`SPLIT_STRUCTURES`) rescaled by a size of the whole step
+    (`Assumptions.fraction_steps`) keeps none, its size read off the whole step while the route reaches only the
+    selected members' rows and positions (a flat one's support is its counted rank's, `Manifold.stated_for`)."""
     from ..solve import upstream_ops
-    return {o.param.name: rules.param_structure(o, assumptions) for o in upstream_ops([op.inputs[index]])
+    rescaled = set(assumptions.fraction_steps)
+    uses = {o.param.name: rules.param_structure(o, assumptions) for o in upstream_ops([op.inputs[index]])
             if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
+    return {name: f"{how.value}{RESCALED}" if name in rescaled and how in SPLIT_STRUCTURES else how
+            for name, how in uses.items()}
 
 
 def row_keeping_use(op: Op, graph: Graph) -> Op | None:
@@ -179,24 +187,15 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     return p if kept else None
 
 
-def _router_uses(op: Op, assumptions) -> dict[str, Structure | str]:
-    """`_trained_uses` of the scores, by the structure their executed step keeps: a rescaled one's (`Assumptions.
-    fraction_steps`) size is read off the whole step, while the route's reading of the scores reaches only the selected
-    members' rows, so it keeps no coherent / own split."""
-    rescaled = set(assumptions.fraction_steps)
-    return {name: f"{getattr(how, 'value', how)} rescaled by the whole step" if name in rescaled else how
-            for name, how in _trained_uses(op, 0, assumptions, False).items()}
-
-
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
-    member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
-    router's (scores) sign or aligned update is read as a bound (`summed router update`); any other, at every reading,
-    is the coherent bound over a fixed selection (`fixed-count router update`, `_fixed_selection`), else not derived
-    (`_unsplit_router`)."""
-    members = set(_trained_uses(op, 1, assumptions, True).values())
-    router = set(_router_uses(op, assumptions).values())
+    member's (values) without that split is summed aligned (an upper bound), not one rescaled by the whole step
+    (`_rescaled_members`: refused); where the weights' change splits, a router's (scores) sign or aligned update is
+    read as a bound (`summed router update`); any other, at every reading, is the coherent bound over a fixed selection
+    (`fixed-count router update`, `_fixed_selection`), else not derived (`_unsplit_router`)."""
+    members = {how for how in _trained_uses(op, 1, assumptions, True).values() if not str(how).endswith(RESCALED)}
+    router = set(_trained_uses(op, 0, assumptions, False).values())
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
             + ((SUMMED_ROUTER_UPDATE,) if split and router & SPLIT_STRUCTURES else ())
             + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and _fixed_selection(op) else ()))
@@ -204,13 +203,13 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
 
 def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
     """The router parameters whose executed update (flat, independent, a fraction, e.g. Muon's polar update or a
-    normalised sphere step, `_router_uses`) has no derived coherent / own split, the route's selection not fixed
+    rescaled one, `_trained_uses`) has no derived coherent / own split, the route's selection not fixed
     (`_fixed_selection`): not the router's own descent, so no reading of the weights' change (split at the init reading
     on member-private values, the aligned sum otherwise) is derived or a bound for it; under Muon the router-only
     change measures above both along N, and above the split along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
     if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
         return {}
-    return {name: how for name, how in _router_uses(op, assumptions).items() if how not in SPLIT_STRUCTURES}
+    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
 
 
 def _scores_unread(op: Op, assumptions) -> bool:
@@ -233,6 +232,21 @@ def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
     """`_unsplit`: their coefficients are not derived (`Route.decided` records the failure)."""
     unsplit = _unsplit(op, assumptions)
     return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
+
+
+def _rescaled_members(op: Op, assumptions) -> tuple[NotDerived, ...]:
+    """The routed members whose sign or aligned step is rescaled by the whole step (`_trained_uses`): no reading of
+    their routed change, split or the aligned sum over the selected members, is shown a bound for it, so their
+    coefficients are not derived."""
+    if assumptions is None:
+        return ()
+    rescaled = {name: how for name, how in _trained_uses(op, 1, assumptions, True).items()
+                if str(how).endswith(RESCALED)}
+    names = ", ".join(f"{name} ({how})" for name, how in rescaled.items())
+    return (NotDerived(f"coefficients not derived: route {op.output.name}: its routed members {names} step by a size "
+                       "of the whole step, which reads only the selected members' positions; neither the coherent / "
+                       "own split nor the aligned sum over the selected members is shown a bound for it",
+                       tuple(rescaled)),) if rescaled else ()
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -483,7 +497,7 @@ class Route(Primitive):
                      "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
                      "be tuned at the reference; declare a reference k >= 2",)
         return ((reference if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1 else ())
-                + _unsplit_router(op, assumptions))
+                + _unsplit_router(op, assumptions) + _rescaled_members(op, assumptions))
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members

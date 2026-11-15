@@ -1,6 +1,7 @@
 # Done
-- **Router refusal reads the executed step (O8, 2026-11-15).** A router whose constraint rescales its step
-  (`Constraint.rescales_step`, `Assumptions.fraction_steps`: synthesis's normalised sphere) keeps no split and is refused.
+- **Route reads the executed step (O8, 2026-11-15).** A sign / aligned step rescaled by a size of the whole step
+  (`grades.Norm.whole`, `grades.rescaled`: a normalised sphere, `UnitRMS` "actual", `Relative`, a graft) keeps no split:
+  as a router or a routed member it is refused, not read split or stated as the summed bound.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

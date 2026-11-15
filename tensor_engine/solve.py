@@ -92,6 +92,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
                         sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
+from .grades import rescaled
 from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
@@ -3394,7 +3395,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     fractions = tuple(name for name, p in graph.params.items()
-                      if (manifold := optimizer.manifold_for(p, geometry[name])) is not None and manifold.rescales_step)
+                      if p.trainable and rescaled(optimizer.records_for(p, geometry[name])[0]))
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()

@@ -2829,7 +2829,8 @@ class Grafted(Transform):
     def output(self):
         """||Q1(G)||_F Q2(G) / ||Q2(G)||_F: Q1's grade."""
         direction = self.direction.output
-        return Norm(self.norm.output, "||Q1||_F") * direction / Norm(direction, "||Q2||_F")
+        size = Norm(self.norm.output, "||Q1||_F", whole=True)
+        return size * direction / Norm(direction, "||Q2||_F", whole=True)
 
     @property
     def linear(self):
@@ -3196,9 +3197,6 @@ def no_unit_ball(transform: Transform) -> str:
             "(`Transform.unit_ball` says why)")
 
 
-_INNER_STEP = State("u", Grade())      # `Constraint.rescales_step`'s probe
-
-
 class Constraint:
     """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns
     ``inner``)."""
@@ -3246,12 +3244,6 @@ class Constraint:
     def output(self, inner: Expression) -> Expression:
         """The executed step over the inner's states (`Transform.output`)."""
         return inner
-
-    @property
-    def rescales_step(self) -> bool:
-        """Whether its executed step is not the inner's (`output`): normalised or tangent, its size read off the whole
-        step, so the inner structure's coherent / own split is not derived for it (`Assumptions.fraction_steps`)."""
-        return self.output(_INNER_STEP) is not _INNER_STEP
 
     def damping(self, inner: tuple[Expression, ...] | None) -> tuple[Expression, ...] | None:
         return inner
@@ -3325,7 +3317,7 @@ class Manifold(Constraint):
         """Raw: the inner's; normalized: lr ||W|| u / ||u|| (the radius's grade); tangent: a unit-ball LMO (grade 0)."""
         if self.step == "raw":
             return inner
-        unit = inner / Norm(inner, "||u||")
+        unit = inner / Norm(inner, "||u||", whole=True)
         return State("||W||", Grade(weight=1)) * unit if self.step == "normalized" else unit
 
     def damping(self, inner):
