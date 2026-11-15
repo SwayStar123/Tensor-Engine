@@ -333,6 +333,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_two_step_cert.py::test_every_channel_tiles_its_domain",
     "test_two_step_cert.py::test_tiling_checks_fail_on_a_gap_and_an_overlap",
     "test_two_step_cert.py::test_emitted_cert_files_are_current",
+    "test_typed_refusals.py::test_zoo_executor_and_limit_stages_refuse_with_a_reason",
     "test_uniqueness.py::test_every_witness_is_exact",
     "test_uniqueness.py::test_the_gauge_fixed_corollary_holds_for_the_engines_solver[NgptAdam]",
     "test_uniqueness_anomalies.py::test_ngpts_readout_is_a_bounded_choice_without_the_desiderata",

@@ -2,6 +2,7 @@
 (`errors.REFUSALS`): a bug (a raw NotImplementedError, KeyError, IndexError ...) fails here. The path runs through the
 derivation (`derive_for`, `parameterize`), the executor (`validate.measure`) and the TP limit (`limit_reference`); a
 limit refusal may also come back as a run refusal in the reference's `out_of_reach`."""
+import functools
 import inspect
 import random
 
@@ -10,6 +11,7 @@ import pytest
 from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
 from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.geometry import HYPERP
 from tensor_engine.errors import REFUSALS, DerivationError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models
 from tensor_engine.tp.reference import limit_reference
@@ -46,7 +48,7 @@ def test_fuzz_graphs_derive_or_refuse_with_a_reason(seed, optimizer):
 
 # Executed base sizes: 8 where a dim declares none; a model whose dims constrain each other (heads * head_dim =
 # d_model, a concat's extent) names them. Test data, as the zoo's models are.
-EXECUTED = {"heads": 2, "head_dim": 4, "heads0": 2, "heads1": 4, "w1": 16, "w0x4": 32, "cat": 16}
+EXECUTED = {"kv_heads": 1, "heads": 2, "head_dim": 4, "heads0": 2, "heads1": 4, "w1": 16, "w0x4": 32, "cat": 16}
 MEASURE = {"seeds": 1, "batch": 2, "seq": 2}
 LIMIT = {"lr": 1e-2, "steps": 1, "robust": 0, "virtual": 32, "sample": 128}
 DEPTH = 2
@@ -72,8 +74,8 @@ def executor_refusals(graph, optimizer) -> set:
     checked; the graph's stacks are given ``DEPTH`` blocks."""
     try:
         d = derive_for(graph, optimizer)
-    except REFUSALS:
-        return set()                    # the derivation's own stage (`refusal_or_none`)
+    except REFUSALS as error:
+        return {type(error)}            # no derivation to execute (the stage `refusal_or_none` checks)
     base, depth, found = executed_sizes(graph), {}, set()
     for axis in sorted(graph.scaling_axes):
         while True:
@@ -98,3 +100,37 @@ def executor_refusals(graph, optimizer) -> set:
         assert set(kinds) <= {c.__name__ for c in REFUSALS}, kinds
         found |= {LimitRefusal for _ in kinds}
     return found
+
+
+def zoo_graph(name):
+    built = ZOO[name](**REQUIRED.get(name, {}))
+    return built[0] if isinstance(built, tuple) else built
+
+
+@functools.cache
+def zoo_refusals(name, optimizer_name) -> frozenset:
+    return frozenset(executor_refusals(zoo_graph(name), OPTIMIZERS[optimizer_name]))
+
+
+# A few small cases, about 30 s together, that between them reach every layer's refusal: the limit declines a graph
+# (cat_norm, lookup_mlp, topk_moe), the executor an optimizer (copy_sum under HyperP's sphere) and the derivation a
+# graph (fuzz seed 12 does not settle).
+FAST_CASES = (("mlp", "adam"), ("cat_norm", "sgd"), ("lookup_mlp", "adam"), ("topk_moe", "adam"), ("copy_sum", "hyperp"))
+FAST_FUZZ = 12
+
+
+@pytest.mark.parametrize("name, optimizer", FAST_CASES)
+def test_fast_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
+    zoo_refusals(name, optimizer)
+
+
+def test_the_fast_cases_reach_every_layers_refusal():
+    reached = set().union(*(zoo_refusals(*case) for case in FAST_CASES))
+    reached |= executor_refusals(build(random_recipe(random.Random(FAST_FUZZ))), ADAM)
+    assert {DerivationError, LimitRefusal, UnsupportedMeasurementError} <= reached, reached
+
+
+@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
+@pytest.mark.parametrize("name", sorted(ZOO))
+def test_zoo_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
+    zoo_refusals(name, optimizer.name)
