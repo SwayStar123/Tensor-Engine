@@ -44,6 +44,7 @@ def _pair(a: str, b: str) -> str:
 
 RANK_ONE_FROBENIUS = Claim(
     name="rank_one_frobenius",
+    bounds=Bounds.EXACT,
     used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam "
              "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F)"),
     statement=("A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and "
@@ -198,6 +199,7 @@ def _damped_lines(line: str, inner: str) -> str:
 
 MAX_NORM_STEP = Claim(
     name="max_norm_step",
+    bounds=Bounds.EXACT,
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), "
              "max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), "
@@ -443,6 +445,7 @@ FLAT_SINGULAR_VALUE = Claim(
 
 GRAM_EIGENVALUE = Claim(
     name="gram_eigenvalue",
+    bounds=Bounds.EXACT,
     used_by="calculus.Kronecker._lam, calculus.Kronecker.eps (Shampoo's L = G G^T, R = G^T G have eigenvalues sigma^2)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V, the Gram matrices act as "
                "(G G^T) U = U diag(sigma^2) and (G^T G) V = V diag(sigma^2) (exact): on the range of G the "
@@ -498,6 +501,7 @@ KRONECKER_RANK_ONE = Claim(
 
 KRONECKER_SINGULAR_MAP = Claim(
     name="kronecker_singular_map",
+    bounds=Bounds.EXACT,
     used_by="calculus.Kronecker.entry (full rank: Q maps every singular value s to s^(1 - 2e), e = e_left + e_right)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V and all sigma_k > 0, define the "
                "matrix powers on the range of L = G G^T = U diag(sigma^2) U^T and R = G^T G spectrally: "
@@ -585,6 +589,7 @@ ADAM_STEP_BOUND = Claim(
 
 SIGN_STEP = Claim(
     name="sign_step",
+    bounds=Bounds.EXACT,
     used_by="calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0)",
     statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c > 0 "
                "(degree-0 homogeneity). Lion's step is sign(b1 m + (1 - b1) g) with the executed momentum "
@@ -740,6 +745,7 @@ KRONECKER_DAMPING = Claim(
 
 GRAFT_NORM = Claim(
     name="graft_norm",
+    bounds=Bounds.EXACT,
     used_by="calculus.Grafted.entry (Q1#Q2: the step has the direction of Q2 and the Frobenius norm of Q1)",
     statement=("Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step "
                "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS "
