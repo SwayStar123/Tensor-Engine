@@ -586,10 +586,10 @@ def test_a_failed_near_identity_check_keeps_the_grown_response_unchecked(monkeyp
     excess = Mono.of(depth=Fraction(1, 2))
     original = solve._EvalContext.require_le
 
-    def raised(self, expr, bound, why):
+    def raised(self, expr, bound, why, row=None):
         grown = self.checking and self.reading is not None and self.reading[1] == "delta" and isinstance(expr, Mono)
         checks = solve._near_identity_checks(self.graph.tensors[self.reading[0]].producer) if grown else set()
-        return original(self, expr + excess if why in checks else expr, bound, why)
+        return original(self, expr + excess if why in checks else expr, bound, why, row)
 
     monkeypatch.setattr(solve._EvalContext, "require_le", raised)
     g = graph()
