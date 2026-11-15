@@ -39,7 +39,8 @@ ORTHOGONAL_TERMS = Stated(
     "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
+    "rows of one random matrix are orthogonal, others need not be",
+    consequence=("weighted_sum_orthogonal",))
 
 VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
