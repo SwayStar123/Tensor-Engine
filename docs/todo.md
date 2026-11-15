@@ -18,8 +18,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
   - `DeltaRule.predict` derives a gate's channel law along Gaussian maps from a dense input (`channel_law`); a norm on
     the chain (every repo KDA / GDN graph) leaves it pooled (`pooled gate energy`): derive the norm's sphere law.
-  - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)
-    (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
+  - Fixed-rank keys' erasure horizon is r/h, not dk/h (measured), but it explains neither shortfall
+    ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
+    Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
