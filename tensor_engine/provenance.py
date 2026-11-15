@@ -1572,9 +1572,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                          "part's size is not derived")
             out.append(CopySum(op.output.name, count, False, common, bound=bound))
         return out
-    state = memoized_state()            # its verdicts read the zero set (`init_provenance`)
-    zero = zero_params(graph, {} if state is None else state["init"])
-    return rule_memo.once(("copy sums", graph, zero), graph, compute)
+    return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
 
 
 def copy_common(graph: Graph) -> list[str]:

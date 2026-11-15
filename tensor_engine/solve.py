@@ -1143,10 +1143,12 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
     passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
     O(1). The claims a backward call reads are not attributed to its results: a primitive that reads an unattained
-    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`) and zero
-    set within a `rule_memo` scope."""
-    same = rule_memo.token(a)
-    return rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
+    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
+    and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
+    from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
+    same, state = rule_memo.token(a), memoized_state()
+    held = zero_params(graph, {} if state is None else state["init"])
+    return rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero), held), same,
                           lambda: _unattained_paths_of(graph, a, zero))
 
 
@@ -1186,9 +1188,10 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
-    weak, unattained, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
+    _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
-        return set(weak), set(unattained)
+        return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges)
