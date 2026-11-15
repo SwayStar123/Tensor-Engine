@@ -82,7 +82,8 @@ per-use guard (`chronology`, the `transpose program bridge` premise) was removed
 
 y[h,m] = Σ_i W[m,i] x[h,i] with one W along h: Cov(y[h1,m], y[h2,m]) = σ² E⟨x_h1, x_h2⟩, so a sum over h is coherent
 where x correlates along h. Master framed W over (h, m) and read it CLT (+½ instead of +1, executed: copies, a relu's
-shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where `provenance.correlated_along(x, h)`.
+shared mean, a mix). `Linear.lineage` now makes h a copy axis of W where x's terms along h may correlate
+(`provenance.summed_terms`).
 Break-it, executed, still open (`tests/test_lineage.py` holds the fixed cases):
 - under-stated on master and branch: `contract` over an axis both operands copy along (−1 vs −½: Contract reads parity
   only); an rms norm over a fixed head of copies (`coupled("scaled")` hides the repetition); a random bias broadcast
