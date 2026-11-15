@@ -1369,6 +1369,10 @@ def test_unrepresented_clt_inside_a_retained_deep_coordinates_window_is_refused(
     for order, support in ((far - WINDOW / 2, shallow), (far - 2 * WINDOW, deep)):    # off that row, or below its window
         model.tape._unrepresented("s", [(order, support)], value)
         assert not model.tape.refusals
+    padded = Series.of(torch.tensor([1., 0., 0.], dtype=torch.float64), 0)     # zero on the last coordinate: it leads
+    padded.add_term(far, torch.tensor([0., 7., 0.], dtype=torch.float64), {})
+    model.tape._unrepresented("s", [(far - 2 * WINDOW, torch.tensor([False, False, True]))], padded.prune())
+    assert model.tape.refusals
 
 
 def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():
