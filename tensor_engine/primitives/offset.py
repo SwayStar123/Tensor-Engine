@@ -185,7 +185,7 @@ class Offset(Primitive):
         else:
             shape = (1,) * len(xs[0].shape)
             constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
-        finite = all(bool(torch.isfinite(t.coef).all()) for t in constant.value.terms.values())
+        finite = all(bool(torch.isfinite(c).all()) for t in constant.value.terms.values() for c, _, _ in t.parts())
         if xs[0].mask is not None and not finite:
             raise NotImplementedError(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)

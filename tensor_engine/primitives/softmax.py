@@ -208,10 +208,16 @@ class Softmax(Primitive):
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
+        import torch
         x = xs[0]
         fn = model.fn(op)
         if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
-            if bool(x.mask.expand(x.shape).all(x.axes.index("K")).any()):
+            hidden = x.mask.expand(x.shape)
+            if _mask(op) == "causal":       # the op's own mask hides the future keys too
+                queries, keys = x.shape[1:3]
+                future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
+                hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
+            if bool(hidden.all(x.axes.index("K")).any()):
                 raise NotImplementedError(f"{name}: a fully masked softmax row produces NaNs in execution")
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))

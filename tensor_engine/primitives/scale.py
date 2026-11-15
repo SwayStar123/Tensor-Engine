@@ -165,12 +165,21 @@ class Scale(Primitive):
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
+        import torch
         x = xs[0]
         if "table_value" in op.attrs or "buffer" in op.attrs:
             table = _table(op, x.zeros(model.dtype), model.context(op))
             model.check_table(op, table, x.axes, x.shape)
             fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
-            x = model.linear_map(op, x, fn, name + ".table")
+            if x.mask is not None and not bool((torch.isfinite(table) & (table > 0)).all()):
+                raise NotImplementedError(f"{name}: masked scores require a finite positive table")
+            mask = x.mask
+            if x.pairwise:
+                x = model.fixed_map(x, fn, x.axes, name + ".table")
+            else:
+                x = model.linear_map(op, x, fn, name + ".table")
+            if mask is not None:
+                x.mask = mask.expand(x.shape)
         return model.tape.scale(x, model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
