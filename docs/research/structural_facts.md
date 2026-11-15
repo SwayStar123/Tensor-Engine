@@ -104,8 +104,11 @@ over-approximation of support reads it as nonzero, one needing exactness refuses
 
 ## What it cannot derive
 
-- **Cancellations** (an invariance, s/s = 1 for a single routed member): open, never zero. Where a hand rule proves
-  such a zero, the derived fact is coarser.
+- **Cancellations** by algebra (an invariance): open, never zero.
+- **Correlations through a varying selection**: a routed value and its weight are gathered by one top-k index; the
+  per-entry domain loses that they pair, so a zero-score member's value reads live. Route keeps its `demand` as a
+  refinement intersected with the derived one, as does `cumprod`, whose backward is a composite the table leaves open
+  past an exact zero.
 - **Laws and scales**: moments, tails, regimes, exponents, Θ(1) magnitudes, alignment. *Nondegenerate reads* stays
   stated: the interpreter can give its structural half only.
 - **Facts at other shapes.** Patterns set by index arithmetic (masks, windows, kernels, pads, rope pairs, groups,

@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A hand demand rule placed OLMoE's dead padding row on the wrong entries
+
+`linear.demand` zeroed the padding entry of a column lookup through its stored layout; on OLMoE's traced embedding
+(`execution_transpose`, a parameter view) it called 8 live entries of column 1 dead and the padding row live: an
+unsound zero in `lint`'s dead finding. The demand derived from the executed definition (`structural`, O13 phase 2)
+finds the padding row exactly, as autograd does at generic points (`tests/test_lint_demo.py`, `OLMOE_PADDING`).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
