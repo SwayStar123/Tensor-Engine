@@ -54,6 +54,15 @@ class _Refused(Exception):
     """Why a group's first step has no determined quadratic model."""
 
 
+def _uniform_targets(data: DataLaw) -> str | None:
+    """Why ``data``'s target law gives no kappa (it is uniform: a random target), or None."""
+    law = data.targets
+    if law is not None and not all(math.isclose(p, 1 / len(law), rel_tol=0, abs_tol=1e-12) for p in law):
+        return None
+    return ("the targets' law is uniform: the held-out E[a] is zero in the limit (the population gradient at the "
+            "uniform init prediction vanishes), so kappa = E[b] / E[a] needs a declared DataLaw with a skewed target law")
+
+
 @dataclass(frozen=True)
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
@@ -314,19 +323,21 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                      k_v - kappa, step_error, error, stated)
 
 
-def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw | None = None,
+def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
     rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
     times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
-    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` (default uniform) per replica; replica seeds ``seed``
+    ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets refuse every group (`_uniform_targets`); replica seeds ``seed``
     onwards (2 ``replicas``), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
-    probe(model.graph, model.shape.base, batch, seq_len, data or DataLaw(), torch.Generator())   # its laws fit
+    probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
+    if (uniform := _uniform_targets(data)) is not None:
+        return {h: Undetermined(uniform) for h in groups}
     unrun = [f"op {op.kind} {op.output.name} has no limit rule" for op in model.graph.ops
              if not has_limit_rule(op.kind)]
     if model.derivation is None:
@@ -339,7 +350,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     found = {}
     for h in groups:
         try:
-            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data or DataLaw(), replicas, virtual, seed)
+            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
         except _Refused as e:
             found[h] = Undetermined(str(e))
         except (NotImplementedError, ValueError, DerivationError) as e:
@@ -360,11 +371,13 @@ class Executed:
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
-             data: DataLaw | None = None) -> Executed:
+             data: DataLaw) -> Executed:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum."""
+    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum or under uniform targets (`_uniform_targets`)."""
+    if (uniform := _uniform_targets(data)) is not None:
+        raise ValueError(uniform)
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
     a, b, h = [], [], None
@@ -373,7 +386,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
         gen = torch.Generator().manual_seed(seed)
         (tokens, targets, inputs), held_out = [probe(model.graph, model.shape.base, batch, seq_len,
-                                                     data or DataLaw(), gen) for _ in range(2)]
+                                                     data, gen) for _ in range(2)]
         mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)

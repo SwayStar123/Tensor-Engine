@@ -21,7 +21,13 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 
-KAPPA = {"replicas": 2, "virtual": 8}     # matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`)
+from .test_tp_kappa import skewed
+
+def _kappa(model) -> dict:
+    """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
+    return {"replicas": 2, "virtual": 8, "data": skewed(model)}
+
+
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
 
 
@@ -32,8 +38,8 @@ def _model(graph, base, depth=None):
 
 
 def _part(source, target, base, batch=2, seq_len=8, depth=None):
-    return architecture_part(_model(source, base, depth), _model(target, base, depth), ADAM, betas=DEFAULT_BETAS,
-                             batch=batch, seq_len=seq_len, **KAPPA)
+    models = _model(source, base, depth), _model(target, base, depth)
+    return architecture_part(*models, ADAM, betas=DEFAULT_BETAS, batch=batch, seq_len=seq_len, **_kappa(models[0]))
 
 
 def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:
@@ -237,7 +243,7 @@ def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
     source, target = _model(_dense_twin(stream=False), base), _model(routed_graph, base)
     experts, top = routed_graph.dims["experts"], routed_graph.dims["topk"]
     routing = Exposure(top.size - experts.size, Fraction(top.base_size, experts.base_size))
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, **KAPPA)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, **_kappa(source))
     for routed, dense in (("expert_up", "W_up"), ("expert_down", "W_down")):
         group, (match,) = part.groups[routed], part.groups[routed].matches
         assert match.name == dense and match.exposure == group.exposure == routing != Exposure()
@@ -462,7 +468,7 @@ def test_a_low_rank_map_takes_its_side_from_its_own_stream_contact():
 
 
 def test_a_chain_without_candidates_leaves_its_factors_unmatched():
-    part = _part(_readout(), _gpt(1, latent=True), {"in": 8, "out": 8, "hidden": 32, **GPT_BASE}, batch=2,
+    part = _part(_readout(), _gpt(1, latent=True), {"in": 8, "out": 64, "hidden": 32, **GPT_BASE}, batch=2,
                  seq_len=8)
     assert {part.groups[name].unmatched for name in ("W_qa0", "W_qb0")} == {"no candidate"}
     assert all(group.share is None for group in part.groups.values() if not group.matches)
@@ -509,7 +515,7 @@ def test_an_optimizer_mismatch_is_refused_on_either_model(side):
     adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))
 
 
 @pytest.mark.parametrize("optimizer, equivalent", [(ADAM, Chain(ADAM.transform)),
@@ -520,7 +526,7 @@ def test_an_equivalent_optimizer_descriptor_is_accepted(optimizer, equivalent):
     derivation = derive_for(graph, optimizer)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
     model = GraphModel(graph, derivation, parameterize(derivation, optimizer), shape)
-    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
+    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
 
 
@@ -537,7 +543,7 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
     restored = GraphModel(graph, derivation, loaded, shape)
     source, target = (restored, rendered) if side == "source" else (rendered, restored)
     with pytest.raises(ValueError, match="no recorded optimizer.*loaded rules"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))
 
 
 def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
@@ -548,7 +554,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.5, ())
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
                         lambda *args, **kwargs: {"W_in": refused, "W": determined})
-    part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)
+    part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     assert part.groups["W_in"].first_step == refused
     (match,) = part.groups["W_in"].matches
     assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"source kappa: {refused.reason}"),
@@ -579,8 +585,8 @@ def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
 
     base = {"features": 8, "width": 8, "head": 4, "classes": 3}
     source, target = _model(graph(), base), _model(graph(), base)
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **KAPPA)
-    refused = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **KAPPA)
+    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **_kappa(source))
+    refused = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **_kappa(target))
     for name, rule in target.rules.items():
         group = part.groups[name]
         assert group.exposure == rule.exposure
@@ -601,12 +607,11 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    part = architecture_part(GraphModel(graph, derivation, rules, shape),
-                             GraphModel(graph, derivation, rules, shape, unit=True), ADAM, betas=DEFAULT_BETAS,
-                             batch=2, seq_len=1, **KAPPA)
+    model = GraphModel(graph, derivation, rules, shape)
+    part = architecture_part(model, GraphModel(graph, derivation, rules, shape, unit=True), ADAM, betas=DEFAULT_BETAS,
+                             batch=2, seq_len=1, **_kappa(model))
     expected = Undetermined("the limit does not run this model: the model's unit scaling is not what the limit runs")
-    source = first_steps(GraphModel(graph, derivation, rules, shape), ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1,
-                         **KAPPA)
+    source = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     for name in ("W_in", "W"):
         group = part.groups[name]
         (match,) = group.matches

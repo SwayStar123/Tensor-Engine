@@ -422,7 +422,7 @@ def _ratio(h: Exposure, g: Exposure) -> Exposure:
 
 
 def architecture_part(source, target, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
-                      data: DataLaw | None = None, replicas: int = REPLICAS,
+                      data: DataLaw, replicas: int = REPLICAS,
                       virtual: int = VIRTUAL) -> ArchitecturePart:
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
@@ -467,5 +467,5 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []
     policy = (FACTORISED_RATE_SPLIT,) if any(g.factors or len(g.matches) > 1 for g in groups.values()) else ()
     limit = [s for steps in (steps_a, steps_b) for x in steps.values() if isinstance(x, FirstStep) for s in x.stated]
-    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *(data or DataLaw()).statements(), *policy, *limit)))
+    stated = tuple(dict.fromkeys((KAPPA_AT_INIT, *data.statements(), *policy, *limit)))
     return ArchitecturePart(groups, unmatched_sources, (*axes, *writes), stated)
