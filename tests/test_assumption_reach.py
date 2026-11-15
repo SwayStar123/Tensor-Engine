@@ -609,15 +609,18 @@ def _availability(data: dict) -> dict:
 
 
 def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
-    """``control``'s check reads ``status``: unchecked in its report row and the totals, one more than the confirmed
-    model's, which a tool counting availability would not see."""
+    """``control``'s norm eps check reads ``status``: unchecked in its report row and the totals, one more than the
+    confirmed model's per checkable assumption it confirms and the control does not (the eps one among them), which a
+    tool counting availability would not see."""
     eps = NORM_EPS_DOMINANCE.name
     assert confirmed["stated"][eps]["status"] == "checked" and control["stated"][eps]["status"] == status
     assert control["stated"][eps]["rung"] == Rung.CHECKABLE.value
+    lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
+               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items())
     dump = {"control": control, "confirmed": confirmed}
-    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + 1
-    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + 1
-    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - 1
+    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost
+    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost
+    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - lost
 
 
 @pytest.mark.parametrize("path", ["shipped", "module"])
@@ -637,7 +640,7 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
 def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
     d = derive_for(_norm_mlp(1e3), ADAM)
     rules_list = [parameterize(d, ADAM)]
-    (run,) = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM)).values()
+    run = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
     assert run.status == "refuted"
     for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
                  lambda v: v.partial.__setitem__("norm", "r")):
