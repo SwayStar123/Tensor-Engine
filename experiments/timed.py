@@ -17,17 +17,21 @@ class WorkerLost(RuntimeError):
 
 
 def timed_worker(fn, args, path):
+    """Write the task's outcome (its result, or its failure, including a result that cannot be pickled). A
+    `MemoryError` and any non-`Exception` exit (interrupt, `SystemExit`) report nothing: the parent sees a lost worker."""
     try:
-        outcome = (True, fn(*args))
-    except BaseException as e:
-        carried = e if isinstance(e, Exception) else None
+        payload = pickle.dumps((True, fn(*args)))
+    except MemoryError:
+        raise
+    except Exception as e:
+        carried = e
         try:
             pickle.loads(pickle.dumps(carried))
         except Exception:       # an exception that cannot cross the pipe: its type name stays in the text
             carried = None
-        outcome = (False, (carried, f"{type(e).__name__}: {e}", traceback.format_exc()))
+        payload = pickle.dumps((False, (carried, f"{type(e).__name__}: {e}", traceback.format_exc())))
     with open(path, "wb") as f:
-        pickle.dump(outcome, f)
+        f.write(payload)
 
 
 def timed_call(fn, args, seconds: float):
