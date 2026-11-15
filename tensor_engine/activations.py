@@ -51,6 +51,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   The ``lipschitz_claim``'s `Claim.regime` is stated by every act op computing it (`Act.stated`).
 * ``parameter``: for a family over one torch option (leaky_relu's ``negative_slope``), the `Parameter`; the registry
   entry is its member at the option's default, ``ACTIVATIONS[key(name, {option: value})]`` the member at ``value``.
+* ``strip``: (a, (c0, c1), (d0, d1)): phi and phi' are analytic on |Im z| < a with |phi(z)| <= c0 + c1 |z| and
+  |phi'(z)| <= d0 + d1 |z| there, what the exponentially convergent quadrature reads (`tp.expectation`); None when
+  phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -275,6 +278,7 @@ class Activation:
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     zero_set: tuple[float, float] | None = None   # an interval (lo, hi) of positive length where phi is exactly 0
+    strip: tuple | None = None               # (a, (c0, c1), (d0, d1)): analytic strip and linear bounds of phi, phi'
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -368,7 +372,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
-                           magnitude=(0.0, 1.0, None)),
+                           magnitude=(0.0, 1.0, None), strip=(math.inf, (0.0, 1.0), (1.0, 0.0))),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
@@ -396,7 +400,9 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
+                       # tanh z = 2 sigmoid(2z) - 1 and tanh' = 4 sigmoid'(2z): sigmoid's strip at 2z gives a = pi/4
+                       strip=(math.pi / 4, (3.0, 0.0), (4.0, 0.0))),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -419,14 +425,18 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
+                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None),
+                       # silu = z s, silu' = s + z s (1 - s) with |s|, |1 - s| <= 1 on sigmoid's strip
+                       strip=(math.pi / 2, (0.0, 1.0), (1.0, 1.0))),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           gaussian_mean_nonzero=True,
-                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
+                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0),
+                          # |Im z| <= pi/2: Re(1 + e^-z), Re(1 + e^z) >= 1, so |s|, |1 - s|, |s'| = |s (1 - s)| <= 1
+                          strip=(math.pi / 2, (1.0, 0.0), (1.0, 0.0))),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
