@@ -82,8 +82,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
     refusal with a reason.
   - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
-    constant" (145 lists) rests on what no Lean statement fixes: propagation_split's share base (in a leading term),
-    residual_forward's scales, route_weights_split's count-dependent constants, the norm eps moment's base value.
+    constant" (145 lists) rests on what no Lean statement fixes: propagation_split's share base in its leading term
+    (140 lists, sole source of 130; `transpose_reuse_mixed` bounds it by 1, sound only in a dropped term),
+    route_weights_split's constants (proved for one descent step; sole source of 5), residual_forward's base scales,
+    the norm eps moment's base value.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
