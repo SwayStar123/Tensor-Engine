@@ -68,7 +68,7 @@ from .spaces import split
 from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
 
-MOVED_TOL = 1e-9      # `_moved`: relative rounding of a forward at the init parameters
+MOVED_TOL = 1e-9     # relative rounding of a forward at the init parameters (a degenerate rule's reach, a crossing's)
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -111,17 +111,6 @@ def mark_init(value: Series, init: Series | None) -> None:
         if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
             value.terms[e] = Term.of([(t0.coef, t0.parity, t0.dependencies),
                                       (t.coef - t0.coef, t.parity, t.dependencies)])
-
-
-def _moved(x: Series, init: Series) -> bool:
-    """Whether ``x`` differs from ``init`` in some order (a missing order is zero) beyond `MOVED_TOL` of init's largest
-    entry (any difference where init is zero)."""
-    scale = max((t.coef.abs().max().item() for t in init.terms.values() if t.coef.numel()), default=0.0)
-
-    def coef(s: Series, e):
-        return s.terms[e].coef if e in s.terms else torch.zeros((), dtype=torch.float64)
-    return any((coef(x, e) - coef(init, e)).abs().max().item() > MOVED_TOL * scale
-               for e in x.terms.keys() | init.terms.keys())
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -651,23 +640,20 @@ class LimitModel:
             self._init_inputs[name] = x
         return self._init_inputs[name]
 
-    def degenerate_at_init(self, name: str, x: Series, why: str | None) -> None:
-        """At init, record that the rule producing ``name`` degenerates at its input (``why``; None: it does not);
-        after, refuse (`issue`, and `step_refused`) a forward whose input ``x`` moved from that value (`init_input`)."""
-        if self.at_init:
-            if why is not None:
-                self._degenerate[name] = why
-            return
-        if name in self._degenerate and _moved(x, self._init_inputs[name]):
-            message = f"{name}: {self._degenerate[name]}, and the step moves its input"
-            self.issue(message)
-            self.step_refused[name] = message
+    def degenerate_at_init(self, name: str, why: str | None) -> None:
+        """At init, record that the rule producing ``name`` degenerates at its input (``why``, None: it does not)."""
+        if why is not None:
+            self._degenerate[name] = why
 
     def record_reach(self, name: str, reach: float) -> None:
-        """After init, record how far into its smooth region (1 its edge) this forward's change takes the input of the
-        rule producing ``name`` (`smooth_reach`), unless the rule is degenerate there (`step_refused` covers it)."""
-        if name not in self._degenerate:
-            self.smooth_reach[name] = reach
+        """After init, record the distance ratio toward its nearest singularity (1 its edge) to which this forward's
+        change takes the input of the rule producing ``name`` (`smooth_reach`); where the rule is degenerate at init,
+        a reach beyond rounding (`MOVED_TOL`) is refused (`issue`, and `step_refused`)."""
+        self.smooth_reach[name] = reach
+        if name in self._degenerate and reach > MOVED_TOL:
+            message = f"{name}: {self._degenerate[name]}, and the step moves it"
+            self.issue(message)
+            self.step_refused[name] = message
 
     def crossing_reach(self, axes, shape, gap0: Series, gap: Series, at: float = 0.0) -> torch.Tensor:
         """Per entry (over ``axes`` of ``shape``), how far the step takes the series ``gap`` - ``at`` (a kink's input minus

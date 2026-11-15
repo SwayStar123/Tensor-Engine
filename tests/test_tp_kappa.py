@@ -3,17 +3,22 @@
 its refusals; `architecture_part` on identical models."""
 import math
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.norm import _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
+from tensor_engine.tp.series import Series
 from tensor_engine.validate import _ratios_of
 
 from .tp_models import mlp_zero_readout
@@ -190,18 +195,19 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
     assert found["Z"] == Undetermined("its first step leaves what the limit determines: nz@0: its mean square is zero "
-                                      "at init (its input is exactly zero), and the step moves its input: the loss "
-                                      "along it is eps-dominated")
+                                      "at init (its input is exactly zero): along a step its singularity in c sits at "
+                                      "the eps scale, below what the logits resolve, and the step moves it")
 
 
-def _constant_layer_norm(control: float | None) -> Graph:
-    """LayerNorm (eps 1e-12) of e + Z h, e one value S x copied into every hidden entry and Z zero-initialised: its
-    input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h, making the statistic
-    control^2 Theta(1)."""
+def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
+    """LayerNorm (eps 1e-12) of e + Z h, e one value ``level`` S x copied into every hidden entry and Z
+    zero-initialised: its input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h,
+    making the statistic control^2 Theta(1)."""
     g = Graph()
     x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     e = g.reshape(g.expand(g.linear(x, one, "S"), (n, one), "copies", new=(0,)), (n,), "e")
+    e = e if level == 1 else g.scale(e, Mono.of(), base_factor=level)
     inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
     if control is not None:
         inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
@@ -215,11 +221,21 @@ CONSTANT_PROBE = {**PROBE, "batch": 32}
 
 def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
     """The exploit: the statistic, not the raw input, is zero at init, so the loss along Z's step is smooth only below
-    c ~ sqrt(eps / m) (the executed kappa converges near 1e7 as the step shrinks, the h-difference reads 1e5)."""
+    c ~ sqrt(eps / m): refused as a cancellation."""
     found = first_steps(_model(_constant_layer_norm(None), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
                         replicas=REPLICAS, groups={"Z"})
     assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
                                         "square is zero at init (a cancellation"), found["Z"]
+
+
+def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
+    """The constant at 1e6: Z's step moves the input by ~1e-8, far below 1e-9 of its 1e6 entries, yet takes the centred
+    mean square from 0 to ~1e-16 against eps 1e-12 (rho ~ 1e-2): movement is read in the statistic, so refused."""
+    found = first_steps(_model(_constant_layer_norm(None, 1e6), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
+                        replicas=2, groups={"Z"})
+    assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
+                                        "square is zero at init (a cancellation"), found["Z"]
+    assert found["Z"].reason.endswith("below what the logits resolve, and the step moves it"), found["Z"]
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
@@ -231,6 +247,25 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
     assert isinstance(found, FirstStep), found
     run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
     assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+
+
+def test_a_stencil_just_inside_the_smooth_region_widens_the_step_error_by_its_tail(monkeypatch):
+    """The control with h scaled by 6e-4: Z's stencil reaches rho ~ 0.7 of the way to the normaliser's singularity, so
+    it is admissible, and the step term in its bound is the removed h^2 term times (1 + rho^2 / 3) / (1 - rho^2)."""
+    seen = []
+
+    def spy(term, reach):
+        seen.append((term, reach, step_bound(term, reach)))
+        return seen[-1][2]
+    step_bound = kappa._step_bound
+    monkeypatch.setattr(kappa, "_step_bound", spy)
+    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+                        groups={"Z"})["Z"]
+    assert isinstance(found, FirstStep), found
+    ((term, reach, bound),) = seen
+    assert reach == found.reach and 0.5 < reach < 1, found
+    assert math.isclose(bound, term * (1 + reach ** 2 / 3) / (1 - reach ** 2)) and bound > 1.5 * term
+    assert found.error >= bound
 
 
 def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
@@ -342,3 +377,52 @@ def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scor
     assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
     assert "the smooth region of routed@0 (reach " in found["A"].reason, found["A"]
     assert _not_crossing(found["V"]), found["V"]
+
+
+def _tanh_norm(kind: str, eps: float, factor: float = 1.0, clamp: bool = False) -> Graph:
+    """A ``kind`` norm (eps ``eps``) over the hidden features of ``factor`` tanh(W_in x), read by W."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
+    h = h if factor == 1 else g.scale(h, Mono.of(), base_factor=factor)
+    g.loss(g.linear(g.norm(h, "n", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W"))
+    return g
+
+
+def test_an_rms_norm_whose_statistic_sits_below_eps_refuses_a_step_moving_it():
+    """tanh's mean square (below 1) against eps 10: nonzero but eps-dominated at init, so W_in's step is refused."""
+    found = first_steps(_model(_tanh_norm("rms", 10.0), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
+                        groups={"W_in"})
+    assert found["W_in"].reason.startswith("its first step leaves what the limit determines: n@0: its mean square is "
+                                           "eps-dominated at init (order r^0"), found["W_in"]
+    assert found["W_in"].reason.endswith("the loss along a step is eps-dominated, and the step moves it"), found["W_in"]
+
+
+@pytest.mark.parametrize("eps, clamp, what", [(1e-12, False, "sum of squares"), (1e-7, True, "norm")],
+                         ids=["l2", "clamp"])
+def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it(eps, clamp, what):
+    """1e-10 tanh's sum of squares over the growing hidden features (~1e-19 at the base shape) against eps 1e-12 (a
+    clamp's eps^2 1e-14): the limit drops eps (the sum grows like r), the base shape's output is set by it, so even
+    the readout, whose step leaves the norm's input, is refused."""
+    found = first_steps(_model(_tanh_norm("l2", eps, 1e-10, clamp), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
+                        groups={"W"})
+    assert found["W"].reason.startswith(f"the limit reports: n@0: its {what} is eps-dominated at init (order r^1, "
+                                        "smallest value at the base shape "), found["W"]
+    assert found["W"].reason.endswith("which the limit (where the statistic outgrows eps) does not describe"), found
+
+
+def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps():
+    """The clamp at eps 1e-12 (eps^2 1e-24, below the ~1e-19 sum): the limit's dropped eps is negligible already."""
+    found = first_steps(_model(_tanh_norm("l2", 1e-12, 1e-10, True), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
+                        groups={"W"})
+    assert _not_crossing(found["W"]), found["W"]
+
+
+def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
+    """Rows x0 of norms 5 and 2, a change of norm 0.5 on each, eps 1: a clamp's rho = |dx| / (|x0| - eps) = 0.5 / 1;
+    an l2 norm's sqrt(s(dx) / (s(x0) + eps)) = sqrt(0.25 / 5); no change reaches 0."""
+    x0 = Series.of(torch.tensor([[3.0, 4.0], [0.0, 2.0]], dtype=torch.float64))
+    x = Series.of(x0.coef(0) + torch.tensor([[0.3, 0.4], [0.0, 0.5]], dtype=torch.float64))
+    clamp, l2 = (SimpleNamespace(attrs={"norm_kind": "l2", "clamp": c}) for c in (True, False))
+    assert math.isclose(_reach(clamp, x, x0, (1,), 1.0, 0, 1.0), 0.5)
+    assert math.isclose(_reach(l2, x, x0, (1,), 1.0, 0, 1.0), math.sqrt(0.25 / 5))
+    assert _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0) == 0.0

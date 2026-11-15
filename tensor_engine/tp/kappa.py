@@ -8,14 +8,16 @@ replicas, at virtual widths V and 2V.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
-Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; a stencil leaving a rule's smooth region (a
-normaliser row's; a kink or top-k crossed on entries the limit does not average, `LimitModel.crossing_reach`;
-`LimitModel.smooth_reach`) or moving the input of one degenerate at init (`LimitModel.degenerate_at_init`) refuses.
+Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; a stencil reaching a rule's nearest singularity
+in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1: a normaliser row's complex zero; a kink or
+top-k crossed on entries the limit does not average, `LimitModel.crossing_reach`) or moving the statistic of one
+degenerate at init (`LimitModel.degenerate_at_init`) refuses.
 
 `FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its own
 standard error (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation removed (`FirstStep.step_error`)
-with its paired standard error, the remainder beyond it assumed smaller inside the smooth region. A bound reaching
-kappa refuses.
+with its paired standard error, times the tail factor `_step_bound`. That factor assumes the expansion of kappa_h in
+h^2 has coefficients decaying at the nearest recorded singularity's rate, ratio rho^2 per order at the stencil's
+largest rho; other singularities (e.g. tanh's poles) are assumed no nearer. A bound reaching kappa refuses.
 """
 from __future__ import annotations
 
@@ -74,7 +76,8 @@ class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
     replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``bias`` kappa at V
     minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the
-    extrapolation removed; ``error`` the bound (module docstring); ``stated`` what the limit's value rests on."""
+    extrapolation removed; ``error`` the bound (module docstring); ``stated`` what the limit's value rests on;
+    ``reach`` the stencil's largest rho (`_step_bound`)."""
     kappa: float
     se: float
     a: float
@@ -84,6 +87,7 @@ class FirstStep:
     step_error: float
     error: float
     stated: tuple[Stated, ...]
+    reach: float
 
 
 def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
@@ -148,7 +152,7 @@ class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
     step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving the input
     of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is
-    refused: the loss along it is eps-dominated (`cross_arch_conversion.md` §2, R1 / R2)."""
+    refused, with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
 
     def __init__(self, limit: LimitModel, before: dict, joint, held: int):
         self.limit, self.joint, self.held = limit, joint, held
@@ -170,18 +174,18 @@ class _Line:
         except Saturated as e:
             raise _Refused(f"its first step saturates a bounded map: {e}") from None
         if self.limit.step_refused:
-            raise _Refused(f"its first step leaves what the limit determines: {'; '.join(self.limit.step_refused.values())}"
-                           ": the loss along it is eps-dominated")
+            raise _Refused(f"its first step leaves what the limit determines: {'; '.join(self.limit.step_refused.values())}")
         return [x[self.held:] for x in _logits(self.limit)]
 
 
 @dataclass
 class _Replica:
-    """One run: the loss at init, the step h, and the losses at +-h and +-h/2."""
+    """One run: the loss at init, the step h, the losses at +-h and +-h/2, and the stencil's largest rho."""
     loss: float
     stated: tuple[Stated, ...]
     step: float
     losses: list
+    reach: float
 
 
 def _behind(limit: LimitModel, name: str) -> set[str]:
@@ -237,15 +241,16 @@ def _pilot(line: _Line, f0: torch.Tensor) -> float:
     return step * MOVE / _rms(_flat(line.forward(step)) - f0)
 
 
-def _admissible(line: _Line, c: float) -> list[torch.Tensor]:
-    """The forward at c, refused where its change leaves a rule's smooth region (`LimitModel.smooth_reach` at 1: a
-    normaliser row's complex singularity in c, `cross_arch_conversion.md` §2 R3): outside it no step is admissible."""
+def _admissible(line: _Line, c: float) -> tuple[list[torch.Tensor], float]:
+    """The forward at c and its largest rho, refused where its change leaves a rule's smooth region
+    (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
+    outside it no step is admissible."""
     logits = line.forward(c)
     left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
     if left:
         raise _Refused(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
                        "where the loss along it is not analytic in c")
-    return logits
+    return logits, max(line.limit.smooth_reach.values(), default=0.0)
 
 
 def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replica:
@@ -255,16 +260,17 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replic
     if _rms(_flat(line.forward(0.0)) - f0) > ZERO_TOL * _rms(f0):
         raise _Refused("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
-    losses = []
+    losses, reach = [], 0.0
     for c in (step, step / 2):
         pair = [_admissible(line, s) for s in (c, -c)]
-        losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
+        losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x, _ in pair])
+        reach = max(reach, *(r for _, r in pair))
     scoped = {why for whys in limit.backward_refused.values() for why in whys}
     issues = [i for i in limit.issues if i not in scoped]
     issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
-    return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses)
+    return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
@@ -309,6 +315,13 @@ def _estimate(runs: list[_Replica]) -> tuple:
     return kappa, _se(psi), a, b, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
 
 
+def _step_bound(term: float, reach: float) -> float:
+    """``term`` (the h^2 term T the extrapolation removed, with its se) plus the remainder beyond it. With kappa_h =
+    kappa + sum_j k_j h^(2j), |k_(j+1) h^2| <= rho^2 |k_j| (module docstring), T = k_1 h^2 / 4 to leading order and
+    Richardson leaves sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most (4/3) |T| rho^2 / (1 - rho^2)."""
+    return term * (1 + reach ** 2 / 3) / (1 - reach ** 2)
+
+
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     estimates = []
@@ -322,14 +335,15 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error, step_se) = estimates
     z = float(stats.t.ppf(1 - TAIL, replicas - 1))
-    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + abs(step_error) + z * step_se
+    reach = max(r.reach for run, *_ in estimates for r in run)
+    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + _step_bound(abs(step_error) + z * step_se, reach)
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
                        f"{k_v - kappa:.3g} +- {math.hypot(se_v, se):.2g} from virtual {virtual} to {2 * virtual}, step "
                        f"error {step_error:.3g} +- {step_se:.2g})")
     stated = tuple(dict.fromkeys(s for run in runs for s in run.stated))
     return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
-                     k_v - kappa, step_error, error, stated)
+                     k_v - kappa, step_error, error, stated, reach)
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,

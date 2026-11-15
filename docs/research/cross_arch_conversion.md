@@ -113,10 +113,12 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   does not give, so no step factor $F$ with $h/2\ge F\sqrt\epsilon/|\dot s|$ is derived and that regime is not used.
   What the code checks instead is per-sample analyticity: along $o_0+cu$ a row's $s(c)+\epsilon$ ($s$ its statistic:
   centred or plain mean square, l2 sum) is a quadratic in $c$ with complex zeros at $|c|=\sqrt{(s(o_0)+\epsilon)/s(u)}$,
-  so the normalisation is analytic on the stencil iff $s(o(c)-o_0)<s(o_0)+\epsilon$ at $c=\pm h,\pm h/2$ for every row
-  (a clamp: $|o(c)-o_0|<|o_0|-\epsilon$; $o(c)-o_0$ the realised change, $cu$ to first order); there the Taylor series in $c$ converges and Richardson's $h^2$ term is the
-  leading step error. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
-  input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init
+  so the normalisation is analytic on the stencil iff the distance ratio $\rho=|c|/R=\sqrt{s(o(c)-o_0)/(s(o_0)+\epsilon)}<1$
+  at $c=\pm h,\pm h/2$ for every row (a clamp: $\rho=|o(c)-o_0|/(|o_0|-\epsilon)$; $o(c)-o_0$ the realised change, $cu$
+  to first order); there the Taylor series in $c$ converges and Richardson's $h^2$ term is the leading step error. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
+  input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init (at the base shape;
+  of order above $r^0$ every group refuses, the limit dropping the $\epsilon$ that sets the base value), movement read
+  as its $\rho$ beyond rounding
   (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
   on the stencil (`LimitModel.smooth_reach`), no admissible $h$; a fixed-axis normaliser whose input vanishes with
   order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$;
@@ -128,8 +130,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   replica sampled. Reported at $2V$ and Richardson-extrapolated in $h$; the bound is the sum of: $t_{R-1}$-quantile SE
   at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
   (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated) with its own $t$-quantile SE,
-  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term removed) with its paired $t$-quantile SE; the remainder beyond
-  $h^2$ is assumed below it inside the smooth region. No Chebyshev step: coverage is per term, not joint. The limit's
+  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) with its paired $t$-quantile SE, times
+  $(1+\rho^2/3)/(1-\rho^2)$ ($\rho$ the stencil's largest): if $\kappa_h$'s coefficients in $h^2$ decay like $\rho^2$ per
+  order (no singularity nearer than the normalisers'), Richardson leaves at most $\tfrac43|T|\rho^2/(1-\rho^2)$. No Chebyshev step: coverage is per term, not joint. The limit's
   $r^{-1/2}$ gap to finite width is not an MC error.
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$

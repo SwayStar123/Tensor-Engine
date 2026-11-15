@@ -618,9 +618,13 @@ class Norm(Primitive):
         held = model.eps_moments.get(op.output.name)
         held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
         init = model.init_input(name, xs[0].value)
-        model.degenerate_at_init(name, xs[0].value, _degenerate(op, xs[0].value, dims, coef, power,
-                                                                    _eps(op, model.ctx), held))
-        if not model.at_init:
+        if model.at_init:
+            why = _degenerate(op, xs[0].value, dims, coef, power, _eps(op, model.ctx), held)
+            if why is not None and lead is not None and _order(op, xs[0].value, power) > 0:
+                model.issue(f"{name}: {why}")
+            else:
+                model.degenerate_at_init(name, why)
+        else:
             model.record_reach(name, _reach(op, xs[0].value, init, dims, coef, power, _eps(op, model.ctx)))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
         if rows and not power and held is None and lead is not None and lead >= 0:   # law-sampled rows, eps negligible
@@ -649,50 +653,67 @@ def _statistic(op, a, dims, coef):
     return centred.pow(2).sum(dims) * (coef if kind == "l2" else 1 / math.prod(a.shape[d] for d in dims))
 
 
+def _order(op, x, power):
+    """The true statistic's order in r: r^(2 lead + l2's growing power) times the leading coefficients' (`_statistic`)."""
+    return 2 * x.lead + (power if op.attrs.get("norm_kind", "rms") == "l2" else 0)
+
+
+def _against(op, eps) -> float:
+    """What the statistic is compared with: eps, a clamp's eps squared."""
+    return eps ** 2 if op.attrs.get("clamp") else eps
+
+
 def _floor(op, x, power, eps) -> float:
-    """eps against the leading coefficients' statistic: the true statistic is r^(2 lead + l2's growing power) times
-    theirs, so eps counts only at order 0 (below it eps dominates: `_degenerate`); a clamp compares eps squared."""
-    order = 2 * x.lead + (power if op.attrs.get("norm_kind", "rms") == "l2" else 0)
-    return (eps ** 2 if op.attrs.get("clamp") else eps) if order == 0 else 0.0
+    """eps against the leading coefficients' statistic in the limit: it counts only at order 0 (below it eps
+    dominates: `_degenerate`; above it vanishes as r grows)."""
+    return _against(op, eps) if _order(op, x, power) == 0 else 0.0
+
+
+CANCELLED = 1e-18     # a statistic at most this share of its input's mean square is a cancellation (float64 rounding)
+SINGULAR = "along a step its singularity in c sits at the eps scale, below what the logits resolve"
 
 
 def _degenerate(op, x, dims, coef, power, eps, held) -> str | None:
     """Why the statistic the normaliser divides by is zero or eps-dominated at init on some row (R1 / R2,
-    `cross_arch_conversion.md` §2), or None: its input exactly zero; its statistic a cancellation (at most
-    `MOVED_TOL`^2 of the input's mean square, e.g. LayerNorm of entries all equal); or, eps not held at the statistic's
-    scale (`_held_eps`), the true statistic of order below r^0, or at it at most eps (`_floor`)."""
-    from ..tp.program import MOVED_TOL
+    `cross_arch_conversion.md` §2), with its consequence for a step, or None: its input exactly zero; its statistic a
+    cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal); or, eps not held
+    at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the base shape (r = 1, its
+    smallest value for an order at least 0) at most eps (`_against`). Of order above r^0 the limit drops eps that the
+    base shape's value is set by: refused outright (`Norm.limit`)."""
     what = "norm" if op.attrs.get("clamp") else STATISTICS[op.attrs.get("norm_kind", "rms")]
     if x.lead is None:
-        return f"its {what} is zero at init (its input is exactly zero)"
+        return f"its {what} is zero at init (its input is exactly zero): {SINGULAR}"
     a = x.terms[x.lead].coef.double()
     statistic = _statistic(op, a, dims, coef)
-    if (statistic <= MOVED_TOL ** 2 * a.pow(2).mean(dims)).any():
-        return f"its {what} is zero at init (a cancellation, at most {MOVED_TOL:g} of its input's scale)"
-    order = 2 * x.lead + (power if op.attrs.get("norm_kind", "rms") == "l2" else 0)
-    if held is None and (order < 0 or (statistic <= _floor(op, x, power, eps)).any()):
-        return (f"its {what} is eps-dominated at init (order r^{order}, smallest coefficient "
-                f"{statistic.min().item():.3g} against eps {eps:g})")
+    if (statistic <= CANCELLED * a.pow(2).mean(dims)).any():
+        return f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): {SINGULAR}"
+    order = _order(op, x, power)
+    if held is None and (order < 0 or (statistic <= _against(op, eps)).any()):
+        then = (" at the base shape, which the limit (where the statistic outgrows eps) does not describe" if order > 0
+                else ", so the loss along a step is eps-dominated")
+        return (f"its {what} is eps-dominated at init (order r^{order}, smallest value at the base shape "
+                f"{statistic.min().item():.3g} against eps {eps:g}): eps sets its output{then}")
     return None
 
 
 def _reach(op, x, init, dims, coef, power, eps) -> float:
-    """How far into its smooth region the step's change takes the normaliser's input: the largest over rows of
-    s(x - x0) / (s(x0) + eps) (s `_statistic` at x0's leading order). Along x0 + c u the row's s(c) + eps has complex
-    zeros at |c| = sqrt((s(x0) + eps) / s(u)), so the normalisation is analytic in c on the stencil iff this is below
-    1 at its largest c (`cross_arch_conversion.md` §2); a clamp x / max(|x|, eps): |x - x0| / (|x0| - eps), smooth
-    while |x| > eps. Infinite where x0 is zero or the change outgrows its order."""
+    """The step's distance ratio rho toward the normaliser's nearest singularity in c, the largest over rows: along
+    x0 + c u a row's s(c) + eps (s `_statistic` at x0's leading order) has complex zeros at |c| = R =
+    sqrt((s(x0) + eps) / s(u)), so rho = |c| / R = sqrt(s(x - x0) / (s(x0) + eps)); the normalisation is analytic in c
+    on the stencil iff rho < 1 at its largest c (`cross_arch_conversion.md` §2). A clamp x / max(|x|, eps):
+    |x - x0| / (|x0| - eps), smooth while |x| > eps. Zero for no change; infinite for a change where s(x0) + eps is
+    zero or one outgrowing x0's order."""
     import torch
     e = init.lead
     if e is None or x.lead is not None and x.lead > e:
-        return math.inf
+        return 0.0 if x.lead is None else math.inf
     a0 = init.terms[e].coef.double()
     change = (x.coef(e).double() if x.coef(e) is not None else torch.zeros_like(a0)) - a0
     s0, ds = _statistic(op, a0, dims, coef), _statistic(op, change, dims, coef)
     floor = _floor(op, init, power, eps)
-    if op.attrs.get("clamp"):
-        return (ds.sqrt() / (s0.sqrt() - math.sqrt(floor)).clamp(min=0)).max().item()
-    return (ds / (s0 + floor)).max().item()
+    room = (s0.sqrt() - math.sqrt(floor)).clamp(min=0) if op.attrs.get("clamp") else (s0 + floor).sqrt()
+    ratio = torch.where(ds > 0, ds.sqrt() / room, torch.zeros_like(ds))
+    return ratio.max().item()
 
 
 def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
