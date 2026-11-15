@@ -1,6 +1,7 @@
 """Arm (d)'s κ against the executed first step: per group of a variant's tiny trace (`tests.test_demos_dryrun.tiny`),
 `tp.kappa.first_steps`' width-limit κ with its error bound beside `tp.kappa.executed` at growing width, and the
-standardised gap z = (executed - limit) / sqrt(se_exec^2 + (bound / 3)^2) at each width. A validation, never an input.
+gap = (|executed - limit| - z se_exec) / error at each width, z the Student-t quantile at `tp.kappa.TAIL` for the
+executed seeds; the limit is consistent with the run iff gap <= 1. A validation, never an input.
 
     python -m experiments.demos.kappa_check dense --widths 1 2 4 --seeds 32 [--groups a,b] [--virtual 32]
 
@@ -10,17 +11,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from dataclasses import replace
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from experiments.demos import architecture_part
+from scipy import stats
+
 from tensor_engine import ADAM
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
-from tensor_engine.tp.kappa import REPLICAS, VIRTUAL, executed, first_steps
+from tensor_engine.tp.kappa import REPLICAS, TAIL, VIRTUAL, executed, first_steps
 from tests.test_demos_dryrun import tiny
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_check"
@@ -48,10 +50,11 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
             except ValueError as e:
                 row["executed"][r] = {"refused": str(e)}
                 continue
-            z = (ex.kappa - found.kappa) / math.hypot(ex.se, found.error / 3)
-            row["executed"][r] = {"kappa": ex.kappa, "se": ex.se, "z": z}
+            z = float(stats.t.ppf(1 - TAIL, seeds - 1))
+            gap = (abs(ex.kappa - found.kappa) - z * ex.se) / found.error
+            row["executed"][r] = {"kappa": ex.kappa, "se": ex.se, "gap": gap, "inside": gap <= 1}
         rows[name] = row
-        shown = "  ".join(f"r{r}: {e['kappa']:.4g}±{e['se']:.2g} (z {e['z']:+.1f})" if "kappa" in e else f"r{r}: refused"
+        shown = "  ".join(f"r{r}: {e['kappa']:.4g}±{e['se']:.2g} (gap {e['gap']:.2f}, {'inside' if e['inside'] else 'OUTSIDE'})" if "kappa" in e else f"r{r}: refused"
                           for r, e in row["executed"].items())
         print(f"{name:34s} limit {found.kappa:.4g}±{found.error:.2g}  {shown}", flush=True)
     return {"variant": variant, "virtual": virtual, "replicas": replicas, "seeds": seeds, "groups": rows}

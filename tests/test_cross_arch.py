@@ -631,7 +631,10 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     g.loss(g.linear(g.act(g.linear(h, n, "Z", zero_init=True), "tanh"), g.dim("out"), "W_out"))
     part = _part(g, g, {"in": 8, "hidden": 16, "out": 8}, seq_len=1)
     assert list(part.groups) == ["W_in", "Z", "W_out"]
-    assert part.groups["W_out"].first_step == Undetermined(
-        "its first step does not move the logits at leading order (a -> 0 in the limit)")
-    for group in part.groups.values():
-        assert isinstance(group.first_step, (FirstStep, Undetermined)) and group.matches
+    flat = Undetermined("its first step does not move the logits at leading order (a -> 0 in the limit)")
+    assert part.groups["W_out"].first_step == flat
+    assert part.groups["W_in"].first_step == flat
+    assert isinstance(part.groups["Z"].first_step, Undetermined)
+    assert part.groups["Z"].first_step.reason.startswith("no quadratic optimum along its first step (E[a] -")
+    assert {name: [m.name for m in group.matches] for name, group in part.groups.items()} == {
+        name: [name] for name in ("W_in", "Z", "W_out")}

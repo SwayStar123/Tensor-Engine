@@ -18,10 +18,8 @@ kappa refuses.
 """
 from __future__ import annotations
 
-import ctypes
 import gc
 import math
-import sys
 from dataclasses import dataclass, replace
 
 import torch
@@ -275,8 +273,6 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     replica = _replica(line, f0, loss, _pilot(line, f0) if step is None else step)
     del line
     gc.collect()
-    if sys.platform == "linux":     # glibc keeps the freed arrays: without this a group's runs pile up in the process
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
     return replica
 
 
@@ -324,7 +320,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
     (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error, step_se) = estimates
-    z = stats.t.ppf(1 - TAIL, replicas - 1)
+    z = float(stats.t.ppf(1 - TAIL, replicas - 1))
     error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + abs(step_error) + z * step_se
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
