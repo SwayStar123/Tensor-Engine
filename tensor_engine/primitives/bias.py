@@ -171,6 +171,9 @@ class Bias(Primitive):
         stored, to = self._stored_axes(op)
         gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
         along = tuple(to[gathered:])
+        if None in along:
+            raise ValueError(f"bias {op.output.name!r}: stored axes {stored} added along output axes {to}: the "
+                             "unlinked ones must lead (gathered rows)")
         bias = lineage.source(op.param.name, op.output.dims, along=along,
                               block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
         return lineage.merged([read, bias])

@@ -1,8 +1,9 @@
 """The transposed-use bounds of P39 (`Proofs/TransposeBounds/Core.lean`): Hilbert-space cores of the ordered sandwich,
 the unordered bounds and the radial share of a norm's output gradient. They are the algebraic steps once the limit row
 map supplies the decomposition and its orthogonality (P39's reconciliation proves that from the rectangular master
-theorem; not formalised here). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
-no rule reads them."""
+theorem; not formalised here). The sandwich and the radial bounds are special cases of `RANDOM_BACKWARD_INDEPENDENCE`
+and the norm's `bounded radial share`; the unordered bounds are the triangle inequality, evidence for neither. No rule
+reads them."""
 from __future__ import annotations
 
 import math
@@ -27,10 +28,11 @@ TRANSPOSE_SANDWICH = Claim(
                "Then Z = H + ρ Σ_t ⟨ξ_t, X⟩ dir_t, the use with its Z-dot term, has ‖Z‖² = ρ ‖X‖² + ρ² P with "
                "P = Σ_t ⟨ξ_t, X⟩² ≤ ‖X‖² (Bessel): ρ ‖X‖² ≤ ‖Z‖² ≤ ρ (1 + ρ) ‖X‖², within [1, 1 + ρ] of the CLT "
                "size. For ρ > 0 the Z-dot term vanishes iff every ⟨ξ_t, X⟩ = 0, the lower bound is attained iff "
-               "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): the limit of the "
-               "loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. Not "
-               "formalised: that the limit row map has this form (H independent of the forward directions, zero-pivot "
-               "Gaussians not meeting X); fixed aspect ratio, width limit."),
+               "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): a configuration "
+               "in ℝ⁴ with the hypotheses' shape at ρ = 4 (ξ = X = e1, dir = e0, H = 2 e2) attaining the upper end, "
+               "the Z-dot term's square norm ρ times the CLT term's. Not formalised (P39's answer): that the limit "
+               "row map has this form (H independent of the forward directions, zero-pivot Gaussians not meeting X), "
+               "and that the witness is the limit of the loss |W y|² / 2; fixed aspect ratio, width limit."),
     terms=(),
     evaluator=lambda _, rho, projected: rho + rho ** 2 * projected,     # ‖Z‖² / ‖X‖², projected = P / ‖X‖²
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (ρ : ℝ),
@@ -48,16 +50,19 @@ TRANSPOSE_SANDWICH = Claim(
 
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
-    used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
-    statement=("A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's "
-               "Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² "
-               "(q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out "
-               "forward, fan_out / fan_in transposed), with no orthogonality between H and "
-               "the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ "
-               "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used "
-               "transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), "
-               "1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower "
-               "constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form."),
+    used_by="read by no rule, evidence for no assumption (the triangle inequality)",
+    statement=("A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t orthonormal (the opposite "
+               "orientation's Gaussians and directions), X the use's input, H with ‖H‖² = q ‖X‖² (its Gaussian part; "
+               "q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out "
+               "forward, fan_out / fan_in transposed), with no orthogonality between H and the directions. Then "
+               "Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ q (1 + √h)² ‖X‖²: the triangle "
+               "inequality with Bessel's bound on the correction, nothing more. Witness "
+               "(`TransposeBounds.unordered_witness`): a configuration in ℝ⁴ with the hypotheses' shape (q = h = 1, "
+               "ξ = e2, dir = e1, X = (1 - c) e0 + e2, H = (1 - c) e1 + e3) with ‖Z‖² / ‖X‖² = "
+               "((2 - c)² + 1) / ((1 - c)² + 1): 1/2 at c = 2, below the ordered lower end; 5/2 at c = 0, above the "
+               "ordered upper end. Not formalised (P39's answer): the limit row map's form, that the witness is the "
+               "limit of a square W used transposed, forward, then transposed on h - c, and that both bounds are "
+               "approached as programs lengthen."),
     terms=(),
     # (lower, upper) bounds of ‖Z‖² / ‖X‖²
     evaluator=lambda _, q, h: (q * max(1 - math.sqrt(h), 0) ** 2, q * (1 + math.sqrt(h)) ** 2),
@@ -80,9 +85,11 @@ RADIAL_SHARE_BOUND = Claim(
                "then share ≤ 1 - Π_j (1 + ρ_j)^-1, so the norm's backward keeps at least Π_j (1 + ρ_j)^-1 of its "
                "bound (`rms_norm_backward`: one square consumer, 1/2). (3) Separated: H ⟂ y, D with ‖D‖² ≤ R ‖H‖² "
                "gives share ≤ R / (1 + R), the sum bound (R = Σ_j ρ_j for the summed consumers), which needs every consumer's forward directions and y "
-               "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, the "
-               "limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R) (under ordering alone "
-               "the sum bound fails); `TransposeBounds.separated_witness` attains R / (1 + R) at R = 1. "
+               "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, a "
+               "configuration in ℝ⁴ with (2)'s hypotheses at ρ ≡ 1 (two consumers), attains 3/4 = 1 - 1/4 > "
+               "2/3 = R / (1 + R), so (2)'s hypotheses alone do not give the sum bound (P39 reads it as two square "
+               "consumers; not formalised); `TransposeBounds.separated_witness`, a configuration with (3)'s "
+               "hypotheses (H = e1, D = y = e0), attains R / (1 + R) at R = 1. "
                "Not formalised: that the limit row map supplies these orthogonalities. Hypotheses of the limit "
                "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
                "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "

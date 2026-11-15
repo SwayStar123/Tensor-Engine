@@ -830,8 +830,9 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "TransposeBounds": ("Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated "
-                        "random backward independence and bounded radial share, not a shipped rule"),
+    "TransposeBounds": ("Hilbert-space cores of the P39 ordered transposed-use and radial-share bounds behind the "
+                        "stated random backward independence and bounded radial share, and the unordered bounds (the "
+                        "triangle inequality, evidence for neither); not a shipped rule"),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
