@@ -189,7 +189,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     of identity factors by Isserlis; a block of rank $\le2$ by the trapezoid rule on whitened coordinates, its error
     bounded by $2M/(e^{2\pi a/h}-1)$ plus the truncated tails, from the strip $|\Im z|<a$ where each factor is
     analytic with $|\phi(z)|\le c_0+c_1|z|$ (declared per activation; $M$ a Gaussian moment of that bound). Rank $>2$, or
-    a factor without a strip: refused (dimension stated).
+    a factor without a strip: refused (dimension stated). The primitives' maps are of laws over any row set, not of
+    κ; every nonlinear expectation goes through one backend (this bounded quadrature; a Monte Carlo backend with a
+    standard error would take the higher-dimensional blocks), so the same maps can drive the general limit calculator.
   - *Per primitive* (forward; backward). **Linear**, both sides growing: a new leaf; a new backward leaf. Fixed input
     (lookup, dense input): a leaf of covariance $\sigma^2\sum_jx_j(i)x_j(i')$. Fixed output (readout): its r^0 is 0 below
     exponent 0 (exponent 0 is random logits, a vocabulary-dimensional integral: refused); backward the leaf
