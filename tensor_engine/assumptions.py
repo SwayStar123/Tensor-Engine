@@ -797,8 +797,12 @@ GAUSSIAN_GATE_SEEDS = Stated(
     "Gate 1a.1's per-seed coordinates (RMS^power off the law, mapped by the pilot's fixed M) are i.i.d. Gaussian and "
     "independent of the pilot, so n times the Hotelling form of zbar off the true mean's line (`claims.PROJECTED_FORM`; "
     "zbar itself for an exact law) has the central T^2(p, n - 1) law and the lack-of-fit level is at most its share; "
-    "RMS^power is positive, so the law is an approximation the level rests on.",
-    consequence=("two_cone_level", "certified_rejection_level", "exact_law_level"))
+    "RMS^power is positive, so the law is an approximation the level rests on. Likewise each gated row's y = RMS^q "
+    "(q its law power, 1 on a row no crossover reaches) is jointly Gaussian across widths, so each decay "
+    "bound's contrast (`claims.DECAY_CONTRAST_NULL`, both sides) has its Student-t level on H_slow's boundary; a "
+    "skewed y whose spread shrinks with width (few uses per step) inflates that level (simulated: up to 4x at 30 % "
+    "CV, n = 6-24): both bounds' levels are calibrated at the design's measured per-seed law before any gate seed.",
+    consequence=("two_cone_level", "certified_rejection_level", "exact_law_level", "decay_contrast_null"))
 
 GAUSSIAN_DRIFT_SEEDS = Stated(
     "Gaussian drift seeds",

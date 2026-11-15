@@ -301,7 +301,7 @@ def test_exact_polar_per_member_is_polar_at_true_scale():
     m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None,
                         grow_in=1, grow_out=1)
     updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, frozenset(),
-                                    frozenset(), None)
+                                    frozenset(), None, None)
     for r in (1000, 8000):
         approx = sum(float(r) ** float(u.exp) * u.d.terms[u.d.lead].coef @ u.k @ u.x.terms[u.x.lead].coef.T
                      for u in updates)
@@ -324,7 +324,7 @@ def test_damped_muon_per_member_is_orthogonalise_at_true_scale():
     m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None,
                         grow_in=1, grow_out=1)
     updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, frozenset(), frozenset(),
-                                     None)
+                                     None, None)
 
     errors = []
     ratios = (1000, 8000)
@@ -1031,13 +1031,13 @@ def test_clamp_threshold_tie_is_refused_even_off_by_rounding(entries):
     from tensor_engine.tp.series import l2_clamp_branches
 
     a = torch.tensor([[entries]], dtype=torch.float64)
-    *_, ties = l2_clamp_branches(Series.of(a), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    _, _, ties, _ = l2_clamp_branches(Series.of(a), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
     assert ties == 1
     graph = Graph()
     graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
     _, out, _, tape = norm_on_tape(graph, {"d": 3}, Series.of(a), a.shape)
     assert [m for m in tape.refusals if TIED in m] and out.refused == frozenset(tape.refusals)
-    *_, ties = l2_clamp_branches(Series.of(a * 1.001), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    _, _, ties, _ = l2_clamp_branches(Series.of(a * 1.001), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
     assert ties == 0
 
 
