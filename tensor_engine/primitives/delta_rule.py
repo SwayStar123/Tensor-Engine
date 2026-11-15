@@ -500,7 +500,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
                           averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()))
+                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

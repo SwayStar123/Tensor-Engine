@@ -190,14 +190,14 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (`provenance.mean_sources`)
-        # or read one source entry at several coordinates
+        # over a growing dim: coherent (an LLN sum) unless the entries' mean is derived zero (`provenance.mean_reading`)
+        # and they read no source entry at several coordinates
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
             repeated = sorted({k for dim in over if provenance.grows((dim,))
                                for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
-            provenance.record_sum(op, x, sweep.out, repeated, provenance.mean_sources(x, sweep.out))
+            provenance.record_sum(op, x, sweep.out, repeated, provenance.mean_reading((x,), sweep.out))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

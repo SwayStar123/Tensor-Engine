@@ -26,9 +26,10 @@ INDEPENDENT_POSITIONS = Stated(
     "position-reduction initialization independence and trained-change coherence",
     "positions entering a reduction over a growing count whose entries have mean zero (odd under a flip of a "
     "sign-symmetric data input, `INDEPENDENT_DATA`) are pairwise orthogonal in uncentered second moment at "
-    "initialization (zero-mean pairwise-uncorrelated fluctuations suffice); entries that may share a nonzero mean are "
-    "read coherent (derived, `PositionReduce.init_parity`); the relevant trained changes are coherently aligned across "
-    "every growing reduced position axis and therefore add with the full reduced count",
+    "initialization (zero-mean pairwise-uncorrelated fluctuations suffice); entries whose mean is not derived zero are "
+    "read coherent (`provenance.mean_reading`: derived where they read only such data, an upper bound otherwise); the "
+    "relevant trained changes are coherently aligned across every growing reduced position axis and therefore add with "
+    "the full reduced count",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
@@ -132,7 +133,7 @@ class PositionReduce(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), others coherent
+        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
@@ -153,10 +154,11 @@ class PositionReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent if the entries may share a nonzero mean (`provenance.position_mean_sources`)
+        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.mean_reading`; an
+        # undecided one too: no knob states it)
         if provenance.count_grows(op.attrs["size"]):
             x = op.inputs[0]
-            provenance.record_sum(op, x, sweep.out, [], provenance.position_mean_sources(x, sweep.out))
+            provenance.record_sum(op, x, sweep.out, [], provenance.mean_reading((x,), sweep.out, positions=True))
         return xs[0]
 
     def odd_slots(self, op):

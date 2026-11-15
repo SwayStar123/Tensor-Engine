@@ -1614,7 +1614,8 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
 
 def _data_map(case: str):
     """mean_c y[c, b] of a map y of dense data x[c, b] (c growing): relu(x), x * x, relu(x + B[c, b]) (B a random
-    bias), x + B[b] (B constant, broadcast along c) or tanh(x); read out to a fixed size."""
+    bias), x + B[b] (B constant, broadcast along c), tanh(x) or a constant (exp(tanh(0 x)) = 1, reading no source); read
+    out to a fixed size."""
     from tensor_engine.graph import Graph
     g = Graph()
     b, c, o = g.dim("b"), g.dim("c", width=1), g.dim("o")
@@ -1623,6 +1624,8 @@ def _data_map(case: str):
         y = g.act(x, case, name="y")
     elif case == "square":
         y = g.mul(x, x, "y")
+    elif case == "constant":
+        y = g.act(g.act(g.zero(x, "zero"), "tanh", name="t"), "exp", name="y")
     elif case == "shifted_relu":
         y = g.act(g.bias(x, "B", dims=(c, b), zero_init=False), "relu", name="y")
     else:
@@ -1633,11 +1636,12 @@ def _data_map(case: str):
 
 
 @pytest.mark.parametrize("case, coherent", [
-    ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("tanh", False)])
+    ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("constant", True),
+    ("tanh", False)])
 def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case, coherent):
     """Dense data is sign-symmetric (INDEPENDENT_DATA): a mean over c of an odd map of it (tanh) is a CLT sum (-1/2);
-    a non-odd map (relu, x * x, relu after a random bias) or a constant shift shares a nonzero mean, so the mean stays
-    O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
+    a non-odd map (relu, x * x, relu after a random bias), a constant shift or a constant reading no source shares a
+    nonzero mean, so the mean stays O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
     g, ref = _data_map(case)
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == coherent
@@ -1647,6 +1651,16 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
     growth = _growth(g, derivation, "summed", ref, {"b": 4, "o": 4}, {"B": 1.0} if case == "const_bias" else None)
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
+    """Negative control: reading the constant's entries as of mean zero (the former reading of entries of no source)
+    gives a CLT mean (-1/2), which execution (0) refutes."""
+    monkeypatch.setattr(provenance, "mean_reading", lambda ts, out, positions=False: (provenance.ZERO, []))
+    g, ref = _data_map("constant")
+    derivation = derive_for(g, ADAM)
+    assert (derivation.forward["summed"] - derivation.forward[ref]).get("width") == Fraction(-1, 2)
+    assert abs(_growth(g, derivation, "summed", ref, {"b": 4, "o": 4}) - 1) < 0.15
 
 
 @pytest.mark.parametrize("origin", ["fixed_map", "capped_map"])

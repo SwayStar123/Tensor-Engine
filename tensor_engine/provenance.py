@@ -46,6 +46,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 from fractions import Fraction
+from functools import reduce
 from itertools import product
 
 from . import lineage, rule_memo
@@ -173,46 +174,55 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
     random matrix (`Primitive.law`), or a sum over a growing dim read independent (a `Contraction` of the output: its
-    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_sources`)."""
+    CLT fluctuation, whose parity is the deterministic limit's). The data's flips are not read (`mean_reading`)."""
     records = [c.coherent for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and not any(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
-def mean_sources(t: Tensor, out) -> list[str]:
-    """The sources (random ones and graph inputs) ``t``'s entries may share a nonzero mean through: none if `zero_mean`,
-    its graph inputs too unless a flip of the data makes it odd (`INDEPENDENT_DATA`, `InitProvenance.data_parity`)."""
-    if zero_mean(t.name, out):
-        return []
-    read = out.lineage[t.name].keys()
-    odd = odd_product(without_sources(out.data_parity[t.name], out.pretrained), {})
-    return sorted(read if not odd else read - out.inputs)
+ZERO, SHARED, UNDECIDED = "zero", "shared", "undecided"
 
 
-def position_mean_sources(t: Tensor, out) -> list[str]:
-    """The sources ``t``'s entries may share a nonzero mean across positions through (``t`` itself if it reads none:
-    alike at every position): every one it reads unless a flip of a sign-symmetric data input makes them odd
-    (`INDEPENDENT_DATA`); a parameter is one draw every position shares, so its flip leaves that mean in place."""
-    data = {k: v for k, v in out.data_parity[t.name].items() if k in out.inputs}
-    return [] if odd_product(data, {}) else sorted(out.lineage[t.name].keys()) or [t.name]
+def mean_reading(ts: tuple[Tensor, ...], out, positions: bool = False) -> tuple[str, list[str]]:
+    """Whether the product of ``ts``' entries at one coordinate shares a nonzero mean over a growing sum of such
+    products, and the sources that decide it. ZERO: a flip makes it odd: a data input's (`INDEPENDENT_DATA`,
+    `InitProvenance.data_parity`), or over features (not ``positions``: a parameter is one draw every position
+    shares) a random source's (`zero_mean`). SHARED: it reads only dense data declared sign-symmetric and no flip makes
+    it odd. UNDECIDED: the rest (random or pretrained sources, undeclared inputs: ids, position indices, fixed maps; or
+    no source at all, a constant of the exact zeros that is not derived to vary across the terms)."""
+    read = set().union(*(out.lineage[t.name].keys() for t in ts))
+    data = without_sources(reduce(par_mul, (out.data_parity[t.name] for t in ts), Parity()), out.pretrained)
+    if positions:
+        zero = odd_product({k: v for k, v in data.items() if k in out.inputs}, {})
+    else:
+        (t,) = ts       # a feature sum reads one tensor's entries
+        zero = zero_mean(t.name, out) or odd_product(data, {}) and read <= out.inputs
+    if zero:
+        return ZERO, [k for k in Parity.of(data).odd_keys() if not k.endswith(OWN)]
+    shared = read and all(k in out.inputs and out.data_parity[k] for k in read)
+    return SHARED if shared else UNDECIDED, sorted(read)
 
 
-def record_sum(op, x: Tensor, out, repeated: list[str], shared: list[str]) -> None:
+def record_sum(op, x: Tensor, out, repeated: list[str], mean: tuple[str, list[str]]) -> None:
     """Records ``op``'s sum of ``x``'s entries over a growing count (a `Contraction`): coherent (an LLN sum) if they
-    read ``repeated`` at several coordinates or may share a nonzero mean through ``shared``."""
-    odd = ", ".join(k for k in out.data_parity[x.name].odd_keys() if not k.endswith(OWN))
+    read ``repeated`` at several coordinates or ``mean`` (`mean_reading`) is not derived zero."""
+    reading, sources = mean
+    named = ", ".join(sources)
     reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-              f"no flip of {', '.join(shared)} makes its entries odd" if shared else
-              f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-    coherent = bool(repeated or shared)
+              (f"odd under {named}" if named else "a sum or Gaussian of mean zero at init") if reading == ZERO else
+              f"its entries share the mean of the sign-symmetric data {named}" if reading == SHARED else
+              f"no flip of {named} makes its entries odd" if named else
+              "it reads no source: its entries are not derived to differ across the sum")
+    coherent = bool(repeated) or reading != ZERO
     out.contractions.append(Contraction(op.output.name, op.kind, coherent, coherent, reason, lineage=True,
                                         operands=(0,)))
 
 
 def correlated_along(t: Tensor, axis: int, out) -> bool:
     """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
-    one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
-    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size) or mean_sources(t, out))
+    one source entry at several coordinates along it, or their mean is not derived zero (`mean_reading`)."""
+    return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].base_size)
+                or mean_reading((t,), out)[0] != ZERO)
 
 
 def copies_along(operands, dims, out) -> frozenset:
@@ -823,6 +833,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
+        means = tuple(op.inputs[i] for i in dependence.means)
+        if growing and means and (mean := mean_reading(means, prov, positions=True))[0] == SHARED:
+            record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
+                   f"init, but they share the mean of the sign-symmetric data {_names(mean[1])}", mean[1])
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
@@ -832,9 +846,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
                        f"{_names(repeated)} at more than one coordinate along it", repeated)
-            elif random := mean_sources(t, prov):
+            elif (mean := mean_reading((t,), prov))[0] != ZERO:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
-                       f"{_names(random)} makes them odd: they may share a nonzero mean", random)
+                       f"{_names(mean[1]) or 'a source'} makes them odd: they may share a nonzero mean", mean[1])
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.uncorrelated:

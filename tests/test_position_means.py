@@ -1,0 +1,125 @@
+"""A mean shared across positions, read by every reduction over a growing count of them (`provenance.mean_reading`):
+zero where a flip of sign-symmetric data makes the entries odd (CLT), shared where they read only such data (coherent),
+undecided otherwise (position_reduce reads it coherent, the averages their stated value_independence). Each check is
+the executed slope along the count against the derivation's, with negative controls that it can fire."""
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import engine_slope, fired, off
+
+from .slope_checks import slope_check
+
+SIZES, SEEDS, RATIOS, FEATURES, VOCAB = 0.1, 8, (1, 4, 16), 8, 8
+
+
+def _map(g, x, fn):
+    """``fn`` of input ``x``: an activation, or "square" (x * x)."""
+    return g.mul(x, x, f"{x.name}2") if fn == "square" else g.act(x, fn, f"{fn}({x.name})")
+
+
+def _graph(kind: str, fn: str, encoding: str, origin: str):
+    """The mean over positions (``kind``: position_reduce, attend, pool, delta_rule) of values ``fn`` of an input x;
+    "odd_product" values are tanh(x) * tanh(y) of two inputs."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    f = g.dim("feats")
+    vocab = {"one_hot": g.dim("vocab"), "position_index": g.dim("ctx", seq=1)}.get(encoding, f)
+    x = g.input("x", vocab, encoding=encoding, origin=origin)
+    if fn == "odd_product":
+        v = g.mul(_map(g, x, "tanh"), _map(g, g.input("y", f, encoding="dense"), "tanh"), "v")
+    else:
+        v = _map(g, x, fn)
+    if kind == "position_reduce":
+        out = g.position_reduce(v, "out", keepdim=True)
+    elif kind == "attend":
+        q, k = (g.input(name, f, encoding="dense") for name in ("q", "k"))
+        out = g.attend(g.softmax(g.contract(q, k, over=f, name="s"), "p", mask="none"), v, "out")
+    elif kind == "pool":
+        out = g.pool(v, g.input("q", f, encoding="dense"), g.dim("block", compression=1), "out", bias=False)
+    else:   # an unnormalised linear-attention read, its query scaled by 1 / T: the memory's mean
+        k = _map(g, g.input("k", f, encoding="dense"), fn)
+        out = g.delta_rule(g.scale(g.input("q", f, encoding="dense"), Mono.of(seq=-1), "q / T"), k, v, None, None,
+                           "out", erase=False)
+    g.loss(out)
+    return g, "compression" if kind == "pool" else "seq"
+
+
+def _check(kind: str, fn: str, encoding: str = "dense", origin: str = "data", query: float = 0.3):
+    """The executed slope of rms(out) along the count (64..1024 positions; pool: blocks of 16..256) against the
+    derivation's. Dense inputs are standard Gaussian; attention's and pool's logits are scaled by ``query``, so the
+    weights stay spread (SPREAD_ATTENTION) over this range."""
+    g, axis = _graph(kind, fn, encoding, origin)
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    rms = []
+    for r in RATIOS:
+        model = GraphModel(g, d, rules, Shape({"feats": FEATURES, "vocab": VOCAB, "ctx": 64, "block": 16}, {axis: r},
+                                              {})).double()
+        positions = 64 * r
+        row = []
+        for seed in range(SEEDS):
+            gen = torch.Generator().manual_seed(seed)
+            inputs = {name: torch.randn(4, positions, FEATURES, generator=gen, dtype=torch.float64)
+                      * (query if name == "q" and kind != "delta_rule" else 1.0)
+                      for name in ("x", "y", "q", "k") if name in g.tensors and g.tensors[name].encoding == "dense"}
+            tokens = torch.randint(VOCAB, (4, positions), generator=gen)
+            row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+        rms.append(row)
+    return slope_check("forward", f"{kind} of {fn}", engine_slope(d.forward["out"], axis, RATIOS), RATIOS, rms)
+
+
+KINDS = ["position_reduce", "attend", "pool", "delta_rule"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("fn", ["relu", "square", "tanh"])
+def test_a_mean_over_positions_of_a_map_of_sign_symmetric_data_is_its_execution(kind, fn):
+    """relu(x) and x * x share a nonzero mean every position reads (Theta(1)); tanh(x) is odd (count^-1/2)."""
+    check = _check(kind, fn)
+    assert check.engine == pytest.approx(-0.5 if fn == "tanh" else 0.0, abs=1e-9)
+    assert off([check], SIZES) == []
+
+
+@pytest.mark.parametrize("fn", ["abs", "gelu", "odd_product"])
+def test_a_position_mean_reads_the_data_parity_of_its_entries(fn):
+    """|x| and gelu(x) are not odd (Theta(1)); tanh(x) tanh(y) of two inputs is odd under either flip (T^-1/2)."""
+    check = _check("position_reduce", fn)
+    assert check.engine == pytest.approx(-0.5 if fn == "odd_product" else 0.0, abs=1e-9)
+    assert off([check], SIZES) == []
+
+
+def test_a_position_mean_of_ids_is_read_coherent():
+    """One-hot ids are no sign-symmetric law: undecided, read coherent; their mean is the ids' law (Theta(1))."""
+    check = _check("position_reduce", "relu", encoding="one_hot")
+    assert check.engine == 0
+    assert off([check], SIZES) == []
+
+
+@pytest.mark.parametrize("encoding, origin", [("position_index", "data"), ("dense", "fixed_map")])
+def test_an_undecided_position_mean_is_read_coherent_where_execution_averages_down(encoding, origin):
+    """Position indices (one-hot, a different one per position) and a fixed map have no declared sign symmetry, so
+    tanh of them is undecided and read coherent (0): an over-statement execution refutes (T^-1/2), the stable side."""
+    check = _check("position_reduce", "tanh", encoding=encoding, origin=origin)
+    assert check.engine == 0
+    assert fired([check], SIZES)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_check_fires_without_the_derived_shared_mean(kind, monkeypatch):
+    """Negative control: relu's mean read zero (position_reduce, the delta rule) or undecided (attend and pool read
+    their default value_independence 1) gives count^-1/2, which execution refutes."""
+    reading = provenance.ZERO if kind in ("position_reduce", "delta_rule") else provenance.UNDECIDED
+    monkeypatch.setattr(provenance, "mean_reading", lambda ts, out, positions=False: (reading, []))
+    check = _check(kind, "relu")
+    assert check.engine == pytest.approx(-0.5, abs=1e-9)
+    assert fired([check], SIZES)
+
+
+def test_large_scores_leave_an_odd_attention_read_pre_asymptotic():
+    """At unscaled scores (sd ~ sqrt(8)) the softmax concentrates on few keys over 64..1024 positions, so tanh's
+    attention read falls slower than the T^-1/2 it tends to (SPREAD_ATTENTION's regime), which the spread scores of
+    `test_a_mean_over_positions_of_a_map_of_sign_symmetric_data_is_its_execution` attain."""
+    concentrated = _check("attend", "tanh", query=1.0)
+    assert concentrated.engine == pytest.approx(-0.5, abs=1e-9)
+    assert fired([concentrated], SIZES)

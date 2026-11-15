@@ -1,6 +1,6 @@
 # Done
-- **Position data means (2026-11-15).** A position reduction of entries that may share a mean (no flip of
-  sign-symmetric data makes them odd) is read coherent (`position_mean_sources`); the relu position-mean xfail passes.
+- **Position data means (2026-11-15).** Position reductions and attend / pool / delta-rule averages read the data's
+  parity (`mean_reading`): a mean shared by sign-symmetric data is coherent; the relu position-mean xfail passes.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

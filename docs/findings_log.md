@@ -3,16 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-15 — A position mean of a non-odd map of the data is coherent
+## 2026-11-15 — A mean over positions reads the data's parity
 
-`PositionReduce` read every growing position sum CLT (`INDEPENDENT_POSITIONS`), so the mean over T positions of
-relu(x) derived T^-½ against an executed Θ(1) (−0.01). E[y_t y_s] ≥ E[y]² for t ≠ s, so positions sharing a nonzero
-mean are coherent; a parameter is one draw every position shares, so only a flip of sign-symmetric data can zero that
-mean (`provenance.position_mean_sources`, reading #242's data parity). `init_parity` records the sum
-(`provenance.record_sum`, shared with `FeatureReduce`) and the rule reads `init_coherent`. relu / abs / gelu now
-execute at the read 0, tanh stays −½. Attend, pool and the delta rule read their values' common part through
-`value_independence` and `across` (2026-11-07), unchanged; spatial pools, scans and short convolutions sum fixed
-counts. Derivation golden unchanged. `tests/test_position_reduce.py`.
+Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²), and a parameter is one draw every position
+shares, so only a flip of sign-symmetric data can zero that mean. Every growing position reduction reads
+`provenance.mean_reading` (feature sums too): zero where a data flip makes the entries odd (CLT), shared where they read
+only such data (coherent), undecided otherwise (random sources, ids, position indices, fixed maps, no source).
+position_reduce read relu(x) at T^-½ (executed 0) and attend over relu(data) values too (−0.03); attend, pool and the
+delta rule (`Dependence.means`: its k v product) now read a shared mean coherent (`coherent_averages`), and keep
+`value_independence` (attend, pool) or CLT (delta rule) where undecided; position_reduce reads undecided coherent
+(no knob): tanh of position indices or of a fixed map is an executed over-statement (0 against −½; master read the
+indices −½). A feature sum of a constant reading no source read CLT; now coherent. Not derived: a zero mean through a
+sum of mixed parity (x + tanh(z), relu(x) − relu(−x) = x) reads coherent, as on the feature axis; a user β < 1 also
+applies to averages of zero-mean values (both over-statements). Attention at unscaled scores (sd √8) is pre-asymptotic
+over 64..1024 positions (tanh −0.17; −0.47 at spread scores). Spatial pools and scans sum fixed counts; short
+convolutions sum independent random taps (CLT whatever the input's mean). The coherent position_reduce branch has no
+Lean soundness obligation: nodes read coherent get no engine credit. `tests/test_position_means.py`.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
