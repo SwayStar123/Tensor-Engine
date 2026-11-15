@@ -503,6 +503,22 @@ def _linear_vjp(fn, at: torch.Tensor):
     return lambda g: torch.autograd.grad(out, u, g, retain_graph=True, allow_unused=True, materialize_grads=True)
 
 
+def _selects(fn, zeros: torch.Tensor, axes: list) -> bool:
+    """Whether every output of the linear ``fn`` reads at most one coordinate along each of ``axes``. A generic probe
+    scaled by 1 or 2 per bit of the coordinate's index: a selected output scales by exactly 1 or 2 (a power of two
+    commutes with every float op); one reading coordinates differing in that bit scales by neither."""
+    probe = torch.randn(zeros.shape, generator=torch.Generator().manual_seed(0), dtype=zeros.dtype)
+    base = fn(probe)
+    for axis in axes:
+        n = zeros.shape[axis]
+        index = torch.arange(n).view([n if i == axis else 1 for i in range(zeros.dim())])
+        for bit in range((n - 1).bit_length()):
+            scaled = fn(probe * (1 + (index >> bit & 1)).to(zeros.dtype))
+            if not ((scaled == base) | (scaled == 2 * base)).all():
+                return False
+    return True
+
+
 def _broadcast_dims(out_axes, in_axes) -> list:
     """Dims of the output that an input was broadcast along (summed in its gradient)."""
     present = {a for a in in_axes if isinstance(a, Dim)}
@@ -682,11 +698,11 @@ class Tape:
                    data: tuple = (), selection: Series | None = None) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims and adding
-        none but copies selects one coordinate of them (a sum is `reduce`): its keys along them become keys along the
-        rest, one draw shared by every particle of a later sum, not summed out (`Layout._masks`); a map onto other
-        growing dims (a slice, a rename) that loses a source's dims is refused (`keeps_unmapped_axes`); a pure drop is
-        the selection above. ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims must select
+        one coordinate of them per output (`_selects`; a sum is `reduce`), else it is refused. Adding none but copies,
+        its keys along them become keys along the rest, one draw shared by every particle of a later sum, not summed
+        out (`Layout._masks`); a map onto other growing dims (a slice, a rename) that loses a source's dims is refused
+        (`keeps_unmapped_axes`). ``data``: the nodes ``fn`` was built from (a selection's scores): its value and gradient read
         their refusals and the op's own so far. ``selection``: the series whose orders chose a piecewise-linear gather;
         an output order e depends on its orders >= e forward, and on all of them backward."""
         closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
@@ -694,6 +710,10 @@ class Tape:
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
         dropped = names(x.axes) - names(axes) - moved
+        if dropped and not _selects(fn, x.zeros(self.dtype), [i for i, a in enumerate(x.axes)
+                                                               if isinstance(a, Dim) and a.name in dropped]):
+            raise LimitRefusal(f"{name}: the map drops {sorted(dropped)} without selecting one coordinate of them per "
+                               "output (a sum is `reduce`)")
         if names(axes) - names(x.axes) - names(sums) - moved:
             self.layout.keeps_unmapped_axes(x.value, dropped, name)
         if dropped and not names(axes) - names(x.axes) - names(sums) - moved:
@@ -736,6 +756,10 @@ class Tape:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
         (`_summed_map`, its CLT parts collapsed onto ``axes``).
         Its gradient copies g along the summed dims."""
+        names = self.layout._names
+        if names(x.axes) - names(axes) != names(over) or len(axes) != fn(x.zeros(self.dtype)).dim():
+            raise ValueError(f"{name}: reduce over {sorted(names(over))} onto {len(axes)} axes, but the map takes "
+                             f"{x.axes} onto {axes}")
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)

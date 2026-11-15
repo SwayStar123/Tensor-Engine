@@ -208,6 +208,29 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     assert tape.refusals == []
 
 
+@pytest.mark.parametrize("fn", [lambda c: c.sum(0), lambda c: c[0] - c[1]], ids=["sum", "difference"])
+def test_a_map_dropping_a_growing_dim_without_selecting_a_coordinate_is_refused(fn):
+    """A `linear_map` drop is read as a coordinate selection (one shared draw); a sum or difference over the dropped
+    dim is not one, so it is refused, not read as the selected coordinate."""
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    virtual = 16
+    tape = Tape(Layout(graph, {"d": 1}, virtual))
+    tape.layout.add_source("W", (d,))
+    h = Node(Series.of(particles(virtual, 0).flatten(), 0, source("W")), (d,), (virtual,), "h")
+    with pytest.raises(LimitRefusal, match="drops \\['d'\\] without selecting"):
+        tape.linear_map(h, fn, (), "dropped")
+
+
+def test_a_reduce_whose_over_is_not_the_dropped_dims_raises():
+    tape, i, j = _two_axes(8)
+    x = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, j), (8, 8), "x")
+    for over in ((i,), (), (i, j)):
+        with pytest.raises(ValueError, match="over"):
+            tape.reduce(x, lambda c: c.sum(1), (i,), over, "total")
+    tape.reduce(x, lambda c: c.sum(1), (i,), (j,), "total")
+
+
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
     """A derived key is registered on the layout whose sum made it: another layout neither knows it nor masks it, and
     collapsing an unregistered key raises (it is not silently dropped)."""

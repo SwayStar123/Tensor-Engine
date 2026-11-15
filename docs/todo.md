@@ -58,7 +58,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
     never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
-    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+    and an absorbed-only parameter read live; crossed-fan "stable" reads only spectral uses.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
@@ -492,8 +492,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at 128 per unit, 14 of 120 at 64, nominal 0.05; findings 2026-11-11), so no test asserts one. Replacement for the
     deleted `tests/test_tp_particle_level.py`: a boundary-level test whose draws and threshold come from a stated level,
     chosen once a cloud run measures the per-draw rate.
-  - p33 soundness holes (`tp/tape.py`): a `linear_map` whose fn sums is read as a coordinate selection (its pure drop is
-    unguarded), and `Tape.reduce` does not check that `over` matches the dropped axes.
   - p34: formalise Theorem 8 (then two-scale selection may replace boundary avoidance, now a failed `Decided`
     record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
     read; retractions mixing rows, spectral balls, matrix-sphere tangent steps and SOAP break it); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
