@@ -41,7 +41,7 @@ import torch
 
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
-UNDETERMINED = "cancels to zero above orders pruned below the window (undetermined)"     # an empty series with a floor
+UNDETERMINED = "no represented order; the orders at or below its floor were pruned (undetermined)"
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
 # merges into mixed parity where they differ (conservative: a moment it no longer proves zero is sampled and null-tested,
 # `tape.Tape._split_null`). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses what one
@@ -270,7 +270,7 @@ def merged(*floors: Floor | None) -> Floor | None:
     return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)))
 
 
-def dropped(terms: dict) -> Floor | None:
+def floor_of(terms: dict) -> Floor | None:
     """The floor of dropping ``terms`` (order -> `Term`)."""
     if not terms:
         return None
@@ -346,12 +346,6 @@ class Series:
         t = self.terms.get(Fraction(e))
         return None if t is None else t.coef
 
-    def leading(self) -> "Series":
-        """The leading order alone: the orders below it are dropped (its floor)."""
-        lead = self.lead
-        return Series({e: t for e, t in self.terms.items() if e == lead},
-                      merged(self.floor, dropped({e: t for e, t in self.terms.items() if e != lead})))
-
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
 
@@ -403,7 +397,7 @@ class Series:
         self.floor = merged(self.floor, floor)
         if self.floor is not None:
             below = {e: t for e, t in self.terms.items() if e <= self.floor.order}
-            self.floor = merged(self.floor, dropped(below))
+            self.floor = merged(self.floor, floor_of(below))
             self.terms = {e: t for e, t in self.terms.items() if e not in below}
         return self
 
@@ -421,7 +415,7 @@ class Series:
         self.floored(None)
         if self.terms:
             top = max(self.terms)
-            self.floored(dropped({e: t for e, t in self.terms.items() if e < top - window}))
+            self.floored(floor_of({e: t for e, t in self.terms.items() if e < top - window}))
         return self
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
@@ -468,14 +462,14 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None, unrepresented=None) -> Series:
+             collapse=None, nonzero=None, dropped=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims, ``moment(parity)`` the (coefficient, power of r, CLT) of a pair's
     particle sum (`tape.Layout.sum_of`). A CLT pair vanishes in the LLN limit; with ``fluctuations`` it is kept as its
     CLT-order particle contraction (``nonzero(sum, sum of squares)`` masks roundoff of an exact zero), else dropped
-    (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented:
-    ``unrepresented(order)`` gets its CLT's order if it is nonzero.
+    (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented: a nonzero
+    one is an unknown part at its CLT's order (the floor, of the collapsed parity).
 
     The contraction is one sample shared by every use, so cross-input correlations are kept; for a fresh Gaussian
     readout it is conditionally Gaussian with the empirical Gram as covariance (converging with the particles; finite
@@ -504,8 +498,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
                     if coef == 0:
-                        if unrepresented is not None and bool(fn(ca, cb).any()):
-                            unrepresented(ea + eb + shift + power)
+                        if bool(fn(ca, cb).any()):
+                            out.floored(Floor(ea + eb + shift + power, Parity.of(collapse(parity))))
                         continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
@@ -572,6 +566,16 @@ def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: li
         return None
     unknown = Series(floor=floor)
     return Floor(smooth_order(xs + [unknown], degrees, shift), smooth_parity(xs + [unknown], roles))
+
+
+def _second_order_omitted(corrections, roles, window) -> list:
+    """The relative orders a second-order expansion omits: its pairs below ``window`` and every third-order product
+    (higher ones are lower), but none repeating a linear input."""
+    options = {(d, i) for d, i, *_ in corrections}
+    return [sum(d for d, _ in combo) for degree in (2, 3)
+            for combo in itertools.combinations_with_replacement(options, degree)
+            if not any(roles[i] == "linear" and [j for _, j in combo].count(i) > 1 for _, i in combo)
+            and (degree == 3 or sum(d for d, _ in combo) < -window)]
 
 
 def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree, name):
@@ -748,12 +752,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             max_degree = min(max_degree, reach)
         if reach is None or reach > budget:     # the combinations beyond the window
             floors.append(out_e - (budget + 1) * gap)
-    elif corrections:                   # beyond second order, and the pairs below the window
-        options = {(d, i) for d, i, *_ in corrections}
-        floors.extend(out_e + sum(d for d, _ in combo) for degree in (2, 3)
-                      for combo in itertools.combinations_with_replacement(options, degree)
-                      if not any(roles[i] == "linear" and [j for _, j in combo].count(i) > 1 for _, i in combo)
-                      and (degree == 3 or sum(d for d, _ in combo) < -window))
+    elif corrections:
+        floors.extend(out_e + d for d in _second_order_omitted(corrections, roles, window))
     operation = name or getattr(fn, "__name__", "smooth map")
     out = Series(floor=Floor(max(floors), smooth_parity(xs, roles)) if floors else None)
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))

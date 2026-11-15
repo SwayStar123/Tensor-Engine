@@ -34,7 +34,7 @@ from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, 
 from .nulltest import Resolution
 from .claim_bridge import sum_power
 from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Scalar, Series, WINDOW, derivation_origin,
-                     merged, odd_product, par_merge, par_mul, product_floor, product_origin, sum_origin)
+                     highest, merged, odd_product, par_merge, par_mul, product_floor, product_origin, sum_origin)
 
 
 @dataclass
@@ -49,7 +49,7 @@ class Hyper:
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
-    """Factors of the largest nonzero gradient order, or None for identically zero products.
+    """Factors of the largest nonzero gradient order and the products' floor, or None for identically zero products.
 
     A small residue can hide a nonzero asymptotic leading term: descend only after an exact cancellation certificate
     for the stored factors. Cancellation beyond the complete product window, or onto the factors' floors, is refused."""
@@ -60,7 +60,9 @@ def leading_common(pairs: list[tuple[Series, Series]]):
                 orders.setdefault(ed + ex, []).append((td, tx))
     if not orders or not any(bool((td.coef.any(dim=0) & tx.coef.any(dim=0)).any())
                              for products in orders.values() for td, tx in products):
-        return None         # every product exactly zero: no gradient (not a cancellation)
+        # every product exactly zero: no gradient (not a cancellation); an undetermined factor's refusal reaches the
+        # weight through its cotangent (`GrownMatrix.step`)
+        return None
     top = max(orders)
     floor = merged(*(product_floor(d, x) for d, x in pairs))
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
@@ -86,7 +88,14 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         origins.append(product_origin(td.origin, tx.origin))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
-    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins)
+    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins), floor
+
+
+def step_order(unknown: Floor | None, scale, exp) -> Fraction | None:
+    """Where a normalised step (Adam's, Muon's: smooth and of degree 0 in the gradient over its denominator's order
+    ``scale``, at r^exp there) holds its gradients' ``unknown`` part: at that part's order relative to ``scale``, at the
+    step's own where it reaches it."""
+    return None if unknown is None else exp + unknown.order - highest(scale, unknown.order)
 
 
 def _exact_cancellation(products: list) -> bool:
@@ -186,7 +195,7 @@ class FiniteRank:
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
         """(exponent, coefficient) of the RMS entry of Delta W at leading order."""
-        if self.d.is_zero or self.x.is_zero:
+        if self.d.is_zero or self.x.is_zero:       # an undetermined factor's refusal reaches the weight (`GrownMatrix.step`)
             return None
         d, x = self.d.terms[self.d.lead].coef, self.x.terms[self.x.lead].coef
         a = d.T @ d / d.shape[0]
@@ -422,14 +431,16 @@ class AdamPairs:
         self.gradient_origin = None
         self.gradient_top = None
         self.live = False
+        self.unknown: Floor | None = None        # the gradients' unknown part (`step_order`)
 
     def add_step(self, factors) -> None:
         scale = -self.hyper.lr.coef * self.hyper.mult.coef
         if factors is None:
             g_cols = g_rows = e = None
         else:
-            d, x, e_d, e_x, pd, px, dd, dx, origin = factors
+            d, x, e_d, e_x, pd, px, dd, dx, origin, floor = factors
             e = e_d + e_x
+            self.unknown = merged(self.unknown, floor)
             g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
@@ -459,12 +470,16 @@ class AdamPairs:
         return Scalar(eps.coef / self.hyper.mult.coef, eps.exp - self.hyper.mult.exp)
 
     def apply(self, y: Series, transpose: bool = False) -> Series:
-        if not self.live:
+        if not self.live:       # no step read yet (an undetermined gradient's refusal reaches the weight: `GrownMatrix.step`)
             return Series()
         grow, totals = (self.grow_out, self.total_rows) if transpose else (self.grow_in, self.total_cols)
         par = self.par_x if transpose else self.par_d
-        out = Series(floor=None if y.floor is None or not totals else Floor(
-            y.floor.order + self.exp + max(totals) + sum_power(grow, zero_mean=False), par_merge(par, Parity())))
+        eps = self.on_rows.eps
+        step = step_order(self.unknown, highest(self.on_rows.top, None if eps is None else eps.exp), self.exp)
+        orders = ([y.floor.order + self.exp + max(totals)] if y.floor is not None and totals else []) + (
+            [step + y.top] if step is not None and y.top is not None else [])
+        out = Series(floor=Floor(max(orders) + sum_power(grow, zero_mean=False), par_merge(par, Parity()))
+                     if orders else None)
         for ey, ty in y.terms.items():
             along = _along(self.along, transpose)
             if odd_product(along(par_mul(self.par_d if transpose else self.par_x, ty.parity)), {}):

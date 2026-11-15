@@ -1,5 +1,6 @@
 """Regression checks for parameter updates and unsupported TP readings."""
 import dataclasses
+import math
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -10,8 +11,8 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
-from tensor_engine.provenance import source
-from tensor_engine.tp.series import UNDETERMINED, Floor, Scalar, Series, Term, smooth
+from tensor_engine.provenance import Parity, source
+from tensor_engine.tp.series import UNDETERMINED, Floor, Scalar, Series, Term, bilinear as series_bilinear, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
@@ -814,9 +815,9 @@ def test_an_exact_zero_with_nothing_pruned_is_still_decided():
 
 
 def test_a_product_floor_is_each_factors_floor_times_the_others_top():
-    """Leading orders alone: a = r^0 (floor r^-1/2), b = r^-1/2 (floor r^-1). Elementwise: max(-1/2 - 1/2, 0 - 1); a
-    moment over a growing dim adds the power of the floor's parity: a CLT's for an a odd under a source along it (its
-    floor too: the dropped order's parity), the law of large numbers' for an even a."""
+    """a = r^0 (floor r^-1/2), b = r^-1/2 (floor r^-1). Elementwise: max(-1/2 - 1/2, 0 - 1); a moment over a growing
+    dim adds the power of the floor's parity: a CLT's for an a odd under a source along it, the law of large numbers'
+    for an even a."""
     graph = Graph()
     n = graph.dim("n", width=1)
     graph.input("x", n, encoding="dense")
@@ -826,15 +827,12 @@ def test_a_product_floor_is_each_factors_floor_times_the_others_top():
     axes, shape = ("B", "P", n), (2, 3, 8)
     gen = torch.Generator().manual_seed(1)
 
-    def leading(orders, name, parity):
-        value = Series({e: Term(torch.randn(shape, generator=gen, dtype=torch.float64), parity) for e in orders})
-        return Node.leaf(value.leading(), axes, shape, name)
-    b = leading([Fraction(-1, 2), Fraction(-1)], "b", {})
-    for parity, power in ((source("A"), sum_power(1, zero_mean=True)), ({}, sum_power(1, zero_mean=False))):
-        a = leading([Fraction(0), Fraction(-1, 2)], "a", parity)
-        assert (a.value.top, a.value.floor.order, b.value.top, b.value.floor.order) == (0, Fraction(-1, 2),
-                                                                                        Fraction(-1, 2), -1)
-        assert a.value.floor.parity == parity
+    def leaf(order, floor, name, parity):
+        value = Series({order: Term(torch.randn(shape, generator=gen, dtype=torch.float64), parity)}, Floor(floor, parity))
+        return Node.leaf(value, axes, shape, name)
+    b = leaf(Fraction(-1, 2), Fraction(-1), "b", Parity())
+    for parity, power in ((source("A"), sum_power(1, zero_mean=True)), (Parity(), sum_power(1, zero_mean=False))):
+        a = leaf(Fraction(0), Fraction(-1, 2), "a", parity)
         elementwise = tape.bilinear(lambda u, v: u * v, a, b, axes, name="elementwise")
         assert elementwise.value.floor == Floor(Fraction(-1), parity)
         assert set(elementwise.value.terms) == {Fraction(-1, 2)}
@@ -854,3 +852,103 @@ def test_an_undetermined_cotangent_refuses_its_own_gradient_and_passes_on_its_fl
     tape.backward([(u, cotangent), (v, -cotangent), (third, Series.of(y))])
     assert through.cotangent().undetermined and through.grad_refused == {f"x (gradient): {UNDETERMINED}"}
     assert set(w.cotangent().terms) == {0} and w.cotangent().floor.order == -2 and w.grad_refused == frozenset()
+
+
+def _summed_out_layout():
+    """Growing dims w, u, v and a source s along v only: a sum of a part odd under s over w or u is summed out
+    (`Layout.sum_of`: coefficient 0, its CLT not represented)."""
+    graph = Graph()
+    w, u, v = (graph.dim(name, width=1) for name in ("w", "u", "v"))
+    graph.input("x", w, encoding="dense")
+    layout = Layout(graph, {"w": 4, "u": 4, "v": 4}, 1)
+    layout.add_source("s", [v])
+    return Tape(layout), w, u, torch.Generator().manual_seed(2)
+
+
+def test_an_unrepresented_clt_below_the_window_is_a_floor_not_a_decided_zero():
+    """sum_w (Pe + r^-1 Po) Q with Po odd under s: Po Q's CLT (r^-1/2) is not represented; it is the floor, so cancelling
+    the represented Pe Q leaves an undetermined value, not zero (executed: the CLT of sum_w Po Q, nonzero)."""
+    tape, w, _, gen = _summed_out_layout()
+    pe, po, q = (torch.randn(4, generator=gen, dtype=torch.float64) for _ in range(3))
+
+    def leaf(items, name):
+        return Node.leaf(Series({Fraction(e): Term(c, p) for e, c, p in items}), (w,), (4,), name)
+    a = leaf([(0, pe, {}), (-1, po, source("s"))], "a")
+    b = leaf([(0, q, {})], "b")
+    o1 = tape.bilinear(lambda x, y: (x * y).sum(-1), a, b, (), moment=(w,), name="o1")
+    o2 = tape.bilinear(lambda x, y: (x * y).sum(-1), leaf([(0, pe, {})], "a2"), b, (), moment=(w,), name="o2")
+    assert o1.value.floor.order == Fraction(-1, 2) and bool((po * q).any())
+    s = tape.add(o1, Node.leaf(-o2.value, (), (), "minus"), "s")
+    assert s.refused == {f"s: {UNDETERMINED}"} and s.value.undetermined
+
+
+def test_an_unrepresented_clt_in_a_cotangent_is_its_floor():
+    """b's cotangent: Y through a, -Y directly, and a's sum over u of a cotangent odd under s (summed out: not
+    represented, r^-2 + 1/2): b's is undetermined and refused, a's keeps its order with that floor."""
+    tape, w, u, gen = _summed_out_layout()
+    b = Node.leaf(Series.of(torch.randn(4, generator=gen, dtype=torch.float64)), (w,), (4,), "b")
+    c = Node.leaf(Series.of(torch.randn(4, 4, generator=gen, dtype=torch.float64)), (u, w), (4, 4), "c")
+    a = tape.scale(b, Scalar(1.0), "a")
+    out = tape.add(a, c, "out")
+    through, direct = tape.scale(a, Scalar(1.0), "through"), tape.scale(b, Scalar(1.0), "direct")
+    y = Series.of(torch.randn(4, generator=gen, dtype=torch.float64))
+    odd = Series({Fraction(-2): Term(torch.randn(4, 4, generator=gen, dtype=torch.float64), source("s"))})
+    tape.backward([(out, odd), (through, y), (direct, -y)])
+    assert set(a.cotangent().terms) == {0} and a.cotangent().floor.order == Fraction(-3, 2)
+    assert b.cotangent().undetermined and b.grad_refused == {f"b (gradient): {UNDETERMINED}"}
+
+
+def _at(series: Series, r: float) -> torch.Tensor:
+    return sum(t.coef * r ** float(e) for e, t in series.terms.items())
+
+
+def _smooth_case(all_orders):
+    """sin(X + r^-g Y + r^-2 Z) against its exact value; Z pruned below the window."""
+    gen = torch.Generator().manual_seed(3)
+    x, y, z = (torch.randn(5, generator=gen, dtype=torch.float64) for _ in range(3))
+    gap = Fraction(1, 3) if all_orders else Fraction(1, 2)
+    full = Series({Fraction(0): Term(x, {}), -gap: Term(y, {}), Fraction(-2): Term(z, {})})
+    value = smooth(torch.sin, [Series(full.terms).prune()], [None], all_orders=all_orders)
+    return value, lambda r: torch.sin(sum(t.coef * r ** float(e) for e, t in full.terms.items()))
+
+
+def _summed_case(bilinear):
+    """A sum over a growing dim of parts odd under a source along it (CLT), with a pruned order, against the same op on
+    each unpruned order alone, summed (bilinear: the product with an even operand, b1's coefficient-0 pair too)."""
+    graph = Graph()
+    n, v = graph.dim("n", width=1), graph.dim("v", width=1)
+    graph.input("x", n, encoding="dense")
+    layout = Layout(graph, {"n": 2, "v": 2}, 4)
+    layout.add_source("A", (n,))
+    layout.add_source("S", (v,))
+    tape = Tape(layout)
+    gen = torch.Generator().manual_seed(4)
+    terms = {Fraction(0): source("A"), Fraction(-1, 2): source("A"), Fraction(-2): source("A")}
+    if bilinear:
+        terms[Fraction(-1)] = source("S")        # summed out: its CLT not represented (b1)
+    full = {e: Term(torch.randn(3, 8, generator=gen, dtype=torch.float64), p) for e, p in terms.items()}
+    if not bilinear:
+        def op(series):
+            return tape._summed_map(series, lambda c: c.sum(-1), (n,), ("B",))
+        return op(Series(full).prune()), lambda r: sum(_at(op(Series({e: t})), r) for e, t in full.items())
+    other = Series.of(torch.randn(3, 8, generator=gen, dtype=torch.float64))
+
+    def op(series):
+        return series_bilinear(lambda a, b: (a * b).sum(-1), series, other,
+                               moment=lambda p: layout.sum_of(p, (n,), ("B",)), fluctuations=True)
+
+    def exact(r):           # a coefficient-0 pair is the CLT of its particle sum: sqrt(base / V) r^1/2
+        clt = {e: t for e, t in full.items() if t.parity == source("S")}
+        return sum(_at(op(Series({e: t})), r) for e, t in full.items() if e not in clt) + sum(
+            (t.coef * other.coef(0)).sum(-1) * math.sqrt(2 / 8) * r ** float(e + Fraction(1, 2)) for e, t in clt.items())
+    return op(Series(full).prune()), exact
+
+
+@pytest.mark.parametrize("case", ["smooth", "smooth all orders", "summed CLT", "bilinear CLT"])
+def test_a_floor_bounds_what_was_pruned(case):
+    """The pruned result's error against the unpruned one falls at least like r^floor (its slope from r = 1e2 to 1e4)."""
+    value, exact = {"smooth": lambda: _smooth_case(False), "smooth all orders": lambda: _smooth_case(True),
+                    "summed CLT": lambda: _summed_case(False), "bilinear CLT": lambda: _summed_case(True)}[case]()
+    errors = [float((_at(value, r) - exact(r)).abs().max()) for r in (1e2, 1e4)]
+    assert errors[1] > 0
+    assert math.log(errors[1] / errors[0]) / math.log(1e2) <= float(value.floor.order) + 0.05

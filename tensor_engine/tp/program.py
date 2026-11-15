@@ -68,7 +68,7 @@ from .nulltest import Resolution
 from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
                      par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .spaces import split
-from .tape import Exact, Layout, Node, Tape, Unknown, regroup, undetermined_gradient
+from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
@@ -998,7 +998,7 @@ class LimitModel:
         h, st = self.hyper[name], self.state[key]
         g = node.cotangent() or Series()
         # its value and state read its gradients from now on; an undetermined one's floor reaches the update (`explicit_step`)
-        node.refused |= node.grad_refused - {undetermined_gradient(node.name)}
+        node.refused |= node.grad_refused - {node.undetermined}
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         moved = self.moves.get(key, Series())

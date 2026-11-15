@@ -13,8 +13,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import Families, Floor, Scalar, Series, merged, par_merge, sum_origin
-from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
+from .series import Families, Floor, Scalar, Series, highest, merged, par_merge, sum_origin
+from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core, step_order
 
 
 def _filtered(history: list[Series], filt) -> Series:
@@ -72,7 +72,7 @@ class Linear(LimitRule):
         for s, pairs in enumerate(m.history, start=1):
             c = -h.lr.coef * h.mult.coef ** 2 * filt(t - s)
             for d, x in pairs:
-                if d.is_zero or x.is_zero:
+                if d.is_zero or x.is_zero:      # an undetermined one's refusal reaches the weight (`GrownMatrix.step`)
                     continue
                 k = torch.eye(d.terms[d.lead].coef.shape[1], dtype=d.terms[d.lead].coef.dtype) * c
                 added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out, m.resolution, m.key,
@@ -106,18 +106,21 @@ class Orthogonal(LimitRule):
         dd = Families().union(*(f[6] for _, f in live))
         dx = Families().union(*(f[7] for _, f in live))
         origin = sum_origin(*(f[8] for _, f in live))
+        # the gradients' unknown parts, at their orders relative to the products' (`updates.step_order`), on D
+        floor = merged(*(Floor(step_order(f[9], top, e_d), par_merge(pd, f[9].parity)) for _, f in live if f[9]))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
-            return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin)
+            return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin, floor)
         cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, m.grow_in, m.grow_out, _stored_eps(h),
                           h.transform.orthogonaliser)
-        return [FiniteRank(Series.of(ds, e_d, pd, origin, dependencies=dd), Series.of(xs, e_x, px, dependencies=dx),
+        return [FiniteRank(Series.of(ds, e_d, pd, origin, dependencies=dd).floored(floor),
+                           Series.of(xs, e_x, px, dependencies=dx),
                            -h.lr.coef * h.mult.coef * k,
                            h.lr.exp + h.mult.exp + shift,
                            m.base_in, m.base_out, m.resolution, m.key, m.along, m.grow_in, m.grow_out)
                 for shift, k in cores]
 
     @staticmethod
-    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin):
+    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin, floor):
         """Per-member Muon on a stack of ``m.members`` matrices (a growing group, every member reading the same input) with
         a fixed number of rows each and a growing input: member i's gradient is D_i diag(coefs) X^T, so its quintic acts on
         the core through the Gram matrices A_i = D_i^T D_i (a plain sum over its fixed rows) and B = X^T X (a moment over
@@ -132,7 +135,7 @@ class Orthogonal(LimitRule):
         for index, (shift, _) in enumerate(blocks[0][1]):      # every member has the same exponents
             d_new = torch.cat([block @ cores[index][1] for block, cores in blocks], 0)
             eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
-            updates.append(FiniteRank(Series.of(d_new, e_d, pd, origin, dependencies=dd),
+            updates.append(FiniteRank(Series.of(d_new, e_d, pd, origin, dependencies=dd).floored(floor),
                                       Series.of(xs, e_x, px, dependencies=dx), eye,
                                       h.lr.exp + h.mult.exp + shift,
                                       m.base_in, m.base_out, m.resolution, m.key, m.along, m.grow_in, m.grow_out))
@@ -145,7 +148,7 @@ class Orthogonal(LimitRule):
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         if u.is_zero:       # an undetermined u: a normalised step, at most O(lr mult), unknown
             return Series(floor=None if u.floor is None else Floor(h.lr.exp + h.mult.exp, u.floor.parity))
-        e = u.lead
+        e = u.lead      # (u's lower represented orders: the leading-order approximation, `updates` module docstring)
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
         rows = math.prod(model.layout.vsize(d) for d in p.out_dims)
@@ -175,7 +178,9 @@ class Orthogonal(LimitRule):
             out.add_term(h.lr.exp + h.mult.exp + e + shift,
                          orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin,
                          dependencies=term.dependencies)
-        return out.prune()
+        top = h.lr.exp + h.mult.exp + e + max(shift for shift, _ in done[0])
+        floor = None if u.floor is None else Floor(step_order(u.floor, e, top), par_merge(term.parity, u.floor.parity))
+        return out.floored(floor).prune()
 
 
 class AdamEntrywise(LimitRule):
@@ -197,19 +202,11 @@ class AdamEntrywise(LimitRule):
         return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None, "unknown": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
-        """An undetermined gradient that may reach the EMAs' order (``unknown``) leaves the steps unknown: at most O(lr
-        mult), or, where a larger eps damps it, eps's ratio below."""
+        """The gradients' unknown parts (``unknown``) give the steps a floor (`updates.step_order`)."""
         lead = g.lead
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
-        if g.undetermined and (state["adam"].top is None or g.floor.order >= state["adam"].top):
-            state["unknown"] = merged(state["unknown"], g.floor)
-        unknown, eps = state["unknown"], state["adam"].eps
-        if unknown is not None:
-            parity = unknown.parity if state["par"] is None else par_merge(unknown.parity, state["par"])
-            if eps is None or eps.exp <= unknown.order:
-                return Series(floor=Floor(h.lr.exp + h.mult.exp, parity))
-            unknown = Floor(h.lr.exp + h.mult.exp + unknown.order - eps.exp, parity)
+        state["unknown"] = merged(state["unknown"], g.floor)
         if lead is not None:
             term = g.terms[lead]
             if state["top"] is None or lead > state["top"]:
@@ -226,7 +223,12 @@ class AdamEntrywise(LimitRule):
         for shift, psi in (steps or {}).items():
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
                          state["origin"], dependencies=state["dependencies"])
-        return out.floored(unknown).prune()
+        unknown, adam = state["unknown"], state["adam"]
+        if unknown is None:
+            return out.prune()
+        scale = highest(adam.top, None if adam.eps is None else adam.eps.exp)
+        parity = unknown.parity if state["par"] is None else par_merge(unknown.parity, state["par"])
+        return out.floored(Floor(step_order(unknown, scale, h.lr.exp + h.mult.exp), parity)).prune()
 
 
 LINEAR = Linear()

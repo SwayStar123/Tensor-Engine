@@ -318,6 +318,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
   → `research/tp_calculator.md`
+  - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
+    `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+  - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
+    declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
+    order (pre-existing).
 - **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
   steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
   from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings

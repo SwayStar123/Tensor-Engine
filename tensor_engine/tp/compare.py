@@ -203,7 +203,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             if row.kind == "real" and aligned:
                 _add_note(row, _alignment_note(ahead))
             if any(s.undetermined for s in series):
-                row.verdict, row.kind = f"open (limit refused): {row.verdict}", "refused"
+                row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
                 _add_note(row, f"reads: {name}@{axis} (deviation {step}): {UNDETERMINED}")
             rows.append(row)
     return rows
@@ -410,6 +410,7 @@ def _transient(ahead) -> str:
     return "; ".join(s.name for s in ahead.stated if s.name != TRAINED_ALIGNMENT.name)
 
 
+OPEN = "open (limit refused): "        # a refused row's verdict prefix (`_refused`)
 OPEN_KINDS = ("nondegeneracy", "bound", "crossover", "refused")     # rows neither agreement nor a disagreement (module docstring)
 
 
@@ -727,10 +728,10 @@ def _refused(rows: list[Row], reads: dict, refusals: list[str]) -> list[Row]:
     for r in rows:
         why = reads.get(read_key(r.quantity, r.name, r.step))
         if why:
-            if r.kind != "refused":
-                r.verdict, r.kind = f"open (limit refused): {r.verdict}", "refused"
+            r.verdict = r.verdict if r.verdict.startswith(OPEN) else f"{OPEN}{r.verdict}"
+            r.kind = "refused"
             _add_note(r, "reads: " + "; ".join(sorted(why)))
-    return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"open (limit refused): {why}", kind="refused")
+    return rows + [Row("limit", "refusal", 0, None, None, 0.0, f"{OPEN}{why}", kind="refused")
                    for why in refusals]
 
 

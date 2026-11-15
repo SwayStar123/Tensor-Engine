@@ -89,12 +89,16 @@ def series_at(series, r: float) -> torch.Tensor | None:
 
 
 def converged(series, r: float) -> bool:
+    """Every kept lower order, and the unknown part (`Series.floor`, read at a coefficient of the lead's), is at most
+    `CONVERGED` of the lead at ``r``."""
     if series.is_zero:
         return False
     lead = series.lead
     top = series.terms[lead].coef.double().pow(2).mean().sqrt().item()
-    return all(t.coef.double().pow(2).mean().sqrt().item() * float(r) ** float(e - lead) <= CONVERGED * top
-               for e, t in series.terms.items() if e != lead)
+    floor = [] if series.floor is None else [(series.floor.order, top)]
+    return all(rms * float(r) ** float(e - lead) <= CONVERGED * top
+               for e, rms in [(e, t.coef.double().pow(2).mean().sqrt().item()) for e, t in series.terms.items()
+                              if e != lead] + floor)
 
 
 def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[float, int]:

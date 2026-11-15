@@ -234,12 +234,11 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
     assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre"))
     assert updates["S_pre__0"] is None and updates["W_pre__0"] is None
     assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None
-    later = trace.grads[1]
-    if optimizer is ADAM:       # Adam's step reads its gradients' leading orders: the copies stay exact, so the zero stands
-        assert all((name, 0) not in later for name in ("A", "S_pre", "W_pre"))
-    else:       # SGD's carries their floors into the copies, identical only above it (exchangeability, not a parity)
-        assert all(later[(name, 0)].undetermined and ("grad", 1, (name, 0)) in trace.refused
-                   for name in ("A", "S_pre", "W_pre"))
+    # a step carries its gradient's floor into the copies, identical only above it: their zero (which `onset.block_null`
+    # derives) is copy exchangeability, which the TP limit cannot prove (not a parity fact): undetermined, refused
+    for name in ("A", "S_pre", "W_pre"):
+        assert trace.grads[1][(name, 0)].undetermined
+        assert f"{name}@0 (gradient): {UNDETERMINED}" in trace.refused[("grad", 1, (name, 0))]
     tested = {name for _, name, _ in trace.resolution.floors}
     assert "A@0" not in tested and "A@1" in tested
 
@@ -255,12 +254,15 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
                           gradients=True, ratios=(32,))
-    for key in [(0, (f"grad {name}", 0)) for name in ("A", "S_pre")]:
+    for key in [(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)]:
         row = cmp.rows[key]
         assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key), key
-    # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): refused, not compared
-    assert all((1, (f"grad {name}", 0)) not in cmp.rows for name in ("A", "S_pre"))
-    assert any(UNDETERMINED in why for why in cmp.refusals)
+    # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
+    # is undetermined, refused and not compared
+    for name in ("A", "S_pre"):
+        for layer in (0, 1):
+            assert (1, (f"grad {name}", layer)) not in cmp.rows
+            assert f"{name}@{layer} (gradient): {UNDETERMINED}" in cmp.refusals
 
 
 def _gated(eps: float) -> Graph:

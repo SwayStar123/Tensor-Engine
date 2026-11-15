@@ -445,8 +445,9 @@ def test_hyper_residual_limit():
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
                    refusals=(UNDETERMINED,))
-    # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order, above a floor no parity proves
-    # zero: block 0's is (identical copies), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
+    # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
+    # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
+    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
     assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
 
 
@@ -521,33 +522,42 @@ def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
     every row does at `MHC_VIRTUAL`."""
     from tensor_engine.tp.program import SATURATED
     _, rows = _mhc_compare(4)
-    refused = [r for r in rows if r.kind == "refused" and r.quantity != "limit"]
-    assert any(SATURATED in r.note for r in refused)
-    assert all(SATURATED in r.note or UNDETERMINED in r.note for r in refused)
-    # the later products read the mixing gates' undetermined step instead (`test_hyper_residual_limit`)
+    def refused(rows):
+        return {(r.quantity, r.name, r.step): r.note for r in rows if r.kind == "refused" and r.quantity != "limit"}
+    saturated, clean = refused(rows), refused(_mhc_compare()[1])
+    # every row after the first step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`), at
+    # either count; saturation refuses no other row, the init forward none, and only W_up__0's products before it
+    assert saturated.keys() == clean.keys() and all(UNDETERMINED in note for note in clean.values())
+    assert all(SATURATED not in note for note in clean.values())
+    assert any(SATURATED in note for note in saturated.values())
     assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal" and SATURATED in r.verdict} == {
         "W_up__0"}
     assert_decided([r for r in rows if r.quantity == "forward" and r.step == 0 and r.kind != "convention"])
-    # at MHC_VIRTUAL no basis saturates: what is refused reads the undetermined mixing gates (`test_hyper_residual_limit`)
-    assert all(UNDETERMINED in r.note for r in _mhc_compare()[1] if r.kind == "refused" and r.quantity != "limit")
 
 
 def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations (the stream start's is a convention row, kept for audit) agree with the engine except the
-    stream-fed `xh`, whose first-step TP order is smaller."""
+    """Ready copy deviations (the stream start's is a convention row, kept for audit), each refused by name."""
     _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
                   for row in rows if row.quantity == "deviation" and row.kind != "convention"]
-    assert deviations[0] == ("copies@n", 1, None, None, "agree")
-    # Adam steps the mixing gates on their undetermined gradient (`test_hyper_residual_limit`) by an unknown O(lr):
-    # every other deviation reads a value after that step
-    assert all(verdict.startswith("open (limit refused)") for *_, verdict in deviations[1:])
+    # the copies' deviation cancels above their floor (identical copies: exchangeability, which the TP limit cannot
+    # prove, not a parity fact); every other one reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`)
+    smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
+                                         "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
+               for step in (1, 2)]
+    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1), ("C@n", 1)}     # the orders read before the refusal
+    assert deviations == [("copies@n", 1, None, None, "open (limit refused): agree"),
+                          ("copies@n", 2, None, None, "open (limit refused): agree"),
+                          ("stream@n", 2, Fraction(0), None, "open (limit refused): TP smaller"),
+                          *((name, step, Fraction(0), Fraction(-1, 2) if (name, step) in read else None,
+                             "open (limit refused): TP smaller") for name, step in smaller)]
 
 
 def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
     """A real deviation row cites `TRAINED_ALIGNMENT` exactly when a dependency's order rests on it
     (`Orders.rests_on_alignment`): planted on every order, the rows the limit finds smaller cite it (refused here: they read
-    the undetermined mixing gates' step, `test_ready_copy_deviation_orders_are_reported`), the agreeing rows do not."""
+    the undetermined mixing gates' step, `test_ready_copy_deviation_orders_are_reported`), the copies' agreeing rows do
+    not."""
     from tensor_engine.onset import Orders
     from tensor_engine.tp.compare import ALIGNMENT_NOTE
 
@@ -556,8 +566,11 @@ def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
     assert not any(ALIGNMENT_NOTE in r.note for r in deviations(_mhc_compare()[1]).values())
     monkeypatch.setattr(Orders, "rests_on_alignment", lambda self, quantity, name: True)
     planted = deviations(_mhc_compare.__wrapped__()[1])
-    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == {
-        key for key, r in planted.items() if r.verdict.endswith("TP smaller")} > {("xh@n", 1)}
+    smaller = {("stream@n", 2)} | {(name, step) for name in (
+        "xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n", "S_res@n", "B@n", "res@n", "xf@n",
+        "W_head_pre@n", "S_head_pre@n", "head_pre@n") for step in (1, 2)}
+    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == smaller
+    assert {key for key, r in planted.items() if r.verdict.endswith("TP smaller")} == smaller
 
 
 @pytest.mark.slow
@@ -730,7 +743,8 @@ def test_attnres_limit():
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
                    at_least=8, refusals=(UNDETERMINED,))
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
-    # r = 8, 32, 128) but cancels above a floor the theory cannot prove zero, and Adam steps it by an unknown O(lr)
+    # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
+    # is not a parity fact), and Adam steps it by an unknown O(lr)
     assert f"read_attn0__0 (gradient): {UNDETERMINED}" in cmp.refusals
 
 
