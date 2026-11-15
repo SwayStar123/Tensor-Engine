@@ -12,7 +12,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.OpsReal.Route",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
-EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness")
+EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
+                                   "RouteFlips.twoScale_witness")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
@@ -253,8 +254,10 @@ ROUTE_FLIP_PROBABILITY = Claim(
 # why the flip reading is an upper bound only (`Claim.unattained`): its readings read upper_only whatever their role,
 # which the margin exponent scales (`attainment.Table`)
 _UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
-               "under route_flip_rms's Gram hypothesis (`expert contrast`, not checked; impossible where the value "
-               "dimension D < |A u B| - 1) and the crossing's lower side (`route crossing`)")
+               "under route_flip_rms's Gram hypothesis (the post-step members' Gram form at least lambda > 0 on "
+               "zero-sum weights over A u B, p22 eq. 13: not checked, impossible where the value dimension "
+               "D < |A u B| - 1) and the crossing's lower side (a step within the margin reverses the cutoff pair "
+               "with probability bounded below, p22 eq. 19: not proved)")
 
 ROUTE_FLIP = Claim(
     name="route_flip",
@@ -272,8 +275,8 @@ ROUTE_FLIP = Claim(
                "below), beta the stated margin law's (`route margin`: route_flip_probability's b). The jump = the "
                "routed sum over the swapped members (route_forward's when all k swap) is a stated reading "
                "(`uncorrelated selected members`), not proved: route_flip_rms bounds the conditional jump above by "
-               "the Gram form, below only under its Gram hypothesis (`expert contrast`). Stated, not proved: the "
-               "margin law, the crossing (the probability's lower side) and that jump scale."),
+               "the Gram form, below only under its Gram hypothesis. Stated, not proved: the margin law and that "
+               "jump scale; the lower sides (the Gram hypothesis, the crossing) are not read (`Claim.unattained`)."),
     terms=((("jump", F(1)), ("excess", F(1, 2))),),
     regime=ROUTE_MARGIN,
     unattained=_UNATTAINED,
@@ -302,7 +305,41 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
 """,
 )
 
-CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP)
+ROUTE_TWO_SCALE = Claim(
+    name="route_two_scale",
+    used_by=("the two-scale selection statement (`TWO_SCALE_SELECTION`'s consequence: its lexicographic selection "
+             "follows given its margins; a decreasing map through phi(-x) on the negated fields); tp/select.py "
+             "topk_mask's lexicographic reading of ordered scales (prose); unmasked selection with no or an equal "
+             "bias only"),
+    statement=("Scores s = sum_j w_j c_j + rho: ordered scales c_j (coarsest first), weights w_j >= 0, remainder "
+               "|rho| <= r, |c_j| <= B_j below the coarsest. If S (card k) beats every non-member lexicographically "
+               "(at some level j, tied at all coarser levels and ahead by g_j at j) and each level's gap beats "
+               "everything finer, 2 sum_{i>j} w_i B_i + 2 r < w_j g_j, then S is the strict top-k of s, so the "
+               "executed selection (`Ops.routeSel`, no bias) of any strictly increasing map phi of s (exp for the "
+               "normalised route, the identity for a router ranking its input) is S. Two scales s = a + delta (b + R) "
+               "with delta > 0 (at delta = 0 coarse ties stay ties) are the corollary: coarse gap >= g0 or, on a "
+               "coarse tie, fine gap >= g1, |b| <= B, |R| <= u, 2 delta (B + u) < g0, 2 u < g1. Assumed: the "
+               "margins, the bounds and that the scores split this way. NOT proved: that a trained network's scores "
+               "do, any law of the margins, or the masked selection (`allowed`, keymask)."),
+    terms=(),
+    lean_identity="""
+(∀ {N J : ℕ} (k : ℕ) (S : Finset (Fin N)) (c : Fin J → Fin N → ℝ) (w γ B : Fin J → ℝ) (ρ : Fin N → ℝ) (r : ℝ)
+    (φ : ℝ → ℝ) (hφ : StrictMono φ) (hS : S.card = k) (hw : ∀ j, 0 ≤ w j)
+    (hlex : ∀ e ∈ S, ∀ f ∉ S, ∃ j, (∀ i < j, c i e = c i f) ∧ γ j ≤ c j e - c j f)
+    (hc : ∀ j : Fin J, 0 < (j : ℕ) → ∀ e, |c j e| ≤ B j) (hρ : ∀ e, |ρ e| ≤ r)
+    (hm : ∀ j, 2 * ∑ i ∈ Finset.Ioi j, w i * B i + 2 * r < w j * γ j),
+    RouteFlips.StrictTopK k S (fun e => ∑ j, w j * c j e + ρ e) ∧
+      Ops.routeSel (fun e => φ (∑ j, w j * c j e + ρ e)) k none = S) ∧
+  (∀ {N : ℕ} (k : ℕ) (S : Finset (Fin N)) (a b R : Fin N → ℝ) (δ γ0 γ1 B u : ℝ) (φ : ℝ → ℝ)
+    (hφ : StrictMono φ) (hδ : 0 < δ) (hS : S.card = k)
+    (hlex : ∀ e ∈ S, ∀ f ∉ S, γ0 ≤ a e - a f ∨ (a e = a f ∧ γ1 ≤ b e - b f))
+    (hb : ∀ e, |b e| ≤ B) (hR : ∀ e, |R e| ≤ u) (h0 : 2 * δ * (B + u) < γ0) (h1 : 2 * u < γ1),
+    RouteFlips.StrictTopK k S (fun e => a e + δ * (b e + R e)) ∧
+      Ops.routeSel (fun e => φ (a e + δ * (b e + R e))) k none = S)
+""",
+)
+
+CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP, ROUTE_TWO_SCALE)
 
 __all__ = claim_exports(globals())
 

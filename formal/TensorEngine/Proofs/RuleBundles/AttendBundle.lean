@@ -23,7 +23,6 @@ import TensorEngine.Proofs.RuleCheck.Link5Basic
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
@@ -43,7 +42,7 @@ noncomputable def EQK (T d : ℝ → ℕ) (V : ∀ N, Ω N → Fin (T N) → Fin
   fun N => ∫ ω, avgMs (V N ω)
 
 theorem EQK_nonneg (T d : ℝ → ℕ) (V : ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ) : Nonneg (EQK Ω T d V) :=
-  fun N _ => integral_nonneg fun ω => avgMs_nonneg _
+  fun _ _ => integral_nonneg fun _ => avgMs_nonneg _
 
 /-- A real attention row: the weights P, the values V, their changes per channel. -/
 structure AttendData (T d : ℝ → ℕ) where

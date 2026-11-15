@@ -6,7 +6,7 @@ proving in Lean are in `docs/formalization.md` "Tensor Programs limit calculator
 ## The limit as the reference (task 81)
 `tp.reference.limit_reference` compares a derivation with the limit per row (kinds: real, open = nondegeneracy / bound /
 crossover, onset, noise, unresolved, convention) and lists what is out of reach; `experiments/tp_reference.py` sweeps
-the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open:
+the zoo, the corpus and the fuzz graphs (`docs/research/tp_reference_report.md`). Open:
 - step-1 transients: onset over-predicts a key-query product's step-1 change in layer 0 only (F8 / fuzz V4); transient
   orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
 - steady scan / depth-read value sums (REPORT pass 2): fuzz 25's delta-rule and fuzz 34's depth-read rows sit at

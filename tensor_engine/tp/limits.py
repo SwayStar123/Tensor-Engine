@@ -92,7 +92,8 @@ class Orthogonal(LimitRule):
     def grown_step(self, m, t):
         h = m.hyper
         filt = h.transform.momentum_filter(h.betas)
-        live = [(s, f) for s, f in enumerate((leading_common(p) for p in m.history), start=1) if f is not None]
+        m.leads.extend(leading_common(p) for p in m.history[len(m.leads):])     # a past step's factors are fixed
+        live = [(s, f) for s, f in enumerate(m.leads, start=1) if f is not None]
         if not live:
             return []
         top = max(f[2] + f[3] for _, f in live)

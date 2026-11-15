@@ -28,6 +28,7 @@ structure Assumptions where
   updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
+  acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
@@ -54,6 +55,7 @@ structure OpInfo where
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
+  zeroGain : Bool := false           -- norm: attrs.get("constant_gain", 1) == 0
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
   queries : Option Exp := none       -- attrs["queries"]
@@ -86,6 +88,7 @@ structure OpInfo where
   per : String := "coordinate"       -- attrs["per"]
   selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
   readShare : Option Exp := none     -- a lookup row's share of the uses (`linear.read_share`)
+  meanCollision : Option Exp := none -- certified shared lookup's mean-square floor (`overlap.mean_collision`)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")

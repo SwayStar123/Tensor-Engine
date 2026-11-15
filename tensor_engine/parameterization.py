@@ -13,16 +13,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
+from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
+                          EXCHANGE_EXECUTION_ARITHMETIC, PER_TOKEN_POSITIONS, PRODUCT_KEPT, UNREACHED_PARAMETER, Decided,
+                          Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer
+from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
+from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import Derivation, ParamResult, steps_grow_with_gradient
+from .solve import PRODUCT_KEPT_KINDS, Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
+from .symbolic_betas import Gaps, as_gaps
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -84,6 +88,7 @@ class Rule:
     one_minus_beta2: Mono | Envelope | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
@@ -92,6 +97,8 @@ class Rule:
     response_source: str | None = field(default=None, kw_only=True)
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
+    # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
+    product_kept: tuple[Stated, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -99,9 +106,28 @@ class Rule:
     status: Status = field(kw_only=True)
 
 
+# the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
+PRODUCT_COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay")
+
+
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
     """`UNREACHED_PARAMETER`, if any of ``rules`` is for such a parameter."""
     return (UNREACHED_PARAMETER,) if any(r.status is Status.UNREACHED for r in rules.values()) else ()
+
+
+def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
+    or a marker's multiplier), the premises under which its sigma / mu / alpha are a per-axis product whose joint
+    optimality is not checked (`solve.PRODUCT_KEPT_KINDS`); empty: none. The one source of `Rule.product_kept`,
+    `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
+    premises."""
+    return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in PRODUCT_KEPT_KINDS)
+            for name in (*d.source.params, *d.factors)}
+
+
+def product_kept_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """Every premise qualifying any of ``rules``' coefficients (`Rule.product_kept`), once each."""
+    return tuple(dict.fromkeys(s for r in rules.values() for s in r.product_kept))
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
@@ -110,6 +136,31 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
         raise ValueError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
                          "the derivation gave it none (`Derivation.issues`)")
     return rules[name]
+
+
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
+        streams = ", ".join(d.assumptions.grown_starts)
+        return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
+                          "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
+                          "them at their init")
+    if (why := row_steps_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if not d.settled:
+        return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
+                               + "; ".join(d.unsettled) + ")")
+    if training and d.graph.positions.axes & (B + D).axes:
+        return ValueError(f"graph positions {d.graph.positions} grow with the training batch/tokens; they must be per "
+                          "token")
+    for name, r in d.params.items():
+        if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            if training is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+            if r.sigma is None:
+                return ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+    return None
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -139,46 +190,35 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
     fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
-    if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
-        streams = ", ".join(d.assumptions.grown_starts)
-        raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
-                         "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
-                         "them at their init")
-    if (why := row_steps_mismatch(d, optimizer)) is not None:
-        raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
-    if not d.settled:
-        raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
-                         + "; ".join(d.unsettled) + ")")
+    if (error := refusal(d, optimizer, training)) is not None:
+        raise error
     rules = {}
-    positions = d.graph.positions
-    if training and positions.axes & (B + D).axes:
-        raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
-    per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
-    exposures = parameter_exposures(d.graph)
+    invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
+    per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
+    exposures = parameter_exposures(d.graph, d.trained_uses)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
-    for name, r in coupled.items():
-        if training is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
-        if r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
-    dropped = [name for name in d.unstepped if name not in d.params]
-    source_roles = parameter_roles(d.source) if dropped else {}
-    for name in dropped:
+    descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
+    premises = coefficient_premises(d)
+    unruled = [name for name in d.unstepped if name not in d.params]
+    source_roles = parameter_roles(d.source) if unruled else {}
+    for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=d.unstepped[name], role=source_roles[name], plain_step=False, status=status)
+                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           product_kept=premises[name],
+                           role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=d.unstepped.get(name, ()), exposure=exposures[name], role=roles[name],
-                               plain_step=False, status=status)
+                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               product_kept=premises[name], role=roles[name], plain_step=False, status=status)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -196,15 +236,33 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
-        plain = (optimizer.manifold_for(r.param, r.geometry) is None
-                 and transform.plain_step)
-        stated = d.param_stated.get(name, ())
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        plain = manifold is None and transform.plain_step
+        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
+                          for c in d.exchange_certificates if name in c.params)
+        stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
-        decay = (DECAY_EQUILIBRIUM,) if decayed else ()
+        decay = ()
+        decided = () if extra is None else extra.decided
+        if decayed:
+            # `decay_tangent_momentum`'s step: a constant eta (not weight-relative) times a one-pole linear filter,
+            # with no projection after it (a manifold or ball changes the recurrence)
+            betas = Gaps.betas()
+            tangent = (manifold is None and transform.linear and not transform.weight_relative and beta1 == ONE
+                       and one_pole(transform.momentum_filter(betas), betas))
+            if tangent and invariant is None:
+                from .rescaling import scale_invariant      # rescaling imports this module
+                invariant = scale_invariant(d.graph, optimizer)
+            if tangent and name in invariant:       # decided at this use: `decay_tangent_momentum` proves it
+                decided += (Decided(DECAY_EQUILIBRIUM_TANGENT.name, Decision.DERIVED,
+                                    "decay_tangent_momentum: a one-pole linear step on an exactly scale-invariant "
+                                    "weight"),)
+            decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)), decided=decided,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
@@ -213,8 +271,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
+                           product_kept=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
     return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def one_pole(filt: Filter, betas) -> bool:
+    """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
+    the pole beta one of ``betas`` (declared in [0, 1))."""
+    return len(filt.taps) == 1 and all(len(filt.tails) == 1 and as_gaps(c) == as_gaps(filt.taps[0])
+                                       and any(as_gaps(r) == b for b in betas) for c, r in filt.tails)
 
 
 def _shape(param) -> str:
@@ -222,15 +288,19 @@ def _shape(param) -> str:
 
 
 def format_table(rules: dict[str, Rule]) -> str:
-    """Display symbolic coefficients from :func:`parameterize` as a plain-text table."""
+    """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.product_kept`)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), cell(r.lr),
-                        cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
+    rows = [header] + [(r.param + "*" * bool(r.product_kept), r.shape, str(r.multiplier),
+                        "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
+                        cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
+    if any(r.product_kept for r in rules.values()):
+        lines.append(f"* {PRODUCT_KEPT} (Rule.product_kept)")
     return "\n".join(lines)

@@ -1,6 +1,6 @@
 # The α = ½ prefix bound: what is false and a sufficient certificate
 
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15c:staged/results/q3_attention_prefix_bound.txt`).
+External, unverified (gpt-pro 2026-10-15; raw text not public).
 The bound in question is $\mathbb E\|\sum_{j<m}Q_j\|^2\le(K/L)\sum_{j<m}\mathbb ED_j^2$ ($Q_j$ the initial map's
 input-propagated channel, $D_j$ the input movement), the prefix hypothesis of `prenorm_transformer_alpha_half_trained`.
 

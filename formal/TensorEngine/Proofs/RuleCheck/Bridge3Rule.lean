@@ -41,7 +41,12 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
       BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
   | normRms {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
-      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hw : Upper A r qw σ)
+      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hll : op.normKind ≠ "layer")
+      (hw : Upper A r qw σ) (hx : Lower A r qx x) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) :
+      BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a qg [qgx]
+  | normLayer {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
+      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind = "layer") (hw : Upper A r qw σ)
       (hx : Lower A r qx x) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) :
       BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a qg [qgx]

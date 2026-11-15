@@ -17,7 +17,6 @@ import TensorEngine.Proofs.RuleBundles.WitAttend
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory
@@ -68,7 +67,7 @@ instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (dnΩ N)) :=
 
 noncomputable def dnAtt : AttendData dnΩ dnT dnd where
   P := fun N _ _ => 1 / (dnT N : ℝ)
-  V := fun N ω k j => coin (Sum.inl (k, j)) ω
+  V := fun _ ω k j => coin (Sum.inl (k, j)) ω
   DP := fun _ _ _ _ => 0
   DV := fun _ _ _ _ _ => 0
 
@@ -77,18 +76,18 @@ noncomputable def dnAttReal : AttendReal dnA dnr one one one dnΩ dnT dnd where
   D := dnAtt
   hag := rfl
   hT := sizeTheta_const 1 one_pos
-  hdpos := fun N _ => Nat.one_pos
-  hP0 := fun N ω k => by
+  hdpos := fun _ _ => Nat.one_pos
+  hP0 := fun N _ _ => by
     show 0 ≤ 1 / (dnT N : ℝ)
     positivity
-  hP1 := fun N ω => by
+  hP1 := fun N _ => by
     show ∑ _k : Fin (dnT N), 1 / (dnT N : ℝ) = 1
     have : (dnT N : ℝ) ≠ 0 := by simp [dnT]
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp
-  hPm := fun N k => aestronglyMeasurable_const
-  hV2 := fun N k j => MemLp.of_discrete
-  hind := fun N j => indepFun_const_left (fun _ : Fin (dnT N) => 1 / (dnT N : ℝ)) _
+  hPm := fun _ _ => aestronglyMeasurable_const
+  hV2 := fun _ _ _ => MemLp.of_discrete
+  hind := fun N _ => indepFun_const_left (fun _ : Fin (dnT N) => 1 / (dnT N : ℝ)) _
   s2 := fun _ _ => 1
   rho := fun _ _ => 0
   hdiag := fun N k j => by
@@ -112,13 +111,13 @@ noncomputable def dnAttReal : AttendReal dnA dnr one one one dnΩ dnT dnd where
   K1 := 0
   K2 := 0
   K3 := 0
-  p1 := fun c N => prodBound_zero_left _ _ fun ω => by
+  p1 := fun _ N => prodBound_zero_left _ _ fun _ => by
     show Ops.meanSquare (dnT N) (fun _ => (0 : ℝ)) = 0
     exact ms_zero_vec _
-  p2 := fun c N => prodBound_zero_right _ _ fun ω => by
+  p2 := fun _ N => prodBound_zero_right _ _ fun _ => by
     show avgMs (fun (_ : Fin (dnT N)) (_ : Fin (dnd N)) => (0 : ℝ)) = 0
     exact avgMs_zero
-  p3 := fun c N => prodBound_zero_left _ _ fun ω => by
+  p3 := fun _ N => prodBound_zero_left _ _ fun _ => by
     show Ops.meanSquare (dnT N) (fun _ => (0 : ℝ)) = 0
     exact ms_zero_vec _
 
@@ -126,7 +125,7 @@ noncomputable def dnAttReal : AttendReal dnA dnr one one one dnΩ dnT dnd where
 
 noncomputable def dnR1 : ResData dnΩ dnn dnL where
   X := fun _ _ _ => 1
-  B := fun N l ω _ => coin (Sum.inr (Sum.inl l)) ω
+  B := fun _ l ω _ => coin (Sum.inr (Sum.inl l)) ω
   DX := fun _ _ _ _ => 0
   DB := fun _ _ _ _ _ => 0
   kf := fun N => N ^ (-1 : ℝ)
@@ -136,7 +135,7 @@ theorem dnR1_chg_zero (c : Fin 4) (N : ℝ) (ω : dnΩ N) (i : Fin (dnn N)) : dn
 
 noncomputable def dnR2 : ResData dnΩ dnn dnL where
   X := dnR1.out
-  B := fun N l ω _ => coin (Sum.inr (Sum.inr l)) ω
+  B := fun _ l ω _ => coin (Sum.inr (Sum.inr l)) ω
   DX := streamChg dnR1.chg
   DB := fun _ _ _ _ _ => 0
   kf := fun N => N ^ (-1 : ℝ)
@@ -175,10 +174,10 @@ noncomputable def dnBase1 : ResidualBase dnA dnr (Deep.depth (-1)) (Deep.depth 1
     rw [val_dd, rpow_sq_eq (by linarith : (0 : ℝ) < N)]
     push_cast
     norm_num⟩
-  hX2 := fun N i => MemLp.of_discrete
-  hB2 := fun N l i => MemLp.of_discrete
-  hDX2 := fun c N i => MemLp.of_discrete
-  hDB2 := fun c N l i => MemLp.of_discrete
+  hX2 := fun _ _ => MemLp.of_discrete
+  hB2 := fun _ _ _ => MemLp.of_discrete
+  hDX2 := fun _ _ _ => MemLp.of_discrete
+  hDB2 := fun _ _ _ _ => MemLp.of_discrete
   horthX := fun N l => by
     have : ∀ ω : dnΩ N, cross (fun i => dnR1.X N ω i) (fun i => dnR1.B N l ω i)
         = coin (Sum.inr (Sum.inl l) : dnI N) ω := fun ω => by
@@ -207,10 +206,10 @@ noncomputable def dnBase2 : ResidualBase dnA dnr (Deep.depth (-1)) (Deep.depth 1
   D := dnR2
   hL := sizeTheta_dnL
   hk2 := dnBase1.hk2
-  hX2 := fun N i => MemLp.of_discrete
-  hB2 := fun N l i => MemLp.of_discrete
-  hDX2 := fun c N i => MemLp.of_discrete
-  hDB2 := fun c N l i => MemLp.of_discrete
+  hX2 := fun _ _ => MemLp.of_discrete
+  hB2 := fun _ _ _ => MemLp.of_discrete
+  hDX2 := fun _ _ _ => MemLp.of_discrete
+  hDB2 := fun _ _ _ _ => MemLp.of_discrete
   horthX := fun N l => by
     have : ∀ ω : dnΩ N, cross (fun i => dnR2.X N ω i) (fun i => dnR2.B N l ω i)
         = coin (Sum.inr (Sum.inr l) : dnI N) ω
@@ -231,9 +230,6 @@ noncomputable def dnBase2 : ResidualBase dnA dnr (Deep.depth (-1)) (Deep.depth 1
         (∑ m : Fin (dnL N), coin (Sum.inr (Sum.inl m) : dnI N) ω * coin (Sum.inr (Sum.inr l) : dnI N) ω)
           * N ^ (-1 : ℝ)) := Integrable.of_finite
     rw [integral_add h1 h2, integral_mul_const]
-    have h3 : Integrable (fun ω : dnΩ N =>
-        ∑ m : Fin (dnL N), coin (Sum.inr (Sum.inl m) : dnI N) ω * coin (Sum.inr (Sum.inr l) : dnI N) ω) :=
-      Integrable.of_finite
     have h4 : ∀ m : Fin (dnL N), Integrable (fun ω : dnΩ N =>
         coin (Sum.inr (Sum.inl m) : dnI N) ω * coin (Sum.inr (Sum.inr l) : dnI N) ω) := fun m => Integrable.of_finite
     rw [integral_finset_sum _ fun m _ => h4 m]

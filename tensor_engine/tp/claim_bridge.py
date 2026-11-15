@@ -19,13 +19,11 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
-TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
-                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
-                       "open (p24; claims.TRAINED_READER_TRANSCRIPT, phi = id: one step makes the reader norm "
-                       "observable from the transcript when eta_u chi |xi|^2/d != 0 (a sufficient condition), and "
-                       "under the Gaussian init law with l' continuous and differentiable at 0 the centred, "
-                       "sqrt(n)-scaled training-input output converges to a Gaussian; general trained readers stay "
-                       "open)")
+TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JOINT_READOUT_CLT, covers step 0): "
+                       "claim-backed only for phi = id, one SGD step, Gaussian init "
+                       "(claims.TRAINED_READER_TRANSCRIPT); iid rows with differentiable responses, Adam, shared-matrix "
+                       "pairs and step counts growing with width have no claim (p33's answers, unverified): the limit "
+                       "carries the Adam cases pathwise, checked against execution only")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
@@ -34,7 +32,9 @@ NOT_BRIDGED = (
     "nulltest.py:threshold - self-normalized tail bound (unclaimed; unproved)",
     "nulltest.py:resolution_floor - resolution-floor formula (unclaimed; unproved)",
     "nulltest.py:Resolution.level - epoch error spending (unclaimed; unproved)",
-    "select.py:topk_mask - lexicographic top-k limit (unclaimed; unproved)",
+    "select.py:topk_mask - lexicographic top-k limit (unclaimed; unproved: claims.ROUTE_TWO_SCALE proves only that "
+    "ordered-scale scores with strict margins select the lexicographic winner of an unmasked top-k; the masked case "
+    "(`allowed`, keymask), exact ties (index tie-break) and the series-wide limit are not covered)",
     "series.py:bilinear - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
     "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "series.py:smooth - truncated-series asymptotics (unclaimed; unproved)",

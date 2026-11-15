@@ -2,7 +2,7 @@
 and the claims hold for the code torch executes.
 
 (a) tests pass today: the claim's exponent reading equals what each transform computes, and the exact identities
-    hold numerically for the executed optimizer code (`torch_optim`, `torch_precond`), CPU float64.
+    hold numerically for the executed optimizer code (`torch_optim`), CPU float64.
 (b) tests marked ``# needs rule integration`` fail until `tensor_engine/calculus.py` reads its exponents from the
     claims (changing a claim's coefficient must change the transform's output)."""
 import itertools
@@ -185,49 +185,49 @@ def _seq(seed, steps, shape=(4, 5), scales=(1e-3, 1.0, 1e3)):
 def test_executed_adam_step_obeys_the_bound():
     """`adam_step_bound`: |u_t| <= (1-b1)/(1-b1^t) sqrt((1-b2^t)/(1-b2)) sum_k (b1/sqrt b2)^k for the executed step,
     whatever the gradient scale (the sequence jumps over six orders of magnitude)."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     for b1, b2 in ((0.9, 0.99), (0.9, 0.999), (0.0, 0.95), (0.95, 0.9025)):
         state = {}
         for t, g in enumerate(_seq(0, 40), start=1):
-            u = chain_direction("adam", g, state, t, (b1, b2), 1e-8)
+            u = transform_named("adam").execute(g, state, t, (b1, b2), 1e-8)
             bound = ((1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2))
                      * sum((b1 / math.sqrt(b2)) ** k for k in range(t)))
             assert u.abs().max().item() <= bound * (1 + 1e-9), (b1, b2, t)
     # t = 1 is tight: the step is g / (|g| + eps), entries ~ +-1
-    u = chain_direction("adam", _seq(1, 1)[0], {}, 1, (0.9, 0.99), 0.0)
+    u = transform_named("adam").execute(_seq(1, 1)[0], {}, 1, (0.9, 0.99), 0.0)
     assert torch.allclose(u.abs(), torch.ones_like(u))
 
 
 def test_executed_adam_and_lion_are_scale_free():
     """Degree-0 homogeneity (`adam_step_bound` scaling, `sign_step`): scaling every gradient by c and eps by c
     leaves the executed Adam step unchanged; Lion's sign step needs no eps."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     c = 7.5
     for kind in ("adam", "lion"):
         s1, s2 = {}, {}
         for t, g in enumerate(_seq(2, 12), start=1):
-            u1 = chain_direction(kind, g, s1, t, (0.9, 0.99), 1e-3)
-            u2 = chain_direction(kind, c * g, s2, t, (0.9, 0.99), 1e-3 * c)
+            u1 = transform_named(kind).execute(g, s1, t, (0.9, 0.99), 1e-3)
+            u2 = transform_named(kind).execute(c * g, s2, t, (0.9, 0.99), 1e-3 * c)
             assert torch.allclose(u1, u2, rtol=1e-9, atol=1e-12), kind
 
 
 def test_executed_sign_entries_are_unit():
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     state = {}
     for t, g in enumerate(_seq(3, 8), start=1):
-        u = chain_direction("lion", g, state, t, (0.9, 0.99), 1e-8)
+        u = transform_named("lion").execute(g, state, t, (0.9, 0.99), 1e-8)
         assert set(u.abs().unique().tolist()) <= {0.0, 1.0}
         assert (u.abs() == 1).all()
 
 
 def test_executed_sgd_momentum_is_linear_in_the_gradient():
     """`sgd_momentum`: m_t = sum_j b^(t-1-j) g_j, degree 1."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     b, c, gs = 0.9, 3.0, _seq(4, 10)
     state, state_c = {}, {}
     for t, g in enumerate(gs, start=1):
-        u = chain_direction("sgd", g, state, t, (b, 0.99), 0.0)
-        uc = chain_direction("sgd", c * g, state_c, t, (b, 0.99), 0.0)
+        u = transform_named("sgd").execute(g, state, t, (b, 0.99), 0.0)
+        uc = transform_named("sgd").execute(c * g, state_c, t, (b, 0.99), 0.0)
         assert torch.allclose(uc, c * u, rtol=1e-12)
     expected = sum(b ** (len(gs) - 1 - j) * g for j, g in enumerate(gs))
     assert torch.allclose(u, expected, rtol=1e-10)
@@ -556,19 +556,19 @@ def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
 
 
 def test_executed_soap_first_step_damping():
-    """`rotated_damping`, two-sided: the executed SOAP step (`torch_precond.chain_direction`, t = 1) on G = a b^T is
+    """`rotated_damping`, two-sided: the executed SOAP step (`Transform.execute`, t = 1) on G = a b^T is
     (|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with ||G||_F; scaling G and eps by c changes nothing."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     gen = torch.Generator().manual_seed(11)
     a, b = torch.randn(6, generator=gen, dtype=torch.float64), torch.randn(4, generator=gen, dtype=torch.float64)
     G = torch.outer(a, b)
     frob = (a.norm() * b.norm()).item()
     unit = torch.outer(a / a.norm(), b / b.norm())
     for eps in (1e-3 * frob, 0.5 * frob, frob, 10 * frob):
-        u = chain_direction("soap", G, {}, 1, (0.9, 0.99), eps)
+        u = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), eps)
         assert torch.allclose(u, frob / (frob + eps) * unit, rtol=1e-9, atol=1e-12), eps
         c = 37.0
-        uc = chain_direction("soap", c * G, {}, 1, (0.9, 0.99), c * eps)
+        uc = transform_named("soap").execute(c * G, {}, 1, (0.9, 0.99), c * eps)
         assert torch.allclose(uc, u, rtol=1e-9, atol=1e-12), eps
 
 
@@ -649,7 +649,7 @@ def test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged():
         opt = calculus.Chain(Orthogonal(rank=rank), "muon")
         d = derive_for(mlp(2), opt)
         rules = parameterize(d, opt)
-        out[str(rank)] = ({n: r.grad_out for n, r in d.params.items()}, {n: (r.lr, r.eps, r.weight_decay)
+        out[str(rank)] = ({n: r.grad for n, r in d.params.items()}, {n: (r.lr, r.eps, r.weight_decay)
                                                                           for n, r in rules.items()})
     assert out["full"] == out["positions"]
 
@@ -773,26 +773,26 @@ def test_marchenko_pastur_knee_and_nesterov_effective_sample_range():
 
 
 def test_executed_soap_first_step_counts_rotated_entries():
-    """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`torch_precond.chain_direction('soap')`, its own
+    """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`Rotated.execute`, its own
     eigenbases) has ||S||_F^2 = sum Phi(R)^2 <= #{R != 0}, R = QL^T G QR. For a rank-r G with distinct nonzero singular
     values these bases are paired singular bases, so R has r nonzero entries and ||S||_F^2 -> r as eps -> 0 (the rule's
     'spread' identity n_eff = fan_out^s_L fan_in^s_R gives s_L fan_out + s_R fan_in = log_N r). A flat spectrum
     (repeated singular value) lets `eigh` pick QL and QR independently inside the eigenspace: up to r^2 entries."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     gen = torch.Generator().manual_seed(23)
     m, n = 7, 5
     for r in (1, 2, 3, 5):
         G = torch.randn(m, r, generator=gen, dtype=torch.float64) @ torch.randn(r, n, generator=gen, dtype=torch.float64)
         for eps in (1e-9, 1e-2, 1.0):
             state = {}
-            S = chain_direction("soap", G, state, 1, (0.9, 0.99), eps)
+            S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), eps)
             QL, QR = state["QL"], state["QR"]
             R = QL.T @ G @ QR
             phi = R / (R.abs() + eps)
             assert math.isclose(S.pow(2).sum().item(), phi.pow(2).sum().item(), rel_tol=1e-9, abs_tol=1e-12)
             assert math.isclose(R.pow(2).sum().item(), G.pow(2).sum().item(), rel_tol=1e-12)
             assert S.pow(2).sum().item() <= int((R.abs() > 1e-10).sum()) + 1e-6
-        S = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-9)
+        S = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-9)
         assert abs(S.pow(2).sum().item() - r) < 1e-4
     # flat spectrum of rank r: G = U V^T, a repeated singular value; between r and r^2 rotated entries
     many = 0
@@ -800,7 +800,7 @@ def test_executed_soap_first_step_counts_rotated_entries():
         U, V = _semi_orthogonal(m, r, 30 + r), _semi_orthogonal(n, r, 40 + r)
         G = U @ V.T
         state = {}
-        S = chain_direction("soap", G, state, 1, (0.9, 0.99), 1e-9)
+        S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), 1e-9)
         R = state["QL"].T @ G @ state["QR"]
         count = int((R.abs() > 1e-6).sum())
         assert r <= count <= r * r
@@ -840,11 +840,11 @@ def test_rank_one_sign_step_in_any_bases_and_one_sided():
 
 
 def test_executed_adam_two_sided_regimes():
-    """`adam_step_bound` (round 3) on the executed Adam (`torch_precond.chain_direction('adam')`): the general bound is at
+    """`adam_step_bound` (round 3) on the executed Adam (`Elementwise.execute`): the general bound is at
     most (1 - b1) / ((1 - b1/sqrt b2) sqrt(1 - b2)) at every step when b1^2 < b2; a constant gradient gives
     g / (|g| + eps) at every step; same-sign gradients in [g_min, g_max] give steps in
     [g_min / (g_max + eps), g_max / (g_min + eps)]."""
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     for b1, b2 in ((0.9, 0.99), (0.9, 0.999), (0.0, 0.95), (0.5, 0.3)):
         assert b1 ** 2 < b2
         limit = (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
@@ -857,13 +857,13 @@ def test_executed_adam_two_sided_regimes():
     for eps in (0.0, 1e-3, 0.5):
         state = {}
         for t in range(1, 30):
-            u = chain_direction("adam", g, state, t, (0.9, 0.999), eps)
+            u = transform_named("adam").execute(g, state, t, (0.9, 0.999), eps)
             assert torch.allclose(u, g / (g.abs() + eps), rtol=1e-9, atol=1e-12)
     gmin, gmax, eps = 0.5, 2.0, 0.1
     state = {}
     for t in range(1, 60):
         gt = gmin + (gmax - gmin) * torch.rand(4, 5, generator=gen, dtype=torch.float64)
-        u = chain_direction("adam", gt, state, t, (0.9, 0.999), eps)
+        u = transform_named("adam").execute(gt, state, t, (0.9, 0.999), eps)
         assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)
 
 
