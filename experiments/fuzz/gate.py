@@ -291,9 +291,10 @@ def _quantile(level: float, df: int) -> float:
     return float(student.ppf(1 - level / 2, df))
 
 
-def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int] = LOOKS) -> float:
+def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
+           closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> float:
     """The least band at which the sequential procedure fires no quantity of the run, infinite if a measurement
-    failed. A quantity fires at band b iff some look k has |X_k| - h_k > b and no earlier look agreed
+    failed; ``closed`` is a mean deviation's size on the side that fires (-inf: it cannot). A quantity fires at band b iff some look k has |X_k| - h_k > b and no earlier look agreed
     (|X_j| + h_j <= b), so its excess is max_k min(|X_k| - h_k, min_{j<k} |X_j| + h_j)."""
     stats = list(stats)
     if any(s.failed is not None for s in stats):
@@ -304,7 +305,7 @@ def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int
     for s in stats:
         agreed = math.inf
         for _, x in _looks(s, looks):
-            dev, h = s.closed(float(np.mean(x))), half_width(x, level)
+            dev, h = closed(s, float(np.mean(x))), half_width(x, level)
             out = max(out, min(dev - h, agreed))
             agreed = min(agreed, dev + h)
     return out
@@ -320,9 +321,10 @@ def select_band(excesses: Iterable[float], alpha: float = ALPHA) -> float:
     return math.ceil(round(max(selected, 0.0) / BAND_STEP, 9)) * BAND_STEP
 
 
-def calibrate(runs: dict[str, list[SlopeStat]], alpha: float = ALPHA, looks: Sequence[int] = LOOKS) -> Gate:
+def calibrate(runs: dict[str, list[SlopeStat]], alpha: float = ALPHA, looks: Sequence[int] = LOOKS,
+              closed: Callable[[SlopeStat, float], float] = SlopeStat.closed) -> Gate:
     """The band `select_band` picks on ``runs`` ({run name: its stats at every look}), calibrated on their axes."""
-    band = select_band((excess(stats, alpha, looks) for stats in runs.values()), alpha)
+    band = select_band((excess(stats, alpha, looks, closed) for stats in runs.values()), alpha)
     axes = frozenset(s.axis for stats in runs.values() for s in stats)
     return Gate(band, alpha, f"selected on {len(runs)} runs: {', '.join(sorted(runs))}", axes, tuple(looks))
 
