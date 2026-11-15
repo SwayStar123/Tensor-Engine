@@ -14,6 +14,8 @@ are stencils crossing a kink or top-k margin on unaveraged entries, or ρ² ≥ 
 - mlp W_h (Adam, 32 paired replicas): κ_V 9.45, 8.73, 7.76, 7.77, 7.79, 7.63 at V = 4…128. Pairing V with 2V cuts the
   bias difference's SE 6× (0.2 vs 1.2); the bias is a step between V = 8 and 16, not 1/V, so V-Richardson (2κ_2V − κ_V,
   6.79 from V = 8, 16) is not adopted: its bound is no narrower than the paired one.
+- Arm (d), dense / 3:1 GDN κ ratio (V 16, 16 replicas), before → after: out.weight 0.99 [0.42, 2.87] → 1.12
+  [0.66, 2.00]; w2 GDN refused (bound 1.66 > κ 1.60) → 1.19 [0.30, 14.4]; wo 1.64 [0.24, 10.5] → 1.68 [0.23, 6.03].
 
 ## 2026-11-14 — κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it
 
