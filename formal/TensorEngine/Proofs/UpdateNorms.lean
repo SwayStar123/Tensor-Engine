@@ -18,8 +18,8 @@ open Matrix
 lemma un_sum_sq_nonneg {m n : ℕ} (Q : Fin m → Fin n → ℝ) : 0 ≤ ∑ i, ∑ j, Q i j ^ 2 :=
   Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
 
-lemma un_sqrt_sq_mul {c : ℝ} (hc : 0 ≤ c) (y : ℝ) : Real.sqrt (c ^ 2 * y) = c * Real.sqrt y := by
-  rw [Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq hc]
+lemma un_sqrt_sq_mul (c y : ℝ) : Real.sqrt (c ^ 2 * y) = |c| * Real.sqrt y := by
+  rw [Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq_eq_abs]
 
 lemma un_div_abs (x : ℝ) : x / |x| = ((SignType.sign x : SignType) : ℝ) := by
   rcases lt_trichotomy x 0 with h | h | h
@@ -62,22 +62,29 @@ lemma un_eq_zero_of_sqrt {n : ℕ} (y : Fin n → ℝ) (h : Real.sqrt (∑ j, y 
 
 /-! ### unit_rms_rescale -/
 
-lemma un_rms_smul {m n : ℕ} (Q : Fin m → Fin n → ℝ) {c : ℝ} (hc : 0 ≤ c) :
-    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) := by
+lemma un_rms_smul {m n : ℕ} (Q : Fin m → Fin n → ℝ) (c : ℝ) :
+    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) := by
   have h : ∑ i, ∑ j, (c * Q i j) ^ 2 = c ^ 2 * ∑ i, ∑ j, Q i j ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
-  rw [h, mul_div_assoc, un_sqrt_sq_mul hc]
+  rw [h, mul_div_assoc, un_sqrt_sq_mul]
 
 theorem unit_rms_rescale_identity_holds : unit_rms_rescale_identity := by
-  intro m n Q c γ hm hn hc
-  refine ⟨un_rms_smul Q hc, fun hγ hS => ?_⟩
-  have hmn : (0 : ℝ) < m * n := by
-    have h1 : (0 : ℝ) < m := by exact_mod_cast hm
-    have h2 : (0 : ℝ) < n := by exact_mod_cast hn
-    positivity
+  intro m n Q c γ
+  refine ⟨un_rms_smul Q c, ?_⟩
+  rw [un_rms_smul Q]
+  split_ifs with hS
+  · rw [hS, zero_div, Real.sqrt_zero, mul_zero]
+  have hm : m ≠ 0 := by
+    rintro rfl
+    simp at hS
+  have hn : n ≠ 0 := by
+    rintro rfl
+    simp at hS
+  have hmn : (0 : ℝ) < m * n :=
+    mul_pos (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hm)) (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn))
   have hρ : 0 < Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) :=
     Real.sqrt_pos.mpr (div_pos (lt_of_le_of_ne (un_sum_sq_nonneg Q) (Ne.symm hS)) hmn)
-  rw [un_rms_smul Q (div_nonneg hγ hρ.le), div_mul_cancel₀ _ hρ.ne']
+  rw [abs_div, abs_of_pos hρ, div_mul_cancel₀ _ hρ.ne']
 
 theorem unit_rms_rescale_scaling_holds : unit_rms_rescale_scaling := by
   intro N g r hN
@@ -122,39 +129,30 @@ lemma un_row_unit {n : ℕ} (u : Fin n → ℝ) :
     simp only [div_pow, ← Finset.sum_div, Real.sq_sqrt (Finset.sum_nonneg fun j _ => sq_nonneg (u j))]
     exact div_self hS
 
-lemma un_norm_homog {n : ℕ} (u : Fin n → ℝ) {c : ℝ} (hc : 0 < c) (j : Fin n) :
-    c * u j / Real.sqrt (∑ j', (c * u j') ^ 2) = u j / Real.sqrt (∑ j', u j' ^ 2) := by
-  have h : ∑ j', (c * u j') ^ 2 = c ^ 2 * ∑ j', u j' ^ 2 := by
-    simp only [mul_pow, ← Finset.mul_sum]
-  rw [h, un_sqrt_sq_mul hc.le, mul_div_mul_left _ _ hc.ne']
-
-lemma un_norm_scale {n : ℕ} (u : Fin n → ℝ) {c : ℝ} (hc : 0 < c) :
-    Real.sqrt (∑ j, (c * u j) ^ 2) = c * Real.sqrt (∑ j, u j ^ 2) := by
+lemma un_norm_scale {n : ℕ} (u : Fin n → ℝ) (c : ℝ) :
+    Real.sqrt (∑ j, (c * u j) ^ 2) = |c| * Real.sqrt (∑ j, u j ^ 2) := by
   have h : ∑ j, (c * u j) ^ 2 = c ^ 2 * ∑ j, u j ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
-  rw [h, un_sqrt_sq_mul hc.le]
+  rw [h, un_sqrt_sq_mul]
+
+lemma un_norm_homog {n : ℕ} (u : Fin n → ℝ) (c : ℝ) (j : Fin n) :
+    c * u j / Real.sqrt (∑ j', (c * u j') ^ 2)
+      = ((SignType.sign c : SignType) : ℝ) * (u j / Real.sqrt (∑ j', u j' ^ 2)) := by
+  rw [un_norm_scale u c, mul_div_mul_comm, un_div_abs]
 
 theorem balanced_unit_rows_identity_holds : balanced_unit_rows_identity := by
   intro m n U
-  refine ⟨fun i => un_row_unit (U i), fun i hn hS => ?_, fun c hc i j => ⟨?_, ?_⟩, fun c τ hc i => ?_⟩
-  · have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-    have h1 := un_row_unit (U i)
-    simp only [hS, ite_false] at h1
-    simp only [mul_pow, ← Finset.mul_sum, Real.sq_sqrt hn'.le, h1, mul_one]
-    exact div_self hn'.ne'
-  · exact un_norm_homog (U i) hc j
-  · exact un_norm_homog (fun i' => U i' j) hc i
-  · have hrow : ∀ i', Real.sqrt (∑ j, (c * U i' j) ^ 2) = c * Real.sqrt (∑ j, U i' j ^ 2) :=
-      fun i' => un_norm_scale (U i') hc
-    simp only [hrow, ← Finset.mul_sum]
-    rw [show τ * (c * ∑ i', Real.sqrt (∑ j, U i' j ^ 2)) / (m : ℝ)
-        = c * (τ * (∑ i', Real.sqrt (∑ j, U i' j ^ 2)) / (m : ℝ)) by ring]
-    exact mul_le_mul_iff_of_pos_left hc
+  refine ⟨fun i => un_row_unit (U i), fun i => ?_, fun c i j => ⟨un_norm_homog (U i) c j,
+    un_norm_homog (fun i' => U i' j) c i⟩, fun c i => un_norm_scale (U i) c⟩
+  simp only [mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), ← Finset.mul_sum, un_row_unit (U i)]
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp
+  · rw [mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')]
 
 theorem balanced_unit_rows_scaling_holds : balanced_unit_rows_scaling := by
-  intro m n U N γ hN i j
-  rw [zero_mul, Real.rpow_zero, one_mul]
-  exact un_norm_homog (U i) (Real.rpow_pos_of_pos hN γ) j
+  intro N γ hN m n U i j
+  rw [zero_mul, Real.rpow_zero, one_mul, un_norm_homog (U i) (N ^ γ) j, sign_pos (Real.rpow_pos_of_pos hN γ)]
+  simp
 
 /-! ### The row and column normalisations -/
 

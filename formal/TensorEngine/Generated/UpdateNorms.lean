@@ -5,14 +5,14 @@ import Mathlib.LinearAlgebra.Matrix.Rank
 
 namespace TensorEngine
 
-/-- The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = c RMS(Q) for c >= 0 (exact). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing by the actual RMS (rho = RMS(Q), Q != 0) gives RMS exactly gamma for every Q. Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About the mathematical rescaling; the executed one (`UnitRMS.execute`) is compared with it in tests/test_update_norms.py.
+/-- The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is absolutely homogeneous: RMS(c Q) = |c| RMS(Q) (exact). So the step gamma Q / rho has RMS |gamma| RMS(Q) / rho, and dividing by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every nonzero Q, and 0 for Q = 0 (the executed step keeps a zero step zero). Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About the mathematical rescaling; the executed one (`UnitRMS.execute`) is compared with it in tests/test_update_norms.py.
     Used by: update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured (by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule)).
     Read by (generated): update_norms.UnitRMS.entry. -/
 def unit_rms_rescale_identity : Prop :=
-  ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ), 0 < m → 0 < n → 0 ≤ c →
-    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
-    (0 ≤ γ → ∑ i, ∑ j, Q i j ^ 2 ≠ 0 →
-      Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n)) = γ)
+  ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+      = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 
 /-- Exponent reading of `unit_rms_rescale_identity` (coefficients generated from the engine). -/
 def unit_rms_rescale_scaling : Prop :=
@@ -29,24 +29,22 @@ def orthogonal_full_rank_rms_identity : Prop :=
     (∀ γ : ℝ, (γ * Real.sqrt ((max m n : ℕ) : ℝ)) ^ 2 * ((∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n))
         = γ ^ 2 * r / ((min m n : ℕ) : ℝ))
 
-/-- For any (m x n) matrix U, its row normalisation (each row divided by its l2 norm; a zero row stays zero) has rows of squared l2 norm exactly 1 (nonzero rows) or 0, so sqrt(n) times it has rows of RMS exactly 1: the balanced step's entries are O(1), exponent 0. Row and column normalisations are homogeneous of degree 0 (U -> c U, c > 0, leaves them unchanged), and so is the zero-row test rho_i <= tau mean(rho) (rho_i the row norms): the balanced step does not depend on the gradient's scale (no damping: tau is relative, its eps 1e-20 only guards a division by zero). Exponent reading: scaling the gradient by N^gamma scales the step by N^(0 gamma). About the mathematical normalisations; the executed `update_norms.Balanced.balance` is compared with them in tests/test_update_norms.py.
+/-- For any (m x n) matrix U, its row normalisation (each row divided by its l2 norm; a zero row stays zero) has rows of squared l2 norm exactly 1 (nonzero rows) or 0, so sqrt(n) times it has rows of RMS exactly 1 or 0: the balanced step's entries are O(1), exponent 0 (the whole step's RMS is sqrt(k / m) <= 1, k its nonzero rows: Theta(1) only while a constant fraction of rows survives, nonzero and above the tau test, which this does not prove). Row and column normalisations are homogeneous of degree 0 up to sign (U -> c U multiplies them by sign c), and every row norm scales by |c|, so the zero-row test rho_i <= tau mean(rho) (rho_i the row norms) is unchanged for c != 0: the balanced step does not depend on the gradient's scale (no damping: tau is relative, its eps 1e-20 only guards a division by zero). Exponent reading: scaling the gradient by N^gamma scales the step by N^(0 gamma). About the mathematical normalisations; the executed `update_norms.Balanced.balance` is compared with them in tests/test_update_norms.py.
     Used by: update_norms.Balanced.entry (the Sinkhorn-balanced step sqrt(n) U^(K) ends with a row normalisation: every nonzero row has RMS exactly 1, whatever the gradient's scale).
     Read by (generated): update_norms.Balanced.entry. -/
 def balanced_unit_rows_identity : Prop :=
   ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ),
     (∀ i, ∑ j, (U i j / Real.sqrt (∑ j', U i j' ^ 2)) ^ 2 = if ∑ j', U i j' ^ 2 = 0 then 0 else 1) ∧
-    (∀ i, 0 < n → ∑ j', U i j' ^ 2 ≠ 0 →
-      (∑ j, (Real.sqrt n * (U i j / Real.sqrt (∑ j', U i j' ^ 2))) ^ 2) / n = 1) ∧
-    (∀ c : ℝ, 0 < c → ∀ i j,
-      c * U i j / Real.sqrt (∑ j', (c * U i j') ^ 2) = U i j / Real.sqrt (∑ j', U i j' ^ 2) ∧
-      c * U i j / Real.sqrt (∑ i', (c * U i' j) ^ 2) = U i j / Real.sqrt (∑ i', U i' j ^ 2)) ∧
-    (∀ c τ : ℝ, 0 < c → ∀ i,
-      (Real.sqrt (∑ j, (c * U i j) ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, (c * U i' j) ^ 2)) / m ↔
-        Real.sqrt (∑ j, U i j ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, U i' j ^ 2)) / m))
+    (∀ i, (∑ j, (Real.sqrt n * (U i j / Real.sqrt (∑ j', U i j' ^ 2))) ^ 2) / n
+      = if ∑ j', U i j' ^ 2 = 0 then 0 else 1) ∧
+    (∀ (c : ℝ) i j,
+      c * U i j / Real.sqrt (∑ j', (c * U i j') ^ 2) = ((SignType.sign (c) : SignType) : ℝ) * (U i j / Real.sqrt (∑ j', U i j' ^ 2)) ∧
+      c * U i j / Real.sqrt (∑ i', (c * U i' j) ^ 2) = ((SignType.sign (c) : SignType) : ℝ) * (U i j / Real.sqrt (∑ i', U i' j ^ 2))) ∧
+    (∀ (c : ℝ) i, Real.sqrt (∑ j, (c * U i j) ^ 2) = |c| * Real.sqrt (∑ j, U i j ^ 2))
 
 /-- Exponent reading of `balanced_unit_rows_identity` (coefficients generated from the engine). -/
 def balanced_unit_rows_scaling : Prop :=
-  ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (N γ : ℝ), 0 < N → ∀ i j,
+  ∀ (N γ : ℝ), 0 < N → ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) i j,
     N ^ γ * U i j / Real.sqrt (∑ j', (N ^ γ * U i j') ^ 2)
       = N ^ ((0 : ℝ) * γ) * (U i j / Real.sqrt (∑ j', U i j' ^ 2))
 

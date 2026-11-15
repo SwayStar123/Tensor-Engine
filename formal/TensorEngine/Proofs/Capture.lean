@@ -422,7 +422,7 @@ private theorem softmaxRow_eq {n : ℕ} (x : Fin n → ℝ) (j : Fin n) :
   exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
 
 theorem key_position_null_identity_holds : key_position_null_identity := by
-  refine ⟨fun T s c => ?_, fun n s c => ?_, fun Tq Tk d k a b b0 => ?_, fun T dk n p g q x v c hp hx => ?_⟩
+  refine ⟨fun T s c => ?_, fun n s c => ?_, fun Tq Tk d k a b b0 => ?_⟩
   · funext i j
     simp only [Ops.causalSoftmax, Ops.causalSoftmaxRow_eq, Real.exp_add]
     have hsum : ∑ j', (if j' ≤ i then Real.exp (s i j') * Real.exp (c i) else 0)
@@ -437,6 +437,24 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
     exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
   · funext i j
     simp only [Ops.contract_apply, mul_add, Finset.sum_add_distrib, add_mul]
+
+theorem key_position_null_causal_softmax_shift_invariant_holds : key_position_null_causal_softmax_shift_invariant :=
+  key_position_null_identity_holds.1
+
+theorem key_position_null_softmax_shift_invariant_holds : key_position_null_softmax_shift_invariant :=
+  key_position_null_identity_holds.2.1
+
+theorem key_position_null_contract_key_shift_holds : key_position_null_contract_key_shift :=
+  key_position_null_identity_holds.2.2
+
+/-- End to end (`key_position_null`'s prose, read by no rule): for softmax rows p summing to one, the key projection's
+    gradient, the softmax VJP written inline, annihilates every input direction v with x_j · v constant over j. -/
+theorem key_gradient_annihilates_position_constants (T dk n : ℕ) (p g : Fin T → Fin T → ℝ)
+    (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ)
+    (hp : ∀ i, ∑ j, p i j = 1) (hx : ∀ j, ∑ l, x j l * v l = c) :
+    (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
+    (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
+    (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0) := by
   have hrow : ∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0 := fun i => by
     rw [Finset.sum_congr rfl fun j _ => mul_sub (p i j) _ _, Finset.sum_sub_distrib, ← Finset.sum_mul, hp i,
       one_mul, sub_self]
@@ -453,19 +471,6 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
     _ = c * ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a := by
         rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by rw [hx j]; ring
     _ = 0 := by rw [hkey a, mul_zero]
-
-theorem key_position_null_causal_softmax_shift_invariant_holds : key_position_null_causal_softmax_shift_invariant :=
-  key_position_null_identity_holds.1
-
-theorem key_position_null_softmax_shift_invariant_holds : key_position_null_softmax_shift_invariant :=
-  key_position_null_identity_holds.2.1
-
-theorem key_position_null_contract_key_shift_holds : key_position_null_contract_key_shift :=
-  key_position_null_identity_holds.2.2.1
-
-theorem key_position_null_key_gradient_annihilates_position_constants_holds :
-    key_position_null_key_gradient_annihilates_position_constants :=
-  fun T dk n p g q x v c hp hx => (key_position_null_identity_holds.2.2.2 T dk n p g q x v c hp hx).2.2
 
 theorem depth_cone_identity_holds : depth_cone_identity := by
   intro r w lam a b ha hab hw hlam

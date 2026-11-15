@@ -213,13 +213,13 @@ KEYMASK_VISIBLE_COUNTS = Claim(
              "rules read (block causality: T / r, i.e. seq - ratio in exponents)"),
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
                "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
-               "r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: "
-               "between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = "
-               "N^ratio: seq - ratio (the window's count is its own size)."),
+               "r) > i, the entries of complete earlier blocks) shows query t exactly min(T // r, floor(t / r)) "
+               "entries (floor(t / r) for t < T): between 0 and T / r, about T / (2 r) for a typical query. Exponent "
+               "reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size)."),
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-  ∀ (T r t : ℕ), 0 < r → t < T → ((Finset.range (T / r)).filter (fun i => i < t / r)).card = t / r
+  ∀ (T r t : ℕ), ((Finset.range (T / r)).filter (fun i => i < t / r)).card = min (T / r) (t / r)
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →
@@ -229,24 +229,25 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 
 KEYMASK_ATTENDING_COUNTS = Claim(
     name="keymask_attending_counts",
+    bounds=Bounds.EXACT,                # the exact count and a two-sided (Theta) bound on it, no hypothesis
     used_by=("the keymask primitive's builder: how the queries that see a key grow under a window or block causality, "
              "which the keys' and values' gradient rules read (contract / attend ``queries``)"),
     statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
-               "s < T to exactly min(w, T - s) queries: at most min(w, T), and at least half of it for every key "
-               "s <= T / 2. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to "
-               "exactly T - r (i + 1) queries when r (i + 1) <= T: at most T, and at least T / 2 for r (i + 1) <= "
+               "s to exactly min(w, T - s) queries (truncated subtraction): at most min(w, T), and at least half of it "
+               "for every key s <= T / 2 (stated at key min(s, T // 2)). Block causality with blocks of r >= 1 "
+               "positions (entry i visible to query t iff floor(t / r) > i; Lean: block size r + 1) shows entry i to "
+               "exactly T - r (i + 1) queries (0 once r (i + 1) >= T): at most T, and at least T / 2 for r (i + 1) <= "
                "T / 2. So a constant fraction of the keys attains, and none exceeds, min(w, T) (a window) or T (block "
-               "causality). Exponent reading with w = N^window, T = N^queries: min(window, queries) (block "
+               "causality). Exponent reading with w = N^window, T = N^queries (N >= 1): min(window, queries) (block "
                "causality: window = queries)."),
     terms=((("window", F(1)),), (("queries", F(1)),)),
     counts=("window", "queries"),       # both counts of positions; min(window, queries): alternatives
     terms_kind="alternatives",
     lean_identity="""
-(∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
-    min w (T - s) ≤ min w T ∧ (2 * s ≤ T → min w T ≤ 2 * min w (T - s))) ∧
-  ∀ (T r i : ℕ), 0 < r → r * (i + 1) ≤ T →
-    ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1) ∧
-      (2 * (r * (i + 1)) ≤ T → T ≤ 2 * (T - r * (i + 1)))
+(∀ (T s w : ℕ), ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
+    min w (T - s) ≤ min w T ∧ min w T ≤ 2 * min w (T - min s (T / 2))) ∧
+  ∀ (T r i : ℕ), ((Finset.range T).filter (fun t => i < t / (r + 1))).card = T - (r + 1) * (i + 1) ∧
+    T ≤ 2 * (T - min ((r + 1) * (i + 1)) (T / 2))
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 1 ≤ N →

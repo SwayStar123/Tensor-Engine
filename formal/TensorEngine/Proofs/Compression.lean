@@ -370,9 +370,8 @@ theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity 
       omega
     rw [h, Nat.card_Ico]
     omega
-  · intro T r t hr ht
-    have hle : t / r ≤ T / r := Nat.div_le_div_right ht.le
-    have h : (Finset.range (T / r)).filter (fun i => i < t / r) = Finset.range (t / r) := by
+  · intro T r t
+    have h : (Finset.range (T / r)).filter (fun i => i < t / r) = Finset.range (min (T / r) (t / r)) := by
       ext i
       simp only [Finset.mem_filter, Finset.mem_range]
       omega
@@ -385,8 +384,8 @@ theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling :=
 /-! ### keymask_attending_counts -/
 
 theorem keymask_attending_counts_identity_holds : keymask_attending_counts_identity := by
-  refine ⟨fun T s w hs => ⟨?_, by omega, fun _ => by omega⟩, fun T r i hr hT => ⟨?_, fun _ => by
-    generalize r * (i + 1) = m at *
+  refine ⟨fun T s w => ⟨?_, by omega, by omega⟩, fun T r i => ⟨?_, by
+    generalize (r + 1) * (i + 1) = m
     omega⟩⟩
   · have h : (Finset.range T).filter (fun t => s ≤ t ∧ t < s + w) = Finset.Ico s (min (s + w) T) := by
       ext t
@@ -394,11 +393,11 @@ theorem keymask_attending_counts_identity_holds : keymask_attending_counts_ident
       omega
     rw [h, Nat.card_Ico]
     omega
-  · have h : (Finset.range T).filter (fun t => i < t / r) = Finset.Ico (r * (i + 1)) T := by
+  · have h : (Finset.range T).filter (fun t => i < t / (r + 1)) = Finset.Ico ((r + 1) * (i + 1)) T := by
       ext t
       simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
-      have : i < t / r ↔ r * (i + 1) ≤ t := by
-        rw [← Nat.succ_le_iff, Nat.le_div_iff_mul_le hr, mul_comm]
+      have : i < t / (r + 1) ↔ (r + 1) * (i + 1) ≤ t := by
+        rw [← Nat.succ_le_iff, Nat.le_div_iff_mul_le r.succ_pos, mul_comm]
       rw [this]
       omega
     rw [h, Nat.card_Ico]
