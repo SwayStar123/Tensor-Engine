@@ -19,8 +19,10 @@ namespace TensorEngine
 /-! ### sde.py: the iso-horizon exponent algebra -/
 
 theorem sde_steps_identity_holds : sde_steps_identity := by
-  intro B D hB
-  field_simp
+  intro B D
+  split_ifs with hB
+  · simp [hB]
+  · field_simp
 
 theorem sde_steps_scaling_holds : sde_steps_scaling := by
   intro N b d hN
@@ -51,8 +53,8 @@ theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   ring
 
 theorem sde_moment_candidate_identity_holds : sde_moment_candidate_identity := by
-  intro s n hs hn
-  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq hs]
+  intro s n
+  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq_eq_abs]
 
 theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
   intro N s n hN
@@ -102,10 +104,13 @@ theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
 
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
   refine ⟨?_, ?_⟩
-  · intro a b c h e l rho M V gamma1 gamma2 theta ha hb hg1 hg2 hV
-    have hsqrt : Real.sqrt (b ^ 2 * V / gamma2) = b * Real.sqrt (V / gamma2) := by
-      rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg b), Real.sqrt_sq hb.le]
-    rw [hsqrt]
+  · intro a b c h e l rho M V gamma1 gamma2 theta
+    have hsqrt : Real.sqrt (Real.exp b ^ 2 * V / gamma2) + e * Real.exp b =
+        Real.exp b * (Real.sqrt (V / gamma2) + e) := by
+      rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq (Real.exp_pos b).le]
+      ring
+    rw [hsqrt, mul_div_assoc (Real.exp a) M gamma1, mul_div_mul_comm]
+    generalize M / gamma1 / (Real.sqrt (V / gamma2) + e) = Q
     field_simp
   intro lr K m Gamma dl
   constructor
@@ -141,36 +146,42 @@ theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
   congr 1
   ring
 
+-- the tail c r + c r^2 + ... sums to c r / (1 - r) for |r| < 1; otherwise it is summable only at c = 0
 theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
-  have gain : ∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r) := by
-    intro a c r hr
-    have h1 : (1 : ℝ) - r ≠ 0 := by
+  have gain : ∀ (a c r : ℝ), a + ∑' k : ℕ, c * r ^ (k + 1) = a + if |r| < 1 then c * r / (1 - r) else 0 := by
+    intro a c r
+    split_ifs with hr
+    · have h1 : (1 : ℝ) - r ≠ 0 := by
+        have := (abs_lt.mp hr).2
+        linarith
+      have hs : ∑' k : ℕ, c * r ^ (k + 1) = c * r * ∑' k : ℕ, r ^ k := by
+        rw [← tsum_mul_left]
+        congr 1
+        ext k
+        ring
+      rw [hs, tsum_geometric_of_abs_lt_one hr]
+      field_simp
+    · rcases eq_or_ne c 0 with hc | hc
+      · simp [hc]
+      rw [tsum_eq_zero_of_not_summable]
+      intro hsum
+      have hg : Summable (fun k : ℕ => r ^ k) := by
+        rw [← summable_nat_add_iff 1]
+        simpa [hc] using hsum.mul_left c⁻¹
+      exact hr (by simpa using summable_geometric_iff_norm_lt_one.mp hg)
+  refine ⟨gain, fun β => ?_, fun β => ?_⟩ <;> rw [gain] <;> split_ifs with hr
+  · have : (1 : ℝ) - β ≠ 0 := by
       have := (abs_lt.mp hr).2
       linarith
-    have hs : ∑' k : ℕ, c * r ^ (k + 1) = c * r * ∑' k : ℕ, r ^ k := by
-      rw [← tsum_mul_left]
-      congr 1
-      ext k
-      ring
-    rw [hs, tsum_geometric_of_abs_lt_one hr]
-    field_simp
-  refine ⟨gain, ?_, ?_⟩
-  · intro β h0 h1
-    have hr : |β| < 1 := by
-      rw [abs_lt]
-      constructor <;> linarith
-    rw [gain _ _ _ hr]
-    have : (1 : ℝ) - β ≠ 0 := by linarith
     field_simp
     ring
-  · intro β h0 h1
-    have hr : |β| < 1 := by
-      rw [abs_lt]
-      constructor <;> linarith
-    rw [gain _ _ _ hr]
-    have : (1 : ℝ) - β ≠ 0 := by linarith
+  · ring
+  · have : (1 : ℝ) - β ≠ 0 := by
+      have := (abs_lt.mp hr).2
+      linarith
     field_simp
     ring
+  · ring
 
 theorem sde_step_diffusion_scaling_holds : sde_step_diffusion_scaling := by
   intro N l r g hN

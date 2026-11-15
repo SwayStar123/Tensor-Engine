@@ -23,11 +23,11 @@ SDE_STEPS = Claim(
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
                "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
-               "which has "
-               "the same exponent when D >= B). Exponent reading: K = D^1 B^-1."),
+               "which has the same exponent when D >= B). Lean: D / B * B = D for B != 0 (0 at B = 0). Exponent "
+               "reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
-∀ (B D : ℝ), 0 < B → D / B * B = D
+∀ (B D : ℝ), D / B * B = if B = 0 then 0 else D
 """,
     lean_scaling="""
 ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ({c0_tokens} * d + {c0_batch} * b)
@@ -62,12 +62,12 @@ SDE_MOMENT_CANDIDATE = Claim(
     name="sde_moment_candidate",
     used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
     statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
-               "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
+               "second moment by sqrt(n): sqrt(s^2 / n) = |s| / sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
                "premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for "
                "both the duration-averaged first moment and batch-averaged root second moment."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
+∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 """,
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
@@ -136,15 +136,15 @@ SDE_HORIZON_RESPONSE = Claim(
                "K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated "
                "covariance Gamma, drifts lr K m ~ Delta and diffuses lr^2 K Gamma ~ Delta^2. In exponents both hold "
                "iff lr = h - m + Delta and 2 m - Gamma = h: Delta moves lr only, never the family condition. The "
-               "response cancels exactly by the AdamW change of variables: with eta = c h b/a, eps = e b, "
-               "lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is "
+               "response cancels exactly by the AdamW change of variables: for any a, b > 0 (Lean: exp of reals), "
+               "with eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay step is "
                "-c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta]."),
     terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
     lean_identity="""
 (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
-  -(c * h * b / a) * rho *
-      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
+  -(c * h * Real.exp b / Real.exp a) * rho *
+      (((Real.exp a * M / gamma1) / (Real.sqrt (Real.exp b ^ 2 * V / gamma2) + e * Real.exp b)) +
+        (l * Real.exp a / Real.exp b) * theta) =
     -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
 ∀ (lr K m Gamma dl : ℝ),
   (lr + K + m = dl ∧ 2 * lr + K + Gamma = 2 * dl) ↔
@@ -255,7 +255,8 @@ SDE_STEP_DIFFUSION = Claim(
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
-               "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
+               "a total weight sum_k h_k = a + c r / (1 - r) (Lean: a for |r| >= 1, where the tail is not summable "
+               "unless c = 0 and the evaluator refuses it); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
                "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
                "displacement of one step's batch noise is lr times the update's response to it times that weight "
                "(truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response "
@@ -263,9 +264,9 @@ SDE_STEP_DIFFUSION = Claim(
     terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
     evaluator=_filter_dc_gain,
     lean_identity="""
-(∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
-(∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
-(∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+(∀ (a c r : ℝ), a + ∑' k : ℕ, c * r ^ (k + 1) = a + if |r| < 1 then c * r / (1 - r) else 0) ∧
+(∀ (β : ℝ), (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = if |β| < 1 then 1 else 1 - β) ∧
+(∀ (β : ℝ), 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = if |β| < 1 then 1 / (1 - β) else 1)
 """,
     lean_scaling="""
 ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
