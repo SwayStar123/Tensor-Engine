@@ -3317,7 +3317,7 @@ class Manifold(Constraint):
         """Raw: the inner's; normalized: lr ||W|| u / ||u|| (the radius's grade); tangent: a unit-ball LMO (grade 0)."""
         if self.step == "raw":
             return inner
-        unit = inner / Norm(inner, "||u||", whole=True)
+        unit = inner / Norm(inner, "||u||", whole=self.per is ManifoldPer.MATRIX)    # a row's own, per row
         return State("||W||", Grade(weight=1)) * unit if self.step == "normalized" else unit
 
     def damping(self, inner):

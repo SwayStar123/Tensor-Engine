@@ -1167,6 +1167,14 @@ UNSPLIT_ROUTED_UPDATE = Stated(
     "as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: an "
     "upper bound in exponent (the triangle inequality over the k members), approached at a rate not derived")
 
+RESCALED_ROUTED_UPDATE = Stated(
+    "rescaled routed update",
+    "a routed member whose sign or aligned step is rescaled by a size of the whole step (`grades.rescaled`) on a route "
+    "whose selection is not fixed (k or N grows): the rescale reads only the selected members' positions, so neither "
+    "the coherent / own split nor the aligned sum over the selected members is shown a bound for its routed change. "
+    "Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded failed "
+    "(`Derivation.decided`)")
+
 ROUTER_OWN_DESCENT = Stated(
     "router's own descent",
     "at the init reading the weights' change of a route on member-private values takes its exponents from the "

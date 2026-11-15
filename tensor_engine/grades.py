@@ -159,8 +159,9 @@ class State(Expression):
 @dataclass(frozen=True)
 class Norm(Expression):
     """A size of ``of`` (a norm, an RMS, |x| entrywise, the root of a running mean of its square): its grade.
-    ``whole``: a size of the whole tensor that sets the step's size, so each entry's step reads every entry
-    (`rescaled`); not a per-entry size, nor one whose quotient the step does not read (Newton-Schulz's ||M||_F)."""
+    ``whole``: a size over the whole tensor that sets the step's size, so each entry's step reads every entry
+    (`rescaled`); not one over an entry or a row, nor one whose quotient the step does not read (Newton-Schulz's
+    ||M||_F)."""
     of: Expression
     name: str
     whole: bool = False
