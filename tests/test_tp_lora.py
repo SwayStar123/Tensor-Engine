@@ -311,11 +311,15 @@ def _stack_rows(opt, steps, lr):
     return ahead, checked, excluded
 
 
-def _assert_representative_stream_exclusions(excluded):
-    """Pin the rows omitted because ``stream`` records the frozen layer-0 embedding, not a typical stack layer."""
+def _assert_representative_stream_exclusions(excluded, trained_grads="decided"):
+    """Pin the rows omitted because ``stream`` records the frozen layer-0 embedding, not a typical stack layer;
+    ``trained_grads``: whether the tokens / stream gradients after step 0 are decided or refused."""
     assert all(r.name in ("tokens", "stream") for r, _ in excluded)
-    assert all(r.kind == "convention" for r, _ in excluded if r.name == "tokens")
-    assert all(r.verdict == "agree" for r, _ in excluded if r.quantity != "delta" and r.kind != "convention")
+    grads = [r for r, _ in excluded if r.quantity == "grad" and r.step > 0]
+    assert grads and all((r.kind == "refused") == (trained_grads == "refused") for r in grads)
+    assert all(r.kind == "convention" for r, _ in excluded if r.name == "tokens" and r.kind != "refused")
+    assert all(r.verdict == "agree" for r, _ in excluded
+               if r.quantity != "delta" and r.kind not in ("convention", "refused"))
     stream_delta = [(r, predicted) for r, predicted in excluded if r.name == "stream" and r.quantity == "delta"]
     assert stream_delta
     assert all(r.tp is None and r.coef == 0 and "exactly zero" in r.verdict for r, _ in stream_delta)
@@ -340,7 +344,8 @@ def test_engine_agrees_with_the_limit_on_a_lora_stack():
 def test_sgd_stack_stays_at_its_saddle_deficit():
     """SGD LoRA orders retain their fixed-step saddle deficit."""
     ahead, rows, excluded = _stack_rows(SGD, 6, 0.5)
-    _assert_representative_stream_exclusions(excluded)
+    # their cotangent keeps a coordinate first appearing at r^-3/2, whose window reaches W_up_A's unrepresented r^-2 CLT
+    _assert_representative_stream_exclusions(excluded, trained_grads="refused")
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
     assert all(ahead.first("update", p) is None for p in ("W_up_A", "W_up_B", "W_down_A", "W_down_B"))
     updates = sorted((r.step, r.tp, r.coef) for r, _ in rows if r.quantity == "update" and r.name == "W_up_B")

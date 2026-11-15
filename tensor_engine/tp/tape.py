@@ -426,7 +426,7 @@ class Node:
     def clear(self) -> None:
         self.grad: Series | None = None
         self.grad_refused: frozenset[str] = frozenset()
-        self.missing: list = []     # (order, refusal) of unrepresented CLTs in its cotangent (`Tape._settle`)
+        self.missing: list = []     # (order, support, refusal) of unrepresented CLTs in its cotangent (`Tape._settle`)
         self.cov: Series | None = None
         self.rad: list = []
         self.over: tuple | None = None
@@ -529,21 +529,21 @@ class Tape:
 
     def _unrepresented(self, name: str, orders, value: Series, partial: bool = False) -> None:
         """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
-        (`Layout.sum_of`) has its CLT, at one of ``orders`` (None: none), inside the window ``value`` keeps (below
-        `Series.window_floor` every coordinate has dropped its terms). A ``partial`` value (one consumer's part of a cotangent) is checked against the
-        whole cotangent (`_settle`)."""
+        (`Layout.sum_of`) has its CLT, at one of ``orders`` ((order, support) pairs; None: none), inside the window
+        ``value`` keeps where it is nonzero (`Series.reaches`). A ``partial`` value (one consumer's part of a cotangent)
+        is checked against the whole cotangent (`_settle`)."""
         orders = [order for order in orders if order is not None]
         if partial and self.pulling:
             if orders:
                 self.deferred.append((name, orders))
-        elif any(value.is_zero or order >= value.window_floor for order in orders):
+        elif any(value.reaches(order, support) for order, support in orders):
             self.refuse(f"{name}: {UNREPRESENTED}")
 
     def _settle(self, node: Node) -> None:
         """Refuse ``node``'s cotangent if an unrepresented CLT pulled into it (`_unrepresented`) is inside its window."""
         g = node.cotangent()
-        for order, message in node.missing:
-            if g is None or g.is_zero or order >= g.window_floor:
+        for order, support, message in node.missing:
+            if g is None or g.reaches(order, support):
                 if message not in self.refusals:
                     self.refusals.append(message)
                 node.grad_refused |= {message}
@@ -602,7 +602,7 @@ class Tape:
                 into = [x for x in entry.inputs if x is not None and x.name == name] or [
                     x for x in entry.inputs if x is not None]
                 for x in into:
-                    x.missing += [(order, f"{name}: {UNREPRESENTED}") for order in orders]
+                    x.missing += [(order, support, f"{name}: {UNREPRESENTED}") for order, support in orders]
                     touched.append(x)
             self.deferred = []
         for node in touched:        # nodes no entry produced (leaves): their cotangents are whole now
@@ -911,12 +911,13 @@ class Tape:
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, kept, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
-                 fluctuations: bool = True, kind: str = "tensor", groups: int = 1) -> Fraction | None:
+                 fluctuations: bool = True, kind: str = "tensor", groups: int = 1) -> tuple | None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
         (`Layout.sum_of`; ``groups``: one statistic per group, each over its share of the particles). A part odd
         along a summed growing dim (exactly zero mean in the limit: independent mean-zero programs) is its particle
-        sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented:
-        the order of that CLT is returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts
+        sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against zero (`_split_null`); one
+        odd only under sources summed out before is exactly zero, its CLT not represented: its (order, support) is
+        returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts
         use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, shift, clt = self.layout.sum_of(parity, summed, kept)
         terms = self.layout.particles(summed) // groups
@@ -924,7 +925,7 @@ class Tape:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)
         elif coef == 0:
             if bool(array.any()):
-                return exponent + shift
+                return exponent + shift, array != 0
         elif clt:
             self._add_clt(out, exponent + shift, array, second, coef, parity, name, terms,
                           dependencies, collapse, fluctuations)
