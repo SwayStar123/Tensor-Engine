@@ -366,7 +366,7 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
   refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+  · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
@@ -394,7 +394,7 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
         (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
+  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
   rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
 
@@ -475,7 +475,7 @@ theorem sign_step_scaling_holds : sign_step_scaling := by
 /-! ### Damping -/
 
 theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
-  intro m n G c ε hc hε i j
+  intro m n G c ε hc i j
   have : ∑ i', ∑ j', (c * G i' j') ^ 2 = c ^ 2 * ∑ i', ∑ j', G i' j' ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
   rw [this, sqrt_sq_mul hc, ← mul_add, mul_div_mul_left _ _ hc.ne']
@@ -486,8 +486,19 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e hc hlam hε
-  rw [← mul_add, Real.mul_rpow (sq_nonneg c) (add_nonneg hlam hε)]
+  intro c lam ε e
+  rw [← mul_add]
+  rcases le_or_gt 0 (lam + ε) with hz | hz
+  · rw [Real.mul_rpow (sq_nonneg c) hz]
+  rcases eq_or_ne c 0 with rfl | hc
+  · by_cases he : -e = 0
+    · simp [he]
+    · simp [Real.zero_rpow he]
+  -- a negative base: rpow is exp (log x * y) * cos (y π) and log (c^2 z) = log c^2 + log z
+  have hc2 : 0 < c ^ 2 := lt_of_le_of_ne (sq_nonneg c) (Ne.symm (pow_ne_zero 2 hc))
+  rw [Real.rpow_def_of_neg (mul_neg_of_pos_of_neg hc2 hz), Real.rpow_def_of_pos hc2, Real.rpow_def_of_neg hz,
+    Real.log_mul hc2.ne' hz.ne, add_mul, Real.exp_add]
+  ring
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
   intro N ℓ x ε₀ hN

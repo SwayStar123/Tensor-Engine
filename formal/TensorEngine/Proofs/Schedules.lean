@@ -51,8 +51,8 @@ theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   ring
 
 theorem sde_moment_candidate_identity_holds : sde_moment_candidate_identity := by
-  intro s n hs hn
-  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq hs]
+  intro s n
+  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq_eq_abs]
 
 theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
   intro N s n hN
@@ -102,7 +102,7 @@ theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
 
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
   refine ⟨?_, ?_⟩
-  · intro a b c h e l rho M V gamma1 gamma2 theta ha hb hg1 hg2 hV
+  · intro a b c h e l rho M V gamma1 gamma2 theta ha hb hg1 hg2
     have hsqrt : Real.sqrt (b ^ 2 * V / gamma2) = b * Real.sqrt (V / gamma2) := by
       rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg b), Real.sqrt_sq hb.le]
     rw [hsqrt]

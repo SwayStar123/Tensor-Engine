@@ -35,7 +35,7 @@ def sde_gradient_noise_scaling : Prop :=
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
     Read by (generated): sde.TrainingScale.moments, sde.schedule. -/
 def sde_moment_candidate_identity : Prop :=
-  ∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
+  ∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 
 /-- Exponent reading of `sde_moment_candidate_identity` (coefficients generated from the engine). -/
 def sde_moment_candidate_scaling : Prop :=
@@ -92,7 +92,7 @@ def sde_fixed_matching_scaling : Prop :=
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
   (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-    0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+    0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 →
     -(c * h * b / a) * rho *
         (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
       -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
