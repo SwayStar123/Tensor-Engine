@@ -1284,7 +1284,7 @@ def built_parts(d) -> list[BuiltPart]:
     through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
     jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap."""
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors

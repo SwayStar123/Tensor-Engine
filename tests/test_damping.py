@@ -8,10 +8,11 @@ import torch
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
 from tensor_engine.solve import evaluate_resolved
-from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, Propagation
+from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
+                                      NESTED_BUILT_SHARE, Propagation, nested_share)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
+from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
@@ -334,6 +335,28 @@ def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(case, m
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
     assert reasons and all(i.endswith(note) for i in reasons)
     assert {c.status for change in r.change for c in change.values() if c is not None} == {"upper_bound"}
+
+
+def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkeypatch):
+    """`onset.orders` under a reading whose shares settle at an upper bound (a ratio past the cap, forced) states each
+    under `BUILT_SHARE_BOUNDED`, not as unsettled."""
+    d = derive_for(two_heads(), ADAM)
+    BOUNDED_READS["a ratio past the cap"][0](monkeypatch)
+    stated = orders(d, ADAM, reading=d.assumptions).stated
+    bounded = [s for s in stated if s.name == BUILT_SHARE_BOUNDED.name]
+    assert bounded and all(s.statement.endswith(RATIO_READ) for s in bounded)
+    assert "unsettled built shares" not in {s.name for s in stated}
+
+
+def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
+    """`hourglass` under Adam reads merge and split below 1: `onset.orders` under a reading, and the damped steps'
+    evaluations (step 1 reads merge alone below 1), carry their nested-share premises."""
+    d = derive_for(hourglass(), ADAM)
+    nested = [s for s in d.stated if s.name == NESTED_BUILT_SHARE]
+    assert nested == [nested_share(["merge", "split"], False)]
+    assert [s for s in orders(d, ADAM, reading=d.assumptions).stated if s.name == NESTED_BUILT_SHARE] == nested
+    damped = [s for s in damping(d, ADAM).derivation.stated if s.name == NESTED_BUILT_SHARE]
+    assert nested_share(["merge"], False) in damped and nested[0] in damped
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():

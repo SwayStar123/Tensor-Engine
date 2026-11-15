@@ -80,9 +80,9 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, con
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
-                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION,
-                          ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
+                          LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR,
+                          SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
                           attained_divisors, entry_name, held, joint_rule, name_fields, nested_share,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
@@ -5558,7 +5558,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     final = final or step
     implied = implied or derive_propagation
     if assumptions.propagation is not None:
-        return _nested_stated(final(assumptions))
+        return _nested_stated(final(assumptions), True)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
@@ -5617,7 +5617,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             its `capped_shares` (the evaluation itself, kept in ``evaluations`` or a memo, carries no pin into a
             retry)."""
             pins = [capped_share(derivation.graph, use, why) for use, why in pinned.items()]
-            out = copy.copy(derivation)
+            out = _with_issues(derivation, [])
             out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked,
                                               *(n for n in pins if n not in derivation.joint_optimality_unchecked)]
             out.capped_shares = dict(pinned)
@@ -5690,17 +5690,18 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             if why is None:
                 break
     if why is None:
-        return _nested_stated(derivation)
+        return _nested_stated(derivation, False)
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
 
 
-def _nested_stated(d):
+def _nested_stated(d, given: bool):
     """``d`` with `assumptions.nested_share` stated where it reads a built share below 1 (a listed use's, or the
     default's at an unlisted contraction; a listed name the graph lacks reads nothing), in `Derivation.stated` and for
-    the rules resting on each share (`provenance.share_owners`); ``d`` itself where it reads none."""
+    the rules resting on each share (`provenance.share_owners`), replacing a step's own (an inner evaluation read them
+    as given); ``d`` itself where it reads none. ``given``: the assumptions gave the shares."""
     shares = d.assumptions.propagation or Propagation()
     listed = {use for use, _ in shares.shares}
     uses = [use for use, share in shares.shares if share is not None and share != ONE and use in d.graph.tensors]
@@ -5708,12 +5709,14 @@ def _nested_stated(d):
         uses += [op.output.name for op in contractions(d.graph) if op.output.name not in listed]
     if not uses:
         return d
-    premise = nested_share(sorted({_output_param(d.graph, use) for use in uses}))
-    out = copy.copy(d)
-    out.stated = tuple(dict.fromkeys(d.stated + (premise,)))
-    out.param_stated = dict(d.param_stated)
+    premise = nested_share(sorted({_output_param(d.graph, use) for use in uses}), given)
+    def other(stated):
+        return tuple(s for s in stated if s.name != NESTED_BUILT_SHARE)
+    out = _with_issues(d, [])
+    out.stated = (*other(d.stated), premise)
+    out.param_stated = {name: other(stated) for name, stated in d.param_stated.items()}
     for name in sorted({owner for use in uses for owner in share_owners(d.graph, use)}):
-        out.param_stated[name] = tuple(dict.fromkeys(out.param_stated.get(name, ()) + (premise,)))
+        out.param_stated[name] = (*out.param_stated.get(name, ()), premise)
     return out
 
 

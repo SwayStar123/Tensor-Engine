@@ -162,9 +162,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   read aligned, an upper bound; its count rises as 1 + c k / D (fitted c ≈ 1/16), sqrt(k) below k ~ D / c, so on
   unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative, not maximal.
 - **Bounded built shares on task 131's Llama-MoE.** At seq=16 (experiments from affd117d3) moe1 / moe4 at depth 4 no
-  longer hit the 41-monomial cap (master still does) but are refused on 18 violated O(1) desiderata in blocks 1-3's
-  MLP (silu / mul input changes; w1, w3 shared, w2 local), ~450 s, ~9 GB: explain them. The joint rule's exact
-  reconstruction is `results/pro_prompts/P75_*`.
+  longer outgrow the scale cap (41 monomials against `MAX_MONOMIALS` = 32, as on master at 47efec7d0) but are refused
+  on 18 violated O(1) desiderata in blocks 1-3's MLP (silu / mul input changes; w1, w3 shared, w2 local), ~450 s,
+  ~9 GB: explain them. The joint rule's exact reconstruction is `results/pro_prompts/P75_*`.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
@@ -176,8 +176,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.
 - **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
-  to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
-  `Traced.apply_multipliers` (owner: separate task).
+  to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too; the nested-share
+  premise on a factor owner reaches no export) and to `Traced.apply_multipliers` (owner: separate task).
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`

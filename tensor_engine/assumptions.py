@@ -420,8 +420,9 @@ PER_AXIS_PRODUCT_KEPT = Stated(
     ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
 BUILT_SHARE_BOUNDED = Stated(
     "built shares bounded",
-    ". Each built share is read at an upper bound (`provenance.derive_propagation`): every size is monotone in a "
-    "share, so the rules resting on it are stable; their maximality is not checked")
+    ". Each built share is read at an upper bound (`provenance.derive_propagation`; a pin or shares that do not settle:"
+    " `solve._derived_propagation`): every size is monotone in a share, so the rules resting on it are stable; their "
+    "maximality is not checked")
 
 
 class Checked(StrEnum):
@@ -463,12 +464,18 @@ def joint_rule(kind: Checked, reasons: str) -> Stated:
 NESTED_SHARE = "a built part passing its use again has at most that use's share"
 
 
-def nested_share(names) -> Stated:
-    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``."""
-    return Stated("nested built share",
-                  f"The built shares of the changes read by {', '.join(names)} are below 1: fixed points, or bounds, "
-                  f"of the shares they imply. Those bound the sizes reached from no change only where {NESTED_SHARE} "
-                  "(the built sweep reads it at that share, which is not monotone in the change: not derived).")
+NESTED_BUILT_SHARE = "nested built share"
+
+
+def nested_share(names, given: bool) -> Stated:
+    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``; ``given``:
+    shares the assumptions give, not derived."""
+    what = ("given (`Assumptions.propagation`, not checked against the shares they imply)" if given
+            else "fixed points, or bounds, of the shares they imply")
+    return Stated(NESTED_BUILT_SHARE,
+                  f"The built shares of the changes read by {', '.join(names)} are below 1: {what}. Those bound the "
+                  f"sizes reached from no change only where {NESTED_SHARE} (the built sweep reads it at that share, "
+                  "which is not monotone in the change: not derived).")
 
 
 READOUT_COHERENCE = "readout coherence"

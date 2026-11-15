@@ -453,6 +453,8 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
     assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
     assert result.issues == [] and result.joint_optimality_unchecked == [
         provenance.capped_share(result.graph, "u", "a reduced scale of 33 monomials (more than 32)")]
+    result.issues.append("a caller's issue")            # the returned copy's lists are its own, not the cached step's
+    assert all(d.issues == [] for d in evaluated)
     assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
                      Propagation((("v", None),))]
 
@@ -570,10 +572,12 @@ def nested_owners(d) -> set[str]:
     return {name for name, stated in d.param_stated.items() if any(s.name == NESTED for s in stated)}
 
 
-def assert_nested(d, read_by: str, owners: set[str]) -> None:
-    """``d`` states the nested-share premise once, naming the parameters ``read_by``, for exactly ``owners``."""
+def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> None:
+    """``d`` states the nested-share premise once, naming the parameters ``read_by`` (shares ``given`` or derived),
+    for exactly ``owners``."""
     (stated,) = [s for s in d.stated if s.name == NESTED]
-    assert stated == nested_share(read_by.split(", ")) and provenance.NESTED_SHARE in stated.statement
+    assert stated == nested_share(read_by.split(", "), given) and provenance.NESTED_SHARE in stated.statement
+    assert ("given (`Assumptions.propagation`" in stated.statement) == given
     assert f"read by {read_by} are below 1" in stated.statement
     assert nested_owners(d) == owners
 
@@ -602,18 +606,20 @@ def test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owner
 
 def test_an_audited_share_below_one_states_the_nested_share_premise():
     """The evaluation path (`solve.evaluate`) states it too: W_side read at n^-1/2 for its owners, not W_main; a
-    default below 1 reads it at every contraction."""
+    given default below 1 reads it at every contraction, as given shares (not fixed points of the map)."""
     _, d = audited(W * F(-3, 2))
     assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),))
     assert_nested(d, "W_side", set(SIDE_OWNERS))
     _, d = audited(W * -1, Assumptions(propagation=Propagation(default=W * F(-1, 2))))
-    assert_nested(d, "W_main, W_side", {"W_in", "W_h", "W_main", "W_side"})
+    assert_nested(d, "W_main, W_side", {"W_in", "W_h", "W_main", "W_side"}, given=True)
 
 
-def test_shares_all_one_state_no_nested_share_premise():
-    """`two_heads` derives every share 1: no nested-share premise, globally or on any rule."""
-    d = derive_for(M.two_heads(), ADAM)
-    assert d.assumptions.propagation == Propagation()
+@pytest.mark.parametrize("detach", [False, True], ids=["shares 1", "W_side's share None"])
+def test_shares_all_one_state_no_nested_share_premise(detach):
+    """`two_heads` derives every share 1, or W_side's None (nothing built through a detached input): no nested-share
+    premise, globally or on any rule."""
+    d = derive_for(M.two_heads(detach=detach), ADAM)
+    assert d.assumptions.propagation == (Propagation((("W_side", None),)) if detach else Propagation())
     assert NESTED not in {s.name for s in d.stated} and not nested_owners(d)
 
 

@@ -357,8 +357,9 @@ ASSUMPTION_DISPOSITIONS = {
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built shares bounded": (
         "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a "
-        "ratio past the scale cap, the change itself, or unsettled shares read jointly at an iterate implying at "
-        "most itself): stable since every size is monotone in a share, its maximality not checked"),
+        "ratio past the scale cap, the change itself, the whole change built where its evaluation does not settle or "
+        "outgrows the scale cap, or unsettled shares read jointly at an iterate implying at most itself): stable "
+        "since every size is monotone in a share, its maximality not checked"),
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
