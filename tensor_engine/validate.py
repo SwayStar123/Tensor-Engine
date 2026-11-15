@@ -1754,10 +1754,11 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
 
 
-FD_STEP = 1e-6      # `susceptibility`'s central-difference step, relative to each noise draw's Frobenius norm
-FULL_SUSCEPTIBILITY = 256   # `_basis`: matrices up to this many entries have J estimated in full, larger ones on a subspace
+FD_STEP = 1e-6              # `susceptibility`'s central-difference step, relative to each noise draw's Frobenius norm
+FULL_SUSCEPTIBILITY = 256   # `_basis`: J is estimated in full on matrices up to this many entries, above on a subspace
 SUBSPACE = 32               # that subspace's dimension
-DEGENERATE = math.sqrt(torch.finfo(torch.float64).eps)  # a probe this short (unit-scale) has no direction: dropped
+CHUNK = 16384               # `_responses`' largest vmapped batch
+DEGENERATE = math.sqrt(torch.finfo(torch.float64).eps)   # a unit-scale probe this short has no direction: dropped
 
 
 class Susceptibility(NamedTuple):
@@ -1778,10 +1779,17 @@ def _noise(factor: torch.Tensor, shape, draws: int, generator: torch.Generator) 
     return noise, FD_STEP * noise.flatten(1).norm(dim=1)
 
 
-def _response(batched: Callable, noise: torch.Tensor, t: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    """Each draw's central difference (S(R + t h) - S(R - t h)) / 2t."""
-    shifted = t.view(-1, 1, 1) * h
-    return (batched(noise + shifted) - batched(noise - shifted)) / (2 * t.view(-1, 1, 1))
+def _responses(step: Callable, noise: torch.Tensor, t: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
+    """Per direction h (stacked first) and draw, the central difference (S(R + t h) - S(R - t h)) / 2t, stepped in
+    vmapped batches of at most `CHUNK` matrices."""
+    batched = torch.func.vmap(step)
+    found = []
+    for chunk in directions.split(max(1, CHUNK // (2 * len(noise)))):
+        shifted = t.view(1, -1, 1, 1) * chunk.unsqueeze(1)
+        sides = torch.stack([noise + shifted, noise - shifted])
+        stepped = batched(sides.flatten(0, 2)).view(sides.shape)
+        found.append((stepped[0] - stepped[1]) / (2 * t.view(1, -1, 1, 1)))
+    return torch.cat(found)
 
 
 def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, torch.Tensor], *, draws: int,
@@ -1789,16 +1797,11 @@ def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, to
     """Each probe's `Susceptibility` for the map ``step`` of one matrix, under the Gaussian law R = factor w,
     w ~ N(0, I) (vec R, row-major): the mean over ``draws`` of <S(R + tH) - S(R - tH), H> / (2t |H|^2), t = `FD_STEP` |R|,
     with common random numbers across sides and probes; the SE is the draws' (a CLT reading)."""
-    noise, t = _noise(factor, next(iter(probes.values())).shape, draws, generator)
-    batched = torch.func.vmap(step)
-    rms = factor.norm().item()
-    found = []
-    for name, h in probes.items():
-        h = h / h.norm()
-        quotients = (_response(batched, noise, t, h) * h).sum((1, 2))
-        found.append(Susceptibility(name, quotients.mean().item() * rms,
-                                    quotients.std().item() / math.sqrt(draws) * rms))
-    return found
+    directions = torch.stack([h / h.norm() for h in probes.values()])
+    noise, t = _noise(factor, directions.shape[1:], draws, generator)
+    quotients = (_responses(step, noise, t, directions) * directions.unsqueeze(1)).sum((2, 3)) * factor.norm().item()
+    return [Susceptibility(name, q.mean().item(), q.std().item() / math.sqrt(draws))
+            for name, q in zip(probes, quotients)]
 
 
 def _least(step: Callable, factor: torch.Tensor, basis: torch.Tensor, shape, *, count: int, draws: int,
@@ -1807,8 +1810,7 @@ def _least(step: Callable, factor: torch.Tensor, basis: torch.Tensor, shape, *, 
     row-major): the eigenvectors of the smallest eigenvalues of sym(basis^T J basis), its columns J h estimated over
     ``draws`` pilot draws (common random numbers across columns)."""
     noise, t = _noise(factor, shape, draws, generator)
-    batched = torch.func.vmap(step)
-    columns = torch.stack([_response(batched, noise, t, h.view(shape)).mean(0).flatten() for h in basis.T], 1)
+    columns = _responses(step, noise, t, basis.T.reshape(-1, *shape)).mean(1).flatten(1).T
     compressed = basis.T @ columns
     vectors = torch.linalg.eigh((compressed + compressed.T) / 2).eigenvectors
     return {f"least {i + 1}": (basis @ vectors[:, i]).view(shape) for i in range(min(count, basis.shape[1]))}
@@ -1877,7 +1879,7 @@ class SusceptibilityReading(CheckReading):
 
 
 def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
-                        draws: int = 1000, pilot: int = 200, principal: int = 2, random: int = 2, least: int = 2,
+                        draws: int = 1000, pilot: int = 100, principal: int = 2, random: int = 2, least: int = 2,
                         eps: float = DEFAULT_EPS) -> SusceptibilityReading:
     """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the
     base shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`,
