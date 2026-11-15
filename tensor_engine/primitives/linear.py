@@ -7,6 +7,7 @@ from fractions import Fraction
 from functools import reduce
 
 import numpy as np
+import torch
 
 from .. import lineage, provenance, rulelang, rules
 from ..errors import FirstStepRefused, KernelRefused
@@ -715,7 +716,8 @@ def _kernel_init(op, model, name: str) -> tuple | None:
     other = [why for present, why in ((not executes_plain_linear(op), "not a plain linear map"),
                                       (op.attrs.get("transpose"), "a transposed use"),
                                       (op.param.group_dims, "a grouped weight"),
-                                      ("parameter_map" in op.attrs, "a mapped parameter")) if present]
+                                      (not _relabels(op, model), "a mapped parameter that is not a relabelling of "
+                                                                 "its entries (a selection or reshape of storage)")) if present]
     if other:
         raise KernelRefused(f"{name}: {other[0]}: no kernel map")
     init = model.limit.init[op.param.name]
@@ -724,6 +726,17 @@ def _kernel_init(op, model, name: str) -> tuple | None:
     if not drawn(op.param) or op.param.pretrained:
         raise KernelRefused(f"{name}: its weight is not an i.i.d. Gaussian draw")
     return weight_std(op, model.limit.ctx) ** 2, init.exp
+
+
+def _relabels(op, model) -> bool:
+    """Whether the op's parameter map (none: trivially) takes the stored entries one-to-one onto the matrix it applies
+    (a transpose, e.g. an embedding table's), so that matrix is an i.i.d. draw like the storage."""
+    mapped = op.attrs.get("parameter_map")
+    if mapped is None:
+        return True
+    shape = [model.limit.ctx.size(d) if isinstance(d, Dim) else d for d in op.attrs["parameter_shape"]]
+    entries = torch.arange(math.prod(shape)).reshape(shape)
+    return not mapped.value_changing and sorted(mapped.apply(entries).reshape(-1).tolist()) == entries.reshape(-1).tolist()
 
 
 def drawn(p) -> bool:
