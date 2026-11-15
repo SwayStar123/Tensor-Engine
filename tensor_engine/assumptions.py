@@ -1691,6 +1691,9 @@ class Assumptions:
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
         (`ExactRank`, a rank="auto" reading).
+    fraction_steps: the parameters whose executed step is not their transform's but rescaled by a size of the whole
+        step (`calculus.Constraint.rescales_step`: a normalised sphere step), set by `solve.derive_for`: no coherent /
+        own split of their structure is derived where their gradient reaches only selected rows (`route._unsplit`).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
@@ -1759,6 +1762,7 @@ class Assumptions:
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
+    fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
     coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})

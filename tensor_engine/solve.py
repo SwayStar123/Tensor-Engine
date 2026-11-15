@@ -3386,16 +3386,20 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry). If any trained
-    step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`)."""
+    """The assumptions with ``optimizer``'s matrix-update structure and its rescaled steps, per parameter (by its
+    geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
+    (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
+    fractions = tuple(name for name, p in graph.params.items()
+                      if (manifold := optimizer.manifold_for(p, geometry[name])) is not None and manifold.rescales_step)
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, update_ranks=ranks, grown_starts=starts)
+    return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
+                   grown_starts=starts)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:

@@ -3196,6 +3196,9 @@ def no_unit_ball(transform: Transform) -> str:
             "(`Transform.unit_ball` says why)")
 
 
+_INNER_STEP = State("u", Grade())      # `Constraint.rescales_step`'s probe
+
+
 class Constraint:
     """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns
     ``inner``)."""
@@ -3243,6 +3246,12 @@ class Constraint:
     def output(self, inner: Expression) -> Expression:
         """The executed step over the inner's states (`Transform.output`)."""
         return inner
+
+    @property
+    def rescales_step(self) -> bool:
+        """Whether its executed step is not the inner's (`output`): normalised or tangent, its size read off the whole
+        step, so the inner structure's coherent / own split is not derived for it (`Assumptions.fraction_steps`)."""
+        return self.output(_INNER_STEP) is not _INNER_STEP
 
     def damping(self, inner: tuple[Expression, ...] | None) -> tuple[Expression, ...] | None:
         return inner

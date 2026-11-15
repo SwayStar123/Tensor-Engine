@@ -179,6 +179,15 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     return p if kept else None
 
 
+def _router_uses(op: Op, assumptions) -> dict[str, Structure | str]:
+    """`_trained_uses` of the scores, by the structure their executed step keeps: a rescaled one's (`Assumptions.
+    fraction_steps`) size is read off the whole step, while the route's reading of the scores reaches only the selected
+    members' rows, so it keeps no coherent / own split."""
+    rescaled = set(assumptions.fraction_steps)
+    return {name: f"{getattr(how, 'value', how)} rescaled by the whole step" if name in rescaled else how
+            for name, how in _trained_uses(op, 0, assumptions, False).items()}
+
+
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
@@ -187,21 +196,21 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     is the coherent bound over a fixed selection (`fixed-count router update`, `_fixed_selection`), else not derived
     (`_unsplit_router`)."""
     members = set(_trained_uses(op, 1, assumptions, True).values())
-    router = set(_trained_uses(op, 0, assumptions, False).values())
+    router = set(_router_uses(op, assumptions).values())
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
             + ((SUMMED_ROUTER_UPDATE,) if split and router & SPLIT_STRUCTURES else ())
             + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and _fixed_selection(op) else ()))
 
 
 def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
-    """The router parameters whose update (flat, independent, a fraction, e.g. Muon's polar update) has no derived
-    coherent / own split, the route's selection not fixed (`_fixed_selection`): not the router's own descent, so no
-    reading of the weights' change (split at the init reading on member-private values, the aligned sum otherwise) is
-    derived or a bound for it; under Muon the router-only change measures above both along N, and above the split
-    along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
+    """The router parameters whose executed update (flat, independent, a fraction, e.g. Muon's polar update or a
+    normalised sphere step, `_router_uses`) has no derived coherent / own split, the route's selection not fixed
+    (`_fixed_selection`): not the router's own descent, so no reading of the weights' change (split at the init reading
+    on member-private values, the aligned sum otherwise) is derived or a bound for it; under Muon the router-only
+    change measures above both along N, and above the split along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
     if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
         return {}
-    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
+    return {name: how for name, how in _router_uses(op, assumptions).items() if how not in SPLIT_STRUCTURES}
 
 
 def _scores_unread(op: Op, assumptions) -> bool:
