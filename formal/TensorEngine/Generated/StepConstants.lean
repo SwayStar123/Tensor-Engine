@@ -111,7 +111,7 @@ def sink_softmax_backward_second_moment_identity : Prop :=
 
 /-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
-    Read by (generated): primitives.pool._slot_kurtoses. -/
+    Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
