@@ -1758,6 +1758,23 @@ def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
     assert lineage.repeated_along(read.lineage[second.name], 0, heads.extent) == ([] if per_head else ["table"])
 
 
+def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused(monkeypatch):
+    """`Bias.lineage` reads unlinked stored axes as gathered rows, so they must lead: a table whose rows are linked
+    and whose heads are not is refused, not read with a hole in its axes."""
+    from tensor_engine.primitives.base import same_axes
+    from tensor_engine.primitives.score_bias import ScoreBias
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
+    scores.layout = None
+    g.score_bias(scores, "table", rows, ((0, 1), (1, 0)), dims=(heads,), zero_init=False)
+    monkeypatch.setattr(ScoreBias, "axis_links",
+                        lambda self, op: same_axes(op, [0]) + [[("param", "out_dims", 0), ("in", 0, 3)]])
+    with pytest.raises(ValueError, match="the unlinked ones must lead"):
+        init_provenance(g)
+
+
 def test_physical_index_of_positions_keeps_lineage():
     from types import SimpleNamespace
     from tensor_engine.primitives import of
