@@ -342,10 +342,11 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
-  correlate across members by ρ, not derived: it falls with k and is no c / D with one c (the fitted c ≈ 1/16 is
-  marked as such, pending derivation); the aligned reading is the upper bound ρ = 1 (2026-11-12, 2026-11-15).
-- The training-reading routed change along g (−0.46, recorded −0.32) is a mix of the members' √k term and the weights'
-  aligned term, whose ratio is a base constant: it moves with the router's lr; no exponent bug (2026-11-15).
+  correlate across members by ρ, not derived and no c / D with one c (the fitted c ≈ 1/16 is marked as such, pending
+  derivation); the aligned reading is the upper bound ρ = 1 (2026-11-12, 2026-11-15).
+- The training-reading routed change along g (−0.46, recorded −0.32) is the members' √k term below a base-constant
+  crossover with the weights' term, which itself is below its aligned reading (alignment unattained on random labels);
+  no exponent bug, neither cause recorded (2026-11-15).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04). Nearly
   every reached row is a tie of a claim-free and a claim-reading path, so its RMS² is a polynomial in the paths' claim
@@ -609,7 +610,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The training-reading routed change along MoE granularity is a base-constant mix; the routed product has no one c](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-is-a-base-constant-mix-the-routed-product-has-no-one-c)
+- [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

@@ -259,8 +259,8 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
     "(gain k, `route.PRODUCT`), an upper bound: the members' terms' cross-correlation rho (count 1 + rho (k - 1)) is "
-    "not derived. Its constant c in rho ~ c / D (D the output size) is fitted, pending derivation (c ~ 1/16 at D = 2, "
-    "one operating point; no rule reads it), and no one c fits rho over D and k (findings 2026-11-15). The coefficients "
+    "not derived. The count's law 1 + c k / D (D the output size) has c ~ 1/16 fitted, pending derivation, at one "
+    "operating point (D = 2); no rule reads it, and no one c fits rho over D (findings 2026-11-15). The coefficients "
     "that read the product are conservative, not maximal, where rho k << 1",
     consequence=("mul_delta",))
 

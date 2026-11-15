@@ -2547,26 +2547,44 @@ def test_granularity_conformance_scores_frozen():
                       ratios, data)
 
 
+def _route_calls(patch) -> list:
+    """Patch `torch_ops.route` to record each call's (scores, values, k, normalize, scale, output): the inputs in
+    float64, the output as executed."""
+    calls, executed = [], torch_ops.route
+
+    def recorded(scores, values, k, normalize=True, scale=1.0, **kwargs):
+        out = executed(scores, values, k, normalize, scale, **kwargs)
+        assert kwargs.get("bias") is None and kwargs.get("index") is None      # the unbiased top-k draw
+        calls.append((scores.detach().double(), values.detach().double(), k, normalize, scale, out.detach()))
+        return out
+    patch.setattr(torch_ops, "route", recorded)
+    return calls
+
+
+def _held_weights(call, selecting):
+    """``call``'s per-member weights (zero off the selection, scale included) at ``selecting``'s top-k selection (the
+    selection a measured step holds), and its values flattened to (..., N, D)."""
+    scores, values, k, normalize, scale, _ = call
+    held = torch.zeros_like(scores).scatter(-1, selecting[0].topk(k, dim=-1).indices, 1.0)
+    weights = scores * held / ((scores * held).sum(-1, keepdim=True) if normalize else 1)
+    return weights * scale, values.reshape(*scores.shape, -1)
+
+
 def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
     """The derivation and, per seed, the slope along granularity of half the log effective member count
     |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
     the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
     The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
-    calls, executed = [], torch_ops.route
     with monkeypatch.context() as patch:
-        patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
-                                                                                  v.detach().double(), k))
-                      or executed(s, v, k, *a, **kw))
+        calls = _route_calls(patch)
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
-    normalize = next(op for op in d.graph.ops if op.kind == "route").attrs["normalize"]
     halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
     generator = torch.Generator().manual_seed(0)
-    for i, ((s0, v0, k), (s1, v1, _)) in enumerate(zip(calls[::2], calls[1::2])):
-        held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)      # no bias: the executed draw
-        w0, w1 = (s * held / ((s * held).sum(-1, keepdim=True) if normalize else 1) for s in (s0, s1))
+    for i, (before, after) in enumerate(zip(calls[::2], calls[1::2])):
+        (w0, v0), (w1, v1) = _held_weights(before, before), _held_weights(after, before)
         x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
         signs = torch.randint(0, 2, x.shape[:-1], generator=generator).double().mul(2).sub(1).unsqueeze(-1)
         for out, terms in ((halves, x), (nulls, signs * x)):
@@ -2657,51 +2675,59 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
 
 
 def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
-    """Per ratio along granularity and seed, the RMS of the routed change (selection held) and of its weights' term
-    sum_e dw_e v_e and members' term sum_e w_e dv_e, read off the shipped route op around `measure`'s ``step`` (the
-    training reading) on `GRANULARITY`'s block, with W_router's lr scaled by ``router_lr`` (a base constant)."""
+    """The derivation and, per ratio along granularity and seed, the RMS of the routed change (selection held) and of
+    its weights' term sum_e dw_e v_e and members' term sum_e w_e dv_e, read off the shipped route op around `measure`'s
+    ``step`` at the training reading (`moe_block` without a shared expert), with W_router's lr scaled by
+    ``router_lr``. Each reconstructed routed output is checked against the executed one."""
     from tensor_engine import validate
-    calls, executed, grouped = [], torch_ops.route, validate.param_groups
+    grouped = validate.param_groups
 
     def scaled(*args, **kwargs):
         return [{**g, "lr": g["lr"] * router_lr} if g["name"].startswith("W_router") else g
                 for g in grouped(*args, **kwargs)]
     with monkeypatch.context() as patch:
         patch.setattr(validate, "param_groups", scaled)
-        patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
-                                                                                  v.detach().double(), k))
-                      or executed(s, v, k, *a, **kw))
-        measure(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios, MOE_BASE, {},
-                seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
-                assumptions=Assumptions(gradient_scale="training"))
+        calls = _route_calls(patch)
+        d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
+                             seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
+                             assumptions=Assumptions(gradient_scale="training"))
     assert len(calls) == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
     rms = {name: np.empty((len(ratios), seeds)) for name in ("routed", "weights", "members")}
     for i in range(len(ratios) * seeds):
-        (s0, v0, k), (s1, v1, _) = calls[(step + 1) * i + step - 1], calls[(step + 1) * i + step]
-        held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)
-        w0, w1 = (s * held / (s * held).sum(-1, keepdim=True) for s in (s0, s1))      # moe_block normalises
-        terms = {"weights": ((w1 - w0).unsqueeze(-1) * v0).sum(-2), "members": (w0.unsqueeze(-1) * (v1 - v0)).sum(-2),
-                 "routed": (w1.unsqueeze(-1) * v1 - w0.unsqueeze(-1) * v0).sum(-2)}
+        before, after = calls[(step + 1) * i + step - 1], calls[(step + 1) * i + step]
+        (w0, v0), (w1, v1) = _held_weights(before, before), _held_weights(after, before)
+        out0, out1 = ((w.unsqueeze(-1) * v).sum(-2) for w, v in ((w0, v0), (w1, v1)))
+        for out, executed in ((out0, before[-1]), (out1, after[-1])):
+            torch.testing.assert_close(out.to(executed.dtype), executed.reshape(out.shape))
+        terms = {"routed": out1 - out0, "weights": ((w1 - w0).unsqueeze(-1) * v0).sum(-2),
+                 "members": (w0.unsqueeze(-1) * (v1 - v0)).sum(-2)}
         for name, term in terms.items():
             rms[name].flat[i] = term.pow(2).mean().sqrt().item()
-    return rms
+    return d, rms
 
 
 @pytest.mark.slow
-def test_training_routed_change_along_granularity_is_a_base_constant_mix(monkeypatch):
-    """The training-reading routed change along granularity (-0.46 at the base lr, -0.32 recorded) is not the engine's
-    leading term: its rule is the max of the weights' change summed aligned (k^0) and the members' own changes summed
-    uncorrelated (k^-1/2, the local channel), whose ratio at the base is a base constant the engine leaves open. After
-    50 Adam steps the members' term is above the weights' at every size (seed means), so the slope follows it; scaling W_router's
-    lr by 30 puts the weights' term above it at the base (seed means) and raises the slope beyond the paired seeds'
-    margin at LEVEL."""
-    ratios, seeds, step = (1, 2, 4, 8, 16, 32), 6, 51
-    base, raised = (_routed_terms(monkeypatch, lr, ratios, seeds, step) for lr in (1.0, 30.0))
-    assert (base["members"].mean(1) > base["weights"].mean(1)).all(), base
+def test_training_routed_change_along_granularity_is_below_its_unattained_reading(monkeypatch):
+    """The training reading's routed change along granularity is the weights' change summed aligned (`route.WEIGHTS`,
+    its exponent e); the members' own changes add uncorrelated (the local channel, below e). After 50 Adam steps on
+    random labels (8 seeds; margins: paired seeds' one-sided t at LEVEL): the members' term is above 3x the weights'
+    at every size and the routed slope is below e; with W_router's lr x30 the routed slope rises (the terms' ratio is
+    a base constant), and the weights' term, then the larger at the base, is itself below e (its aligned reading
+    unattained). So the measured row is no exponent bug, but neither cause is recorded (todo O9)."""
+    ratios, seeds, step = (1, 2, 4, 8, 16, 32), 8, 51
+    (d, base), (_, raised) = (_routed_terms(monkeypatch, lr, ratios, seeds, step) for lr in (1.0, 30.0))
+    engine, t = float(d.delta["routed"].get("granularity")), float(stats.t.isf(LEVEL, seeds - 1))
+
+    def slope(values):
+        return np.polyfit(np.log(ratios), np.log(values), 1)[0]
+
+    def above(x) -> bool:
+        return x.mean() > t * x.std(ddof=1) / math.sqrt(seeds)
+    assert (base["members"].mean(1) > 3 * base["weights"].mean(1)).all(), base
     assert raised["weights"][0].mean() > raised["members"][0].mean(), raised
-    slopes = [np.polyfit(np.log(ratios), np.log(rms["routed"]), 1)[0] for rms in (base, raised)]
-    rise = slopes[1] - slopes[0]
-    assert rise.mean() > float(stats.t.isf(LEVEL, seeds - 1)) * rise.std(ddof=1) / math.sqrt(seeds), slopes
+    assert above(engine - slope(base["routed"])), slope(base["routed"])
+    assert above(slope(raised["routed"]) - slope(base["routed"])), (slope(base["routed"]), slope(raised["routed"]))
+    assert above(engine - slope(raised["weights"])), slope(raised["weights"])
 
 
 def _route_reading(monkeypatch, held) -> None:

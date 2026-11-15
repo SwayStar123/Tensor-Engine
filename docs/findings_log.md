@@ -3,26 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-15 — The training-reading routed change along MoE granularity is a base-constant mix; the routed product has no one c
+## 2026-11-15 — The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment
 
-Todo O9. **The −0.32 row.** On `moe_block("sqrt_softplus", shared_act=None)` along g (Adam, training reading, step
-51, g = 1..32) the routed change measures g^−0.46 ± 0.015 (6 seeds; −0.48 ± 0.017 with the softplus shared expert,
-−0.46 ± 0.015 with a sigmoid router). Split at the route: the members' term Σ w_e dv_e is 15–70× the weights' term Σ dw_e v_e and goes as
-g^−0.49 (their own changes, uncorrelated: the local channel's k^−½); the weights' term, which the training reading sums
-aligned (k^0, `route.WEIGHTS`), is what sets the engine's 0. Their ratio at the base is a base constant (the router's
-step against W_down's) the engine leaves open, so no crossover is recorded and the measured slope is a mix: scaling
-W_router's lr ×10 / ×30 / ×100 gives −0.33 / −0.27 / −0.22 (the recorded −0.32, whose settings are not logged,
-matches ×10). No exponent bug.
-Also, at step 51 ⟨ĝ, v_e⟩² / (|v_e|²/D) = 1.0 (random labels build no output–gradient alignment) and the weights'
-off-gradient part adds at k^−0.26 to k^−0.30, not aligned: the training reading's aligned weights are unattained here
-(`test_training_routed_change_along_granularity_is_a_base_constant_mix`, slow).
+Todo O9. **The −0.32 row.** `moe_block("sqrt_softplus", shared_act=None)` along g (Adam, training reading, step 51,
+g = 1..32, 6 seeds): the routed change measures g^−0.46 ± 0.015 (−0.48 with the softplus shared expert). The engine's
+0 is the weights' change summed aligned (`route.WEIGHTS`; ablating the rule's terms moves it only with WEIGHTS); the
+members' own changes add uncorrelated (local channel, g^−½). Measured at the route: the members' term is 7–18× the
+weights' and goes as g^−0.49, so it sets the slope. Two causes, neither recorded by the derivation:
+- the terms' ratio at the base is a base constant: W_router's lr ×10 / ×30 / ×100 gives −0.33 / −0.27 / −0.22 to
+  −0.29 (the recorded −0.32, settings not logged, matches ×10); ×1000 diverges;
+- the weights' term itself goes as g^−0.2 to −0.3, not g^0, even where it dominates: its off-gradient part (5–7× the
+  along part) adds nearly uncorrelated, and ⟨ĝ, v_e⟩²/(|v_e|²/D) = 1.0 (random labels build no alignment), so the
+  training reading's aligned weights are unattained.
+No exponent bug (`test_training_routed_change_along_granularity_is_below_its_unattained_reading`, slow).
 
-**c.** The routed product's cross-member correlation ρ (count 1 + ρ (k − 1)), unnormalised, init reading, lr 0.1,
-8 seeds: D = 2: 0.12 ± 0.04 / 0.052 ± 0.015 at k = 8 / 32; D = 8: 0.027 ± 0.014 / 0.012 ± 0.003; D = 32:
-0.017 ± 0.006 / 0.0071 ± 0.0009. It falls with k at every D (F = 32/g shrinks with it), and Dρ ranges 0.09–0.55: no
-one c fits ρ = c/D. At D = 2 most of it is the shared stream's change (embedding and norm frozen: 0.014 ± 0.027 /
-0.008 ± 0.007). c (≈ 1/16 at D = 2) is marked fitted, pending derivation in `ALIGNED_ROUTED_PRODUCT`; no rule reads it.
-The derivation is posed to gpt-6-pro (P59: the mechanisms' constants, D → ∞, k → ∞ with and without F ∝ 1/k).
+**c.** The routed product's cross-member correlation ρ (count 1 + ρ (k − 1)), unnormalised, init reading, lr 0.1, 8
+seeds (held-out seeds 5000+, 16): D = 2: 0.12 ± 0.04 / 0.052 ± 0.015 at k = 8 / 32 (0.11 / 0.061); D = 8:
+0.027 ± 0.014 / 0.012 ± 0.003 (0.013 / 0.013); D = 32: 0.017 ± 0.006 / 0.0071 ± 0.0009 (0.012 / 0.0087). Dρ at
+k = 32 is 0.12 / 0.10 / 0.28 (held-out; D = 32 vs 8 differ by 7σ): no one c fits ρ = c/D. At D = 2 the shared stream's
+change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the count law 1 + c k / D at D = 2) is marked
+fitted, pending derivation in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
