@@ -1051,14 +1051,14 @@ class Primitive:
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
 
-    # ----- the exact first-order gain at init (`tp.kernel`) ------------------------------------------------------
+    # ----- laws at init (`tp.law`) --------------------------------------------------------------------------------
     def kernel(self, op: Op, model, xs: list, layer: int, name: str):
-        """The output's `tp.kernel.Law` at init from the inputs' (`model`: the `tp.kernel.Kernel`)."""
+        """The output's `tp.law.Law` at init from the inputs' (`model`: the `tp.law.Recursion`, over any rows)."""
         raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map")
 
     def kernel_backward(self, op: Op, model, xs: list, g, layer: int) -> list:
         """Each input's gradient `Law` (None: none flows) from the output's ``g``; a parameter's gradient factors are
-        recorded with `Kernel.record`."""
+        recorded with `Recursion.record`."""
         raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map backward")
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

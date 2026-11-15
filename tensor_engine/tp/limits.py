@@ -65,7 +65,7 @@ class LimitRule:
         raise NotImplementedError
 
     def kernel_gain(self, gradient, h) -> tuple:
-        """(coefficient, exponent) of the first step's a at init from its `kernel.Gradient` (`tp.kernel`), ``h`` its
+        """(coefficient, exponent) of the first step's a at init from its `kernel.Gradient` (`tp.kernel`; its expectations `tp.law`'s), ``h`` its
         `Hyper`; exponent None: exactly zero."""
         raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
 
@@ -294,7 +294,7 @@ def _psi_mean(v, damp: float):
     """E psi'(sqrt(V) Z) per entry with its error (the damped derivative's bracket, and V's to first order: its
     derivative in V is at most mean / V)."""
     from . import expectation
-    from .kernel import TOL, Num
+    from .law import TOL, Num
     live = v.v > 0
     safe = np.where(live, v.v, 1.0)
     if damp:
@@ -308,7 +308,7 @@ def _psi_mean(v, damp: float):
 def _closed(gradient, g: int, damp: float) -> tuple:
     """One Gaussian factor (covariance Pi over rows), the rest deterministic (q per row and entry): per entry
     C = q_H^T Pi q_S, V = q_S^T Pi q_S, the sum over entries of C E psi'(sqrt(V) Z) times the particles' sizes."""
-    from .kernel import Num
+    from .law import Num
     pi, base = gradient.cov(g)
     q, b, particles = _deterministic(gradient, skip=g)
     if q is None:
@@ -322,7 +322,7 @@ def _closed(gradient, g: int, damp: float) -> tuple:
 
 def _explicit(gradient, damp: float) -> tuple:
     """Every factor deterministic: sum over entries of X psi(Y), X and Y the held-out and step rows' sums."""
-    from .kernel import Num
+    from .law import Num
     q, base, particles = _deterministic(gradient)
     x = q.map(lambda a: a[gradient.held].sum(0))
     y = q.map(lambda a: a[gradient.step].sum(0))
@@ -340,7 +340,7 @@ def _sign(gradient, damp: float) -> tuple:
     its inputs' errors read as relative scalings, by its homogeneity: degree 1 in A, -1/2 in B, 1/2 in Pi_q) and eps's
     part at most sqrt(E X^2) (4 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2), |psi - sign| <= min(1, eps / |y|)."""
     from . import expectation
-    from .kernel import TOL, Num
+    from .law import TOL, Num
     (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
     h, s = np.diag(gradient.held.astype(float)), np.diag(gradient.step.astype(float))
     a_half = h @ pi_p.v @ s

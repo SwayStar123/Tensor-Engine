@@ -677,11 +677,11 @@ STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum o
 
 
 def _kernel_scaled(op, model, x, name: str, backward: bool):
-    """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.kernel`),
+    """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.law`),
     None for an exactly zero input; refused over a fixed axis, where eps dominates a statistic of order above r^0 at
     the base shape (or a clamp binds), and, ``backward``, where the statistic is zero, cancelled or eps-dominated
     (R1 / R2: a step moving it is undetermined)."""
-    from ..tp.kernel import Num
+    from ..tp.law import Num
     over, kind, clamp = op.attrs["over"].extents, op.attrs.get("norm_kind", "rms"), op.attrs.get("clamp", False)
     if x.grow is None or tuple(over) != (x.grow,):
         raise KernelRefused(f"norm {name}: a normaliser over {[str(e) for e in over]}, not one growing axis: over a "

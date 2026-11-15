@@ -662,9 +662,9 @@ class Linear(Primitive):
 
     def kernel(self, op, model, xs, layer, name):
         """f W x at init: a growing output side is a new Gaussian image (a moment over the input's growing side, an
-        exact sum over its fixed one); a readout's r^0 is zero while its CLT fluctuation is below r^0 (the GP f_0
-        dropped: `KAPPA_AT_INIT`), refused at or above it (random or growing logits), and refused where its weight is
-        read upstream of its input (tied: the backward is then not independent of the forward)."""
+        exact sum over its fixed one); a fixed output (a readout) is zero at r^0 while its CLT fluctuation is below r^0
+        (the GP f_0 dropped: `KAPPA_AT_INIT`), refused at or above it (random or growing), and refused where its weight
+        is read upstream of its input (tied: the backward is then not independent of the forward)."""
         p, init, x, f = op.param, _kernel_init(op, model, name), xs[0], model.factor(op)
         axes = model.axes(op.output)
         if init is None or x.exp is None:
@@ -683,9 +683,8 @@ class Linear(Primitive):
                                 "not independent of the forward")
         order = exp + x.exp + Fraction(sum(model.grows(d) for d in p.in_dims), 2) + f.exp
         if order >= 0:
-            raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: the logits are "
-                                f"{'random' if order == 0 else 'growing'} at init (an integral over the vocabulary's "
-                                "law)")
+            raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: a fixed tensor "
+                                f"{'random' if order == 0 else 'growing'} at init (an integral over its entries' law)")
         return model.zero(axes)
 
     def kernel_backward(self, op, model, xs, g, layer):

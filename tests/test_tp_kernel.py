@@ -12,7 +12,8 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.tp import kappa
-from tensor_engine.tp.kernel import ExactGain, Kernel, first_order_gains
+from tensor_engine.tp.kernel import ExactGain, first_order_gains
+from tensor_engine.tp.law import Law, Recursion
 from tensor_engine.tp.program import LimitModel
 
 from .test_tp_kappa import MLP_BASE, PROBE, Z, _model, mlp
@@ -163,7 +164,7 @@ def test_a_norm_of_an_exactly_zero_input_refuses_the_steps_moving_it():
 
 
 def test_a_split_carries_independent_copies_of_the_law():
-    """`Kernel.split` (a growing axis reshaped into a growing and a fixed one): each copy has the original's pair law,
+    """`Recursion.split` (a growing axis reshaped into a growing and a fixed one): each copy has the original's pair law,
     distinct copies are independent (their pair moment the product of the means: sigmoid's are not zero)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
@@ -171,8 +172,11 @@ def test_a_split_carries_independent_copies_of_the_law():
     model = _model(g, SGD, MLP_BASE)
     limit = LimitModel(model.graph, model.derivation, model.rules, SGD, dict(model.shape.base), {},
                        dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS, virtual=1)
-    gen = torch.Generator().manual_seed(0)
-    kernel = Kernel(limit, [kappa.probe(model.graph, model.shape.base, 2, 2, PROBE["data"], gen) for _ in range(2)])
+    tokens, _, _ = kappa.probe(model.graph, model.shape.base, 2, 2, PROBE["data"], torch.Generator().manual_seed(0))
+    kernel = Recursion(limit, *tokens.shape)
+    x = next(t for t in limit.graph.tensors.values() if t.producer is None)
+    kernel.forward({x.name: Law.constant(torch.nn.functional.one_hot(tokens, MLP_BASE["in"]).double().numpy(),
+                                         limit.act_axes(x))})
     h = kernel.values[("h", 0)]
     out = next(d for d in limit.graph.dims.values() if d.name == "out")
     split = kernel.split(h, (*h.axes, out), MLP_BASE["out"])

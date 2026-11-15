@@ -458,13 +458,13 @@ class Act(Primitive):
         return model.smooth(model.fn(op), op, x, model.act_axes(op.output), name)
 
     def kernel(self, op, model, xs, layer, name):
-        """phi of a centred Gaussian at r^0 (`tp.kernel.Law.apply`); the identity passes it on."""
-        from ..tp.kernel import activation
+        """phi of a centred Gaussian at r^0 (`tp.law.Law.apply`); the identity passes it on."""
+        from ..tp.law import activation
         fn = op.attrs["fn"]
         return xs[0] if ACTIVATIONS[fn].preserves_values else xs[0].apply(activation(fn, f"act {name}"), f"act {name}")
 
     def kernel_backward(self, op, model, xs, g, layer):
-        from ..tp.kernel import activation
+        from ..tp.law import activation
         fn = op.attrs["fn"]
         if ACTIVATIONS[fn].preserves_values:
             return [g]
