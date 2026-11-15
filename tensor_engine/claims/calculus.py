@@ -213,7 +213,7 @@ MAX_NORM_STEP = Claim(
                "largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a "
                "line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). "
                "(d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the "
-               "largest row norm, column norm or entry. (e) The bounds are attained, so every `max_norm.bound` case is "
+               "largest row norm, column norm or entry, and zero-padding a part back does not raise them either. (e) The bounds are attained, so every `max_norm.bound` case is "
                "exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = "
                "sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a "
                "single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` "
@@ -258,7 +258,13 @@ MAX_NORM_STEP = Claim(
     ∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
   (∀ b : ℝ, (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
   (∀ b : ℝ, (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
-  (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2)) ∧
+  (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2) ∧
+  ((∀ i j, j ∉ Set.range e → M i j = 0) →
+    (∀ c : ℝ, (∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
+    (∀ b : ℝ, (∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) ∧
+    (∀ b : ℝ, (∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) ∧
+    (∀ a : ℝ, (∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2) → ∀ i j, M i j ^ 2 ≤ a ^ 2))) ∧
 (∀ (m n : ℕ) (b : ℝ), 0 < m → 0 < n → 0 < b →
   ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ j, ∑ i, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
     ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
