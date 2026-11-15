@@ -53,6 +53,17 @@ def _climb(root, variant, planned, stops):
         submitted[due.key] = len(due_now)
 
 
+def _w_looks(root, variant, blocks):
+    """Gate 2.1's later looks the ladder ran in ``variant``: each look an arm's walk reached runs its new seeds on that
+    arm's blocks (``blocks``: lrs per seed over the widths)."""
+    rows = [row for row in sweep._results(root / "runs") if sweep.in_variant(variant, row)]
+    reached = [(arm, analyze.drift_walk(rows, arch, arm).look) for arch in ("llama", "deepseek") for arm in blocks]
+    added = {f"w-{look}": (verdicts.DRIFT_LOOKS[look] - verdicts.DRIFT_LOOKS[look - 1])
+             * sum(blocks[arm] for arm, last in reached if last >= look)
+             for look in range(1, len(verdicts.DRIFT_LOOKS))}
+    return {key: runs for key, runs in added.items() if runs}
+
+
 def _gates(summary):
     return {line.split()[1]: line.split("**")[1] for line in summary.splitlines() if line.startswith("| 2.")}
 
@@ -83,29 +94,35 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # architecture 6 lrs at each Engine width (-9.5..-7; -6.5 diverges) and 6 / 5 / 4 / 5 for SP (the divergence 1.5
     # octaves above its falling optimum cuts the block; d2048's extension adds two). Edge minima extend by two points: μP (planted at -8, grid
     # centre -10) on W, L and P, and SP at d2048 on W (planted at -11.5, the grid's low end).
-    compared = sweep.PROTOCOL["w_compared_seeds"] * 2 * (4 * 6 + 6 + 5 + 4 + 5)
+    blocks = {"engine": 4 * 6, "sp": 6 + 5 + 4 + 5}
+    compared = verdicts.DRIFT_LOOKS[0] * 2 * sum(blocks.values())    # gate 2.1's first look
+    w_looks = {variant: _w_looks(tmp_path, variant, blocks) for variant in ("small", "medium")}
     # P's sequential κ looks: each look reached by an architecture runs its new seeds at the anchor's three lrs, Engine arm
     p_rows = sweep._results(tmp_path / "runs")
     reached = {arch: analyze.kappa_walk(p_rows, arch).last for arch in ("llama", "deepseek")}
     kappa = {f"kappa-{look}": sum(3 * len(sweep.kappa_seeds(look)) for arch in reached if reached[arch] >= look)
              for look in range(1, len(verdicts.LOOKS) + 1)}
     kappa = {key: runs for key, runs in kappa.items() if runs}
-    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL if not due.key.startswith("kappa-") or due.key in kappa] + ["xtarget"]
+    sequential = {**kappa, **w_looks["small"]}
+    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL
+                           if not due.key.startswith(("kappa-", "w-")) or due.key in sequential] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (8 + 24 + 12 + 6) + compared,
-        **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
+        **w_looks["small"], **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in TUNED_ROLES},
         "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * ds, "xtarget": 1,
     }
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
     # transfer qualifies), and shares P, D and X with the pilot
     assert medium == {
-        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (8 + 24) + compared, **target, "xtarget": 1,
+        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (8 + 24) + compared, **w_looks["medium"],
+        **target, "xtarget": 1,
     }
     tokens = {variant: spec["D_W"] for variant, spec in sweep.PROTOCOL["variants"].items()}
     for variant in ("small", "medium"):
         landscape = [row for row in rows if row["stage"] in ("W", "L") and row["tokens"] == tokens[variant]]
-        assert len(landscape) == sum(medium[phase] for phase in ("grid", "extend", "seeds"))
+        later = sum(w_looks[variant].values())
+        assert len(landscape) == sum(medium[phase] for phase in ("grid", "extend", "seeds")) + later
 
     summaries = {stage: (collect.collect(stage, tmp_path) / "summary.md").read_text() for stage in ("2", "3")}
     for stage, summary in summaries.items():
