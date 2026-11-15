@@ -59,7 +59,7 @@ from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
-from . import BASE_EPS
+from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
@@ -68,7 +68,6 @@ from .spaces import split
 from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
 
-MOVED_TOL = 1e-12    # a change per entry within this share of the largest |init value| is float64 forward rounding
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -331,7 +330,7 @@ class LimitModel:
         self.stated: list = []                 # `Trace.stated`
         self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined, per layer
         self.step_refused: dict = {}           # op output -> why a step moving its input is undetermined
-        self._degenerate: dict = {}            # op output -> why its rule degenerates at its init input
+        self._degenerate: dict = {}            # op output -> (why its rule degenerates at init, on which entries)
         self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
         self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
         self._fluct_step = 0
@@ -640,18 +639,21 @@ class LimitModel:
             self._init_inputs[name] = x
         return self._init_inputs[name]
 
-    def degenerate_at_init(self, name: str, why: str | None) -> None:
-        """At init, record that the rule producing ``name`` degenerates at its input (``why``, None: it does not)."""
-        if why is not None:
-            self._degenerate[name] = why
+    def degenerate_at_init(self, name: str, why: str, where=None) -> None:
+        """At init, record that the rule producing ``name`` degenerates at its input (``why``), on the entries of its
+        reach that ``where`` marks (None: all)."""
+        self._degenerate[name] = (why, where)
 
-    def record_reach(self, name: str, reach: float) -> None:
-        """After init, record the distance ratio toward its nearest singularity (1 its edge) to which this forward's
-        change takes the input of the rule producing ``name`` (`smooth_reach`, its rounding zeroed by the rule); where
-        the rule is degenerate at init, a reach above 0 is refused (`issue`, and `step_refused`)."""
-        self.smooth_reach[name] = reach
-        if name in self._degenerate and reach > 0:
-            message = f"{name}: {self._degenerate[name]}, and the step moves it"
+    def record_reach(self, name: str, reach) -> None:
+        """After init, record the distance ratio (a float, or per entry) toward its nearest singularity (1 its edge) to
+        which this forward's change takes the input of the rule producing ``name`` (`smooth_reach`, its largest; its
+        rounding zeroed by the rule); a reach above 0 where the rule is degenerate at init is refused (`issue`, and
+        `step_refused`)."""
+        reach = torch.as_tensor(reach, dtype=torch.float64)
+        self.smooth_reach[name] = reach.max().item()
+        why, where = self._degenerate.get(name, (None, None))
+        if why is not None and (reach if where is None or not reach.dim() else reach[where]).gt(0).any():
+            message = f"{name}: {why}, and the step moves it"
             self.issue(message)
             self.step_refused[name] = message
 

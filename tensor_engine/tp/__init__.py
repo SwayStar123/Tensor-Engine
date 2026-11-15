@@ -12,3 +12,4 @@ subleading RMS truncations from represented CLT-order terms
 """
 
 BASE_EPS = 1.0
+MOVED_TOL = 1e-12    # a change per entry within this share of the largest |init value| is float64 forward rounding

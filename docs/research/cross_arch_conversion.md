@@ -124,7 +124,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   each replica's $L$ only $C^1$, $b$'s variance $\sim1/h$; μP readouts put that term at $r^{-1/2}$. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
   input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init (at the base shape;
   of order above $r^0$ every group refuses, the limit dropping the $\epsilon$ that sets the base value; a zero or
-  cancelled statistic refuses only a step moving it), movement read as $\rho>0$ once each entry of the change the
+  cancelled statistic, at most $10^{-24}$ of its input's mean square, refuses only a step moving its degenerate
+  rows), movement read as $\rho>0$ on those rows once each entry of the change the
   statistic squares is zeroed within $10^{-12}$ of its row's largest $|o_0|$ (`program.MOVED_TOL`, float64 rounding
   with margin; a smaller genuine change is read as rounding; a kink's or margin's change within it of the largest
   gap likewise)
@@ -142,7 +143,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated: `KAPPA_PARTICLE_BIAS`) with its paired
   $t$-quantile SE (not extrapolated in $V$: measured $\kappa_V$ is not $O(1/V)$ at small $V$, findings log
   2026-11-15), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
-  $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ from the replicas, and
+  $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
+  (its own noise uncovered), and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
   $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
   $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),

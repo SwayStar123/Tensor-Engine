@@ -242,19 +242,17 @@ def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
 
 
 def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it():
-    """LayerNorm of 1e6 S x copied over the hidden entries plus 1e-4 tanh(W_in x) (a cancellation at 1e6), S also read
-    by R: S's step shifts every entry equally, so the statistic does not move; the ~1e-10 rounding of 1e6 + shift per
-    entry is within 1e-12 of the row's 1e6 and is not read as movement."""
+    """LayerNorm of 1e6 S x copied over the hidden entries (a cancellation), S also read by R: S's step shifts every
+    entry equally, so the statistic does not move; the ~1e-10 rounding of 1e6 + shift per entry is within 1e-12 of
+    the row's 1e6 and is not read as movement."""
     g = Graph()
     x, n, one, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one"), g.dim("out")
-    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     s = g.linear(x, one, "S")
     e = g.scale(g.reshape(g.expand(s, (n, one), "copies", new=(0,)), (n,), "e"), Mono.of(), base_factor=1e6)
-    inner = g.add(e, g.scale(h, Mono.of(), base_factor=1e-4), "eh")
-    g.loss(g.add(g.linear(g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
+    g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert isinstance(found, FirstStep) or "the step moves it" not in found.reason, found
+    assert _not_crossing(found), found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
@@ -445,19 +443,17 @@ def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_mov
     assert found["W"].reason.endswith("which the limit (where the statistic outgrows eps) does not describe"), found
 
 
-def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_only_the_group_moving_its_input():
+def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     """An l2 norm over the growing hidden features of rope(h) - h, exactly zero at position 0 for every step: its
-    statistic is zero there at init and its order is r^1, but it is not eps-dominated, so the groups whose steps leave
-    the norm's input (W, W_h) are not refused for it; W_in's moves the other rows and is."""
+    statistic is zero there at init and its order is r^1, but it is not eps-dominated, so no group is refused for it:
+    W and W_h leave the norm's input, and W_in moves only the other rows."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
     g.loss(g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), out, "W"), g.linear(h, out, "W_h"), "logits"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
-    assert found["W_in"].reason.startswith("its first step leaves what the limit determines: n@0: its sum of squares "
-                                           "is zero at init (a cancellation"), found["W_in"]
-    assert _not_crossing(found["W"]) and _not_crossing(found["W_h"]), found
+    assert all(_not_crossing(f) for f in found.values()), found
 
 
 def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps():
