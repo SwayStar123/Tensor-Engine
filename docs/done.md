@@ -1,4 +1,7 @@
 # Done
+- **Crossover constants from Lean (O16, 2026-11-15).** A claim template's `{t<i>}` is its term constant, so a Lean
+  statement fixing them reads them from `Claim.term_constants`; routed_effective_positions (E M = 1 + n q) carries (1, 1)
+  and its crossovers are upper bounds. Its 20 lists still state "unit crossover constant" through other crossovers.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
