@@ -1,7 +1,7 @@
 # Done
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
-  others refused, or (broadcast parameters) read with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).
+  others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).
 - **Summed terms read from linked axes (#189, 2026-11-15).** Mix, contract, feature_reduce/softmax and concat read
   their summed or joined axes from `axis_links`; one test, `provenance.summed_terms`, decides whether a sum's terms
   correlate (a repeated source or a mean, unless odd under the own values of a source read at distinct coordinates),

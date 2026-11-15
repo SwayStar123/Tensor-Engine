@@ -617,8 +617,8 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
-    "coherent, K^2 s^2, and do not rest on it; separated ones no readout reads are refused (an expand's) or read with "
-    "their mean (a broadcast parameter's).",
+    "coherent, K^2 s^2, and do not rest on it; separated ones no readout reads are read coherent, a "
+    "stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 

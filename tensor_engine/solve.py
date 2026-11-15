@@ -3451,12 +3451,14 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
-            given = {t.name for t in assumptions.init_coherent or ()}     # a stated coherent reading is read
-            if refused := [c.refused for c in copy_sums(graph) if c.refused and c.site not in given]:
-                raise DerivationError(refused[0])
+            if assumptions.init_coherent is not None:     # a given tuple: a bounded sum it leaves out is not derived
+                given = {t.name for t in assumptions.init_coherent}
+                if bound := [c.bound for c in copy_sums(graph) if c.bound and c.site not in given]:
+                    raise DerivationError(f"{bound[0]}; a given init_coherent leaving it out reads it as a CLT sum")
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            derivation.stated += tuple(_given_copies_stated(c) for c in copy_sums(graph)
-                                       if not c.identical and c.site in given)
+            coherent = {t.name for t in derivation.assumptions.init_coherent or ()}
+            derivation.stated += tuple(_coherent_copies_stated(c) for c in copy_sums(graph)
+                                       if not c.identical and c.site in coherent)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
@@ -6327,11 +6329,14 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
 COPY_COMMON_PREFIX = "common part of copy sum at "
 
 
-def _given_copies_stated(c) -> Stated:
-    """A given coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical
-    (`provenance.CopySum`)."""
-    derived = c.refused or ("derived apart in the forward, its mean read at init as an upper bound" if c.mean else
-                            "derived a sum of mean-zero copies at init (a readout reads them)")
+def _coherent_copies_stated(c) -> Stated:
+    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical
+    (`provenance.CopySum`): its upper bound (``bound``), or given."""
+    if c.bound:
+        return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
+                      f"gradient scale, an upper bound: {c.bound}")
+    derived = ("derived apart in the forward, its mean read at init as an upper bound" if c.mean else
+               "derived a sum of mean-zero copies at init (a readout reads them)")
     return Stated(f"coherent copies at {c.site}", f"given: the sum over the copies at {c.site} is read coherent at "
                   f"either gradient scale; {derived}")
 
