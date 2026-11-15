@@ -604,10 +604,6 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
     Reads A r { op, xs := x :: rest, p := some ⟨some σ, μ, g⟩, ctx } Gen.linear.forward qy := by
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then qx else kk
-  have e1 : Q "sigma" = s2 := by simp [Q]
-  have e2 : Q "fan_in" = fun N => n N ^ 2 := by simp [Q]
-  have e3 : Q "x" = qx := by simp [Q]
-  have e4 : Q "factor" = kk := by simp [Q]
   refine Reads.iteFalse ?_ (Reads.iteFalse ?_ (Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) 1 ?_))
   · intro s v s' h
     simp [holds, eval, Env.var, need] at h
@@ -631,7 +627,7 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
       simp only [LINEAR_INIT_FORWARD, List.mem_singleton] at ht
       subst ht
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-      rcases hp with rfl | rfl | rfl | rfl <;> simp [e1, e2, e3, e4] at hpn ⊢
+      rcases hp with rfl | rfl | rfl | rfl <;> simp [Q] at hpn ⊢
       all_goals first | exact hs2 | exact upper_count hn | exact hx | exact hkk
   · intro N hN
     have hn0 : 0 ≤ n N := count_nonneg hn N hN
@@ -703,10 +699,6 @@ theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o
     Reads A r { op, xs := x :: y :: rest, p, ctx } Gen.contract.forward qz := by
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else if nm = "b" then qy
     else if nm = "size" then (fun N => c N ^ 2) else kk
-  have e1 : Q "a" = qx := by simp [Q]
-  have e2 : Q "b" = qy := by simp [Q]
-  have e3 : Q "size" = fun N => c N ^ 2 := by simp [Q]
-  have e4 : Q "factor" = kk := by simp [Q]
   have nm := count_nonneg hm
   have nq : Nonneg fun N => kk N * c N ^ 2 * qx N * qy N := fun N hN =>
     mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2 N hN) (sq_nonneg _)) (h0.1 N hN)) (h0.2.1 N hN)
@@ -734,7 +726,7 @@ theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o
       simp only [CONTRACT_SELF_DIAGONAL, List.mem_singleton] at ht
       subst ht
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-      rcases hp with rfl | rfl | rfl | rfl <;> simp [e1, e2, e3, e4] at hpn ⊢
+      rcases hp with rfl | rfl | rfl | rfl <;> simp [Q] at hpn ⊢
       all_goals first | exact hx | exact hy | exact upper_count hc | exact hkk
   · intro N hN
     simp [claimSum, termProd, CONTRACT_SELF_DIAGONAL, Q]
@@ -764,11 +756,9 @@ theorem genFwdHyp_contract_coherent (hr : ∀ a, 0 ≤ r a) (o : FOp) (over k : 
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * c N ^ 2 * m N * qx N * qy N)) :
     GenFwdHyp A r o (qx :: qy :: rest) qz := by
   refine ⟨Gen.contract, by simp [Gen.forwardRules, hk], hng, fun es hes => ?_⟩
-  cases hes with
-  | cons hx hes => cases hes with
-    | cons hy _ =>
-      exact contract_coherent_forward_reads hr o.op over _ _ k _ o.p o.ctx hs hcoh ho hf qx qy qz kk c m hx hy hkk hc
-        hm h0 K hid
+  cases hes with | cons hx hes => cases hes with | cons hy _ =>
+    exact contract_coherent_forward_reads hr o.op over _ _ k _ o.p o.ctx hs hcoh ho hf qx qy qz kk c m hx hy hkk hc hm
+      h0 K hid
 
 /-! ### A concrete graph through the generated rules -/
 

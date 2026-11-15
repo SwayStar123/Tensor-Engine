@@ -607,6 +607,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
 - [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
 - [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)
 - [A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states](findings_log.md#2026-11-15--a-sums-init-coherence-is-per-summed-dim-cb-sums-derive-a-copied-weights-contract-no-longer-under-states)
