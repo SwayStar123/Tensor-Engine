@@ -835,22 +835,31 @@ RANK_ONE = [Orthogonal(rank="one"), Rotated(rank="one"), Kronecker(rank="one"), 
 @pytest.mark.parametrize("transform", RANK_ONE, ids=lambda t: t.name)
 def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transform):
     """A declared rank one (`rank_one_gradient`) is checked against the declared counts: at 16 uses per step W_in's
-    gradient reads rank 8 at the base (its fan-in), refused; so is one use per step growing with the batch. A fresh
-    frozen W_in never steps: W's rank 16 is refused. One fixed use per step reads rank one and derives; undeclared
-    uses leave it stated."""
+    gradient reads rank 8 at the base (its fan-in), refused. A fresh frozen W_in never steps: W's rank 16 is refused.
+    One use per step reads rank one at the base and derives, fixed or growing with the batch (a ray it does not grow
+    on keeps it); undeclared uses leave it stated."""
     optimizer = Chain(transform)
-    refused = r"parameter W_in: rank 'one' .* rank {} at the base \({}"
-    with pytest.raises(ValueError, match=refused.format(8, r"read fan-in, exponents 1\)")):
+    with pytest.raises(ValueError, match=r"parameter W_in: rank 'one' .* rank 8 at the base \(read fan-in"):
         derive_for(_graph(FEW, ONE), optimizer)
-    with pytest.raises(ValueError, match=refused.format(1, r"uses per step.*exponents B\)")):
-        derive_for(_graph(1), optimizer)
     frozen = _graph(FEW, ONE)
     frozen.freeze("W_in")
     with pytest.raises(ValueError, match=fr"parameter W: rank 'one' .* rank {FEW} at the base \(uses per step"):
         derive_for(frozen, optimizer)
     from tensor_engine.calculus import RANK_ONE_GRADIENT
-    for base_uses in (1, None):
-        assert RANK_ONE_GRADIENT in derive_for(_graph(base_uses, ONE), optimizer).param_stated["W"]
+    for graph in (_graph(1, ONE), _graph(1), _graph(None, ONE)):
+        assert RANK_ONE_GRADIENT in derive_for(graph, optimizer).param_stated["W"]
+
+
+@pytest.mark.parametrize("transform", RANK_ONE, ids=lambda t: t.name)
+def test_a_declared_rank_one_holds_where_a_fixed_fan_of_one_caps_the_rank(transform):
+    """Control: a d x 1 head over 16 uses per step reads rank one off its fixed fan-out of 1 (`read_rank` names it
+    "full", the fans' min): a declared rank one derives."""
+    from tensor_engine.calculus import RANK_ONE_GRADIENT
+    g = Graph(uses=ONE)
+    d, one = g.dim("d", width=1, base_size=FAN), g.dim("one", base_size=1)
+    g.loss(g.linear(g.input("x", d, encoding="dense"), one, "head", base_uses=FEW))
+    assert read_rank(param_geometry(g)["head"], transform).rank == "full"
+    assert RANK_ONE_GRADIENT in derive_for(g, Chain(transform)).param_stated["head"]
 
 
 @pytest.mark.slow

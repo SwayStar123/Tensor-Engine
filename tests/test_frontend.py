@@ -9848,7 +9848,8 @@ class _Hidden(nn.Module):
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
     """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
     rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
-    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`)."""
+    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`). The reference
+    equates auto's fixed R = 16 reading with a stated rank one (the open todo on a fixed R > 1)."""
     import copy
     from tensor_engine.calculus import Assignment, Chain, Orthogonal
     from tensor_engine.geometry import HYPERP

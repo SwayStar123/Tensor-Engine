@@ -1871,11 +1871,14 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
 
 def check_rank_one(transform: Transform, geometry: ParamGeometry) -> None:
     """A declared rank one (`RANK_ONE_GRADIENT`) checked against the declared counts (`counts_declared`): refused where
-    they read a gradient rank above one at the base or growing along an axis (`read_rank`)."""
+    r (`read_rank`, whichever term it is: uses, a fan, distinct inputs) is above one at the base. A count growing along
+    an axis is not refused: rank one may be the regime of a ray it does not grow on (a first step's,
+    `bounds.rank_one_lifts`). Under-declared counts leave it stated; a pretrained weight is checked against this
+    graph's counts."""
     if RANK_ONE_GRADIENT not in transform.assumes or not counts_declared(geometry):
         return
     reading = read_rank(geometry, transform)
-    if reading.rank != "one" or reading.base > 1:
+    if reading.base > 1:
         raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
                          f"{reading.base} at the base ({reading.chosen.what}, exponents {reading.chosen.size}); give "
                          "rank='auto' (read off the graph) or the rank")
