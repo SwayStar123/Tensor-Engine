@@ -223,8 +223,8 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     crossover reaches), r the last width over the first. Open side: c = r^{q(e−0.3)} (e + 0.3 where crossovers raise the
     row). Closed side: c = ρ_K r^{0.3q} (r^{−0.3q} where they raise it), ρ_K an outward bound on the least end ratio f_W
     / f_1 of the row's family K (its greatest where the open side's move raises y, q·shift > 0; r^{qe} on a row no
-    crossover reaches, whose K is its power law; `coord.family_end_ratio`: box vertices, or `polar_support` on a mix). x is negated
-    wherever the move raises y. A row passes only if both one-sided t's reject H_slow: E x ≤ 0. Coverage
+    crossover reaches, whose K is its power law; `coord.family_end_ratio`: box vertices, or `polar_support` on a mix). x
+    is negated wherever the move raises y. A row passes only if both one-sided t's reject H_slow: E x ≤ 0. Coverage
     (`claims.DECAY_CONTRAST_NULL`, Lean): a law f ≥ 0 whose end ratio is at most the derived power law's, f_W ≤ r^{qe}
     f_1 (lowering crossovers, or none), decayed like n^−δ with δ ≥ 0.3, has mean (f_1, τ f_W) with τ ≤ r^{−0.3q}, so E x
     ≤ 0: H_slow holds every such law, whatever its terms and constants, inside K's box or not. x is linear in y, so
@@ -1401,10 +1401,11 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     c = r^{q(e+0.3)} put K's own laws, moved up by n^0.3, outside the closed null: a wrong engine at e + 0.3 near K's
     box corner rejected it while its slope (≈ e − 0.05) held the one-sided check. Now c = ρ_K r^{0.3q}
     (`coord.family_end_ratio`, its least where the open side's move lowers y, else its greatest:
-    `coord.closed_starts_least`), the Lean mirror conjunct at ρ = ρ_K. In the shipped `coord.judge`, K's corner law moved up (RMS² = (1 + 16/r) r^0.6, lognormal 30 % noise, 8 seeds, 2000 draws): its
-    powered slope check held with the open bound rejecting in 76 % of draws; it passed in 0.85 % (first look's level
-    1.25 %), against 73 % with the derived end ratio as ρ. Llama's 1 × 32 still certifies both sides (m κ = 1.96 on
-    delta `blocks.stream`, 3.94 on `out.weight`); DeepSeek's was not re-checked (its certificate ran past 25 min).
+    `coord.closed_starts_least`), the Lean mirror conjunct at ρ = ρ_K. In the shipped `coord.judge`, K's corner law
+    moved up (RMS² = (1 + 16/r) r^0.6, lognormal 30 % noise, 8 seeds, 2000 draws): its powered slope check held with the
+    open bound rejecting in 76 % of draws; it passed in 0.85 % (first look's level 1.25 %), against 73 % with the
+    derived end ratio as ρ. Llama's 1 × 32 still certifies both sides (m κ = 1.96 on delta `blocks.stream`, 3.94 on
+    `out.weight`); DeepSeek's was not re-checked (its certificate ran past 25 min).
   - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
     selector pilots and the calibrations. Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's
     measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).

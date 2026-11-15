@@ -532,7 +532,8 @@ def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_deca
             (fit,) = rows["out.weight"]["low_side"]
             assert fit["decay"]["D2_rejects"] is excluded and fit["passed"]
             assert all(row["slope_failure"] is None for row in rows.values())
-    assert not any(row["low_side"][0]["D2_rejects"] for look in unscaled["looks"] for row in _changes(look["criteria"]))
+            assert not any(row["low_side"][0]["D2_rejects"] for name, row in rows.items()
+                           if result is unscaled or name != "blocks.stream")
 
 
 @pytest.mark.slow
