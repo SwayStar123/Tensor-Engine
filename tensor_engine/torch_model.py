@@ -445,7 +445,8 @@ class GraphModel(torch.nn.Module):
         return op.factor if op.factor is not None else self.factor_scales[op.output.name]
 
     def forward_scale(self, name: str) -> Mono | None:
-        """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation)."""
+        """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
+        fail a forward requirement: no scale is then read)."""
         return None if self._init_forward is None else self._init_forward[name]
 
     @cached_property
@@ -461,7 +462,8 @@ class GraphModel(torch.nn.Module):
             if rule is not None:
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
-        return forward_scales(d, scales, d.assumptions)[0]
+        found, violations = forward_scales(d, scales, d.assumptions)
+        return None if violations else found
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph."""

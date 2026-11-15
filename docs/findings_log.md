@@ -11,6 +11,12 @@ when the scores vanish (μP's 1/d: uniform weights), and keeps a Θ(1) spread wh
 init) meet a growing head_dim. Executed CV over 200 inits, width 8 → 64: heads 0.233 → 0.080, head_dim (μP) 0.242 →
 0.084, 1/√d control 0.330 → 0.268. The engine reads it from the logits' init scale under the model's rules.
 
+A growing key count (seq ∝ head_dim) at Θ(1) scores would concentrate p^T G p only asymptotically (relative variance
+~ e^(4σ²)/keys, σ² = 1: ~54/keys); executed CV over 100 inits at keys 8, 32, 128: 0.586, 0.457, 0.495, no decay yet. The
+shipped first step also refuses growing correlated p, v first (self-attention's both read the tokens), so the guard
+has no key branch. Copied q / k over growing heads gate (`Expand`, tested). A model
+whose rules fail a forward requirement reads no logit scale and gates.
+
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
 PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5

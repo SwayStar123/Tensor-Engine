@@ -300,11 +300,9 @@ class Attend(Primitive):
 
 
 def _shared_weight_noise(op, ctx, score_rms) -> bool:
-    """Whether order-1 weight fluctuations are shared along a growing value axis (`Stat.gated`): one weight multiplies
-    every value coordinate past the weights' dims, so a per-use weight row stays a Theta(1) factor of the rows' mean
-    square where those coordinates grow along an axis the logits' init scale does not vanish along (it bounds their
-    fluctuation). Vanishing logits (muP's 1/d scores) leave uniform weights; per-head factors on fixed value dims
-    average over growing heads. Logits of no derived scale read as fluctuating."""
+    """`Stat.gated` unless the output's per-head factor p^T G p concentrates: heads independent (a copied q / k / v
+    gates upstream), or logits vanishing along each growing value axis. A growing key count never reaches here: correlated
+    p and v over growing keys are refused earlier. No derived logit scale reads gated."""
     probs, values = op.inputs
     grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
     if not grows or not np.any(np.asarray(score_rms) > 0):
