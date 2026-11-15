@@ -1602,6 +1602,26 @@ def coherent_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
     return [c for c in copy_sums(graph) if not c.identical and c.site in coherent]
 
 
+def copy_sum_readers(graph: Graph, site: str) -> set[str]:
+    """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
+    expand's input gradient reaches along the inputs a gradient flows to (`primitives.base.backward_cuts`)."""
+    from .primitives.base import backward_cuts
+    op = graph.tensors[site].producer
+    if op.param is not None:
+        return {op.param.name} if op.param.trainable else set()
+    found, seen, todo = set(), set(), list(op.inputs)
+    while todo:
+        t = todo.pop()
+        if t.name in seen or t.producer is None:
+            continue
+        seen.add(t.name)
+        cut, param_zero = backward_cuts(t.producer)
+        if t.producer.param is not None and t.producer.param.trainable and not param_zero:
+            found.add(t.producer.param.name)
+        todo += [x for x, stopped in zip(t.producer.inputs, cut) if not stopped]
+    return found
+
+
 BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) smaller and an eps tracking it (Adam's) "
               "larger, so the update falls below maximal, and a decay matched to the predicted update dominates it")
 

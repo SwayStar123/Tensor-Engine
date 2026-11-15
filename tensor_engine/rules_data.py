@@ -19,7 +19,8 @@ from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Un
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, memoized
 from .crossover import BaseCount, Crossover
-from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
+from .param_geometry import param_geometry
+from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 
 SCHEMA_VERSION = 20
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -339,9 +340,10 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
-        except BoundedCopySum as error:         # the bounded coherent reading the rules rest on: a dependency
+        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
+            geometry = param_geometry(derivation.graph)
             for name in error.params & rules.keys():
-                for coefficient in COEFFICIENTS:
+                for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):
                     if (dependency := ":".join(label.split(":")[:2])) not in result[name][coefficient]:
                         result[name][coefficient].append(dependency)
             continue

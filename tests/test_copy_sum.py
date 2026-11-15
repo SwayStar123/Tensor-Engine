@@ -24,8 +24,8 @@ from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_C
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
+from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
-from tensor_engine.solve import unattained_gradients
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
@@ -259,11 +259,46 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     g, at = _gated_copies(stopped), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
     assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
-    assert ("E" in unattained_gradients(g, d.assumptions, set())[0]) is not stopped
+    assert ("E" in d.unattained_grads[0]) is not stopped
     expected, measured = float(d.grad["E"].get("width")), _executed_growth(g, at)
     assert measured == pytest.approx(expected, abs=0.1)
     if not stopped:
         assert measured - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
+
+
+def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
+    """E feeds copies a per-copy W_c reads straight into the loss (a bounded coherent sum, n^1) and a readout W_d (an
+    attained path of lower order): the attained path does not reach the bound's order, so E's gradient and update are
+    upper bounds (`solve._attained_by_order`), not checked two-sided. Executed, E's gradient grows below the bound
+    (0.73 with a Gaussian target, 0.80 with a zero one, against n^1)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    e = g.linear(g.input("tok", vocab), n, "E")
+    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
+    at = Assumptions(gradient_scale="init")
+    d = derive_for(g, SGD, at)
+    assert "E" in d.unattained_grads[0] and "E" in d.unattained_grads[1] and d.attained_delta.get("E") is None
+    assert {("grad", "E"), ("param", "E"), ("delta", "E")} <= set(bounds(d, d, "width", None))
+    expected = float(d.grad["E"].get("width"))
+    for target in (True, False):
+        assert _executed_growth(g, at, target=target) < expected        # the bound holds, not attained
+
+
+def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
+    """x_c copies stop_gradient(E) + F, then W_c per copy -> tanh -> loss (a bounded sum): only F's gradient reads
+    it."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    tok = g.input("tok", vocab)
+    x = g.add(g.stop_gradient(g.linear(tok, n, "E"), "sg"), g.linear(tok, n, "F"), "x")
+    x = g.expand(x, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    assert provenance.copy_sum_readers(g, "x_c") == {"F"}
+    d = derive_for(g, SGD)
+    assert "coherent copies at x_c" in {s.name for s in d.param_stated["F"]}
+    assert "coherent copies at x_c" not in {s.name for s in d.param_stated.get("E", ())}
 
 
 def test_copies_partly_separated_read_coherent_as_a_bound():
