@@ -539,20 +539,26 @@ def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, in
     if build is Pooled:
         hidden, summed = slices(stepped, "fused.weight")
         assert stepped.grad[hidden] != stepped.grad[summed]
-    step = stepped.row_steps[1]
-    # adds nothing: no move, eps or issue, and every premise it states already on the parameter in ``plain``
-    if not (step.shifts or step.eps_gradients or step.issues) and all(
-            set(items) <= set(plain.param_stated.get(name, ())) for name, items in step.param_stated.items()):
+    if _adds_nothing(stepped.row_steps[1], parts.RowBlockSteps(), plain):
         assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
     else:
         with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
             parameterize(plain, optimizer)
     other = ADAM if optimizer is MUON else MUON
-    if parts.row_block_steps(stepped, other) != stepped.row_steps[1]:
+    if _adds_nothing(parts.row_block_steps(stepped, other), stepped.row_steps[1], stepped):
+        assert parameterize(stepped, other) == parameterize(solve.derive(graph, optimizer=other), other)
+    else:
         with pytest.raises(ValueError, match=f"derived with {optimizer.name}, .* not {other.name}'s"):
             parameterize(stepped, other)
-    else:
-        parameterize(stepped, other)
+
+
+def _adds_nothing(step, held, d) -> bool:
+    """``step`` moves, damps and refuses as ``held``, and states per parameter what ``d`` does, none of ``held``'s
+    premises dropped."""
+    if (step.shifts, step.eps_gradients, step.issues) != (held.shifts, held.eps_gradients, held.issues):
+        return False
+    return all(set(held.param_stated.get(n, ())) <= set(step.param_stated.get(n, ())) <= set(d.param_stated.get(n, ()))
+               for n in {*step.param_stated, *held.param_stated})
 
 
 def test_unit_row_muon_over_unequal_slices_is_bracketed():

@@ -177,8 +177,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if rendering ``d`` under it would
-    differ from a derivation made with it (moves, eps, issues or premises)."""
+    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
     if d.row_steps is not None and d.row_steps[0] is optimizer:
         return None
     with scoped(zero_set(d)):
@@ -190,7 +189,10 @@ def row_steps_mismatch(d, optimizer) -> str | None:
     by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
     found = [f"{name} moves its slices {shift}" for name, shift in steps.shifts.items()]
     found += [f"{name}'s eps sized at {g}" for name, g in steps.eps_gradients.items()]
-    found += list(steps.issues) + [s.name for s in steps.stated]
+    found += list(steps.issues) + sorted({s.name for name, items in steps.param_stated.items() for s in items
+                                          if s not in d.param_stated.get(name, ())})
+    found += sorted({f"{by}'s {s.name}" for name, items in held.param_stated.items() for s in items
+                     if s not in steps.param_stated.get(name, ())})
     return (f"derived with {by}, whose step over its sliced parameters' row slices is not {optimizer.name}'s"
             f"{': ' + '; '.join(found) if found else ''}")
 
