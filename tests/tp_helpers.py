@@ -48,7 +48,13 @@ def _moment(prog, g, m, b, lib):
 
 def _limit_m(prog, samples=1_000_000, seed=0):
     """The limit row map with moments (`Programs.GenX.zG K θ*`, `thetaStarG`), by Monte Carlo over ξ ~ N(0, I_K):
-    as `_limit_g`, and at stage b the limit moment m*_b = E psi_b(m*_<b; Z_<b) (`Programs.GenX.momStar_eq`)."""
+    as `_limit_g`, and at stage b the limit moment m*_b = E psi_b(m*_<b; Z_<b) (`Programs.GenX.momStar_eq`).
+    Returns (c, L, z, m); `_limit_m_xi` also returns the Gaussian rows ξ."""
+    return _limit_m_xi(prog, samples, seed)[:4]
+
+
+def _limit_m_xi(prog, samples=1_000_000, seed=0):
+    """`_limit_m` and the K x samples Gaussian rows ξ it ran on."""
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
     cl = [_cls_g(mat, tr, s) for s in range(K)]
@@ -76,7 +82,7 @@ def _limit_m(prog, samples=1_000_000, seed=0):
         z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
         dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
     m.append(_moment(prog, z, m, K, np))
-    return c, L, z, m
+    return c, L, z, m, xi
 
 
 class Lin:

@@ -110,7 +110,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
-EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge",
+EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
@@ -204,7 +204,7 @@ ASSUMPTION_DISPOSITIONS = {
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
-    "moving-beta step bound": "conditional modelling assumption: a second-moment-normalised step stays O(1) as b2 "
+    "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
                               "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
@@ -249,6 +249,7 @@ ASSUMPTION_DISPOSITIONS = {
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -398,7 +399,7 @@ ASSUMPTION_DISPOSITIONS = {
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear lr at the training gradient": "decided, never stated (`Derivation.decided`) — bounded: a step sized at a training-scale gradient above its init-scale one is the `assumptions.NotMaximal` gap at init (`solve.peak_sized_step`)",
     "route crossing": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
-    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`solve._contract_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
+    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`concat.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers, a column-normalised (Adam, sign, Lion) one violates it; decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
@@ -417,7 +418,7 @@ ASSUMPTION_DISPOSITIONS = {
                                "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
-    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
+    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
@@ -443,6 +444,9 @@ ASSUMPTION_DISPOSITIONS = {
     "streams read at their start's change": (
         "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
         "width set by the base lr; the zero-init writes' depth bound reads the larger"),
+    "fixed norm group entries": (
+        "conditional modelling assumption — a norm over a fixed group of undeclared extent has at least two entries "
+        "(three centred); the graph does not fix its count (tests/test_centred_norm_backward.py)"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "capped_rank_gradient": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",
@@ -575,8 +579,12 @@ ASSUMPTION_DISPOSITIONS = {
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
-                           "refuted in general: task 95 measured the tie on a vanishing ray with N - k >= 2 on p25's "
-                           "model, and #177's reviews found guarded graphs keeping the cutoff"),
+                           "refuted in general: task 95 measured the tie on the engine's own router (task 86's "
+                           "addendum), on p25's vanishing ray with N - k >= 2; #177's reviews found graphs keeping "
+                           "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
+                           "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
+    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8 (unverified) and its "
+                            "hypotheses where never-selected rows stay at init; stated beside boundary avoidance"),
     "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                 "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
@@ -755,6 +763,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
+    "dense gradient support": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
     "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
@@ -769,6 +778,7 @@ ASSUMPTION_DISPOSITIONS = {
                         "batch's examples at the traced batch size; width and depth rules only, batch and duration "
                         "rules refused (`sde.parameter_schedules`)"),
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
+    "gradient-free slice": "structural, not proved: a fused slice no gradient reaches takes no step and is left out of the row-block comparison (`parts.row_block_steps`, tests/test_fused_slices.py)",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
@@ -777,7 +787,7 @@ ASSUMPTION_DISPOSITIONS = {
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
-    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them",
+    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`act_hardsigmoid_forward`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
@@ -809,6 +819,7 @@ RESEARCH_AREA_REASONS = {
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
+    "ProgramsModes": "TP3's mean, conditional-mean and distributional modes of the NETSOR⊤ limit, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
     "Positivity": "nondegeneracy research, not an exponent computation",
@@ -851,7 +862,10 @@ RESEARCH_AREA_REASONS = {
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
-    "SpreadAttention": "deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them",
+    "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "
+                        "only the aggregate/key-count reading; derivative noncancellation is a consequence of "
+                        "`spread attention`; score comparison and concentration transfer limit bounds, "
+                        "no rule computes from them"),
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
@@ -861,6 +875,9 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
+    "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
+                 "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
+                 "scaling theorems, so no claim is wholly read"),
 }
 
 

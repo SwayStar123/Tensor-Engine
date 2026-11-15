@@ -20,9 +20,9 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
-                   identical_share, mix, passes, rescaled, stream_depth_sums, undeclared, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
+                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -146,7 +146,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
         return sums
 
     def netsor(self, op, ctx):
@@ -301,6 +301,10 @@ class Residual(Primitive):
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 
+    def gradient_support(self, op):
+        declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
+        return per_entry_support(op, declared)
+
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned
         return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
@@ -348,6 +352,10 @@ class Residual(Primitive):
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
+
+    def flip_parity(self, op, xs, w):
+        from ..measurable import odd_in, summed
+        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
     def constants(self, op, step):
         x, branch = step.constants

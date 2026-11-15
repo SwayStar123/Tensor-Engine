@@ -52,18 +52,13 @@ theorem act_tanh_lower_scaling_holds : act_tanh_lower_scaling := by
 
 /-! ### act_silu_lower -/
 
-theorem act_silu_lower_identity_holds : act_silu_lower_identity := by
-  refine ⟨fun v => ?_, fun X R hX hR => ActLower.silu_sq_lower_moments (μ := volume) X hX hR⟩
-  obtain ⟨h1, h2⟩ := ActLower.gauss_silu_sq v
-  constructor <;> linarith
+theorem act_silu_lower_identity_holds : act_silu_lower_identity :=
+  ⟨ActLower.sym_pair_sq (show Measurable fun z : ℝ => silu z by simp only [silu_real]; fun_prop)
+    ActLower.silu_sq_add_ge ActLower.silu_sq_add_le,
+    fun X R hX hR => ActLower.silu_sq_lower_moments (μ := volume) X hX hR⟩
 
-theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := by
-  intro N ξ hN
-  rw [one_mul]
-  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
-  obtain ⟨h1, h2⟩ := ActLower.gauss_silu_sq ((N ^ ξ) ^ 2).toNNReal
-  rw [Real.coe_toNNReal _ hw0] at h1 h2
-  constructor <;> linarith
+theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := fun _ _ _ =>
+  ActLower.sym_scaling act_silu_lower_identity_holds.{0}.1
 
 /-! ### act_backward_lower -/
 
@@ -112,18 +107,12 @@ theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
 
 /-! ### act_gelu_lower, act_gelu_backward_lower (exact GELU: `Proofs/Gelu/*.lean`) -/
 
-theorem act_gelu_lower_identity_holds : act_gelu_lower_identity := by
-  refine ⟨fun v => ?_, fun X R hX hR => Gelu.gelu_sq_lower_moments (μ := volume) X hX hR⟩
-  obtain ⟨h1, h2⟩ := Gelu.gauss_gelu_sq v
-  constructor <;> linarith
+theorem act_gelu_lower_identity_holds : act_gelu_lower_identity :=
+  ⟨ActLower.sym_pair_sq Gelu.measurable_gelu Gelu.gelu_sq_add_ge Gelu.gelu_sq_add_le,
+    fun X _ hX hR => Gelu.gelu_sq_lower_moments (μ := volume) X hX hR⟩
 
-theorem act_gelu_lower_scaling_holds : act_gelu_lower_scaling := by
-  intro N ξ hN
-  rw [one_mul]
-  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
-  obtain ⟨h1, h2⟩ := Gelu.gauss_gelu_sq ((N ^ ξ) ^ 2).toNNReal
-  rw [Real.coe_toNNReal _ hw0] at h1 h2
-  constructor <;> linarith
+theorem act_gelu_lower_scaling_holds : act_gelu_lower_scaling := fun _ _ _ =>
+  ActLower.sym_scaling act_gelu_lower_identity_holds.{0}.1
 
 theorem act_gelu_backward_lower_identity_holds : act_gelu_backward_lower_identity := by
   refine ⟨fun G X hG hX hGX => Gelu.geluVjp_sq_indep G X hG hX hGX, fun v => ?_⟩
@@ -144,30 +133,28 @@ theorem act_relu6_lower_identity_holds : act_relu6_lower_identity :=
 
 theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := fun _ _ hN hξ =>
   ActLower.quad_scaling 1 zero_le_one le_rfl (by norm_num) (by norm_num) act_relu6_lower_identity_holds.1
-    act_relu6_lower_identity_holds.2 (.inr ⟨hN, hξ⟩)
+    act_relu6_lower_identity_holds.2 hN hξ
 
 theorem act_gelu_tanh_lower_identity_holds : act_gelu_tanh_lower_identity :=
-  ActLower.gauss_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)
+  ActLower.sym_pair_sq ActLower.measurable_geluTanh (fun z => (ActLower.geluTanh_pair z).1)
     (fun z => (ActLower.geluTanh_pair z).2)
 
 theorem act_gelu_tanh_lower_scaling_holds : act_gelu_tanh_lower_scaling := fun _ _ _ =>
-  ActLower.quad_scaling 1 zero_le_one le_rfl le_rfl (by norm_num) act_gelu_tanh_lower_identity_holds.1
-    act_gelu_tanh_lower_identity_holds.2 (.inl rfl)
+  ActLower.sym_scaling act_gelu_tanh_lower_identity_holds
 
 theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity :=
-  ActLower.gauss_pair_sq measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
+  ActLower.sym_pair_sq measurable_hardswish (fun z => (ActLower.hardswish_pair z).1)
     (fun z => (ActLower.hardswish_pair z).2)
 
 theorem act_hardswish_lower_scaling_holds : act_hardswish_lower_scaling := fun _ _ _ =>
-  ActLower.quad_scaling 1 zero_le_one le_rfl le_rfl (by norm_num) act_hardswish_lower_identity_holds.1
-    act_hardswish_lower_identity_holds.2 (.inl rfl)
+  ActLower.sym_scaling act_hardswish_lower_identity_holds
 
 theorem act_sin_lower_identity_holds : act_sin_lower_identity :=
   ⟨ActLower.gauss_sin_quad, fun v => (ActLower.gauss_sq_le Real.measurable_sin ActLower.sin_sq_le v).2⟩
 
 theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := fun _ _ hN hξ =>
   ActLower.quad_scaling (1 / 2) (by norm_num) (by norm_num) zero_le_one (by norm_num) act_sin_lower_identity_holds.1
-    act_sin_lower_identity_holds.2 (.inr ⟨hN, hξ⟩)
+    act_sin_lower_identity_holds.2 hN hξ
 
 /-! ### act_abs_mean -/
 

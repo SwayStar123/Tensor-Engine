@@ -7,21 +7,23 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE,
-                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, SHARED_BATCH_MEAN, Coherence)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           SHARED_BATCH_MEAN, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import LimitRefusal
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
+                   passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
+                   suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -38,10 +40,36 @@ def couples_slots(op) -> bool:
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
-def _centred_single(op, shape) -> bool:
+def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
+    """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
+    for a fixed dimension without a declared extent (None: unknown, the result None)."""
+    over = op.attrs["over"]
+    if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
+        return None
+
+    def fixed(expr):
+        if isinstance(expr, Dim):
+            size = expr.extent if expr.extent is not None or expr.size.powers else undeclared
+        elif isinstance(expr, tuple) and graph is not None:
+            base, scale = graph.position_extents.get(expr[1:], (None, None))
+            size = base if scale == ONE else None
+        else:
+            size = None
+        if size is None:
+            raise LookupError
+        return size
+
+    try:
+        return math.prod(count_value(e if isinstance(e, Dim) else e.expr, fixed) for e in over.extents) // over.groups
+    except LookupError:
+        return None
+
+
+def _centred_single(op, shape=None) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
     reduction = op.attrs["over"]
-    entries = math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups
+    entries = (_fixed_entries(op) if shape is None else
+               math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups)
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
@@ -74,7 +102,7 @@ class Norm(Primitive):
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)     # every norm variant (with or without a gain)
+    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -134,8 +162,17 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+        return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+                + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+
+    def upstream_stated(self, op, d, optimizer):
+        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
+
+    def unattained_inputs(self, op, claim, graph):
+        if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":
+            return frozenset() if backward_entries(op, graph) else frozenset({0})
+        return super().unattained_inputs(op, claim, graph)
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -182,7 +219,7 @@ class Norm(Primitive):
         centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
         scale = set() if couples_slots(op) else {SCALE}
         # centring one entry leaves 0 whatever it is
-        single = centred and all(isinstance(e, Dim) and e.extent == 1 for e in op.attrs["over"].extents)
+        single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
@@ -210,12 +247,16 @@ class Norm(Primitive):
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
+            # the gain multiplies every slot
+            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)
             sums += (gradient,)
         return sums
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
 
     def carried(self, op):
         return op.inputs
@@ -230,7 +271,8 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs.get("norm_kind", "rms") == "layer"
+                                   else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
@@ -254,15 +296,15 @@ class Norm(Primitive):
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
+        return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
-        fixed_zero = op.attrs.get("constant_gain", 1.0) == 0
+        fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        if op.attrs.get("constant_gain", 1.0) == 0:     # the constant 0, whatever its input and gain
+        if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
         if op.param is None:                # a fixed map of its input
             return d[0]
@@ -329,6 +371,9 @@ class Norm(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
+
+    def odd_slots(self, op):
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     def constants(self, op, step):
         import torch
@@ -540,14 +585,21 @@ def reduction_count(op, ctx) -> int:
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
 
 
-def three_centred_entries(op) -> bool:
-    """Whether each statistic spans at least three entries, decided from its extents (a growing one, or fixed sizes):
-    below three, span{1, y} is every direction a centred backward could pass."""
+def backward_entries(op, graph) -> bool:
+    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
+    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     over = op.attrs["over"]
-    if any((e.size if isinstance(e, Dim) else e.scale).powers for e in over.extents):
-        return True
-    sizes = [e.extent if isinstance(e, Dim) else None for e in over.extents]
-    return None not in sizes and math.prod(sizes) // over.groups >= 3
+    if over.size.powers:
+        # The statistic grows on some axis and shrinks on none.
+        return all(over.size.get(axis) >= 0 for axis in over.size.axes)
+    entries = _fixed_entries(op, graph)
+    needed = 3 if op.attrs.get("norm_kind", "rms") == "layer" else 2
+    return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
+
+
+def undeclared_fixed_extent(op, graph) -> bool:
+    """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
+    return _fixed_entries(op, graph) is None and _fixed_entries(op, graph, undeclared=1) is not None
 
 
 def _feature_group(op) -> str | None:

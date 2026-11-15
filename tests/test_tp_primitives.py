@@ -17,8 +17,9 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
 from .cached import cache
-from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
+from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
+from tensor_engine.tp.select import UNTRACKED
 from .tp_models import lerp_offset, shared_kv_attention
 from tensor_engine.errors import LimitRefusal
 
@@ -124,7 +125,7 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     from tensor_engine.primitives import of
     from tensor_engine.torch_model import Shape
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Layout, Node, Tape, Unknown
 
     g = Graph()
     feature, packed = g.dim("feature"), g.dim("packed")
@@ -146,6 +147,8 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     tape = Tape(Layout(g, {"feature": width, "packed": 3 * width}, 1), torch.float64)
     x_node = Node(Series.of(x.detach()), ("B", "P", feature), x.shape, "x")
     parameter = Node(Series.of(stored.detach()), (packed,), stored.shape, "packed_bias")
+    x_node.set_noise(lambda: Unknown("input_covariance_unproved"))
+    parameter.set_noise(lambda: Unknown("parameter_covariance_unproved"))
     shape = Shape({"feature": width, "packed": 3 * width}, {"width": 1.0}, {})
     model = SimpleNamespace(
         param=lambda op, layer: parameter,
@@ -158,10 +161,39 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     for i, output in enumerate(limit):
         torch.testing.assert_close(output.value.coef(0),
                                    stored.detach()[i * width:(i + 1) * width].expand_as(x))
+        assert isinstance(output.noise(), Unknown)
+        assert "covariance_unproved" in output.noise().where
     tape.backward([(output, Series.of(torch.full_like(x, i + 1))) for i, output in enumerate(limit)])
     torch.testing.assert_close(x_node.grad.coef(0), torch.full_like(x, 6))
     torch.testing.assert_close(parameter.grad.coef(0),
                                torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
+
+
+def test_noise_carries_through_a_short_convolution_and_a_dropout_mask():
+    """Convolution and masking preserve the named uncertainty of their input."""
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.dropout import _masked
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape, Unknown, exact
+    g = Graph()
+    feature, kernel = g.dim("feature"), g.dim("kernel")
+    op = g.shortconv(g.input("x", feature, encoding="dense"), kernel, "conv").producer
+    tape = Tape(Layout(g, {"feature": 2, "kernel": 2}, 1), torch.float64)
+    gen = torch.Generator().manual_seed(0)
+    x, w = torch.randn(1, 3, 2, generator=gen, dtype=torch.float64), torch.randn(2, 2, generator=gen,
+                                                                                  dtype=torch.float64)
+    x_node = Node(Series.of(x), ("B", "P", feature), x.shape, "x")
+    x_node.set_noise(lambda: Unknown("input_covariance_unproved"))
+    weight = Node(Series.of(w), (feature, kernel), w.shape, "conv")
+    weight.set_noise(exact)
+    model = SimpleNamespace(tape=tape, fn=lambda op: lambda a, b: of(op).run(op, [a], b, None),
+                            param=lambda op, layer: weight, act_axes=lambda t: ("B", "P", feature))
+    conv = of(op).limit(op, model, [x_node], 0, "conv")
+    assert conv.noise() == Unknown("input_covariance_unproved")
+    mask = torch.tensor([[[2.0, 0.0]]], dtype=torch.float64)
+    assert _masked(model, x_node, Series.of(mask), mask.shape, "drop").noise() == Unknown("input_covariance_unproved")
 
 
 @pytest.mark.parametrize("kind", ["linear", "position_reduce", "expand", "feature_reduce", "reshape",
@@ -445,8 +477,11 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     assert first < 1e-3 * second
 
 
+MHC_VIRTUAL = 32       # particles per base unit of the mHC comparisons: none of its Gaussian bases saturates (at 4: below)
+
+
 @cache
-def _mhc_compare():
+def _mhc_compare(virtual: int = MHC_VIRTUAL):
     """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
     them."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -459,7 +494,7 @@ def _mhc_compare():
         graph, derivation, parameterize(derivation, ADAM), ADAM,
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=4, sample=64, seed=0, base_eps=None,
+        virtual=virtual, sample=64, seed=0, base_eps=None,
     )
     return derivation, rows
 
@@ -469,6 +504,20 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
     fresh = _mhc_compare.__wrapped__()
     assert parameterize(cached[0], ADAM) == parameterize(fresh[0], ADAM)      # graphs compare by identity
     assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
+
+
+def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
+    """At 4 particles per base unit, d_ff's 64 particles are spanned by W_up's and W_down's Gaussian bases within the
+    run (`GaussianMatrix.fill`): the rows reading their products from a full basis are refused with `program.SATURATED`
+    (W_down__1's fill only with its last product: it refuses none); the init forward reads none and stays decided, as
+    every row does at `MHC_VIRTUAL`."""
+    from tensor_engine.tp.program import SATURATED
+    _, rows = _mhc_compare(4)
+    refused = [r for r in rows if r.kind == "refused" and r.quantity != "limit"]
+    assert refused and all(SATURATED in r.note for r in refused)
+    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal"} == {"W_up__0", "W_up__1", "W_down__0"}
+    assert_decided([r for r in rows if r.quantity == "forward" and r.kind != "convention"])
+    assert not [r for r in _mhc_compare()[1] if r.kind == "refused"]
 
 
 def test_ready_copy_deviation_orders_are_reported():
@@ -542,7 +591,7 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
         graph, derivation, parameterize(derivation, ADAM), ADAM,
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=4, sample=64, seed=0, base_eps=None,
+        virtual=MHC_VIRTUAL, sample=64, seed=0, base_eps=None,
     )
 
     assert derivation.params["W_pre"].mu is None
@@ -609,7 +658,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
 
 
 def test_residual_gate_transient_disagreements_are_reported():
-    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's."""
+    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's
+    (at step 1 r^-1/2 at 16 and 32 particles; the saturated 4-particle run read r^-1)."""
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import scalar_exp
 
@@ -625,7 +675,7 @@ def test_residual_gate_transient_disagreements_are_reported():
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
     assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
             gate_rows[("S_res", 1)].verdict) == (
-                Fraction(0), Fraction(-1), "TP smaller; the engine predicts r^0 at this step")
+                Fraction(0), Fraction(-1, 2), "TP smaller; the engine predicts r^0 at this step")
 
 
 def test_expand_over_growing_heads_limit():
@@ -634,9 +684,10 @@ def test_expand_over_growing_heads_limit():
     one that is odd under a source (`Tape._summed`)."""
     tokens, targets, _ = data(batch=4, positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8}
-    # eight particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
-    # equal to the finite sum by coincidence; the gradient of the shared value is the row the backward sum decides
-    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
+    # 32 particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
+    # equal to the finite sum by coincidence (8 per unit saturated W_o's regression basis, 128 of 128: `SATURATED`); the
+    # gradient of the shared value is the row the backward sum decides
+    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
                           limit_seeds=3, finite_seeds=4, gradients=True)
     assert_matches(cmp, 64, at_least=2, slack=0.1)
     # without the sum's factor the shared value's gradient is 59% off at r = 16, with it 13% (tolerance 14%)
@@ -672,13 +723,20 @@ def test_delta_rule_limit():
 
 def test_compressed_attention_limit():
     """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
-    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together)."""
+    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads
+    sampled contractions from init on, so only its refusal is checked there: the compressed branch past the selection
+    and every trained value (step 1) are not compared with execution."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
-    assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8)
+    # the top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise is
+    # not tracked: the selection and every value reading it (all of step 1: the loss reads it) are refused, not compared
+    assert [i.split(":")[0] for i in cmp.refusals] == ["far", "far"]
+    assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
+    assert {t for t, _ in cmp.rows} == {0}
+    assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
+                   refusals=(UNTRACKED,))
 
 
 def test_attnres_limit():
@@ -816,14 +874,24 @@ def test_runtime_selected_table_offset_limit_at_two_extents():
 def test_dropout_limit(per):
     """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the
     network's RMS with the masks drawn, through training, against finite width. A per-example mask is a few random
-    numbers (one per example), so its tolerance is the sampling error of that many."""
+    numbers (one per example), so its tolerance is the sampling error of that many. Per example the batch is 128: the
+    loss seed's expansion over the logits' series (orders 0, -1/2, -1) gives each matrix about 3 x 128 backward columns
+    per step, which at 32 particles per unit (512 hidden) span all of them (`SATURATED`, reported); 64 per unit leave
+    the regressions about half the particles."""
+    from tensor_engine.tp.program import SATURATED, LimitModel
     gen = torch.Generator().manual_seed(0)
     batch = 128 if per == "example" else 4
     x = torch.randn(batch, 1, 8, generator=gen)
     tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
-    cmp = limit_vs_finite(dropout_mlp(p=0.3, per=per), ADAM, {"in": 8, "hidden": 16, "out": 4}, tokens, targets, 2,
-                          inputs={"x": x}, finite_seeds=4, limit_seeds=3)
+    graph, base, virtual = dropout_mlp(p=0.3, per=per), {"in": 8, "hidden": 16, "out": 4}, 64 if per == "example" else 32
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, inputs={"x": x}, finite_seeds=4, limit_seeds=3,
+                          virtual=virtual)
     assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
+    if per == "example":
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
+            tokens, targets, 2, {"x": x})
+        assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
@@ -832,7 +900,8 @@ def test_dropout_limit(per):
 def test_feature_softmax_limit(normalize, optimizer):
     """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
     the selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction of the routed sum after a step
-    (measured: its error halves from r = 8 to 32), so that sum is checked to shrink rather than to match."""
+    (measured: its error halves from r = 8 to 32); trained, its selection reads the router's untracked noise and is
+    refused (`select.UNTRACKED`), so the trained routed sum is not compared."""
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
@@ -840,13 +909,13 @@ def test_feature_softmax_limit(normalize, optimizer):
     cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
     if normalize:
         assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
-                       slack=0.08)
+                       slack=0.08, refusals=(UNTRACKED,))
         assert_converges(cmp)
         return
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8)
-    trained = [row for key, row in cmp.rows.items() if key[1][0] == "routed" and key[0] > 0]
-    errors = [[abs(row["fin"][r] / row["lim"][r] - 1) for r in cmp.ratios] for row in trained]
-    assert trained and all(large < small for small, large in errors), errors
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, refusals=(UNTRACKED,))
+    # after a step the trained router's scores sample untracked means: the selection, so the routed sum, is refused
+    assert [i.split(":")[0] for i in cmp.refusals] == ["routed"]
+    assert {t for t, (name, _) in cmp.rows if name == "routed"} == {0}
 
 
 def _feature_reduce_graph(act):

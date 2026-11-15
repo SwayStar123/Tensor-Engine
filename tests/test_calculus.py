@@ -15,7 +15,7 @@ from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, S
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.update_norms import ADAFACTOR, Clipped
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -70,6 +70,9 @@ def test_every_damped_transform_states_its_below_damping_degree():
     for transform in (Identity(), Elementwise(damped=False)):
         assert transform.eps(probe, Mono(), Mono()) is None
         assert transform.below_damping_degree() is None
+
+    assert Grafted(Identity(), Identity()).below_damping_degree() is None
+    assert Grafted(Elementwise(damped=False), SignOrthogonal()).below_damping_degree() is None
 
     graph = mlp()
     geometry = param_geometry(graph)
@@ -172,8 +175,9 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
 
 
 def test_normalising_is_derived_from_the_transform():
-    assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
-    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
+    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") != 0 for o in (SGD, SHAMPOO2))
+    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
+               for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
@@ -266,17 +270,17 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
     the step needs eps / ||G||_F well above float32's unit roundoff (findings 2026-10-02, `validate.BASE_EPS`)."""
     import torch
 
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
 
     gen = torch.Generator().manual_seed(3)
     a, b = torch.randn(128, generator=gen), torch.randn(96, generator=gen).clamp_min(0)     # relu-like input
     for dtype in (torch.float32, torch.float64):
         G = torch.outer(a.to(dtype), b.to(dtype))       # rounded in dtype: rank one only to its unit roundoff
         frob = G.norm().item()
-        exact = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-4 * frob)
+        exact = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-4 * frob)
         assert abs(exact.norm().item() - 1) < 1e-3, dtype
         assert torch.linalg.matrix_rank(exact.double(), rtol=1e-3) == 1, dtype
-        tiny = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-13 * frob).norm().item()
+        tiny = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-13 * frob).norm().item()
         assert (tiny > 10) if dtype == torch.float32 else (abs(tiny - 1) < 1e-2), (dtype, tiny)
 
 
@@ -287,15 +291,15 @@ def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns(
     changing the convention is deliberate: update this test and the docstring."""
     import torch
 
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
 
     b1, b2, eps = 0.9, 0.5, 1e-8
     gen = torch.Generator(device="cpu").manual_seed(0)
     g1, g2 = (torch.randn(4, 3, generator=gen, dtype=torch.float64) for _ in range(2))
     state = {}
-    chain_direction("soap", g1, state, 1, (b1, b2), eps, every=1)
+    transform_named("soap", every=1).execute(g1, state, 1, (b1, b2), eps)
     old_l, old_r, old_v = state["QL"].clone(), state["QR"].clone(), state["v"].clone()
-    u2 = chain_direction("soap", g2, state, 2, (b1, b2), eps, every=1)
+    u2 = transform_named("soap", every=1).execute(g2, state, 2, (b1, b2), eps)
 
     left = b2 * (1 - b2) * g1 @ g1.T + (1 - b2) * g2 @ g2.T
     right = b2 * (1 - b2) * g1.T @ g1 + (1 - b2) * g2.T @ g2
@@ -402,6 +406,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
+    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
                                         RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
@@ -420,7 +425,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, declared_positions(Mono())}
+                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
+                     declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
@@ -561,8 +567,7 @@ def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, executed_transforms
-    from tensor_engine.torch_precond import KINDS
-    assert KINDS == tuple(t.name for t in executed_transforms()) == (
+    assert tuple(t.name for t in executed_transforms()) == (
         "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
         "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",
         "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix_adam", "mars_adam", "mars_lion",

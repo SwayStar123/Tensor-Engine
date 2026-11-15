@@ -59,7 +59,7 @@ def test_no_references_to_deleted_torch_preconditioners():
     """Claims and supporting prose name the transform method that the shipped optimizer executes."""
     names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
     stale = re.compile(
-        rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
+        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
         r"shipped `_(?:adam|lion|muon|sgd)`"
     )
 
@@ -548,6 +548,38 @@ def test_every_claim_a_derivation_computes_from_is_read_statically():
                 for gauge, training in RULE_SETTINGS:
                     parameterize(d, optimizer, gauge, training)
     assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
+
+
+def test_sde_computes_from_exactly_the_claims_it_reads_statically():
+    """Runtime ground truth for `sde`'s static readers, both ways: `sde.schedule` over every memory class and clock
+    order, response declaration, displacement, regime change, base betas / eps and zero init computes from exactly
+    the claims a function of `sde` reads statically (none missed, none read only on paper)."""
+    import itertools
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Orthogonal, \
+        transform_rule_data
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.sde import TrainingScale, schedule
+    horizon = Mono.of(batch=1, tokens=-1)
+    iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                        mean_noise_ratio=1)
+    scales = (TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"), iso,
+              replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
+              replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
+    transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
+                  *(transform_rule_data(Elementwise(), memory_clocks=clocks) for clocks in (
+                      MemoryClocks(horizon, horizon), MemoryClocks(horizon / 2, horizon),
+                      MemoryClocks(horizon * 2, horizon))),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW,
+                                      memory_clocks=MemoryClocks(horizon / 2, horizon)),
+                  transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED,
+                                      memory_clocks=MemoryClocks(Mono(), Mono())))
+    bases = ((None, None), ((0.9, 0.99), 1e-8), ((0.9, 0.9), 1e-8))
+    with claims_computed() as computed:
+        for transform, scale, (betas, eps), zero in itertools.product(transforms, scales, bases, (None, True)):
+            schedule(transform, scale, betas=betas, eps=eps, zero_init=zero)
+    static = {name for name, labels in readers().items() if any(label.startswith("sde.") for label in labels)}
+    assert computed == static
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():

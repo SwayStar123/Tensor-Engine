@@ -2,7 +2,8 @@
 `(Ω n, μ n)`. Almost-sure statements need a coupling. We show:
 
 * under any coupling `W n : Ω' → Ω n` with law `μ n`, complete convergence
-  (`∑ μ n (bad n) < ∞`) gives almost-sure convergence (first Borel–Cantelli);
+  (`∑ μ n (bad n) < ∞`) gives almost-sure convergence (first Borel–Cantelli), and a.s. eventual avoidance of the
+  bad sets gives their probabilities → 0;
 * under Yang's independent product coupling `Measure.infinitePi μ`, the two are equivalent
   (second Borel–Cantelli). -/
 import Mathlib.MeasureTheory.Order.Group.Lattice
@@ -48,6 +49,28 @@ theorem ae_tendsto_of_summable {X : ∀ n, Ω n → ℝ} {c : ℝ}
   obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε
   obtain ⟨N, hN⟩ := eventually_atTop.1 (hω k)
   exact ⟨N, fun n hn => (Real.dist_eq _ _ ▸ (hN n hn).trans hk)⟩
+
+/-- Under any coupling, a.s. eventual avoidance of measurable bad sets gives bad-set probabilities → 0. -/
+theorem tendsto_zero_of_ae_eventually (P : Measure Ω') [IsFiniteMeasure P] (W : ∀ n, Ω' → Ω n)
+    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, P.map (W n) = μ n) {A : ∀ n, Set (Ω n)}
+    (hA : ∀ n, MeasurableSet (A n)) (h : ∀ᵐ ω ∂P, ∀ᶠ n in atTop, W n ω ∉ A n) :
+    Tendsto (fun n => μ n (A n)) atTop (𝓝 0) := by
+  set B : ℕ → Set Ω' := fun n => ⋃ m ≥ n, W m ⁻¹' A m
+  have hBm : ∀ n, MeasurableSet (B n) := fun n =>
+    MeasurableSet.biUnion (Set.to_countable _) fun m _ => (hW m) (hA m)
+  have hanti : Antitone B := fun n n' hnn' => Set.biUnion_subset_biUnion_left fun m hm => le_trans hnn' hm
+  have h0 : P (⋂ n, B n) = 0 := by
+    refine measure_eq_zero_iff_ae_notMem.2 ?_
+    filter_upwards [h] with ω hω hmem
+    obtain ⟨N, hN⟩ := eventually_atTop.1 hω
+    obtain ⟨m, hm, hmA⟩ := Set.mem_iUnion₂.1 (Set.mem_iInter.1 hmem N)
+    exact hN m hm hmA
+  have hlim := tendsto_measure_iInter_atTop (μ := P) (fun n => (hBm n).nullMeasurableSet) hanti
+    ⟨0, measure_ne_top P _⟩
+  rw [h0] at hlim
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => zero_le) fun n => ?_
+  rw [← hlaw n, Measure.map_apply (hW n) (hA n)]
+  exact measure_mono (Set.subset_biUnion_of_mem (u := fun m => W m ⁻¹' A m) (le_refl n))
 
 end AnyCoupling
 

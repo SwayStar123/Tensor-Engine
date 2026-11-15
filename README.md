@@ -215,7 +215,7 @@ hand-built `Graph` and `GraphModel`.
 
 The Tensor Programs infinite-width limit is a second reference: `limit_reference` trains the
 derivation's graph in the limit under its own rules and gives each row's kind per step (`kinds`: agree, real, noise,
-unresolved, onset, convention, or one of the open kinds nondegeneracy, bound and crossover), the `real`
+unresolved, onset, convention, or one of the open kinds nondegeneracy, bound, crossover and refused), the `real`
 disagreements, the `open` rows (neither confirmed nor refuted), and in `out_of_reach` every op and trained parameter
 the limit has no rule for, or whose rules read an update rank its fixed batch does not realise (full-rank Muon:
 `derive_in_limit_regime` derives at the limit's counted rank), or the refusal its run raised (a `LimitRefusal`; other errors propagate, and `real` raises on a
@@ -486,7 +486,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Status (`docs/formalization_map.md`): 218 of 1087 claims are read by the engine's rules (single source). Every claim's
+Status (`docs/formalization_map.md`): 220 of 1101 claims are read by the engine's rules (single source). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
 `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
@@ -502,7 +502,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 | `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterization` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
-| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
+| `tensor_engine/` (optimizer execution) | `torch_optim` (`EngineOptimizer`, running each calculus transform's `execute`), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
@@ -561,23 +561,32 @@ The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal
 tests run when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts instead. A clean project build takes hours; the module cache on a
 private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
 builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
-wrong result:
+wrong result, as long as an artifact holds what its entry says (the upload checks that, below; the cached proofs
+themselves are not kernel-rechecked):
 
 ```bash
 python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
 python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
+python tools/lean_cache.py evict --input-hash H # drop entries (or `--module M`'s current object) and the artifacts no object names
 ```
 
-Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
-objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc
-(at most once a day) expires mappings after 30 days and artifacts once no mapping names them, and an upload re-puts the
-mappings it reuses once they are 7 days old. The gc may drop an entry whose artifact is restored concurrently: that
-costs a rebuild of the module, which re-uploads it, never a wrong result. Without the `R2_*` variables, or on a store failure, `build` warns, builds
-locally and repeats the warning as its last output. `enableArtifactCache` makes Lake store build outputs in
-`LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own cache, whose
-trust is Mathlib's CI.
+`lake build -o` records, under each module's input hash, the `.ltar` already lying in `formal/.lake/build`, or packs one
+from the files there, and a consumer unpacks it unchecked. Build directories shared between checkouts (a hardlinked copy
+from `cp -al`, or `formal/.lake/build` or `formal/.lake` a symlink or junction) share their traces, which Lake rewrites
+in place: one tree's rebuild gives the other's older olean the new input hash, and the archive made from it reaches every
+machine. So the tool unlinks a linked build directory (refusing a linked `formal/.lake`; `formal/.lake/packages` may be
+linked), clears one whose traces another path links to, shares nothing from one linked during the build, and checks each
+pair new to a module object before it is published: the archive must hash to its name, hold what its trace records and
+be the files of this build directory (a pair whose stored artifact has no regular local file to check is refused).
+
+`evict` drops entries and deletes artifacts; always pass `--ban` for hashes known to be bad. Without it only a pair that
+fails the check above gets a tombstone, so a self-consistent archive of an old olean, which passes it, can be published
+again by a machine whose Lake cache holds it. Tombstones never expire; the machine must also delete its `LAKE_CACHE_DIR`
+and `formal/.lake/build`. Not detected: one input hash with two different archives. Oleans embed the checkout's path, so
+the same source built in two checkouts gives two sound archives, and rejecting the pair would make every machine with
+another path evict the others' modules.
 
 Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
 verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not

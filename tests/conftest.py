@@ -318,7 +318,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[sgd-2]",
     "test_tp_limit.py::test_participation_slope_reads_the_flat_null",
     "test_tp_limit.py::test_tied_head_logits_are_order_one_at_init",
-    "test_tp_particle_level.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
     "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
     "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",

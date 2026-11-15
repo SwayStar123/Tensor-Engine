@@ -26,7 +26,7 @@
 * `clip_factor` / `score_clip_factors`: QK-Clip's factor on a bilinear score from the score's trained scale
   (`claims.QK_CLIP`); the executed clip is `score_clip.ScoreClip`.
 
-Imported by `calculus` (which the transforms register with); torch-free (the execution is in `torch_precond`).
+Imported by `calculus` (which the transforms register with); torch-free (each transform's `execute` runs in `torch_optim`).
 """
 from __future__ import annotations
 
@@ -129,6 +129,11 @@ class UnitRMS(Wrapper):
     def _shape_fixed(self) -> bool:
         # `Transform.full_rank_rms` is None at every shape or at none: (1, 1) probes all
         return self.inner.full_rank_rms(1, 1) is not None
+
+    @property
+    def second_moment_sized(self):
+        # by="actual" renormalises each step to RMS gamma: v does not set the size
+        return self.by == "shape" and self.inner.second_moment_sized
 
     @property
     def entrywise(self):
@@ -431,11 +436,11 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
     "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", rank_one_lift=True, gradient_rank=True)        # a first step with one use is rank one: above the flat rule
+    "open.", gradient_rank=True, counted_rank=True)
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
-    "input: above the flat rule by the gain ratio (`SIGN_FULL_RANK.rank_one_lift`, tests/test_conformance.py "
+    "input: above the flat rule by the gain ratio (`bounds.rank_one_lifts`, tests/test_conformance.py "
     "test_mlp_width).")
 SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
@@ -511,9 +516,6 @@ class SignOrthogonal(Orthogonal):
 
     def below_damping_degree(self):
         return None
-
-    def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
 
     def filtered(self, g, state, betas):
         """Sign(M): the spectral ball's LMO acts on it."""
@@ -597,8 +599,9 @@ class PostSecondMoment(Wrapper):
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
+    keeps_second_moment = True
+    second_moment_sized = True
     covariant = _inner("covariant")     # its eps is a damping of its records (`damping`)
-    second_moment_normalised = True
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
@@ -627,6 +630,9 @@ class PostSecondMoment(Wrapper):
     @property
     def name(self):
         return f"{self.inner.name}_{self.block.value}_moment"
+
+    def second_moment_statistics(self, geometry):
+        return "its V averages its inner step's squares Q(G)^2"
 
     @property
     def imposed_memory(self):

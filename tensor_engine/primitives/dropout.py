@@ -220,7 +220,6 @@ class Dropout(Primitive):
         limit."""
         import torch
         from ..tp.series import Series, WINDOW
-        from ..tp.tape import Node
         x, f = xs[0], model.factor(op)
         rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
         if not model.ctx.training or rho == 0:
@@ -234,7 +233,7 @@ class Dropout(Primitive):
             shape = (x.shape[0],) + (1,) * (len(x.shape) - 1)
             ones = torch.ones(shape, dtype=model.dtype)
             mask = Series.of(ones) + Series.of(ones).scale(rho * rho, 2 * f.exp)
-            return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
+            return _masked(model, x, mask, shape, name)
         if f.exp != 0:
             case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
             raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
@@ -243,7 +242,7 @@ class Dropout(Primitive):
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)
         mask = Series.of(drawn / keep)
-        return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
+        return _masked(model, x, mask, shape, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
@@ -336,3 +335,11 @@ def rate(op, ctx) -> float:
     p0 = op.attrs["p"]
     r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
     return r * r / (1 + r * r)
+
+
+def _masked(model, x, mask, shape: tuple, name: str):
+    """x times a fixed mask series, exact (no sampled mean): a drawn mask, or the fading per-example branch's
+    deterministic no-drop mask 1 + rho^2 r^(2e) in place of a draw (its rare drops are not drawn: `limit`'s
+    approximation)."""
+    from ..tp.tape import Node
+    return model.tape.bilinear(lambda a, m: a * m, x, Node.leaf(mask, x.axes, shape), x.axes, name=name)

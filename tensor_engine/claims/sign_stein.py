@@ -4,8 +4,9 @@ high-probability bound need; the exact response law; the Gaussian P_eff; and the
 readings `assumptions.TESTED_USE_NONCANCELLATION` and `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE` once made.
 
 Not formalised (Mathlib reach): the scalar response bound q1 |c| / sqrt(v + kappa c^2) <= |mu| <= q2 |c| / sqrt(v)
-under conditional symmetry and small-ball / log-concave remainders (its constants a, b and tau enter here as
-hypotheses), the median versions, and the tanh asymptotics (tested by quadrature in `tests/test_sign_response.py`).
+under conditional symmetry and small-ball / log-concave remainders, the odd-moment sign and tau interpretations,
+the median versions, and the tanh asymptotics (tested by quadrature in `tests/test_sign_response.py`). The tested-use
+assumption instead instantiates the moment theorems with the actual response, rho = |mu| and a = b = 1.
 
 Lean: statements generated into `formal/TensorEngine/Generated/SignStein.lean`; proofs in
 `formal/TensorEngine/Proofs/SignStein.lean` (lemmas under `formal/TensorEngine/Proofs/SignStein/`)."""
@@ -19,8 +20,10 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _TERMS = ("Z_j = x_j sign(G_j) is input coordinate j's term of one output row's action y = sum_j Z_j of a sign update "
-          "on its tested input (n = fan-in), rho = |c| / sqrt(c^2 + v) = P_eff^-1/2 and D = n + n^2 rho^2 the rule's "
-          "diluted prediction (`rules.update_gains` 'sign'). ")
+          "on its tested input (n = fan-in), with reference response scale rho >= 0 and D = n + n^2 rho^2. "
+          "For `assumptions.TESTED_USE_NONCANCELLATION`, assume a common mean mu = E Z_j across the n terms, "
+          "take s mu = |mu|, rho = |mu| and a = b = 1: D = n + n^2/P_sign with response count P_sign = mu^-2 "
+          "(infinite at mu = 0). ")
 
 SIGN_RESPONSE_SUM = Claim(
     name="sign_response_sum",
@@ -29,8 +32,7 @@ SIGN_RESPONSE_SUM = Claim(
     statement=("For pairs (x_j, G_j) independent across j (any law within a pair), E x_j^2 = 1, G_j != 0 almost "
                "surely and the common actual response mu = E[x_j sign G_j]: E (sum_j x_j sign G_j)^2 = n + n (n - 1) "
                "mu^2 exactly. So the coherent term is governed by mu (P_sign = mu^-2, infinite at mu = 0); the "
-               "Gaussian model's mu = sqrt(2/pi) rho (`sign_update_coherence`) is the case where it is the covariance "
-               "P_eff's."),
+               "Gaussian model's mu = sqrt(2/pi) rho gives P_sign = (pi/2) P_eff (`sign_update_coherence`)."),
     terms=(),
     lean_identity=PROBABILITY + """
   {n : ℕ} (X G : Fin n → Ω → ℝ) (μ : ℝ),
@@ -46,8 +48,9 @@ SIGN_SUM_SECOND_MOMENT = Claim(
     used_by=("assumptions.TESTED_USE_NONCANCELLATION (its root-second-moment reading for independent coordinates; the "
              "bound under dependence)"),
     statement=(_TERMS + "(a) Z_j pairwise independent in L^2 with tau <= E Z_j^2 <= 1 (tau = 1 for atomless "
-               "conditional laws, 1/2 under small-ball bounds alone) and aligned means a rho <= s E Z_j <= b rho "
-               "(s = sign c, a >= 0: the scalar response bound): tau n + a^2 n (n - 1) rho^2 <= E y^2 <= n + b^2 n (n - 1) "
+               "conditional laws, 1/2 under small-ball bounds alone: these interpretations are unformalised) and "
+               "aligned means a rho <= s E Z_j <= b rho (s^2 = 1, a >= 0; inequalities are hypotheses): "
+               "tau n + a^2 n (n - 1) rho^2 <= E y^2 <= n + b^2 n (n - 1) "
                "rho^2; (b) hence, for rho <= 1, A_* D <= E y^2 <= B_* D with A_* = min(tau/2, a^2), B_* = max(1, b^2); "
                "(c) without independence n^2 a^2 rho^2 <= E y^2 <= n^2 only. Identical laws are not needed."),
     terms=(),
@@ -77,7 +80,8 @@ SIGN_SUM_SMALL_BALL = Claim(
                "(E y^2)^2, K_* = K0 + 2 sqrt K0 + 3. (b) Paley-Zygmund: if moreover A D <= E y^2, A D > 0, then for "
                "0 < lambda < 1, Pr(y^2 >= lambda A D) >= (1 - lambda)^2 / K_*. (c) Independent coordinates: Z_j "
                "independent in L^4 with E Z_j^2 <= 1, E Z_j^4 <= kappa and E Z_j E Z_j^3 >= 0 (conditional symmetry "
-               "gives both odd moments the sign of c) and tau n <= E y^2 (tau > 0) give (a)'s hypothesis with K0 = "
+               "gives both odd moments the sign of c: unformalised) and tau n <= E y^2 (tau > 0) give (a)'s "
+               "hypothesis with K0 = "
                "(kappa + 3) / tau^2. Under dependence (a) and (b) apply with an aggregate certificate in place of (c): "
                "E (y - E y)^4 <= K4 n^2 and E y^2 >= (tau - eta) n give K0 = K4 / (tau - eta)^2."),
     terms=(),
@@ -99,10 +103,10 @@ SIGN_SUM_SMALL_BALL = Claim(
 
 SIGN_SUM_COHERENT = Claim(
     name="sign_sum_coherent",
-    used_by=("assumptions.TESTED_USE_NONCANCELLATION (the only high-confidence reading: the coherent regime "
-             "n / P_eff >= 4 / (a^2 delta))"),
+    used_by=("assumptions.TESTED_USE_NONCANCELLATION (the coherent-regime high-confidence bound: "
+             "n / P_sign >= 4 / delta, instantiated at a = 1 and rho = |mu|)"),
     statement=(_TERMS + "Z_j pairwise independent in L^2 with E Z_j^2 <= 1 and a rho <= s E Z_j (s^2 = 1, 0 < a <= 1), "
-               "0 < delta <= 1: if n / P_eff = n rho^2 >= 4 / (a^2 delta) then Pr(y^2 >= a^2 D / 8) >= 1 - delta "
+               "0 < delta <= 1: if n rho^2 >= 4 / (a^2 delta) then Pr(y^2 >= a^2 D / 8) >= 1 - delta "
                "(Chebyshev about E y, whose size is at least a n rho, against Var y <= n)."),
     terms=(),
     lean_identity=PROBABILITY + """
@@ -123,11 +127,12 @@ SIGN_NONCANCELLATION_COUNTEREXAMPLES = Claim(
                "inputs, c = 0, symmetric remainders) sum to zero with probability exactly 1/2, so no positive "
                "threshold is exceeded with probability above 1/2. (b) The kappa^-1/2 order is necessary: x = +-sqrt K "
                "with probability 1/(2K) each and 0 otherwise (E x^2 = 1, E x^4 = K), c = 1, any remainder in "
-               "(-sqrt 3, sqrt 3) (variance 1 when uniform): mu = K^-1/2 for K >= 3, so mu / rho = sqrt(2/K). (c) "
+               "(-sqrt 3, sqrt 3) (variance 1 when uniform): mu = K^-1/2 for K >= 3, so mu / rho = sqrt(2/K), "
+               "rho = |c| / sqrt(c^2 + v) here. (c) "
                "Scalar marginals do not give noncancellation under dependence: iid Rademacher X_j, n = 2m, balanced "
                "signs eps_j, one shared remainder R (R_j = eps_j X_j R; every scalar law meets the scalar hypotheses): "
                "y = n 1{|R| < c} for |R| != c, and for R uniform on [-sqrt 3, sqrt 3], Pr(|R| < c) = c / sqrt 3 "
-               "(0 < c <= sqrt 3), so at c = n^-1/2 (P_eff = n + 1) Pr(y != 0) = (3n)^-1/2 -> 0."),
+               "(0 < c <= sqrt 3), so at c = n^-1/2 (covariance count n + 1) Pr(y != 0) = (3n)^-1/2 -> 0."),
     terms=(),
     lean_identity="(" + PROBABILITY + """
   (Z₁ Z₂ : Ω → ℝ), IndepFun Z₁ Z₂ → Measurable Z₁ → Measurable Z₂ →
@@ -181,9 +186,10 @@ ACTIVATED_COVARIANCE_COUNTEREXAMPLES = Claim(
 GAUSSIAN_EFFECTIVE_POSITIONS = Claim(
     name="gaussian_effective_positions",
     conditional_on=("jointly Gaussian positions (the declared P_eff)",),
-    used_by=("assumptions.declared_positions (the P_eff it declares, identified for jointly Gaussian positions; not "
-             "derived for network data) and `positions_effective`"),
-    statement=("Jointly Gaussian positions with covariance S, backward coefficients g and tested position i "
+    used_by=("assumptions.declared_positions (the Gaussian covariance count, proportional to the response count "
+             "mu^-2; not derived for network data) and `positions_effective`"),
+    statement=("Here P_eff denotes the covariance count, proportional to mu^-2. "
+               "Jointly Gaussian positions with covariance S, backward coefficients g and tested position i "
                "(S_ii > 0, Q = g^T S g > 0, gamma = (S g)_i != 0): (a) the regression split G = c x + R of the summed "
                "gradient on the normalised tested input has c = gamma / sqrt S_ii, v = Q - c^2, P_eff = (c^2 + v) / c^2 = "
                "Q S_ii / gamma^2, v >= 0 given the Cauchy-Schwarz step gamma^2 <= S_ii Q (a hypothesis here, proved in "
@@ -229,7 +235,8 @@ SIGN_STEIN_WITNESS = Claim(
     used_by=("non-vacuity of `sign_response_sum`, `sign_sum_second_moment`, `sign_sum_small_ball` and "
              "`sign_sum_coherent`"),
     statement=("On the Gaussian positions space (`positions_witness`: n x 2 independent N(0, 1)), x_j = Z_j0 and G_j = "
-               "Z_j0 + Z_j1 (two independent positions, P_eff = 2) satisfy every hypothesis of `sign_response_sum` "
+               "Z_j0 + Z_j1 (two independent positions, covariance count 2, response count pi) satisfy every "
+               "hypothesis of `sign_response_sum` "
                "with mu = pi^-1/2 for every n, and Z_j = x_j sign G_j those of the other claims with tau = 1, s = 1, "
                "a = b = (2/pi)^1/2, rho = 2^-1/2, kappa = 3, mean and third moment of one sign: E y^2 = n + n (n - 1) / pi."),
     terms=(),

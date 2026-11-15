@@ -44,6 +44,13 @@ class SpatialTransform(Gather, Primitive):
             return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
+    def layout_map(self, op, layout):
+        # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
+        # axes (and which grow with the input) stay; runtime amounts (`count_value`) leave the extent unknown
+        transform = op.attrs["transform"]
+        fixed = transform[0] != "pad" or all(isinstance(amount, int) for amount in transform[1])
+        return layout if fixed else None
+
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
@@ -79,6 +86,10 @@ class SpatialTransform(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
+
+    def flip_parity(self, op, xs, w):
+        generic = inserts_constant(op.attrs["transform"])
+        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis

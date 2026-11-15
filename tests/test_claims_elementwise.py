@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, claims, rules
-from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, resolve
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
@@ -606,6 +606,18 @@ def test_hardsigmoid_output_stays_nonzero_as_input_shrinks():
     assert min(rms) > 0.49
 
 
+@pytest.mark.parametrize("scale", [0.01, 1.0, 3.0, 30.0])
+def test_hardsigmoid_second_moment_on_symmetric_laws(scale):
+    """claims.ACT_HARDSIGMOID_FORWARD on non-Gaussian symmetric laws (two points +-a, uniform on [-a, a], a Laplace
+    sample with its mirror image): 1/4 <= E hardsigmoid(z)^2 <= 1, executed by torch."""
+    gen = torch.Generator().manual_seed(23)
+    tail = -scale * torch.rand(50000, generator=gen, dtype=torch.float64).log()
+    for z in (torch.tensor([-scale, scale], dtype=torch.float64),
+              torch.linspace(-scale, scale, 100001, dtype=torch.float64), torch.cat([tail, -tail])):
+        moment = torch.nn.functional.hardsigmoid(z).square().mean().item()
+        assert 0.25 - 1e-12 <= moment <= 1.0
+
+
 def test_sigmoid_output_is_order_one_numerically():
     """The finding above, measured: the RMS of sigmoid(s z) stays ~1/2 as the input scale s shrinks, while relu / tanh /
     silu shrink with s."""
@@ -980,3 +992,28 @@ def test_exp_subgaussian_claims_hold_on_gaussian_samples():
     backward = (g * torch_ops.act(x, "exp")).pow(2).mean().item()
     assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * mu + 2 * v), rel=0.03)
     assert backward >= math.exp(2 * mean) * g.pow(2).mean().item()
+
+
+@pytest.mark.parametrize("fn", ["sigmoid", "softplus", "sqrt_softplus"])
+def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
+    """The act rule reads these claims' exponent 0 at any input it requires O(1) in RMS (`rules._bounded`, not an entry
+    range); the claims' Markov conjunct bounds that class from ms(x) <= M alone. Executed on inputs of mean square M with
+    one entry carrying almost all of it (R = sqrt(n M), so the range conjunct's floor log(1 + e^-R) or 1 / (1 + e^R)
+    vanishes with n) and on half the entries at -sqrt(2M) (the Markov extreme): the output's mean square stays above the
+    RMS conjunct's floor at every n."""
+    ctx = _Ctx()
+    rules.forward(_act(fn), [Mono.of(width=F(1, 4))], None, ctx)
+    assert ctx.required == [(Mono.of(width=F(1, 4)), ONE)]         # a growing input is refused, not read
+    phi = resolve(ACTIVATIONS[fn].torch)                            # the executed function
+    for m in (0.25, 1.0, 4.0):
+        s = math.sqrt(2 * m + 1)
+        floor = {"sigmoid": (1 / (1 + math.exp(s))) ** 2 / 2, "softplus": math.log1p(math.exp(-s)) ** 2 / 2,
+                 "sqrt_softplus": math.log1p(math.exp(-s)) / 2}[fn]
+        for n in (16, 1024, 65536):
+            spike = torch.full((n,), -1e-3, dtype=torch.float64)
+            spike[0] = -math.sqrt(n * m - (n - 1) * 1e-6)
+            half = torch.zeros(n, dtype=torch.float64)
+            half[: n // 2] = -math.sqrt(2 * m)
+            for x in (spike, half):
+                assert float((x ** 2).mean()) <= m * (1 + 1e-12)
+                assert float((phi(x) ** 2).mean()) >= floor

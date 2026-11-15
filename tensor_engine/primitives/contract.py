@@ -6,9 +6,9 @@ import math
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence, Decided, Decision, Stated)
+                           TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -26,17 +26,17 @@ def _coherent(op, assumptions) -> bool:
     return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions))
 
 
-def _shared_sources(op) -> bool:
-    """Whether the operands' rows may share a random source beyond their common upstream (`CONTRACT_FORWARD_PRODUCT_LAW`
-    then stays stated): an op reached from one operand only, whose weight is unknown at init (`unknown_value`: drawn,
-    traced or pretrained), uses a weight the other side's own ops use too, or one its input may depend on
-    (`linear.input_may_depend_on_weight`; unmarked: may)."""
+def _distinct_sources(facts, op) -> bool:
+    """Whether the operands' rows share no random source beyond their common upstream (else
+    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): the ops reached from one operand only whose weight is unknown at init
+    (`unknown_value`: drawn, traced or pretrained) use distinct weights, each a random draw its input is independent of
+    (`measurable.independent_of_weight`)."""
     sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
     common = sides[0].keys() & sides[1].keys()
     own = [[u for key, u in side.items() if key not in common and u.param is not None and unknown_value(u) is not None]
            for side in sides]
     names = [{u.param.name for u in ops} for ops in own]
-    return bool(names[0] & names[1]) or any(u.attrs.get("input_reads_weight", True) for ops in own for u in ops)
+    return not names[0] & names[1] and all(measurable.independent_of_weight(facts, u) for ops in own for u in ops)
 
 
 def _producers(tensor: Tensor):
@@ -141,14 +141,10 @@ class Contract(Primitive):
     def stated(self, op, assumptions=None):
         if _coherent(op, assumptions):
             return super().stated(op, assumptions)
-        law = (CONTRACT_FORWARD_PRODUCT_LAW,) if _shared_sources(op) else ()
-        return super().stated(op, assumptions) + law + (CONTRACT_FORWARD_MOMENTS,)
+        return super().stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
-    def decided(self, op, assumptions=None):
-        if _coherent(op, assumptions) or _shared_sources(op):
-            return ()
-        return (Decided(CONTRACT_FORWARD_PRODUCT_LAW.name, Decision.DERIVED,
-                        f"{op.output.name}: its operands' own weights are distinct and independent of their inputs"),)
+    def certificates(self, op):
+        return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
@@ -214,12 +210,17 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
+        # source the operands read only as copies along a growing contracted dim flips every term alike: no cancelling
+        grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
+        copies = provenance.copies_along((a, b), grown, sweep.out)
+        pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
+        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+            reason = f"odd only under sources the operands copy along {', '.join(d.name for d in grown)}"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:

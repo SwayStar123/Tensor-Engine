@@ -75,7 +75,8 @@ EFFECTIVE_MEMORY = Stated(
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
     "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
-    "read at the init horizon",
+    "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
+    "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -130,8 +131,14 @@ INTEGRABLE_READ = Stated(
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
-    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
-    return mono_min([seq] + ([ONE] if decay else []) + ([key] if erase else []))
+    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`); the decay horizon is ONE
+    whatever its claim's coefficient."""
+    horizons = [seq]
+    if decay:                                     # 1 / (1 - rho) = O(1)
+        horizons.append(mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE)))
+    if erase:                                     # dk / h, h = Theta(1)
+        horizons.append(mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key)))
+    return mono_min(horizons)
 
 
 def _slot(name: str) -> Need:
@@ -615,7 +622,7 @@ class DeltaRule(Primitive):
         T = q.shape[1]
         lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
         key_moment = (dk,) if model.layout.grows(dk) else ()
-        zero = lambda shape, axes: Node(Series(), axes, shape)       # noqa: E731
+        zero = lambda shape, axes: Node.leaf(Series(), axes, shape)       # noqa: E731
         slot_shape = (q.shape[0], T) + tuple(q.shape[2:])
         state = zero(slot_shape, ("B", "S") + lead_axes + (dk,))
 

@@ -107,7 +107,7 @@ def test_shared_weight_contract_keeps_its_unproved_product_law_stated(n):
 
     import torch
 
-    from tensor_engine import claim_readers, provenance
+    from tensor_engine import claim_readers, measurable, provenance
     from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW
     from tensor_engine.claims.core import claims_used
     from tensor_engine.primitives import of
@@ -154,10 +154,10 @@ def test_shared_weight_contract_keeps_its_unproved_product_law_stated(n):
     assert output_ms == (n + 4) * (n * input_ms)   # the prediction misses a growing factor
     # no weight is the operands' own (both read z), so the product law holds and is derived; the conditional moments
     # fail (given z both rows are fixed) and stay stated
-    op = score.producer
-    assert CONTRACT_FORWARD_MOMENTS in of(op).stated(op, rules.Assumptions(init_coherent=()))
-    assert CONTRACT_FORWARD_PRODUCT_LAW not in of(op).stated(op, rules.Assumptions(init_coherent=()))
-    assert [d.name for d in of(op).decided(op)] == [CONTRACT_FORWARD_PRODUCT_LAW.name]
+    op, facts, plain = score.producer, measurable.analyse(graph), rules.Assumptions(init_coherent=())
+    assert CONTRACT_FORWARD_MOMENTS in measurable.stated(op, facts, plain)
+    assert CONTRACT_FORWARD_PRODUCT_LAW not in measurable.stated(op, facts, plain)
+    assert [d.name for d in measurable.decided(op, facts, plain)] == [CONTRACT_FORWARD_PRODUCT_LAW.name]
     assert {s.name for s in (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)} <= set(
         fm.conditions(CONTRACT_INIT_FORWARD))
     assert fm.claim_category(CONTRACT_INIT_FORWARD, "Attention",
