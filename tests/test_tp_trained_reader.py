@@ -265,5 +265,5 @@ def test_a_damped_step_beyond_the_float_range_is_an_out_of_reach_refusal(monkeyp
     monkeypatch.setattr(reference, "BASE_EPS", 1e-300)
     result = reference.limit_reference(derive_for(_graph(), ADAM), BASE, lr=0.05, steps=1, robust=0, virtual=64,
                                        sample=64)
-    assert [(r.kind, r.triage) for r in result.out_of_reach] == [("NotImplementedError", "unsupported")]
+    assert [(r.kind, r.triage) for r in result.out_of_reach] == [("LimitRefusal", "unsupported")]
     assert "beyond the float range" in result.out_of_reach[0].reason and not result.rows

@@ -430,8 +430,8 @@ class Norm(Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
-        if kind != "l2":
-            _feature_statistics(op)
+        if kind != "l2" and (why := _not_feature_statistics(op)):
+            raise NotImplementedError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -459,7 +459,8 @@ class Norm(Primitive):
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
-        _feature_statistics(op)
+        if why := _not_feature_statistics(op):
+            raise NotImplementedError(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -624,13 +625,14 @@ def radial_share(op, x, eps):
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
-def _feature_statistics(op) -> None:
-    """Prediction and first-step rules that read one statistic over the trailing feature dims."""
+def _not_feature_statistics(op) -> str | None:
+    """Why the statistic is not one over the trailing feature dims (which prediction and first-step rules read), or
+    None."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "
-        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
-                                  "statistic")
+        return f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one statistic"
+    return None
 
 
 def _normalise(op, x, w, ctx, eps=None):

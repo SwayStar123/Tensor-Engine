@@ -1,9 +1,8 @@
 # Formalization checklist
 
-What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, TP, cited, research), is
-in the generated [`formalization_map.md`](formalization_map.md) (2026-10-04: single-source 7% of the hand-written lines,
-rule model 27% by a sampled differential test, engine-related 33%, research 34%). This file says what is proved; the map
-says what the proofs are for.
+What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, one-sided, conditional, TP, named, cited, research), is
+in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
+says what is proved; the map says what the proofs are for.
 
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
@@ -39,7 +38,7 @@ material"):
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
   `TensorEngine.Axioms.*` module; `test_lake_build_everything` also fails on a `declaration uses 'sorry'` warning, and a
   reachability test fails on any `.lean` file under `formal/TensorEngine` that no lake root imports (otherwise it is
-  never built or scanned). Known orphan, compiles, deferred: `Proofs/AttentionLimit/NetGenEq.lean` (todo P0.9).
+  never built or scanned).
 
 An item is checked off only when **all** of the following hold:
 1. the claim is in `tensor_engine/claims/<area>.py`;
@@ -60,7 +59,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
-- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, rmsnorm, contract, causal softmax, attend, rope) + bridge lemmas to ℝ (`OpsReal.lean`)
+- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, linearWeightVjp, rmsnorm, contract, causal softmax, attend, rope) + bridge lemmas to ℝ (`OpsReal.lean`)
 - [x] Ops for act (relu/tanh/sigmoid/silu/exact gelu), bias, gain, scale, mul, residual, normalized residual, lerp, offset, concat, expand, reshape (`Ops/Elementwise.lean`, differential test ≤ 1.1e-15)
 - [x] Float erf for the exact GELU (`Ops.floatErf`, `Ops/Gelu.lean`: Maclaurin series for |t| < 1, Laplace's continued
   fraction for erfc on 1 ≤ |t| < 6, ±1 beyond): numeric only, within ~2e-16 of torch forward and backward on a dense

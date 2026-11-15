@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from .assumptions import Choice, ExactRank, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 
 if TYPE_CHECKING:
     from .graph import Graph
@@ -347,7 +347,7 @@ def _drift(d, x: str, axes: set[str]) -> str:
     if change is None:
         return "none"
     gap = change - d.trained(x)
-    return "vanishing" if isinstance(gap, Mono) and all(gap.get(a) < 0 for a in axes) else "order-one"
+    return "vanishing" if is_mono(gap) and all(gap.get(a) < 0 for a in axes) else "order-one"
 
 
 def _depth_axes(graph: Graph) -> dict[str, Mono]:

@@ -1,7 +1,7 @@
 """Formal claims supporting Muon input-capture certificates."""
 from __future__ import annotations
 
-from .core import F, Claim, claim_exports
+from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Capture"
 LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
@@ -10,6 +10,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
     name="capture_frame",
+    bounds=Bounds.LOWER,
     used_by=("capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); "
              "calculus.ORTHOGONAL_INPUT_CAPTURE"),
     statement=("The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; "
@@ -30,6 +31,7 @@ CAPTURE_FRAME = Claim(
 
 CAPTURE_DESCENT = Claim(
     name="capture_descent",
+    bounds=Bounds.LOWER,
     used_by="capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents)",
     statement="The executed Muon direction has the stated positive inner-product lower bound.",
     terms=(),
@@ -72,6 +74,7 @@ def _ledger(constants, *, filt, start=None) -> float:
 
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
+    bounds=Bounds.UPPER,
     used_by="capture._persistence (the persistence obligation's constant for the executed filter normalised to unit "
             "DC gain, with its first-step term `Transform.zero_state_term`)",
     statement=("Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails "

@@ -47,6 +47,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -237,7 +238,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
-    rise=_centering)
+    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
@@ -584,8 +585,8 @@ class Route(Primitive):
         scores, values = xs
         tape = model.tape
         if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
-            raise NotImplementedError(f"route {op.output.name}: a width-varying Mono top count needs a "
-                                      "growing-member limit rule")
+            raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
+                               "growing-member limit rule")
         refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:

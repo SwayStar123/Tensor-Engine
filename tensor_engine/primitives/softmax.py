@@ -13,7 +13,7 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
-from ..errors import DerivationError
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -218,7 +218,7 @@ class Softmax(Primitive):
                 future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
                 hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
             if bool(hidden.all(x.axes.index("K")).any()):
-                raise NotImplementedError(f"{name}: a fully masked softmax row produces NaNs in execution")
+                raise LimitRefusal(f"{name}: a fully masked softmax row produces NaNs in execution")
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)

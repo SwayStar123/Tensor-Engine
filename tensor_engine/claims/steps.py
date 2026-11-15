@@ -4,7 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Steps.lean`; proo
 `formal/TensorEngine/Proofs/Steps.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Steps"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign",
@@ -57,6 +57,7 @@ SGD_STEP_TWO_LAYER = Claim(
 
 TRANSPOSE_REUSE_ACTION = Claim(
     name="transpose_reuse_action",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("validation of rules.propagation_gain (its coherent term, attained by a change built by backprop through W "
              "itself, dx = W^T dy; the rule reads `propagation_split`, which carries this term for the built part of a "
              "change and `linear_init_forward`'s CLT term for the rest)"),
@@ -125,6 +126,7 @@ TRANSPOSE_REUSE_ACTION = Claim(
 
 SGD_STEP_CORRELATION = Claim(
     name="sgd_step_correlation",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("validation (not routed; no exponent reading): justifies the part of an input change built through W^T "
              "(`Assumptions.propagation`, rules.delta (linear)): after one step the input change is correlated with W, "
              "so the init CLT lemma does not apply to it"),
@@ -197,6 +199,7 @@ SIGN_RANK_ONE_ACTION = Claim(
 
 TRANSPOSE_REUSE_MIXED = Claim(
     name="transpose_reuse_mixed",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("validation of rules.propagation_gain (not routed; no new terms: it reads TRANSPOSE_REUSE_ACTION): which "
              "input changes attain the 'spectral' gain and which get only the 'independent' one"),
     statement=("A random p x m matrix W (fan_in m, fan_out p; ALL entries independent, in L^4, mean zero, second "

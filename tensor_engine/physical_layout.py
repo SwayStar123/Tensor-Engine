@@ -1,6 +1,7 @@
 """Physical storage adapters for fixed spatial maps and packed feature axes."""
 import math
 
+from .errors import LimitRefusal
 from .graph import Dim, count_value
 
 
@@ -37,7 +38,7 @@ class PhysicalLayout:
         self.tensor, self.model = tensor, model
         self.recorded = tensor.physical_layout
         if self.recorded is None and not shape:
-            raise NotImplementedError(f"{tensor.name}: the physical layout is not recorded")
+            raise LimitRefusal(f"{tensor.name}: the physical layout is not recorded")
         self.shape = tuple(self.recorded if self.recorded is not None else shape)
         self.axes = expanded(self.shape)
         self.sizes = sizes

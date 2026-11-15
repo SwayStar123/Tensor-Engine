@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import LimitRefusal
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -173,7 +174,7 @@ class SpatialTransform(Gather, Primitive):
         return out
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
 
     def conformance_case(self):

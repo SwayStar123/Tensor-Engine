@@ -6,6 +6,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -260,7 +261,7 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     base = torch.tensor(0.3, dtype=torch.float64)
     tangent = torch.tensor(0.2, dtype=torch.float64)
     x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
         smooth(torch.sigmoid, [x], [None], all_orders=True)

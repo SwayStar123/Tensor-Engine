@@ -2,6 +2,7 @@
 import math
 
 from .. import provenance, rulelang
+from ..errors import LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
@@ -73,7 +74,7 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     indices = indices.expand(batch, channels, -1, -1)
     valid = valid.expand_as(indices)
     if not bool(valid.any(-1).all()):
-        raise NotImplementedError("max pooling has an all-padding window (-inf), requiring a structural output mask")
+        raise LimitRefusal("max pooling has an all-padding window (-inf), requiring a structural output mask")
     candidates = Series()
     for e, term in value.items():
         flat = physical(term.coef.expand(shape)).flatten(2)
@@ -241,7 +242,7 @@ class SpatialPool(Reshape):
                                data=(xs[0],) if selection is not None else ())
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"
         )
 

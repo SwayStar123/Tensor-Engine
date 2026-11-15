@@ -30,6 +30,7 @@ from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, 
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED, crossover
 from .claim_bridge import sum_power
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph
 from ..provenance import OWN, Parity, par_generic, source_mask
 
@@ -129,10 +130,11 @@ class Layout:
             b = self.base[d.name]
             d.validate_extent(b)
             if DERIVED in d.name or VIEW in d.name:
-                raise ValueError(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's dims")
+                raise LimitRefusal(f"dim {d.name}: {DERIVED!r} and {VIEW!r} separate a derived source's or a view's "
+                                   "dims")
             w = d.size.get("width")
             if w not in (0, 1):
-                raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
+                raise LimitRefusal(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
             if w == 1 and not (b > 0 and round(b * virtual) >= 1):
                 raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
@@ -204,7 +206,7 @@ class Layout:
         names = {d.name for d in axes if isinstance(d, Dim)}
         lost = sorted(k for k in parity if k.removesuffix(OWN) in self.derived and not self.dims(k) <= names)
         if lost:
-            raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
+            raise LimitRefusal(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
 
     def keeps_unmapped_axes(self, value: Series, lost: frozenset[str], name: str) -> None:
         """Raise if an op loses the growing dims ``lost`` that a source in ``value`` varies along without summing them:
@@ -220,8 +222,8 @@ class Layout:
                         raise ValueError(f"parity key {k}: not a registered source (`add_source`) or a derived one")
                 hit = sorted(k for k in Parity.of(parity) if self.dims(k.removesuffix(OWN)) & lost)
                 if hit:
-                    raise NotImplementedError(f"{name}: the op loses {sorted(lost)} without summing them, and the "
-                                              f"sources {hit} vary along them: they are not mapped")
+                    raise LimitRefusal(f"{name}: the op loses {sorted(lost)} without summing them, and the "
+                                       f"sources {hit} vary along them: they are not mapped")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
@@ -319,8 +321,8 @@ class Layout:
             roots.setdefault(self.root(key), set()).add(key.removesuffix(OWN))
         shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
         if shared:
-            raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
-                                      "correlation of a CLT fluctuation with its own summands is not represented")
+            raise LimitRefusal(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
+                               "correlation of a CLT fluctuation with its own summands is not represented")
 
     def vsize(self, d: Dim) -> int:
         return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
@@ -352,8 +354,8 @@ class Layout:
         for key in Parity.of(self.along(parity, growing, kept)).odd_keys():
             source_dims = self.dims(key)
             if source_dims is None and len(growing) > 1:
-                raise NotImplementedError(f"odd source {key} of unknown dims in a sum over "
-                                          f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
+                raise LimitRefusal(f"odd source {key} of unknown dims in a sum over "
+                                   f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
             if source_dims is None or source_dims & names:
                 varying |= names if source_dims is None else source_dims
             else:
@@ -665,7 +667,7 @@ class Tape:
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
         if x.mask is not None and (not math.isfinite(s.coef) or s.coef <= 0):
-            raise NotImplementedError(f"{name}: masked scores require a finite positive scale")
+            raise LimitRefusal(f"{name}: masked scores require a finite positive scale")
         node = Node(x.value.times(s), x.axes, x.shape, name, x.mask)
         node.set_noise(x.noise)
 

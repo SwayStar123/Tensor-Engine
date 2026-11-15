@@ -2,7 +2,7 @@
 attained count, for `solve._use_sum_stated`."""
 from __future__ import annotations
 
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 from .graph import Dim, Graph, count_value
 
 
@@ -66,7 +66,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
         count = graph.seq
     if isinstance(count, Dim):
         return tuple(dict.fromkeys((ONE, count.size)))
-    if isinstance(count, Mono):
+    if is_mono(count):
         return (count,)
     if count == "infer":
         return None

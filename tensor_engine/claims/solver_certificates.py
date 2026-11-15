@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
-from ..exponents import Affine, Envelope, Mono, Var
+from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
 from ..lp import TOL, combination, rational, solve_exact
 from ..lp import exact_dual as lp_exact_dual
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
@@ -693,7 +693,7 @@ def envelope_rules(derivation, calls: list[LexSolve]) -> list[EnvelopeRule]:
     axes = sorted({a for call in calls for a in ([call.axis] if isinstance(call.axis, str) else call.axis)})
     out = []
     for var, rule in rules:
-        if not isinstance(rule, Envelope):
+        if not is_envelope(rule):
             continue
         samples = []
         for k, call in enumerate(calls):
@@ -799,12 +799,12 @@ def fixed_point(system: frozen_reads.Formal, built: solve.Build) -> FixedPointCe
              + [e for e, _ in built.rows] + [a for d in solved_splits for a in d.alternatives])
     index = {v: i for i, v in enumerate(dict.fromkeys(v for e in exprs for v, _ in e.coeffs))}
     reads = sorted(system.axes)
-    axes = sorted({a for e in exprs if isinstance(e.const, Mono) for a in e.const.axes} - system.axes)
-    kappa = list(dict.fromkeys(e.const for e in exprs if not isinstance(e.const, Mono)))
+    axes = sorted({a for e in exprs if is_mono(e.const) for a in e.const.axes} - system.axes)
+    kappa = list(dict.fromkeys(e.const for e in exprs if not is_mono(e.const)))
 
     def row(expr: Affine) -> FRow:
         const = expr.const
-        if not isinstance(const, Mono):
+        if not is_mono(const):
             if const.axes & system.axes:
                 raise ValueError(f"an envelope constant reads a formal read: {expr}")
             return FRow({index[v]: c for v, c in expr.coeffs}, {}, {}, {kappa.index(const): Fraction(1)})

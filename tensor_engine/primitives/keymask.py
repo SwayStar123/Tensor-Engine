@@ -33,7 +33,7 @@ from typing import Literal, get_args
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
-from ..exponents import ONE, Mono, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
@@ -55,7 +55,7 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     """A derived ``count`` capped by the ``bound`` it restricts; fails closed where they grow along different axes
     (give the count explicitly, ``keys`` / ``queries``)."""
     capped = mono_min([count, bound])
-    if not isinstance(capped, Mono):
+    if not is_mono(capped):
         raise ValueError(f"keymask {name}: its count {count} and the {bound} it restricts grow differently by "
                          "direction; give keys / queries")
     return capped
@@ -132,7 +132,7 @@ class Keymask(Primitive):
                 positions=before.queries, top=default, members=before.keys)), before.queries, name) if mode == "topk"
                 else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
                     window=default if mode == "window" else before.queries, queries=before.queries), name))
-        if not all(isinstance(count, Mono) for count in (keys, queries)):
+        if not all(is_mono(count) for count in (keys, queries)):
             raise ValueError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,

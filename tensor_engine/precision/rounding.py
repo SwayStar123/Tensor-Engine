@@ -16,7 +16,7 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
-from ..exponents import Mono, Scale
+from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
@@ -203,7 +203,7 @@ class RoundingNoise:
         without base values, with an input undetermined along ``axis`` or piecewise (no single power law)."""
         known = self._known()
         if (isinstance(known, Undetermined) or None in (part.base for part in known)
-                or any(part.open and axis in part.open.axes or not isinstance(part.exponent, Mono) for part in known)):
+                or any(part.open and axis in part.open.axes or not is_mono(part.exponent) for part in known)):
             return None
         w, du, s = known
         linear, square = self._bound()

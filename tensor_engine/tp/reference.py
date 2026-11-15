@@ -13,7 +13,7 @@ from pathlib import Path
 
 import torch
 
-from ..errors import DerivationError
+from ..errors import LimitRefusal
 from ..param_geometry import param_geometry
 from ..parameterization import parameterize, rule_for
 from ..primitives import PRIMITIVES, Primitive
@@ -26,7 +26,7 @@ from .program import transform_of
 from .tape import check_regroups
 
 BATCH, POSITIONS = 2, 4     # the limit's fixed batch: its updates' rank is at most steps * BATCH * POSITIONS
-UNSUPPORTED, UNSUPPORTED_OR_ERROR = "unsupported", "unsupported-or-error"
+UNSUPPORTED = "unsupported"
 DERIVABLE = "derivable"     # a rank-regime gap: `derive_in_limit_regime` gives a comparable derivation
 DIVERGES = "LIMIT DIVERGES"     # the row for logits the rules make grow
 
@@ -37,7 +37,7 @@ class OutOfReach:
     category: str   # op / transform / rank regime / run refusal
     kind: str       # op kind, the parameter's transform, or the refusal's exception type
     reason: str
-    triage: str = UNSUPPORTED   # UNSUPPORTED, DERIVABLE, or UNSUPPORTED_OR_ERROR (a ValueError: maybe a limit bug)
+    triage: str = UNSUPPORTED   # UNSUPPORTED or DERIVABLE
     where: str = ""             # a run refusal's file:line
 
 
@@ -60,6 +60,9 @@ class Reference:
 
     @property
     def real(self) -> list[Row]:
+        """The rows the limit refutes; a reference with refusals has no verdict, so reading it raises."""
+        if not self.applicable:
+            raise ValueError(f"no verdict: the limit refused ({self.out_of_reach[0].reason})")
         return [r for r in self.rows if r.kind == "real"]
 
     @property
@@ -86,7 +89,7 @@ def transform_gaps(graph, optimizer, rules) -> list[OutOfReach]:
         if rule_for(rules, name, p.trainable).lr is not None:
             try:
                 transform_of(optimizer, p, geometry[name])
-            except NotImplementedError as e:
+            except LimitRefusal as e:
                 gaps.append(OutOfReach(name, "transform", str(optimizer.transform_for(p, geometry[name])), str(e)))
     return gaps
 
@@ -127,40 +130,44 @@ def _where(e: Exception) -> str:
     return f"{Path(frame.filename).name}:{frame.lineno}"
 
 
+def _refusal(e: Exception) -> OutOfReach:
+    return OutOfReach("run", "run refusal", type(e).__name__, str(e) or repr(e), UNSUPPORTED, _where(e))
+
+
 def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | None = None, rules=None,
                     steps: int = 3, robust: int = 2, virtual: int = 128, sample: int = 512,
                     buffers: dict | None = None, **compare_kwargs) -> Reference:
     """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
     under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
-    running: NotImplementedError UNSUPPORTED, ValueError and the engine's DerivationError (e.g. an unsettled derivation
-    `parameterize` refuses) UNSUPPORTED_OR_ERROR; growing logits are a real row. ``buffers`` supplies fixed arrays
-    or declared joint width families (`LimitModel`) by graph buffer name."""
+    running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and
+    propagates. Growing logits are a real row. ``buffers`` supplies fixed arrays or declared joint width families
+    (`LimitModel`) by graph buffer name."""
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
+    gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run (the op gaps stand)
+        unsettled = OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))
+        return Reference(out_of_reach=gaps or [unsettled])
+    rules = parameterize(derivation, optimizer) if rules is None else rules
     try:
-        gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
-        try:
-            rules = parameterize(derivation, optimizer) if rules is None else rules
-            gaps += transform_gaps(graph, optimizer, rules)
-        except (NotImplementedError, ValueError, DerivationError):
-            if gaps:        # the op gaps stand without rules
-                return Reference(out_of_reach=gaps)
+        gaps += transform_gaps(graph, optimizer, rules)
+    except ValueError:      # planted rules missing a parameter (`rule_for`): the op gaps stand without them
+        if not gaps:
             raise
-        if gaps:
-            return Reference(out_of_reach=gaps)
+    if gaps:
+        return Reference(out_of_reach=gaps)
+    try:
         tokens, targets, inputs = limit_data(graph, base)
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        buffers=buffers, **compare_kwargs)
-    except (NotImplementedError, ValueError, DerivationError) as e:
-        triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
-        refusal = OutOfReach("run", "run refusal", type(e).__name__, str(e) or repr(e), triage, _where(e))
-        return Reference(out_of_reach=[refusal])
-    except RuntimeError as e:   # after NotImplementedError, its subclass
+    except LimitRefusal as e:
+        return Reference(out_of_reach=[_refusal(e)])
+    except RuntimeError as e:
         if not str(e).startswith("logits ") or "grow like" not in str(e):
             raise
         return Reference([Row("limit", "logits", 0, None, None, 0.0, f"{DIVERGES}: {e}", kind="real")])

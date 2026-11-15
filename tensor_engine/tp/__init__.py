@@ -1,5 +1,8 @@
 """Tensor Programs infinite-width limit of engine graphs (validation of the engine, never an input).
 
+It shares code with the engine (`provenance`, `onset`, `roles`, claims, `parameterization.rule_for`): where it does, a
+comparison is a consistency check of two engine paths, not an independent reference.
+
 series    width series of per-coordinate random variables (orders in r, parity bookkeeping)
 gaussian  NETSOR-transpose Gaussian matrices (Z-hat by conditioning, Z-dot by Stein regression)
 tape      reverse-mode differentiation of series; array layout (virtual widths)

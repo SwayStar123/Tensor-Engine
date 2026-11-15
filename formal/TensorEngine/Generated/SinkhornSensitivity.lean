@@ -8,7 +8,7 @@ namespace TensorEngine
 
 /-- Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H, directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the log-entries have derivative <= 2 + 8 / delta (K >= 1), and the column sums are within eps D / (h + eps) q^(K-2) of 1 - eps (K >= 2), delta = 1 - q the gap, D, h of `Constants.lean`. For eps <= 1/2, |d/ds sum_i sinkhorn(Z + sE)_ij| <= eps C rho^(K-1) with C = `sinkC1Bar H` independent of n and K (a bound on the l1 norm of the column sum's logit gradient, not per entry), and rho = 1 - 1 / (exp(2 (H + 1)) + 1)^5 (the rate is at H + 1, an artefact of the interpolation route; the eps-dependent form is `sinkhorn_column_sensitivity`, all 0 < eps < 1).
     Used by: the sinkhorn primitive's copy-defect assumptions (`sinkhorn._copy_defect`).
-    Read by (generated): primitives.sinkhorn._copy_defect. -/
+    Mentioned, not read, by (generated): primitives.sinkhorn._copy_defect, primitives.sinkhorn.Sinkhorn. -/
 def sinkhorn_column_sensitivity_identity : Prop :=
   (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (i j : Fin n),
     1 ≤ n → 0 < ε → ε < 1 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →

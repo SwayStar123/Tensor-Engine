@@ -19,7 +19,8 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..errors import LimitRefusal
+from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
@@ -92,7 +93,7 @@ class FeatureSoftmax(Primitive):
         if layout is None or not -len(layout) <= axis < len(layout):
             raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
         extent = layout[axis]
-        if not isinstance(extent, Mono) or extent.powers:
+        if not is_mono(extent) or extent.powers:
             raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
                              "fixed extent")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
@@ -207,7 +208,7 @@ class FeatureSoftmax(Primitive):
             visible = ~x.mask.expand(x.shape)
             counts = _in_groups(op, visible) if "groups" in op.attrs else visible.sum(-1, keepdim=True)
             if bool((counts == 0).any()):
-                raise NotImplementedError(f"{name}: an empty masked softmax group produces NaNs in execution")
+                raise LimitRefusal(f"{name}: an empty masked softmax group produces NaNs in execution")
             plain = fn
             fn = lambda value: plain(value.masked_fill(x.mask, float("-inf")))
         return model.smooth(fn, op, x, model.act_axes(op.output), name)

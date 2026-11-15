@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..errors import LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
@@ -12,9 +13,9 @@ from .spatial_pool import _pair
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
-def _require_layouts(op, *layouts):
+def _require_layouts(op, *layouts, refusal=NotImplementedError):
     if any(layout is None for layout in layouts):
-        raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
+        raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
 
 class Unfold(Reshape):
@@ -124,14 +125,14 @@ class Unfold(Reshape):
         raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout)
+        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
         source = PhysicalLayout(op.inputs[0], model)
         target = PhysicalLayout(op.output, model)
         fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
         return model.linear_map(op, xs[0], fn, name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):

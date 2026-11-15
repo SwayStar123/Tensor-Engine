@@ -13,7 +13,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.step_damping import damping
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
@@ -750,7 +750,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     assert bool(growing) == (rank == "full")
     assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
     if growing:
-        with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+        with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
         assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     else:
@@ -795,7 +795,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+    with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
     growing = growing_rank(graph, linear)

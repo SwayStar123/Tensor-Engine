@@ -31,6 +31,23 @@ vector its Gaussian conditioned on; a selection's gradient reads its scores (`Ta
 the bookkeeping holds one part per slice, memory slices x the init (1.7 GB at 1024; a real vocabulary is out of reach).
 `LimitModel(momentum=...)` that no transform takes (SGD: betas[0]) is refused instead of ignored.
 
+## 2026-11-12 — Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count
+
+The formalisation map credits a claim (`rule` / `executor`: engine code computes from it and its Lean conclusion covers
+that reading) only when its `bounds` are declared and no `Stated`, `conditional_on` or degenerate witness conditions it
+(PR #210); current counts are in [the generated map](formalization_map.md). Most claims declare no bounds, so most
+read claims earn no credit. Why: an undeclared claim was read as exact although nothing showed its conclusion covers
+the inputs the engine reads it at. Two credited claims did not: `act_sigmoid_forward` and `act_softplus_forward`
+proved their lower bounds for entrywise-bounded inputs only, while the rule reads exponent 0 for any input of RMS
+exponent <= 0 (an RMS-1 input with a growing max entry). Both now also prove an RMS-only bound (Markov on the mean
+square: fewer than half the entries exceed 2M + 1). A one-sided claim whose `terms_kind` declares its side is read as
+that bound and keeps its credit. Follow-up (filed separately): derive from each claim's Lean statement whether it is
+total (no domain hypotheses on its inputs). No coefficient changes.
+On master's measurable certificates (#179) linear's forward readings and the contraction product law are discharged by
+`measurable.independent_of_weight`, so a pretrained weight (no random draw) now keeps the product law stated (10
+pretrained derivations). `act_hardsigmoid_forward` declares EXACT, conditional on its symmetric input law. `sde`'s
+runtime claim reads equal its static reads over every schedule branch (`test_sde_computes_from_exactly_the_claims_it_reads_statically`).
+
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 
 PR #173 source review found that pruning cumulative updates before adding initialization could delete the entire

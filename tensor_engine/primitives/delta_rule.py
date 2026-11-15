@@ -36,7 +36,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
                            Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
+from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -427,7 +427,7 @@ class DeltaRule(Primitive):
                              f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
         if erase and not memory.le(ONE):
             raise ValueError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
-        if isinstance(memory, Envelope):
+        if is_envelope(memory):
             raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
                              "memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):

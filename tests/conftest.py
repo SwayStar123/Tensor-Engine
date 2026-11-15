@@ -54,7 +54,7 @@ from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
-from tests.lean_runner import LEAN_SKIP_REASON
+from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import test_select
 
 ROOT = Path(__file__).parent.parent
@@ -91,7 +91,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_positivity.py::test_every_returned_term_is_attributed",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[as built]]",
     "test_claims_positivity.py::test_every_configuration_with_a_downstream_divisor_derives[route.route[normalize=False]]",
-    "test_claims_positivity.py::test_forward_attainment_classifies_supported_graphs_during_derivation",
     "test_claims_prenorm_depth.py::test_executed_stream_follows_the_depth_exponent",
     "test_claims_programs.py::test_degenerate_general_programs_numeric",
     "test_claims_programs.py::test_master_theorem_reuse_numeric",
@@ -742,13 +741,22 @@ def classes_of(items):
 @pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
 def pytest_collection_finish(session):
     """An xdist worker publishes the time classes of its collection; aborts the run (never skips) when a selected
-    ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    ``corpus`` test lacks a package of `requirements-corpus.txt`, or ``TE_REQUIRE_LEAN=1`` and a selected ``lean`` test
+    has no `lake`."""
     config = session.config
     if hasattr(config, "workerinput"):
         published(config, config.workerinput["workerid"], "classes").write_text(json.dumps(classes_of(session.items)))
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
+    if lean_required() and LAKE is None and any(item.get_closest_marker("lean") for item in session.items):
+        raise pytest.UsageError("TE_REQUIRE_LEAN=1 but `lake` is not on PATH and Lean tests are selected")
+
+
+def pytest_terminal_summary(terminalreporter):
+    lean_skip = f"Skipped: {LEAN_SKIP_REASON}"
+    skipped = sum(report.longrepr[2] == lean_skip for report in terminalreporter.stats.get("skipped", ()))
+    terminalreporter.write_line(f"lean skips: {skipped}")
 
 
 def pytest_collection_modifyitems(config, items):

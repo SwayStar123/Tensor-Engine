@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
+from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
+from ..errors import LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
@@ -19,6 +21,19 @@ def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
     import torch
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
+
+
+def _nonzero_finite(c: float) -> bool:
+    return c != 0 and math.isfinite(c)
+
+
+def _known_scale(op) -> bool:
+    """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
+    nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
+    (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
+    selection reads only its entries (`frontend.table_source`), so its bounds hold at every size."""
+    return "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
+                                            for key in ("base_factor", "table_value"))
 
 
 class Scale(Primitive):
@@ -52,7 +67,15 @@ class Scale(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    stated = loaded_table_stated
+    def stated(self, op, assumptions=None):
+        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+    def decided(self, op, assumptions=None):
+        if not _known_scale(op):
+            return ()
+        return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
+                        f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
+
     entry_tail = loaded_table_tail
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
@@ -172,7 +195,7 @@ class Scale(Primitive):
             model.check_table(op, table, x.axes, x.shape)
             fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
             if x.mask is not None and not bool((torch.isfinite(table) & (table > 0)).all()):
-                raise NotImplementedError(f"{name}: masked scores require a finite positive table")
+                raise LimitRefusal(f"{name}: masked scores require a finite positive table")
             mask = x.mask
             if x.pairwise:
                 x = model.fixed_map(x, fn, x.axes, name + ".table")
@@ -184,8 +207,8 @@ class Scale(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs or "buffer" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
-                                      "joint law with the fixed table")
+            raise LimitRefusal(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
+                               "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 

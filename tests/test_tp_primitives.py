@@ -25,6 +25,7 @@ from .tp_checks import assert_converges, assert_decided, assert_matches, data, l
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from .tp_models import lerp_offset, shared_kv_attention
+from tensor_engine.errors import LimitRefusal
 
 pytestmark = pytest.mark.slow
 
@@ -230,7 +231,7 @@ def test_group_softmax_refuses_the_executors_nan_empty_group():
     node = Node(Series.of(values), model.act_axes(x), values.shape, "x", mask)
     op = output.producer
     assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
-    with pytest.raises(NotImplementedError, match="empty masked softmax group.*NaNs"):
+    with pytest.raises(LimitRefusal, match="empty masked softmax group.*NaNs"):
         of(op).limit(op, model, [node], 0, "p")
 
 
@@ -253,7 +254,7 @@ def test_key_softmax_refuses_a_fully_masked_row():
     of(op).limit(op, model, [node], 0, "p")                 # every row has visible keys
     mask[:, 1] = True
     assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
-    with pytest.raises(NotImplementedError, match="fully masked softmax row.*NaNs"):
+    with pytest.raises(LimitRefusal, match="fully masked softmax row.*NaNs"):
         of(op).limit(op, model, [node], 0, "p")
 
 
@@ -276,7 +277,7 @@ def test_causal_softmax_refuses_a_row_visible_only_on_future_keys():
     of(op).limit(op, model, [node], 0, "p")                 # the causal mask leaves every row a visible key
     mask[:, 0, :1] = True                                   # query 0 keeps only future keys
     assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
-    with pytest.raises(NotImplementedError, match="fully masked softmax row.*NaNs"):
+    with pytest.raises(LimitRefusal, match="fully masked softmax row.*NaNs"):
         of(op).limit(op, model, [node], 0, "p")
 
 
@@ -298,7 +299,7 @@ def test_pairwise_reshape_refuses_a_physical_shape_that_regroups_the_position_ax
     node = Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x")
     op = output.producer
     assert of(op).run(op, [values], None, model.ctx).shape == (2, 6, 2, 4)
-    with pytest.raises(NotImplementedError, match="keep the leading"):
+    with pytest.raises(LimitRefusal, match="keep the leading"):
         of(op).limit(op, model, [node], 0, "mapped")
 
 
@@ -492,7 +493,7 @@ def test_masked_scale_table_carries_the_mask_or_refuses(table):
     mask[:, :, 1] = True
     node = Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x", mask)
     if table != [0.5, 1.0, 2.0, 3.0]:
-        with pytest.raises(NotImplementedError, match="finite positive table"):
+        with pytest.raises(LimitRefusal, match="finite positive table"):
             of(op).limit(op, model, [node], 0, "mapped")
         return
     mapped = of(op).limit(op, model, [node], 0, "mapped")
@@ -517,7 +518,7 @@ def test_masked_scale_refuses_nonpositive_or_nonfinite_multipliers(factor):
     value = torch.ones(1, 2, dtype=torch.float64)
     mask = torch.tensor([[False, True]])
     node = Node(Series.of(value), ("B", "P"), value.shape, mask=mask)
-    with pytest.raises(NotImplementedError, match="finite positive scale"):
+    with pytest.raises(LimitRefusal, match="finite positive scale"):
         tape.scale(node, Scalar(factor))
 
 
@@ -534,7 +535,7 @@ def test_masked_offset_refuses_nonfinite_constant():
     value = torch.ones(1, 2, dtype=torch.float64)
     node = Node(Series.of(value), ("B", "P"), value.shape, mask=torch.tensor([[False, True]]))
     model = SimpleNamespace(dtype=torch.float64, tape=Tape(Layout(g, {}, 1)))
-    with pytest.raises(NotImplementedError, match="finite offset"):
+    with pytest.raises(LimitRefusal, match="finite offset"):
         of(op).limit(op, model, [node], 0, "bad")
 
 
@@ -552,7 +553,7 @@ def test_unclosed_masked_operation_keeps_the_generic_refusal():
     model = LimitModel(g, d, parameterize(d, SGD), SGD, {"feature": 2}, virtual=2, sample=8)
     value = torch.ones(1, 2, 2, dtype=torch.float64)
     node = Node(Series.of(value), model.act_axes(x), value.shape, mask=torch.zeros_like(value, dtype=torch.bool))
-    with pytest.raises(NotImplementedError, match="op's limit does not read the mask"):
+    with pytest.raises(LimitRefusal, match="op's limit does not read the mask"):
         model._run(output.producer, {("x", 0): node}, 0, None)
 
 
@@ -1664,7 +1665,7 @@ def test_growing_buffer_without_joint_law_is_refused(kind):
     model, op = _buffer_limit_model(kind, attrs, growing=True,
                                     buffers={"table": torch.ones(4 if kind == "rope" else 8)})
     x = Node(Series.of(torch.ones(2, 3, 8, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 8))
-    with pytest.raises(NotImplementedError, match="table.*declared joint width family"):
+    with pytest.raises(LimitRefusal, match="table.*declared joint width family"):
         of(op).limit(op, model, [x], 0, "mapped")
 
 
@@ -2086,7 +2087,7 @@ def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
                                torch_ops.route(s, v, 4, True, 1.0))
     sn = Node.leaf(Series.of(s), ("B", "P", over), s.shape)
     vn = Node.leaf(Series.of(v), ("B", "P", over, feature), v.shape)
-    with pytest.raises(NotImplementedError, match="growing-member limit rule"):
+    with pytest.raises(LimitRefusal, match="growing-member limit rule"):
         of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
 
 
@@ -2513,9 +2514,10 @@ def test_unfold_with_unrecorded_input_layout_is_unverified_and_refused(config):
     op, rule = output.producer, of(output.producer)
     assert output.physical_layout is None
     message = "windows: the unfold's executed layouts are not recorded"
-    for call in (lambda: rule.axis_links(op), lambda: rule.limit(op, None, [None], 0, "windows@0")):
-        with pytest.raises(NotImplementedError, match=re.escape(message)):
-            call()
+    with pytest.raises(NotImplementedError, match=re.escape(message)):
+        rule.axis_links(op)
+    with pytest.raises(LimitRefusal, match=re.escape(message)):
+        rule.limit(op, None, [None], 0, "windows@0")
 
 
 def test_unfold_keeps_its_other_hooks_refusals():
@@ -2533,8 +2535,9 @@ def test_unfold_keeps_its_other_hooks_refusals():
         "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }
-    for call, message in calls.values():
-        with pytest.raises(NotImplementedError, match=re.escape(message)):
+    for hook, (call, message) in calls.items():
+        refusal = LimitRefusal if hook.startswith("limit") else NotImplementedError
+        with pytest.raises(refusal, match=re.escape(message)):
             call()
 
 
@@ -2688,7 +2691,7 @@ def test_position_reduce_lln_only_limit_rejects_unknown_fluctuation_covariance()
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 16, "hidden": 16, "out": 8}, virtual=16, fluctuations=False)
     tokens, _, inputs = data(positions=3, dense=8)
-    with pytest.raises(NotImplementedError, match="mean: position_reduce fluctuation requires position covariance"):
+    with pytest.raises(LimitRefusal, match="mean: position_reduce fluctuation requires position covariance"):
         model.forward(tokens, inputs=inputs)
 
 
@@ -2912,7 +2915,7 @@ def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
                        {"in": 16, "hidden": 16, "out": 8}, virtual=2, sample=16, fluctuations=False)
     tokens, _, inputs = data(positions=15, dense=16)
     message = "pool: spatial_pool fluctuation requires position covariance"
-    with pytest.raises(NotImplementedError, match=message):
+    with pytest.raises(LimitRefusal, match=message):
         model.forward(tokens, inputs=inputs)
 
 
@@ -3021,7 +3024,7 @@ def test_spatial_pool_all_padding_window_is_explicitly_unsupported():
     value = torch.ones(1, 1, 1, 1, dtype=torch.float64)
     assert torch.isneginf(torch.nn.functional.max_pool2d(value, 2, dilation=2, padding=1)).all()
     node = Node.leaf(Series.of(value), model.act_axes(x), tuple(value.shape))
-    with pytest.raises(NotImplementedError, match="all-padding window"):
+    with pytest.raises(LimitRefusal, match="all-padding window"):
         of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
 
 
@@ -3094,7 +3097,7 @@ def test_spatial_transform_with_unrecorded_layout_is_refused_by_name(transform):
     model = _fixed_map_model(graph, {"feature": 2})
     coefficients = torch.ones(1, 2, 2, dtype=torch.float64)
     node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
-    with pytest.raises(NotImplementedError, match="x: the physical layout is not recorded"):
+    with pytest.raises(LimitRefusal, match="x: the physical layout is not recorded"):
         of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
 
 
@@ -3286,7 +3289,7 @@ def test_pairwise_reshape_refuses_a_moved_position_axis():
     from tensor_engine.primitives import of
 
     op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
-    with pytest.raises(NotImplementedError, match="moving pairwise position axes"):
+    with pytest.raises(LimitRefusal, match="moving pairwise position axes"):
         of(op).limit(op, model, [node], 0, "mapped")
 
 
@@ -3295,7 +3298,7 @@ def test_pairwise_reshape_refuses_a_physical_index():
 
     op, model, node = reshape_on_pairwise_scores()
     op.attrs["physical_index"] = (2, 1)
-    with pytest.raises(NotImplementedError, match="physical index requires a physical layout"):
+    with pytest.raises(LimitRefusal, match="physical index requires a physical layout"):
         of(op).limit(op, model, [node], 0, "mapped")
 
 

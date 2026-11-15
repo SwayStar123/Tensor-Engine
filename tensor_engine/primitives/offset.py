@@ -6,6 +6,7 @@ import math
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
 from ..capture import shifted
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
@@ -186,7 +187,7 @@ class Offset(Primitive):
             constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         finite = all(bool(torch.isfinite(c).all()) for t in constant.value.terms.values() for c, _, _ in t.parts())
         if xs[0].mask is not None and not finite:
-            raise NotImplementedError(f"{name}: masked scores require a finite offset")
+            raise LimitRefusal(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 
 
