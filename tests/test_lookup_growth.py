@@ -5,6 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import per_example

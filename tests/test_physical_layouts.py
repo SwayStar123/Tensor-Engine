@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import IN_BATCH_SCORES
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 
 IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731

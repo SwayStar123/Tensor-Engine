@@ -25,7 +25,7 @@ from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
 from tensor_engine import solve
-from tensor_engine.errors import CaseSplitLimitError
+from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.solve import evaluate
 from tests.cached import copied
 from tests.patching import patch_depth_coherence

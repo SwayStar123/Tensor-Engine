@@ -60,7 +60,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         for coefficient in ("lr", "eps", "weight_decay"):
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
-                raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
+                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]

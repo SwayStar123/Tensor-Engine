@@ -342,8 +342,8 @@ def gap_order(clock: Mono) -> GapOrder:
     if a is None:
         return GapOrder.OFF_HORIZON
     if a < 0:
-        raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
-                         "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
+        raise DerivationError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
+                              "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
     return GapOrder.FIXED if a == 0 else GapOrder.FAST if a < 1 else GapOrder.SLOW if a == 1 else GapOrder.BEYOND
 
 
@@ -1801,17 +1801,17 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
         terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
     unknown = [count.what for count in terms if count.base is None]
     if unknown:
-        raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
-                         "trace the model)")
+        raise DerivationError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
+                              "trace the model)")
     base = min(count.base for count in terms)
     tied = [count for count in terms if count.base == base]
     axes = sorted({axis for count in terms for axis in count.size.axes})
     smallest = [count for count in tied if all(count.size.get(axis) <= other.size.get(axis)
                                                for other in tied for axis in axes)]
     if not smallest:
-        raise ValueError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
-                         "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
-                         "onto a scaling ray with Graph.along")
+        raise DerivationError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
+                              "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
+                              "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
     rank = "full" if fan else "one" if chosen.size == ONE else ExactRank.reading(chosen.size)
@@ -1833,9 +1833,9 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
     smaller = min(fans, key=lambda fan: fan.base)
     if cap.base < smaller.base:
-        raise ValueError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
-                         f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
-                         "the graph) or the rank")
+        raise DerivationError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
+                              f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
+                              "the graph) or the rank")
     r = geometry.read_fan_in.min(geometry.fan_out)
     axes = sorted({axis for count in (*fans, cap) for axis in count.size.axes})
     crossings = []
@@ -1926,7 +1926,7 @@ def lag_count(transform: Transform, uses: float) -> float | None:
         if abs(longer - count) <= 1e-9 * longer:
             return longer
         count = longer
-    raise ValueError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
+    raise DerivationError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -1938,11 +1938,11 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
     if not shares:
         return BaseCount("uses", what, geometry.uses, geometry.base_uses), (RANK_READING,)
     if len(shares) > 1 or None in geometry.routed:
-        raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
+        raise DerivationError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
     (share,) = shares
     if share == UNRECORDED:
-        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
-                         "rank")
+        raise DerivationError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
+                              "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
             (RANK_READING, BALANCED_EXPOSURE))
@@ -2601,7 +2601,7 @@ class Rotated(Transform):
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
         if not (self.left and self.right) and rank != "one":
-            raise ValueError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
+            raise DerivationError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
         return dataclasses.replace(self, rank=rank)
 
     @property
@@ -3053,8 +3053,8 @@ class Chain(Optimizer):
         decides (`Transform.resolved`: a derived Muon rank)."""
         try:
             return self._unresolved(param, geometry).resolved(geometry)
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            raise type(error)(f"parameter {param.name}: {error}") from error
 
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
@@ -3084,8 +3084,8 @@ class Chain(Optimizer):
             unresolved = self._unresolved(param, geometry)
             return (unresolved.rank_reading(geometry)
                     or full_rank_premise(unresolved.resolved(geometry).assumes, geometry))
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            raise type(error)(f"parameter {param.name}: {error}") from error
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
@@ -3288,7 +3288,7 @@ class Manifold(Constraint):
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
         if r.sigma is None:
-            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
+            raise DerivationError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
     def stated_for(self, structure, cap):
@@ -3437,8 +3437,8 @@ class Assignment(Optimizer):
             return reading
         try:
             return full_rank_premise(self._manifold_stated(param, geometry, optimizer, manifold), geometry)
-        except ValueError as error:
-            raise ValueError(f"parameter {param.name}: {error}") from error
+        except (ValueError, DerivationError) as error:
+            raise type(error)(f"parameter {param.name}: {error}") from error
 
     @staticmethod
     def _manifold_stated(param, geometry, optimizer, manifold) -> tuple:

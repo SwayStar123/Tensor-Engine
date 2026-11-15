@@ -20,6 +20,7 @@ from fractions import Fraction
 
 from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .rules import Channel, update_gains
 from .sde import Undetermined
@@ -137,10 +138,10 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         if one is None:
             try:
                 lift = _lift(name, r, optimizer, axis)
-            except ValueError as error:
-                raise ValueError(f"{unknown} ({error})") from error
+            except UnsupportedMeasurementError as error:
+                raise UnsupportedMeasurementError(f"{unknown} ({error})") from error
             if lift is not None:
-                raise ValueError(unknown)
+                raise UnsupportedMeasurementError(unknown)
             continue
         lift = _lift(name, r, optimizer, axis)
         if lift is None:
@@ -148,7 +149,7 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
                 and not op.attrs.get("parameter_detached")]
         if len(uses) != 1 or not primitives.of(uses[0]).gradient_outer_product(uses[0]):
-            raise ValueError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
+            raise UnsupportedMeasurementError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
                              "keep its stated step assumptions")
         lifted[name] = lift
     return lifted
@@ -183,25 +184,25 @@ def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
         return None         # the same action and entry: the rules already read the first step's rank
     manifold = optimizer.manifold_for(r.param, r.geometry)
     if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
-        raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+        raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
                          "rank-one gain certificate, and its rules read another rank; keep its stated step "
                          "assumptions")
 
     def gain(opt, how, rank):
         lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
         if isinstance(lr, Undetermined):
-            raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
         return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
     lift = gain(*readings[0]) - gain(*readings[1])
     if lift == 0 and damping is None and not sign_change:
         return None
     if damping is not None:
-        raise ValueError(damping)
+        raise UnsupportedMeasurementError(damping)
     if sign_change:
-        raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+        raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
                          "use's P_eff; its first-step lift is not derived")
     if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-        raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
+        raise UnsupportedMeasurementError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                          "gradient; its first-step rank-one lift is not derived")
     return lift
 
@@ -239,7 +240,7 @@ def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
     for name, marks in forward_reach(d.graph, lift).items():
         sides = {LOWER if value > 0 else UPPER for _, value in marks}
         if len(sides) != 1:
-            raise ValueError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
+            raise UnsupportedMeasurementError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
         readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
         found["delta", name] = Bound(

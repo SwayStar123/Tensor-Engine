@@ -6398,7 +6398,7 @@ def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:
     if isinstance(rank, ExactRank) and rank.read:
         try:
             reading = read_rank(param_geometry(graph)[op.param.name], None)
-        except ValueError:          # no reading here (unknown base sizes, a tie): the rank is only declared
+        except DerivationError:     # no reading here (unknown base sizes, a tie): the rank is only declared
             reading = None
         if reading is not None and reading.rank == rank:
             return reading.stated

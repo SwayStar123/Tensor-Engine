@@ -74,7 +74,7 @@ from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
-from .errors import FrontendError
+from .errors import DerivationError, FrontendError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -5842,7 +5842,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
         try:
             return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
-        except ValueError as error:
+        except (ValueError, DerivationError) as error:
             raise FrontendError(f"{n.name} (over axis {dim % len(x.axes)}): {error}") from None
 
     def count(self, n, x: Value, k: int) -> Count:

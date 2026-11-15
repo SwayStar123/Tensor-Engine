@@ -526,7 +526,7 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     g, base = _pairwise_mix(_SEQ)
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
-    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+    with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 

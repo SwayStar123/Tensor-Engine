@@ -613,7 +613,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(ValueError, match="flat update below full rank"):
+    with pytest.raises(DerivationError, match="flat update below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
@@ -1253,7 +1253,7 @@ def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
     """`PostSecondMoment(beta=None)` reads the inner filter's one geometric ratio: AdEMAMix's two EMAs have two, so the
     pair is refused when built (the fuzzer's chain sweep drew it as executable, and execution refused it)."""
     from tensor_engine.filter_transforms import AdEMAMix
-    with pytest.raises(ValueError, match="at most one geometric tail"):
+    with pytest.raises(DerivationError, match="at most one geometric tail"):
         PostSecondMoment(AdEMAMix(), "entry", beta=None)
     PostSecondMoment(Elementwise(), "entry", beta=None)        # one tail: built
 
