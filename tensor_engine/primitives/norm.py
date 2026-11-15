@@ -8,14 +8,14 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..errors import FirstStepRefused
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, LAYER_NORM_UNCORRELATED,
-                           NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
-                           Coherence, Stated)
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, FIXED_NORM_GROUP_ENTRIES,
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           NORMALISER_TAIL, SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
+from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
@@ -23,9 +23,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start, gradient_formed,
-                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum, constant_start,
+                   gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -77,10 +77,36 @@ def couples_slots(op) -> bool:
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
-def _centred_single(op, shape) -> bool:
+def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
+    """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
+    for a fixed dimension without a declared extent (None: unknown, the result None)."""
+    over = op.attrs["over"]
+    if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
+        return None
+
+    def fixed(expr):
+        if isinstance(expr, Dim):
+            size = expr.extent if expr.extent is not None or expr.size.powers else undeclared
+        elif isinstance(expr, tuple) and graph is not None:
+            base, scale = graph.position_extents.get(expr[1:], (None, None))
+            size = base if scale == ONE else None
+        else:
+            size = None
+        if size is None:
+            raise LookupError
+        return size
+
+    try:
+        return math.prod(count_value(e if isinstance(e, Dim) else e.expr, fixed) for e in over.extents) // over.groups
+    except LookupError:
+        return None
+
+
+def _centred_single(op, shape=None) -> bool:
     """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
     reduction = op.attrs["over"]
-    entries = math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups
+    entries = (_fixed_entries(op) if shape is None else
+               math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups)
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
@@ -116,7 +142,7 @@ class Norm(Primitive):
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)     # every norm variant (with or without a gain)
+    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic the output's norm is near its root count except at the eps scale: infinite (eps
@@ -181,8 +207,17 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         centred = op.attrs.get("norm_kind", "rms") == "layer"     # its backward also annihilates the constant exactly
-        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+        return (tuple(a for a in super().stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+                + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+
+    def upstream_stated(self, op, d, optimizer):
+        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
+
+    def unattained_inputs(self, op, claim, graph):
+        if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":
+            return frozenset() if backward_entries(op, graph) else frozenset({0})
+        return super().unattained_inputs(op, claim, graph)
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -229,7 +264,7 @@ class Norm(Primitive):
         centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" else set()
         scale = set() if couples_slots(op) else {SCALE}
         # centring one entry leaves 0 whatever it is
-        single = centred and all(isinstance(e, Dim) and e.extent == 1 for e in op.attrs["over"].extents)
+        single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
@@ -257,12 +292,16 @@ class Norm(Primitive):
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
-            gradient = weight_gradient(op, d, d.graph.positions, spans=slots)   # the gain multiplies every slot
+            # the gain multiplies every slot
+            gradient = weight_gradient(op, d, self.gradient_positions(op, d.graph), spans=slots)
             sums += (gradient,)
         return sums
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"}))
 
     def carried(self, op):
         return op.inputs
@@ -277,7 +316,8 @@ class Norm(Primitive):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
         # is a law-of-large-numbers constant in the width limit); subtracting its mean correlates them
         if _feature_group(op) == "fixed":
-            return lineage.coupled(ins[0], "centred" if op.attrs.get("norm_kind", "rms") == "layer" else "scaled")
+            return lineage.coupled(ins[0], lineage.Coupling.CENTRED if op.attrs.get("norm_kind", "rms") == "layer"
+                                   else lineage.Coupling.SCALED)
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
@@ -301,15 +341,15 @@ class Norm(Primitive):
 
     # ----- structural zeros: eps > 0, so a zero input gives a zero output and a finite Jacobian -------------------
     def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
+        return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
-        fixed_zero = op.attrs.get("constant_gain", 1.0) == 0
+        fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        if op.attrs.get("constant_gain", 1.0) == 0:     # the constant 0, whatever its input and gain
+        if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
         if op.param is None:                # a fixed map of its input
             return d[0]
@@ -377,6 +417,9 @@ class Norm(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
+    def odd_slots(self, op):
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
+
     def constants(self, op, step):
         import torch
         zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
@@ -433,8 +476,8 @@ class Norm(Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
-        if kind != "l2":
-            _feature_statistics(op)
+        if kind != "l2" and (why := _not_feature_statistics(op)):
+            raise NotImplementedError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -464,7 +507,8 @@ class Norm(Primitive):
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: an L2 norm")
-        _feature_statistics(op)
+        if why := _not_feature_statistics(op):
+            raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -606,7 +650,8 @@ class Norm(Primitive):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output)
-        _feature_statistics(op)
+        if why := _not_feature_statistics(op):
+            raise LimitRefusal(why)
         over, clamp = op.attrs["over"].extents, op.attrs.get("clamp", False)
         grows = [d for d in over if model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
@@ -622,14 +667,13 @@ class Norm(Primitive):
         if model.at_init:
             found = _degenerate(op, xs[0].value, dims, coef, power, _eps(op, model.ctx), held)
             if found is not None and found[1] and _order(op, xs[0].value, power) > 0:
-                model.issue(f"{name}: {found[0]}")
+                model.refuse(f"{name}: {found[0]}")
             elif found is not None:
                 model.degenerate_at_init(name, found[0], found[2])
         else:
             model.record_reach(name, _reach(op, xs[0].value, init, dims, coef, power, _eps(op, model.ctx)))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
-        if rows and not power and held is None and lead is not None and lead >= 0:   # law-sampled rows, eps negligible
-            _tail_guard(op, model, name)
+        tail = rows and not power and held is None and lead is not None and lead >= 0   # law-sampled rows, eps negligible
         if held is not None:
             out = _held_eps(op, model, xs[0], axes, dims, name, held)
         elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
@@ -640,6 +684,8 @@ class Norm(Primitive):
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
+        if tail:
+            _tail_guard(op, model, name, out)
         return out
 
 
@@ -738,35 +784,35 @@ def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:
     and eps sets the output's scale: off the derivation's regime (`NORM_EPS_DOMINANCE`), refused."""
     order, eps = x.value.lead, _eps(op, model.ctx)
     if order is None or order + Fraction(power, 2) < 0:
-        raise NotImplementedError(f"{name}: a clamped l2 norm whose input vanishes with width (or is exactly zero): the "
-                                  "clamp binds on every particle, the limit x / eps is off the eps-dominated regime")
+        raise LimitRefusal(f"{name}: a clamped l2 norm whose input vanishes with width (or is exactly zero): the "
+                           "clamp binds on every particle, the limit x / eps is off the eps-dominated regime")
     growing = order + Fraction(power, 2) > 0
     threshold = 0.0 if growing else eps
     lowest = x.value.terms[order].coef.double().pow(2).sum(dims).sqrt().min().item() * math.sqrt(coef)
     if not lowest > threshold:
-        raise NotImplementedError(f"{name}: a clamped l2 norm with a particle's leading norm {lowest:.3g} at or below "
-                                  f"its clamp {threshold:.3g} at this order: the clamp may bind there (a sampled "
-                                  "particle's; the guard depends on the sample where eps nears its smallest norm)")
+        raise LimitRefusal(f"{name}: a clamped l2 norm with a particle's leading norm {lowest:.3g} at or below "
+                           f"its clamp {threshold:.3g} at this order: the clamp may bind there (a sampled "
+                           "particle's; the guard depends on the sample where eps nears its smallest norm)")
     if growing:
         return 0.0
     model.rests_on(op.output.name, CLAMPED_NORM_LAW)
     return eps / math.sqrt(coef)
 
 
-def _tail_guard(op, model, name) -> None:
+def _tail_guard(op, model, name, out) -> None:
     """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
     the tail cut at ||x|| ~ sqrt(eps), and not sampled). The order is derived along the producers (`Orders`), at most
-    d; at most 4 or underived, the gradient through the normaliser is refused (`LimitModel.refuse_backward`; its
+    d; at most 4 or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its
     forward value stands), else the density near 0 is stated (`NORMALISER_TAIL`)."""
     entries = reduction_count(op, model.ctx) - (op.attrs.get("norm_kind", "rms") == "layer")
     order = Orders(model.ctx).of(op.inputs[0], entries)
     if order is None or order <= 4:
         why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-        model.refuse_backward(op.output.name, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
-                              "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below order 5 and "
-                              "not sampled by the particles")
+        model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
+                                   "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below order 5 "
+                                   "and not sampled by the particles")
         return
     model.rests_on(op.output.name, NORMALISER_TAIL)
 
@@ -818,14 +864,14 @@ def radial_share(op, x, eps):
     return eps / (ms + eps)
 
 
-def _feature_statistics(op) -> None:
-    """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
-    first-step coefficients, the TP limit)."""
+def _not_feature_statistics(op) -> str | None:
+    """Why the statistic is not one over the trailing feature dims (which init prediction, first-step coefficients and
+    the TP limit read), or None."""
     over = op.attrs["over"]
     if over.axes is not None or over.groups != 1:
         where = "" if over.axes is None else "executed axes "
-        raise FirstStepRefused(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
-                               "statistic")
+        return f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one statistic"
+    return None
 
 
 def _normalise(op, x, w, ctx, eps=None):
@@ -846,14 +892,21 @@ def reduction_count(op, ctx) -> int:
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
 
 
-def three_centred_entries(op) -> bool:
-    """Whether each statistic spans at least three entries, decided from its extents (a growing one, or fixed sizes):
-    below three, span{1, y} is every direction a centred backward could pass."""
+def backward_entries(op, graph) -> bool:
+    """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
+    of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     over = op.attrs["over"]
-    if any((e.size if isinstance(e, Dim) else e.scale).powers for e in over.extents):
-        return True
-    sizes = [e.extent if isinstance(e, Dim) else None for e in over.extents]
-    return None not in sizes and math.prod(sizes) // over.groups >= 3
+    if over.size.powers:
+        # The statistic grows on some axis and shrinks on none.
+        return all(over.size.get(axis) >= 0 for axis in over.size.axes)
+    entries = _fixed_entries(op, graph)
+    needed = 3 if op.attrs.get("norm_kind", "rms") == "layer" else 2
+    return undeclared_fixed_extent(op, graph) if entries is None else entries >= needed
+
+
+def undeclared_fixed_extent(op, graph) -> bool:
+    """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
+    return _fixed_entries(op, graph) is None and _fixed_entries(op, graph, undeclared=1) is not None
 
 
 def _feature_group(op) -> str | None:

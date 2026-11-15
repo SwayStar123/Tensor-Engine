@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
 
-from .. import primitives, provenance, roles, rules
-from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
+from .. import measurable, primitives, provenance, roles, rules
+from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
-from .positivity import READINGS, STRUCTURAL
+from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -231,11 +231,14 @@ class InitStructure:
 
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
-        prefix (an activation's function) meets all of its structural conditions."""
+        prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
+        (`positivity.SYMMETRIC_READS`)."""
+        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
-                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:
@@ -397,7 +400,7 @@ class Symbolic:
         if self.log.depth or not any(axis.startswith(SYM) for axis in a.axes | b.axes):
             return out
         # a fresh object (`max` caches: an equal result of another call, or an operand, would be its identity)
-        out = Mono(out.powers) if isinstance(out, Mono) else Envelope(out.groups)
+        out = Mono(out.powers) if is_mono(out) else Envelope(out.groups)
         self.log.maxes.append((a, b, out))
         return out
 
@@ -419,7 +422,7 @@ class Symbolic:
         helper output it equals (alternatives of that value), else each one an envelope of them has as a member, else
         each claim coefficient or constant it read."""
         rec = self.log
-        members = [m for g in v.groups for m in g] if isinstance(v, Envelope) else [v]
+        members = [m for g in v.groups for m in g] if is_envelope(v) else [v]
         found = ([(c, i, w) for c, i, w in rec.helper_outputs if w == v]
                  or [(c, i, w) for c, i, w in rec.helper_outputs if any(w == m for m in members)])
         factors = _by_value(found) or tuple(dict.fromkeys(rec.helper_coefs))
@@ -492,7 +495,7 @@ class Symbolic:
         for n, (a, b, r) in enumerate(rec.maxes):
             if n not in used and n not in rec.consumed and r is t and a != b:
                 return self._attribute(a, used | {n}) + self._attribute(b, used | {n})
-        if isinstance(t, Envelope):         # a max (of mins) of terms over different symbols: each term is returned
+        if is_envelope(t):                  # a max (of mins) of terms over different symbols: each term is returned
             return [x for g in t.groups for m in g for x in self._attribute(m, used)]
         # every claim output the term is built from, and every gain it carries, is a needed factor
         factors, instances = [], set()
@@ -522,7 +525,7 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     """A symbolic term (`Symbolic.run`) at the inputs' values (by symbol name; a tagged gain's value is already in the
     term's graph part). An envelope whose members differ only in their graph part is that envelope plus their common
     symbolic part; None for one whose members' symbolic parts differ (no single value)."""
-    if isinstance(term, Envelope):
+    if is_envelope(term):
         parts = {m - _graph_part(m) for g in term.groups for m in g}
         if len(parts) != 1:
             return None

@@ -14,7 +14,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
-                   weight_std, param_axes, same_axes, suffix_axes)
+                   weight_std, param_axes, same_axes, suffix_axes, per_entry_support)
 from .dependence import param_copies, pointwise
 
 
@@ -43,7 +43,7 @@ class Lerp(Primitive):
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
@@ -95,6 +95,9 @@ class Lerp(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
+
+    def gradient_support(self, op):
+        return per_entry_support(op)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned

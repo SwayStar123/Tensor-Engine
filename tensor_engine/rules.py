@@ -300,8 +300,9 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; in general c is the
-        actual response mu, P_eff ~ mu^-2 (claims.SIGN_RESPONSE_SUM). Derivation and checks: docs/findings.md.
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; `positions` is the
+        declared or derived covariance P_eff. The actual response mu is not read (claims.SIGN_RESPONSE_SUM).
+        Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):
@@ -583,7 +584,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     Convention: this is one use's gradient, i.e. the step's gradient is the mean over the parameter's uses: the mean
     loss's (`torch_model.loss_fn`, `validate`, `step_constants`) for a parameter used once per loss position; tensor
     gradients are the position-summed loss's (O(1) per output entry). The mean's coherent part is one use's (the
-    aligned reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
+    aligned reading, `USE_SUM_NONCANCELLATION` where the uses grow), its noise one use's / sqrt(P_noise), which `sde`
+    reads as B^-1/2.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

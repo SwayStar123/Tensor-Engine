@@ -1488,6 +1488,16 @@ def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scal
     assert CONTRACTED_CONCAT_AXIS not in head.stated
 
 
+def test_a_positions_concat_states_no_joined_axis_premise():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    a, b = g.linear(x, d, "W_a"), g.linear(x, d, "W_b")
+    g.loss(g.linear(g.concat([a, b], (d,), "cat", along="positions"), g.dim("one", base_size=1), "head"))
+    derived = derive_for(g, SGD, init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS not in derived.stated
+
+
 MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")
 
 

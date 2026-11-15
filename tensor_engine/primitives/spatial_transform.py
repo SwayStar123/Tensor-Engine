@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -45,6 +45,13 @@ class SpatialTransform(Gather, Primitive):
             return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
+    def layout_map(self, op, layout):
+        # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
+        # axes (and which grow with the input) stay; runtime amounts (`count_value`) leave the extent unknown
+        transform = op.attrs["transform"]
+        fixed = transform[0] != "pad" or all(isinstance(amount, int) for amount in transform[1])
+        return layout if fixed else None
+
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
@@ -80,6 +87,10 @@ class SpatialTransform(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
+
+    def flip_parity(self, op, xs, w):
+        generic = inserts_constant(op.attrs["transform"])
+        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
@@ -126,15 +137,15 @@ class SpatialTransform(Gather, Primitive):
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]
         if len(xs[0].axes) != 3 or xs[0].axes[:2] != ("B", "P"):
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{name}: spatial_transform requires canonical TP (batch, positions, features) layout")
         if len(shape) < 3 or len(op.inputs[0].dims) != 1 or shape[:2] != ("batch", op.inputs[0].dims[0]):
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{name}: spatial_transform requires canonical physical (batch, feature, spatial...) layout")
 
         sizes = op.attrs["input_sizes"]
         if len(sizes) != len(shape):
-            raise NotImplementedError(f"{name}: spatial_transform TP requires concrete physical input sizes")
+            raise LimitRefusal(f"{name}: spatial_transform TP requires concrete physical input sizes")
         spatial_sizes = sizes[2:]
 
         def transform(value):
@@ -151,7 +162,7 @@ class SpatialTransform(Gather, Primitive):
         return model.smooth(transform, op, xs[0], model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
 
     def conformance_case(self):

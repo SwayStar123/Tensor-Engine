@@ -197,9 +197,9 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
     g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
-    assert found["Z"] == Undetermined("its first step leaves what the limit determines: nz@0: its mean square is zero "
-                                      "at init (its input is exactly zero): along a step its singularity in c sits at "
-                                      "the eps scale, below what the logits resolve, and the step moves it")
+    assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
+                                   "singularity in c sits at the eps scale, below what the logits resolve, and the step "
+                                   "moves it")
 
 
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
@@ -227,7 +227,7 @@ def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
     c ~ sqrt(eps / m): refused as a cancellation."""
     found = first_steps(_model(_constant_layer_norm(None), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
                         replicas=REPLICAS, groups={"Z"})
-    assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
+    assert refused(found["Z"]).startswith("ln@0: its centred mean "
                                         "square is zero at init (a cancellation"), found["Z"]
 
 
@@ -236,7 +236,7 @@ def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
     rounding's 1e-12), taking the centred mean square off 0: movement is read in the statistic, so refused."""
     found = first_steps(_model(_constant_layer_norm(None, 1e6), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
                         replicas=2, groups={"Z"})
-    assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
+    assert refused(found["Z"]).startswith("ln@0: its centred mean "
                                         "square is zero at init (a cancellation"), found["Z"]
     assert found["Z"].reason.endswith("below what the logits resolve, and the step moves it"), found["Z"]
 
@@ -305,6 +305,11 @@ def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
         "the limit does not run this model: op scan prefix has no limit rule"))
 
 
+def refused(found) -> str:
+    """The refusals a group's stepped logits read (`kappa.REFUSES`), or "" where it is not refused for them."""
+    return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
+
+
 def _not_crossing(found) -> bool:
     """Determined, or refused only by the estimate (too few replicas here), not for a crossed backward."""
     return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum"))
@@ -323,7 +328,7 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_is_refused_and
     base = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
     found = first_steps(_model(g, ADAM, base), ADAM, **PROBE, replicas=2, virtual=8)
     for name in ("W_in", "W_q", "W_k", "W_v"):
-        assert found[name].reason.startswith("its gradient flows back through what the limit refuses: on@0: its input "
+        assert refused(found[name]).startswith("on@0: its input "
                                              "o: it vanishes with order 1:"), name
     assert _not_crossing(found["W_out"]), found["W_out"]
 
@@ -344,7 +349,7 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
                                                                              {"stream": 2}))
     found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=8, groups={"W_m", "W_out"})
-    assert found["W_m"].reason.startswith("its gradient flows back through what the limit refuses"), found["W_m"]
+    assert "the gradient through it reads E ||x||^-2" in refused(found["W_m"]), found["W_m"]
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
@@ -425,7 +430,7 @@ def test_an_rms_norm_whose_statistic_sits_below_eps_refuses_a_step_moving_it():
     """tanh's mean square (below 1) against eps 10: nonzero but eps-dominated at init, so W_in's step is refused."""
     found = first_steps(_model(_tanh_norm("rms", 10.0), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
                         groups={"W_in"})
-    assert found["W_in"].reason.startswith("its first step leaves what the limit determines: n@0: its mean square is "
+    assert refused(found["W_in"]).startswith("n@0: its mean square is "
                                            "eps-dominated at init (order r^0"), found["W_in"]
     assert found["W_in"].reason.endswith("the loss along a step is eps-dominated, and the step moves it"), found["W_in"]
 
@@ -438,7 +443,7 @@ def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_mov
     the readout, whose step leaves the norm's input, is refused."""
     found = first_steps(_model(_tanh_norm("l2", eps, 1e-10, clamp), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
                         groups={"W"})
-    assert found["W"].reason.startswith(f"the limit reports: n@0: its {what} is eps-dominated at init (order r^1, "
+    assert refused(found["W"]).startswith(f"n@0: its {what} is eps-dominated at init (order r^1, "
                                         "smallest value at the base shape "), found["W"]
     assert found["W"].reason.endswith("which the limit (where the statistic outgrows eps) does not describe"), found
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, PositionMap, Primitive, Sums, passes
@@ -111,10 +111,10 @@ class Unfold(Reshape):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: unfold TP requires sliding-window position covariance statistics")
+        raise LimitRefusal(f"{name}: unfold TP requires sliding-window position covariance statistics")
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):

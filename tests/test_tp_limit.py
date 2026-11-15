@@ -13,7 +13,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.step_damping import damping
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
@@ -142,6 +142,15 @@ def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover()
     step = adam_direction([g], [Fraction(-1)], (0.9, 0.99), Scalar(1e-12))[0]
     assert max(step) == Fraction(-1)
     assert torch.equal(step[Fraction(-1)], g / 1e-12)
+
+
+@pytest.mark.parametrize("crossover, reported", [(REACH / 2, False), (2 * REACH, True)])
+def test_adam_reports_an_eps_dominated_crossover_beyond_reach(crossover, reported):
+    """Adam's damped series holds once sqrt(v) r^-1/2 falls below eps r^0, beyond r = (sqrt(v) / eps)^2."""
+    take_unreached()
+    g = torch.tensor([crossover ** 0.5, -1.0], dtype=torch.float64)
+    adam_direction([g], [Fraction(-1, 2)], (0.9, 0.99), Scalar(1.0))
+    assert take_unreached() == (pytest.approx([crossover]) if reported else [])
 
 
 def test_muon_keeps_damping_that_wins_beyond_reach():
@@ -500,20 +509,25 @@ def _sgd_limit(**kwargs):
     return g, LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, **kwargs)
 
 
-def test_default_cotangent_is_the_explicit_cross_entropy_seed():
+def test_default_cotangent_is_the_cross_entropy_gradient_over_the_logits_series():
+    """The default seed is the cross-entropy gradient expanded over the logits' series: uniform minus one-hot at order 0
+    (the logits vanish there), the softmax JVP along the logits' r^-1/2 fluctuation below it."""
     g, model = _sgd_limit(seed=3)
     name = g.loss_inputs[0].name
     default = model.train(TOKENS, TARGETS, 1)
-    assert default.values[0][(name, 0)].coef(0) is None  # logits vanish at init: the seed is uniform minus one-hot
-    logits = torch.zeros(4, 1, 8, dtype=torch.float64)
-    seed = (torch.softmax(logits, -1) - torch.nn.functional.one_hot(TARGETS, 8).to(logits.dtype)) / TARGETS.numel()
+    logits = default.values[0][(name, 0)]
+    assert logits.coef(0) is None and logits.lead == Fraction(-1, 2)
+    fluctuation = logits.coef(Fraction(-1, 2))
+    zeros = torch.zeros_like(fluctuation)
+    seed = (torch.softmax(zeros, -1) - torch.nn.functional.one_hot(TARGETS, 8).to(zeros.dtype)) / TARGETS.numel()
+    response = torch.func.jvp(lambda x: torch.softmax(x, -1), (zeros,), (fluctuation,))[1] / TARGETS.numel()
+    cotangent = default.grads[0][(name, 0)]
+    assert torch.allclose(cotangent.coef(0), seed, rtol=1e-12, atol=0)
+    assert torch.allclose(cotangent.coef(Fraction(-1, 2)), response, rtol=1e-12, atol=1e-15)
     key = ("h1", 0)
-    reference = default.movement_rms(key, 0, 1, 8)
-    assert reference > 0
     explicit = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: seed})
-    assert explicit.movement_rms(key, 0, 1, 8) == pytest.approx(reference, rel=1e-9)
     other = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: torch.ones_like(seed)})
-    assert other.movement_rms(key, 0, 1, 8) != pytest.approx(reference, rel=1e-3)
+    assert other.movement_rms(key, 0, 1, 8) != pytest.approx(explicit.movement_rms(key, 0, 1, 8), rel=1e-3)
 
 
 def test_explicit_cotangent_must_match_the_loss_inputs():
@@ -650,14 +664,14 @@ def _tied_damping():
 
 
 def _null_statistics(monkeypatch) -> dict:
-    """Spy on the limit's null tests: per tested sum name, |T| / z of each entry (`nulltest.Resolution.resolved`; z
-    read off a copy, so the run's own epoch spending is untouched)."""
+    """Spy on the limit's null tests: per (tested sum name, the order its law of large numbers carries), |T| / z of each
+    entry (`nulltest.Resolution.resolved`; z read off a copy, so the run's own epoch spending is untouched)."""
     stats = {}
     resolved = Resolution.resolved
 
     def spy_resolved(self, kind, name, total, second, terms, order=None):
         z = copy.copy(self).level(total.numel())
-        stats.setdefault(name, []).append(total.abs() / second.sqrt() / z)
+        stats.setdefault((name, order), []).append(total.abs() / second.sqrt() / z)
         return resolved(self, kind, name, total, second, terms, order)
 
     monkeypatch.setattr(Resolution, "resolved", spy_resolved)
@@ -674,14 +688,18 @@ def test_tied_head_logits_are_order_one_at_init(monkeypatch):
     gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
     as that mean >= 1. `compare` checks the steady update order only: the engine's damped first step (`damping`,
     r^-1/2 for both gains) contradicts the limit, asserted here and pinned by test_damping's
-    `test_tied_qk_norm_damping_pins_the_init_reading_defect`."""
+    `test_tied_qk_norm_damping_pins_the_init_reading_defect`. The Stein term's tests are the order-0 ones: the loss
+    seed expands over the logits' series (`LimitModel.backward`), and an untied vocabulary row's logit E_v . h (v not
+    the token, E_v its own source, `LimitModel._slices`) is an r^-1/2 fluctuation, so the gains' gradient also has
+    r^-1/2 and r^-1 orders, tested apart."""
     stats = _null_statistics(monkeypatch)
     tokens, targets = _tf_data()
     rows = _verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128)
     assert _bad(rows) == []
     damped = _tied_damping()
     for gain in ("q_norm", "k_norm"):
-        layers = [t for name, ts in stats.items() if name.rsplit("__", 1)[0] == gain for t in ts]
+        layers = [t for (name, order), ts in stats.items() if name.rsplit("__", 1)[0] == gain and order == 0
+                  for t in ts]
         assert len(layers) == 2 and max(float(t.mean()) for t in layers) >= 1, (gain, layers)
         (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
         assert row.tp == row.engine == 0 and width_exp(damped.update(gain, 1).value) == Fraction(-1, 2), (row, damped)
@@ -732,7 +750,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     assert bool(growing) == (rank == "full")
     assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
     if growing:
-        with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+        with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
         assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     else:
@@ -777,14 +795,14 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+    with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
     growing = growing_rank(graph, linear)
     assert growing and all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
                        training=False).train(tokens, TARGETS, 2, {"x": x})
-    assert trace.issues[-1] == "step 1: act h1 (layer 0): input grows like r^1/2"
+    assert trace.saturation == "step 1: act h1 (layer 0): input grows like r^1/2"
 
 
 def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():
@@ -971,7 +989,7 @@ def test_clamped_l2_limit_rejects_a_clamp_that_binds(over_width, zero_init):
     g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="vanishes with width \\(or is exactly zero\\): the clamp "
+    with pytest.raises(LimitRefusal, match="vanishes with width \\(or is exactly zero\\): the clamp "
                        "binds on every particle"):
         model.train(TOKENS, TARGETS, 1)
 
@@ -986,5 +1004,5 @@ def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
     g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
+    with pytest.raises(LimitRefusal, match="reduces executed axes"):
         model.train(TOKENS, TARGETS, 1)

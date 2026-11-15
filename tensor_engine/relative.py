@@ -85,8 +85,9 @@ class Relative(Wrapper):
         return not self.normalised and self.inner.linear     # s is the weight's, no function of the gradient
 
     @property
-    def second_moment_normalised(self):
-        return self.inner.second_moment_normalised and not self.normalised
+    def second_moment_sized(self):
+        # The trust ratio divides out the inner step's size, while keeping its state.
+        return self.inner.second_moment_sized and not self.normalised
 
     @functools.cached_property
     def output(self):

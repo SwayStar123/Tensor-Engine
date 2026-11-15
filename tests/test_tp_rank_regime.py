@@ -13,6 +13,7 @@ from tensor_engine.tp import compare as C
 from tensor_engine.validate import at_measurement
 
 from .tp_checks import growing_rank
+from tensor_engine.errors import LimitRefusal
 
 BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -30,7 +31,7 @@ def _compare(graph, d, optimizer):
 def _assert_refused(graph, d, optimizer):
     expected = growing_rank(graph, optimizer)
     assert expected and set(C.rank_regime_mismatches(d)) == set(expected)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+    with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         _compare(graph, d, optimizer)
     assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in expected.items()), refused.value
     return expected

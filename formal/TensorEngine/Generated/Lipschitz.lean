@@ -92,7 +92,7 @@ def lipschitz_residual_product_identity : Prop :=
 
 /-- Linear recurrences with nonnegative coefficients. If x_(l+1) <= a_l x_l + b_l (a_l >= 0), then x_L <= (prod_(l<L) a_l) x_0 + sum_(j<L) b_j prod_(j<l<L) a_l, the solution of the equality; if x_(l+1) >= a_l x_l + b_l, then x_L is at least that. With a_l >= 1, b_l >= 0 and x_0 >= 0 the solution lies between prod a x_0, x_0 + sum b and each term b_j prod_(j<l<L) a_l, and prod a (x_0 + sum b); each term b_j prod_(j<l<L) a_l is between b_j and (prod a) b_j. So a stream's magnitude after the blocks is at most (prod a)(x_0 + sum b) and at least the larger of prod a x_0 and x_0 + sum b (not within a constant of the upper bound when prod a is large and x_0 = 0), and a block parameter's constant, the largest of the terms, is at least its first layer's b_0 prod_(0<l<L) a_l.
     Used by: lipschitz_growth._stack_growths (a stream's magnitude, and its constants in each source, after L blocks, from one block's affine bound).
-    Read by (generated): lipschitz_growth._stack_growths. -/
+    Mentioned, not read, by (generated): lipschitz_growth._stack_growths. -/
 def lipschitz_stack_recurrence_identity : Prop :=
   (∀ (x a b : ℕ → ℝ), (∀ l, 0 ≤ a l) →
     ((∀ l, x (l + 1) ≤ a l * x l + b l) → ∀ L : ℕ, x L ≤ (∏ l ∈ Finset.range L, a l) * x 0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l) ∧

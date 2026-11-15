@@ -183,7 +183,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
+    step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
@@ -204,9 +204,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
     premises = coefficient_premises(d)
-    dropped = [name for name in d.unstepped if name not in d.params]
-    source_roles = parameter_roles(d.source) if dropped else {}
-    for name in dropped:
+    unruled = [name for name in d.unstepped if name not in d.params]
+    source_roles = parameter_roles(d.source) if unruled else {}
+    for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),

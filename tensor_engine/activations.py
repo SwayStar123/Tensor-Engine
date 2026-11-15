@@ -44,7 +44,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act._capped`).
+  (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -278,6 +278,8 @@ class Activation:
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
+        if self.scale not in SCALE_CLASSES:
+            raise ValueError(f"activation scale {self.scale!r} is not one of {SCALE_CLASSES}")
         # everywhere, on a range, floored
         bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
         paired = ((self.lipschitz is None) == (self.magnitude is None)
@@ -506,13 +508,6 @@ class Shifted:
 SHIFTED: dict[str, Shifted] = {
     "cos": Shifted("sin", math.pi / 2, functions=("torch.cos",), methods=("cos",)),
 }
-
-
-def of_scale(scale: str) -> set[str]:
-    """The activations of one scale class."""
-    if scale not in SCALE_CLASSES:
-        raise ValueError(f"unknown scale class {scale!r}; one of {SCALE_CLASSES}")
-    return {name for name, a in ACTIVATIONS.items() if a.scale == scale}
 
 
 def resolve(ref: Callable | str) -> Any:

@@ -104,7 +104,7 @@ class ShortConv(Primitive):
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
         return sums
 
     def local_along(self, op, dim, index):

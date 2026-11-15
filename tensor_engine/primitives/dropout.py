@@ -26,6 +26,7 @@ from .. import rulelang, rules
 from ..errors import FirstStepRefused
 from ..assumptions import Stated
 from ..capture import averaged
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
@@ -221,30 +222,29 @@ class Dropout(Primitive):
         limit."""
         import torch
         from ..tp.series import Series, WINDOW
-        from ..tp.tape import Node
         x, f = xs[0], model.factor(op)
         rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
         if not model.ctx.training or rho == 0:
             return x
         if f.exp < 0 and op.attrs["per"] == "example":
             if 2 * f.exp < -WINDOW:
-                raise NotImplementedError(
+                raise LimitRefusal(
                     f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
                     f"series window r^-{WINDOW}"
                 )
             shape = (x.shape[0],) + (1,) * (len(x.shape) - 1)
             ones = torch.ones(shape, dtype=model.dtype)
             mask = Series.of(ones) + Series.of(ones).scale(rho * rho, 2 * f.exp)
-            return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
+            return _masked(model, x, mask, shape, name)
         if f.exp != 0:
             case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
-            raise NotImplementedError(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                                      f"fixed-particle series limit for {case}")
+            raise LimitRefusal(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
+                               f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)
         mask = Series.of(drawn / keep)
-        return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
+        return _masked(model, x, mask, shape, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
@@ -344,3 +344,11 @@ def _dropped(x, kept: float) -> dict:
     held = 0.0 if x.atom is None else x.atom.mass
     return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
             "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
+
+
+def _masked(model, x, mask, shape: tuple, name: str):
+    """x times a fixed mask series, exact (no sampled mean): a drawn mask, or the fading per-example branch's
+    deterministic no-drop mask 1 + rho^2 r^(2e) in place of a draw (its rare drops are not drawn: `limit`'s
+    approximation)."""
+    from ..tp.tape import Node
+    return model.tape.bilinear(lambda a, m: a * m, x, Node.leaf(mask, x.axes, shape), x.axes, name=name)

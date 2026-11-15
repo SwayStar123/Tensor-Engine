@@ -176,7 +176,7 @@ OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
           used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of its kinds under "
                   f"`{o.pre}`",
-          statement=o.math, terms=(), lean_identity=f"AbsInt.obl_{o.id}")
+          statement=o.math, terms=(), lean_identity=f"AbsInt.obl_{o.id}", conditional_on=o.conditional_on)
     for o in OBLIGATIONS)
 
 ABSINT_STEP_WITNESS = Claim(

@@ -11,14 +11,22 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
+                                      NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+from tensor_engine.bounds import UPPER, _gradients
 from tensor_engine.claims import LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
-from tensor_engine.claims.attainment import InitStructure, Key, attains_table, gated
+from tensor_engine.claims.attainment import InitStructure, Key, Reading, Symbolic, attains_table, gated, sym
 from tensor_engine.claims.core import claims_used
 from tensor_engine.claims.positivity import LAYER_NORM_BACKWARD_LOWER_INIT, RMS_NORM_BACKWARD_LOWER_INIT
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
+from tensor_engine.frontend import trace
+from tensor_engine.graph import Count, Reduction
+from tensor_engine.nondegeneracy import RowInfo, row_status
+from tensor_engine.onset import zero_at_init
+from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
+from tensor_engine.solve import unattained_gradients
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -98,9 +106,19 @@ def test_rms_norm_keeps_a_constant_cotangent(width):
     assert passes_through("rms", "mean", width).min() > 1 / 2
 
 
-def test_rms_norm_states_the_radial_share_only():
-    stated = derivation_of(graph_of("rms", "mean"))[0].stated
+@pytest.mark.parametrize("kind", ["rms", "l2"])
+def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
+    graph = graph_of(kind, "mean")
+    op = next(op for op in graph.ops if op.kind == "norm")
+    assert Norm.assumes == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
+    assert Norm().stated(op) == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+    stated = derivation_of(graph)[0].stated
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_CENTRED_SHARE not in stated
+
+
+def test_centred_norm_states_the_centred_share_only():
+    stated = derivation_of(graph_of("layer", "linear"))[0].stated
+    assert BOUNDED_CENTRED_SHARE in stated and BOUNDED_RADIAL_SHARE not in stated
 
 
 def first_step_coefficient(graph, h):
@@ -193,3 +211,192 @@ def test_the_init_reading_needs_three_centred_entries(entries):
         out.sum().backward()
         h, u = recorded["embed"][0], recorded["ln"][0].grad
         assert (h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())).max() < 1e-3
+
+
+def fixed_norm_graph(kind, entries, groups=1, gain=False, bypass=False):
+    g = Graph()
+    d = g.dim("d", base_size=entries * groups)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed.weight")
+    over = Reduction.of(g, (d,), "norm", groups=groups)
+    y = g.norm(h, f"{kind}_norm", gain=gain, kind=kind, over=over, eps=EPS)
+    g.loss(g.linear(g.add(h, y, "bypass") if bypass else y, g.dim("one", base_size=1), "head.weight"))
+    return g
+
+
+def norm_backward_status(graph, a):
+    """The real backward rule's symbolic reading classified by the witness-row reader."""
+    op = next(op for op in graph.ops if op.kind == "norm")
+    params = rules.ParamScales(sym("sigma"), None) if op.param is not None else None
+    found = Symbolic().run(op, "backward", None, a, params, (True,))
+    assert found
+    form = tuple(Reading(tuple(tuple(Key(op.kind, "backward", c, i, f.role) for c, i in factor)
+                               for factor in f.factors), f.instances) for f in found)
+    init = InitStructure(graph, *zero_at_init(graph))
+    row = RowInfo(0, "norm input gradient", "update", "Dshared", op.inputs[0].name, op.output.name, "norm", False,
+                  cites=(form,), holds=init.met(op))
+    return row_status(row)[0]
+
+
+@pytest.mark.parametrize("kind, entries, enough", [
+    ("layer", 2, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+    ("l2", 1, False), ("l2", 2, True)])
+@pytest.mark.parametrize("groups", [1, 2])
+@pytest.mark.parametrize("gain", [False, True])
+def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind, entries, enough, groups, gain):
+    """Fixed LayerNorm/GroupNorm pairs and RMS/L2 singletons lack a tangent; the next size restores conditional
+    attainment. Check the witness row, weak updates, and reported gradient bounds, with and without a gain."""
+    graph = fixed_norm_graph(kind, entries, groups, gain)
+    d = derive_for(graph, ADAM)
+    norm = next(op for op in graph.ops if op.kind == "norm")
+    weak, tensors = unattained_gradients(graph, d.assumptions, set())
+    assert norm_backward_status(graph, d.assumptions) == ("conditional" if enough else "upper_only")
+    assert ("embed.weight" in weak) == (not enough)
+    assert (norm.inputs[0] in tensors) == (not enough)
+    assert "head.weight" not in weak and norm.output not in tensors
+    bounds = _gradients(d)
+    for key in (("param", "embed.weight"), ("grad", norm.inputs[0].name)):
+        if enough:
+            assert key not in bounds
+        else:
+            assert bounds[key].side == UPPER
+    assert (d.attained_own["embed.weight"] is not None) == enough
+    if gain:
+        assert norm.param.name not in weak
+
+
+@pytest.mark.parametrize("kind, entries", [("layer", 2), ("rms", 1), ("l2", 1)])
+def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, entries):
+    graph = fixed_norm_graph(kind, entries, bypass=True)
+    d = derive_for(graph, ADAM)
+    assert norm_backward_status(graph, d.assumptions) == "upper_only"
+    assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
+    assert ("param", "embed.weight") not in _gradients(d)
+    assert d.attained_own["embed.weight"] is not None
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+@pytest.mark.parametrize("gain", [False, True])
+@pytest.mark.parametrize("groups", [1, 2])
+def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups):
+    graph = fixed_norm_graph(kind, 1, groups=groups, gain=gain)
+    op = next(op for op in graph.ops if op.kind == "norm")
+    primitive, centred = Norm(), kind == "layer"
+    assert primitive.forward_zero(op, [False], False) == centred
+    assert primitive.backward_zero(op, [False], False) == ([centred], centred if gain else None)
+    assert primitive.changes(op, [True], [False], [False], True, False) == (not centred)
+    assert (ANY in primitive.invariance(op, set(), [set()])[0]) == centred
+    assert zero_at_init(graph)[1][op.output.name] == centred
+    x = torch.full((1, 1, groups), 2.0, dtype=torch.float64, requires_grad=True)
+    weight = torch.full((groups,), 1.7, dtype=torch.float64, requires_grad=True) if gain else None
+    y = torch_ops.norm(x, (-1,), weight, kind=kind, eps=0.5, split=(2, groups) if groups > 1 else None)
+    variables = (x, weight) if gain else (x,)
+    grads = torch.autograd.grad(y.sum(), variables)
+    assert (torch.count_nonzero(y) == 0).item() == centred
+    assert all((torch.count_nonzero(grad) == 0).item() == centred for grad in grads)
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_backward_attainment_of_a_growing_statistic_needs_no_count(kind):
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1))
+    g.loss(g.norm(x, "norm", gain=False, kind=kind))
+    assert classification(g)[0] == "conditional"
+    assert x not in unattained_gradients(g, rules.Assumptions(), set())[1]
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+@pytest.mark.parametrize("groups", [1, 2])
+def test_a_declared_one_entry_group_stays_unattained_and_states_no_premise(kind, groups):
+    """The negative control of the undeclared-extent premise: a known count decides, the premise is never stated."""
+    graph = fixed_norm_graph(kind, 1, groups=groups)
+    if kind == "layer":
+        graph.freeze("head.weight")  # a one-entry LayerNorm is the constant 0: the head's gradient is exactly zero
+    d = derive_for(graph, ADAM)
+    assert classification(graph)[0] == "upper_only"
+    assert FIXED_NORM_GROUP_ENTRIES not in d.stated
+    assert all(FIXED_NORM_GROUP_ENTRIES not in stated for stated in d.param_stated.values())
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_a_fixed_group_of_undeclared_extent_is_attained_under_a_stated_premise(kind):
+    """An undeclared fixed extent (a traced head_dim) is no known small count: the change through it is attained on the
+    premise, stated on the parameters upstream of the norm."""
+    g = Graph()
+    d_model = g.dim("d")
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d_model, "embed.weight")
+    g.loss(g.linear(g.norm(h, "norm", gain=False, kind=kind), g.dim("one", base_size=1), "head.weight"))
+    d = derive_for(g, ADAM)
+    assert classification(g)[0] == "conditional"
+    assert norm_backward_status(g, d.assumptions) == "conditional"
+    assert h not in unattained_gradients(g, d.assumptions, set())[1]
+    assert "embed.weight" not in unattained_gradients(g, d.assumptions, set())[0]
+    assert FIXED_NORM_GROUP_ENTRIES in d.stated
+    assert FIXED_NORM_GROUP_ENTRIES in d.param_stated["embed.weight"]
+    assert FIXED_NORM_GROUP_ENTRIES not in d.param_stated["head.weight"]
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_a_declared_unit_dim_times_an_undeclared_one_is_attained_under_the_premise(kind):
+    g = Graph()
+    unit, free = g.dim("unit", base_size=1), g.dim("free")
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), (unit, free), "embed.weight")
+    over = Reduction.of(g, (unit, free), "norm")
+    g.loss(g.linear(g.norm(h, "norm", gain=False, kind=kind, over=over), g.dim("one", base_size=1), "head.weight"))
+    d = derive_for(g, ADAM)
+    assert classification(g)[0] == "conditional"
+    assert h not in unattained_gradients(g, d.assumptions, set())[1]
+    assert FIXED_NORM_GROUP_ENTRIES in d.param_stated["embed.weight"]
+
+
+@pytest.mark.parametrize("kind, positions, enough", [
+    ("layer", 1, False), ("layer", 3, True), ("rms", 1, False), ("rms", 2, True),
+    ("l2", 1, False), ("l2", 2, True)])
+def test_the_count_includes_fixed_positions_inside_each_group(kind, positions, enough):
+    g = Graph()
+    d = g.dim("channels", base_size=2)
+    x = g.input("x", d)
+    over = Reduction.of(g, (d, Count(ONE, positions)), "norm", executed=((2, 1), 3), groups=2)
+    g.loss(g.norm(x, "norm", gain=False, kind=kind, over=over))
+    assert classification(g)[0] == ("conditional" if enough else "upper_only")
+    assert (x in unattained_gradients(g, rules.Assumptions(), set())[1]) == (not enough)
+
+
+@pytest.mark.parametrize("scale", [None, Mono.of(width=1), Mono.of(width=-1)])
+def test_a_count_expression_with_unfixed_leaves_is_upper_only(scale):
+    g = Graph()
+    d = g.dim("channels", base_size=2)
+    x = g.input("x", d)
+    g.position_extents[("x", 1)] = (4, scale)
+    over = Reduction.of(g, (d, Count(ONE, ("input", "x", 1))), "norm", executed=((2, 1), 3), groups=2)
+    g.loss(g.norm(x, "norm", gain=False, kind="layer", over=over))
+    assert classification(g)[0] == "upper_only"
+    assert x in unattained_gradients(g, rules.Assumptions(), set())[1]
+
+
+class FixedSpatialGroupNorm(torch.nn.Module):
+    def __init__(self, width, height, spatial_width):
+        super().__init__()
+        self.embed = torch.nn.Conv2d(3, width, 1, bias=False)
+        self.project = torch.nn.Conv2d(width, 2, 1, bias=False)
+        self.norm = torch.nn.GroupNorm(2, 2, affine=False)
+        self.head = torch.nn.Linear(2, 3, bias=False)
+
+    def forward(self, image):
+        return self.head(torch.relu(self.norm(self.project(self.embed(image)))).mean((2, 3)))
+
+
+@pytest.mark.parametrize("spatial, enough", [((4, 4), True), ((2, 1), False)])
+def test_traced_fixed_spatial_group_norm_gates_both_attainment_readers(spatial, enough):
+    """One fixed channel per group: traced position expressions alone decide whether a tangent remains."""
+    traced = trace(lambda width: FixedSpatialGroupNorm(width, *spatial),
+                   lambda model: (torch.randn(2, 3, *spatial),), (8, 16), {"image": "BCHW"})
+    graph = traced.graph
+    op = next(op for op in graph.ops if op.kind == "norm")
+    over = op.attrs["over"]
+    counts = [e for e in over.extents if isinstance(e, Count)]
+    assert over.size == ONE and over.groups == 2
+    assert len(counts) == 2 and all(e.scale == ONE and isinstance(e.expr, tuple) for e in counts)
+    assumptions = rules.Assumptions()
+    assert classification(graph)[0] == ("conditional" if enough else "upper_only")
+    assert norm_backward_status(graph, assumptions) == ("conditional" if enough else "upper_only")
+    assert (op.inputs[0] in unattained_gradients(graph, assumptions, set())[1]) == (not enough)

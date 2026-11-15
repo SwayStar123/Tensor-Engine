@@ -32,17 +32,16 @@ import torch
 from scipy import stats
 
 from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
-from ..errors import DerivationError
+from ..errors import LimitRefusal
 from ..init_law import InitLaw
 from ..parameterization import Status
 from ..sde import Undetermined
 from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
-from ..solve import upstream_params
 from ..validate import mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
-from .reference import _where, has_limit_rule
+from .reference import has_limit_rule
 from .series import Saturated
 from .tape import Node
 from .updates import take_unreached
@@ -52,10 +51,7 @@ VIRTUAL = LimitModel.VIRTUAL    # V; the estimate is read at 2V
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
-
-
-class _Refused(Exception):
-    """Why a group's first step has no determined quadratic model."""
+REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 
 
 def _uniform_targets(data: DataLaw) -> bool:
@@ -121,14 +117,18 @@ def _matrices(limit: LimitModel):
 
 
 def _logits(limit: LimitModel) -> list[torch.Tensor]:
-    """The loss inputs' r^0 coefficients (0 where absent) of the last forward; growing logits are refused."""
+    """The loss inputs' r^0 coefficients (0 where absent) of the last forward; refused where they read a refusal
+    (`Node.refused`: one at init refuses every group; a step's gradient or input refusals reach them through the
+    stepped group's parameters) or grow."""
     out = []
     for t in limit.graph.loss_inputs:
         node = limit.values[(t.name, limit._final_layer(t))]
+        if node.refused:
+            raise LimitRefusal(f"the logits {t.name} {REFUSES}{'; '.join(sorted(node.refused))}")
         if node.value.lead is not None and node.value.lead > 0:
-            raise _Refused(f"its first step makes the logits {t.name} grow like r^{node.value.lead}")
+            raise LimitRefusal(f"its first step makes the logits {t.name} grow like r^{node.value.lead}")
         if node.axes != ("B", "P", *t.dims):
-            raise _Refused(f"loss input {t.name} has the layout {node.axes}: its loss is not read in the limit")
+            raise LimitRefusal(f"loss input {t.name} has the layout {node.axes}: its loss is not read in the limit")
         coef = node.value.coef(0)
         out.append(torch.zeros(node.shape, dtype=limit.dtype) if coef is None else coef)
     return out
@@ -156,7 +156,8 @@ class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
     step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving the input
     of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is
-    refused, with each degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
+    refused through the logits it reaches (`_logits`), with each degeneracy's consequence (`cross_arch_conversion.md`
+    §2, R1 / R2)."""
 
     def __init__(self, limit: LimitModel, before: dict, joint, held: int):
         self.limit, self.joint, self.held = limit, joint, held
@@ -176,10 +177,7 @@ class _Line:
         try:
             self.limit.forward(tokens, step=1, inputs=inputs)
         except Saturated as e:
-            raise _Refused(f"its first step saturates a bounded map: {e}") from None
-        if self.limit.step_refused:
-            why = "; ".join(self.limit.step_refused.values())
-            raise _Refused(f"its first step leaves what the limit determines: {why}")
+            raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
         return [x[self.held:] for x in _logits(self.limit)]
 
 
@@ -193,20 +191,11 @@ class _Replica:
     reach: float
 
 
-def _behind(limit: LimitModel, name: str) -> set[str]:
-    """The parameters whose gradient flows back through tensor ``name``: those upstream of it, and in a repeated block
-    every parameter of the block (the next layer's copy reads them through the stream)."""
-    op = limit.graph.tensors[name].producer
-    stream = limit.in_block.get(op)
-    block = limit.blocks[stream].ops if stream is not None and limit.blocks_of(stream) > 1 else ()
-    return upstream_params([limit.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
-
-
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
              held_out) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
-    loss; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not determine
-    (`LimitModel.refuse_backward`), or where uniform targets meet class-constant init logits. The two batches run as
+    loss; refused where uniform targets meet class-constant init logits (a gradient or input of ``group`` reading a
+    refusal is refused by the line's logits, `_logits`). The two batches run as
     one (the step weighs the held-out rows 0): a held-out forward after the step would draw its new directions' fresh
     parts with a kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
@@ -218,13 +207,10 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     try:
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
-        raise _Refused(f"the init forward saturates a bounded map: {e}") from None
-    through = [why for name, whys in limit.backward_refused.items() if group in _behind(limit, name) for why in whys]
-    if through:
-        raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
+        raise LimitRefusal(f"the init forward saturates a bounded map: {e}") from None
     init = [x[held:].clone() for x in _logits(limit)]
     if _uniform_targets(data) and _class_constant(init):
-        raise _Refused(_NO_GRADIENT)
+        raise LimitRefusal(_NO_GRADIENT)
     loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
     weights[:held] = 1 / weights[:held].numel()
@@ -241,7 +227,7 @@ def _pilot(line: _Line, f0: torch.Tensor) -> float:
     conditioned on these, one sample path); refused where the step does not move the logits at leading order."""
     moved = _flat(line.forward(1.0))
     if _rms(moved - f0) <= ZERO_TOL * _rms(moved):
-        raise _Refused("its first step does not move the logits at leading order (a -> 0 in the limit)")
+        raise LimitRefusal("its first step does not move the logits at leading order (a -> 0 in the limit)")
     step = MOVE / _rms(moved - f0)
     return step * MOVE / _rms(_flat(line.forward(step)) - f0)
 
@@ -253,28 +239,26 @@ def _admissible(line: _Line, c: float) -> tuple[list[torch.Tensor], float]:
     logits = line.forward(c)
     left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
     if left:
-        raise _Refused(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
+        raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
                        "where the loss along it is not analytic in c")
     return logits, max(line.limit.smooth_reach.values(), default=0.0)
 
 
 def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replica:
-    """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where the
-    limit could not determine something."""
+    """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where a
+    damping regime starts beyond the widths the limit reaches."""
     limit, targets = line.limit, line.joint[1][line.held:]
     if _rms(_flat(line.forward(0.0)) - f0) > ZERO_TOL * _rms(f0):
-        raise _Refused("the forward at the init parameters does not reproduce the init logits (a random op draws "
+        raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     losses, reach = [], 0.0
     for c in (step, step / 2):
         pair = [_admissible(line, s) for s in (c, -c)]
         losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x, _ in pair])
         reach = max(reach, *(r for _, r in pair))
-    scoped = {why for whys in limit.backward_refused.values() for why in whys}
-    issues = [i for i in limit.issues if i not in scoped]
-    issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
-    if issues:
-        raise _Refused(f"the limit reports: {'; '.join(issues)}")
+    unreached = take_unreached()
+    if unreached:
+        raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
     return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach)
 
 
@@ -301,7 +285,7 @@ def _ratio(a: torch.Tensor, b: torch.Tensor) -> tuple[float, torch.Tensor]:
     optimum."""
     mean_a, mean_b = a.mean().item(), b.mean().item()
     if not (mean_a > 0 and mean_b > 0):
-        raise _Refused(f"no quadratic optimum along its first step (E[a] {mean_a:g}, E[b] {mean_b:g})")
+        raise LimitRefusal(f"no quadratic optimum along its first step (E[a] {mean_a:g}, E[b] {mean_b:g})")
     kappa = mean_b / mean_a
     return kappa, (b - kappa * a) / mean_a
 
@@ -342,7 +326,7 @@ def _step_bound(term: float, reach: float) -> float:
     rho^2 >= 3/7, where T no longer bounds K."""
     q = reach ** 2 / (1 - reach ** 2)
     if 4 * q >= 3:
-        raise _Refused(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
+        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
                        "h^2 term no longer bounds the step's remainder")
     return 3 * term / (3 - 4 * q)
 
@@ -365,7 +349,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     error = (z * se + abs(k_v - kappa) + z * bias_se + abs(ratio_bias)
              + _step_bound(abs(step_error) + z * step_se, reach))
     if error >= kappa:
-        raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
+        raise LimitRefusal(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
                        f"{k_v - kappa:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
                        f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})")
     stated = tuple(dict.fromkeys((*(s for run in runs for s in run.stated), KAPPA_STEP_EXPANSION,
@@ -401,10 +385,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     for h in groups:
         try:
             found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
-        except _Refused as e:
+        except LimitRefusal as e:
             found[h] = Undetermined(str(e))
-        except (NotImplementedError, ValueError, DerivationError) as e:
-            found[h] = Undetermined(f"the limit refuses ({type(e).__name__} at {_where(e)}): {e}")
         except LogitsGrow as e:
             found[h] = Undetermined(f"the limit refuses: {e}")
     return found
@@ -464,7 +446,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     (a0, b0), (a1, b1) = stencils = torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0)
     try:
         kappa, psi, *_ = _richardson(stencils)
-    except _Refused as e:
+    except LimitRefusal as e:
         raise ValueError(str(e)) from None
     a = (4 * a1 - a0) / 3
     return Executed(kappa, _se(psi), a.mean().item(), a.std().item() / math.sqrt(len(a)))

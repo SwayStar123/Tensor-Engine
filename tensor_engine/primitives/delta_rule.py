@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
                            Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
+from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -76,7 +76,8 @@ EFFECTIVE_MEMORY = Stated(
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
     "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
-    "read at the init horizon",
+    "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
+    "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -131,8 +132,14 @@ INTEGRABLE_READ = Stated(
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
-    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
-    return mono_min([seq] + ([ONE] if decay else []) + ([key] if erase else []))
+    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`); the decay horizon is ONE
+    whatever its claim's coefficient."""
+    horizons = [seq]
+    if decay:                                     # 1 / (1 - rho) = O(1)
+        horizons.append(mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE)))
+    if erase:                                     # dk / h, h = Theta(1)
+        horizons.append(mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key)))
+    return mono_min(horizons)
 
 
 def _slot(name: str) -> Need:
@@ -424,7 +431,7 @@ class DeltaRule(Primitive):
                              f"the erasure horizon ~ dk when erasing), {derived}, not the declared {memory}")
         if erase and not memory.le(ONE):
             raise ValueError(f"delta_rule {name}: the memory {memory} grows: {UNVALIDATED_ERASING_MEMORY}")
-        if isinstance(memory, Envelope):
+        if is_envelope(memory):
             raise ValueError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one monomial "
                              "memory (with the envelope as the memory derive_for fails certification)")
         if not memory.le(graph.seq):
@@ -645,7 +652,7 @@ class DeltaRule(Primitive):
                         # the erase and the write of slot t (empty, so its read is 0) as one outer product with k_t
                         unit = proj.zeros(tape.dtype)
                         unit[:, t] = 1.0
-                        slot = Node(Series.of(unit), proj.axes, proj.shape)
+                        slot = Node.leaf(Series.of(unit), proj.axes, proj.shape)
                         write = tape.add(tape.scale(proj, Scalar(-1.0)), slot)
                         state = tape.add(state, tape.bilinear(key_write, write, kt, state_axes))
                     else:

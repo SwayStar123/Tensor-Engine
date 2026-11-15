@@ -21,6 +21,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
                                  "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",
+                                 "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                                  "TensorEngine.Proofs.Programs.Training.Defs",
                                  "TensorEngine.Proofs.Programs.Transpose.Defs")
@@ -588,6 +589,57 @@ NETSOR_RANK_STABILITY = Claim(
 """,
 )
 
+NETSOR_RANK_STABILITY_GENERAL = Claim(
+    name="netsor_rank_stability_general",
+    used_by=("TP3's rank stability (`thm:rankstabilitymain`) and TP1/TP2's zero stability "
+             "(`lemma:zerofunStability`) for any vectors of a general NETSOR⊤ program (docs/formalization.md, L4 "
+             "coverage, G4)"),
+    statement=("Exact at every width and draw. (1) NETSOR⊤+ (φ, ψ jointly pseudo-Lipschitz) whose zero-limit-pivot "
+               "uses and the earlier uses of their classes do not read the moments (`Programs.GenX.DegMomentFree`): "
+               "(a) every executed G-var row is a limit row zG K θ* ξ; (b) rank stability: for continuous y, "
+               "f_1..f_m of the G-var row, Z^y = Σ b_i Z^(f_i) a.s. implies y = Σ b_i f_i at every row; (c) zero "
+               "stability: f >= 0 pseudo-Lipschitz whose average tends to 0 in probability (weaker than Yang's a.s. "
+               "hypothesis, so the theorem is stronger) vanishes at every row. (2) (b) and (c) for general NETSOR⊤ "
+               "(pseudo-Lipschitz φ), where y, f_i cover G-vars, inputs and other vectors. Proof: zero-pivot uses "
+               "are exact (`Programs.GenX.exact_of_momentFree`), so their G-var relation holds at every limit row "
+               "(master theorem on the squared residual, continuity), then `Programs.GenX.rowmap_surj`; a "
+               "continuous function vanishing a.e. on the limit rows vanishes on all. Z is Lean's (G3); "
+               "discontinuous y, f are not covered."),
+    terms=(),
+    lean_identity="""
+(∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ), Programs.GenX.DegMomentFree mat tr σ φ ψ K →
+    (∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), ∃ ξ,
+      Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ
+        = Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) ∧
+    (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+      Continuous y → (∀ i, Continuous (f i)) →
+      (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+          = ∑ i, b i * f i (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        y (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)
+          = ∑ i, b i * f i (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j)) ∧
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+      (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n|})
+          Filter.atTop (nhds 0)) →
+      ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+        f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws j) = 0)) ∧
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ (K : ℕ),
+  (∀ (m : ℕ) (y : (Fin K → ℝ) → ℝ) (f : Fin m → (Fin K → ℝ) → ℝ) (b : Fin m → ℝ),
+    Continuous y → (∀ i, Continuous (f i)) →
+    (∀ᵐ ξ ∂(Programs.stdPi K), y (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)
+        = ∑ i, b i * f i (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)) →
+    ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+      y (Programs.gvarsT mat tr σ φ n K Ws j) = ∑ i, b i * f i (Programs.gvarsT mat tr σ φ n K Ws j)) ∧
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → (∀ x, 0 ≤ f x) →
+    (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+        {Ws | ε ≤ |(∑ i, f (Programs.gvarsT mat tr σ φ n K Ws i)) / n|}) Filter.atTop (nhds 0)) →
+    ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n), f (Programs.gvarsT mat tr σ φ n K Ws j) = 0)
+""",
+)
+
 NETSOR_MOMENT_MASTER_STABLE = Claim(
     name="netsor_moment_master_stable",
     used_by=("the NETSOR⊤+ master theorem with NO rank or nondegeneracy hypothesis for the nonlinearities of training "
@@ -875,6 +927,61 @@ NETSOR_YANG_ZDOT = Claim(
     Programs.GenX.yangA mat tr σ φ ψ K k j
       = ∫ ξ, fderiv ℝ (Programs.GenX.resStar mat tr σ φ ψ K k) ξ (Programs.GenX.yangDir mat tr σ φ ψ K k j)
           ∂(Programs.stdPi k))
+""",
+)
+
+NETSOR_ZDOT_IDENTIFICATION = Claim(
+    name="netsor_zdot_identification",
+    used_by=("reading the limit of `netsor_moment_master_theorem` / `netsor_general_master_theorem` as Yang's Z of TP4 "
+             "Def 7.3 / Remark F.2 at every program, zero pivots included (gap G3 of docs/formalization.md); "
+             "`netsor_yang_zdot` is the nonzero-pivot special case"),
+    statement=("Every NETSOR⊤+ program (`Programs.GenX`, moments allowed), φ jointly pseudo-Lipschitz, NO pivot "
+               "hypothesis (0⁻¹ = 0). Stage-K limit row: ξ ~ N(0, I_K), Z = `zG`, x̃^a = `xStar`, Ẑ_j = `zHat` = "
+               "Σ_(s in j's class) L_js ξ_s (L = `cholK K K`; linear in ξ, so jointly Gaussian). (1) Cov(Ẑ_i, Ẑ_j) "
+               "= [same class] E x̃^i x̃^j; each class's Ẑ is independent of the rest. For each k, Ż_k = Z_k − Ẑ_k: "
+               "(2) is a combination of the x̃^t, t < k of the opposite class; (3) E[x̃^t Ż_k] = E[Ẑ_t x̃^k]; (4) "
+               "every a with C a = b (C_tt' = E x̃^t x̃^t', b_t = E Ẑ_t x̃^k) gives Ż_k at every row, so Rem F.2's "
+               "C⁺b does; (5) every differentiable PL unwinding x̃^k = Φ(Ẑ_<k) gives Ż_k = Σ_t E[∂_tΦ] x̃^t "
+               "(eqn:Zdot); (6) one exists if φ is differentiable in the row. By induction over k, (1), (2), (4) are "
+               "Yang's recursive definition (σ_W² in x̃; θ̊ = E ψ read as Yang's for PL ψ); unused earlier uses get coefficient 0 (prose, not stated)."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → ∀ K : ℕ,
+  (∀ i j : ℕ, i < K → j < K →
+    ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K i ξ * Programs.GenX.zHat mat tr σ φ ψ K j ξ ∂(Programs.stdPi K)
+      = if Programs.cls mat tr i = Programs.cls mat tr j then
+          Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) i j else 0) ∧
+  (∀ c : Fin (2 * M),
+    IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then Programs.GenX.zHat mat tr σ φ ψ K j ξ else 0)
+      (fun ξ (j : Fin K) => if Programs.cls mat tr j = c then 0 else Programs.GenX.zHat mat tr σ φ ψ K j ξ)
+      (Programs.stdPi K)) ∧
+  ∀ k (hk : k < K),
+    (∃ b : ℕ → ℝ, ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then b t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+    (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+      ∫ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ
+          * (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+            - Programs.GenX.zHat mat tr σ φ ψ K k ξ) ∂(Programs.stdPi K)
+        = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ ∂(Programs.stdPi K)) ∧
+    (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls mat tr t = Programs.oppClass mat tr k →
+        ∑ t' : Fin k, (if Programs.cls mat tr t' = Programs.oppClass mat tr k then
+            a t' * Programs.GenX.gramG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) t t' else 0)
+          = ∫ ξ, Programs.GenX.zHat mat tr σ φ ψ K t ξ * Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ
+              ∂(Programs.stdPi K)) →
+      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then a t * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+    (∀ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
+      (∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ)) →
+      ∀ ξ, Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ ⟨k, hk⟩
+        = Programs.GenX.zHat mat tr σ φ ψ K k ξ + ∑ t : Fin k, if Programs.cls mat tr t = Programs.oppClass mat tr k
+            then (∫ η, fderiv ℝ Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j η) (Pi.single t 1)
+                ∂(Programs.stdPi K)) * Programs.GenX.xStar mat tr σ ψ (φ := φ) K t ξ else 0) ∧
+    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) →
+      ∃ Φ : (Fin k → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
+        ∀ ξ, Programs.GenX.xStar mat tr σ ψ (φ := φ) K k ξ = Φ (fun j : Fin k => Programs.GenX.zHat mat tr σ φ ψ K j ξ))
 """,
 )
 
@@ -1523,6 +1630,7 @@ _JUMP = ("φ': either Lipschitz (tanh, sigmoid, gelu, silu), or bounded, measura
 
 TRAINING_BATCH_SGD_LIMIT = Claim(
     name="training_batch_sgd_limit",
+    conditional_on=("no atom at 0 of later steps' limit pre-activations",),
     used_by=("validation (tests/test_programs_training.py): Tensor Programs IV for T μP SGD steps on a fixed batch of "
              "the one-hidden-layer network, relu included; backs the engine's width exponent 0 for the feature and "
              "output change after any fixed number of batch steps"),
@@ -1582,6 +1690,7 @@ TRAINING_BATCH_SGD_LIMIT = Claim(
 
 TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
     name="training_adam_multistep_limit",
+    conditional_on=("no atom at 0 of later steps' limit pre-activations",),
     used_by=("validation (tests/test_programs_training.py): the μP limit of T Adam steps (bias-corrected EMA "
              "moments) on a fixed batch of the one-hidden-layer network, relu included; backs the engine's Adam rules "
              "(lr Θ(1) and ε ∝ 1/n on the input weights) beyond the first step"),
@@ -1658,12 +1767,13 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_TRANSPOSE_ZDOT, NETSOR_USED_ONCE_FROM_REUSE, NETSOR_GENERAL_RESAMPLE_LAW,
                              NETSOR_GENERAL_MASTER_THEOREM, NETSOR_GENERAL_SPECIAL_CASES,
                              NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_MOMENT_MASTER_THEOREM, NETSOR_RANK_STABILITY,
+                             NETSOR_RANK_STABILITY_GENERAL,
                              NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
                              NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                              NETSOR_FIRST_USE_PIVOT,
                              NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_SGD_STEP_EXECUTED,
                              NETSOR_MLP_TANH_LOGISTIC, NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_YANG_ZDOT,
-                             NETSOR_MLP_T_STEPS_EXECUTED,
+                             NETSOR_ZDOT_IDENTIFICATION, NETSOR_MLP_T_STEPS_EXECUTED,
     TRAINING_STEP_EXACT, TRAINING_STEP_MUP_LIMIT, TRAINING_STEP_NTK_CONTRAST,
     TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_ADAM_FEATURE_POSITIVITY,
     TRAINING_BATCH_SGD_LIMIT,
@@ -1703,7 +1813,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.resampleGen_joint", "Programs.resampleGen_law",
     "Programs.rowInv_succ", "Programs.resGen_eq_rowmap", "Programs.locPL_stG", "Programs.cvp_norm_parG",
     "Programs.gramG_stage", "Programs.thetaHatG_cvp", "Programs.netsorGen_master", "Programs.limit_unique",
-    "Programs.cholRec_classmap", "Programs.gvarsT_false", "Programs.zG_false",
+    "Programs.cholRec_classmap", "Programs.gvarsT_false",
     "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
     "Programs.Training.lln_param", "Programs.Training.outLimit_eq_map",
@@ -1781,7 +1891,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.rsA_flip", "Programs.Training.adam_cumulative_moving_event_iff_flat_left",
     "Programs.Training.flatEdge_relu_flip", "Programs.Training.relu_adam_moving_event_counterexample_beta2_zero",
     "Programs.Training.relu_adam_moving_event_iff_fails_beta2_zero",
-    "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
+    "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.gs_bilin0_cross", "Programs.pivot_zero_of_span",
+    "Programs.dir_mem_span",
     "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
     "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",
     "Programs.GenX.exact_of_momentFree", "Programs.GenX.rankStableG_of_momentFree", "Programs.gvarsT_eq_genX",

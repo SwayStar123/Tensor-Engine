@@ -15,6 +15,7 @@
      from L² independence of the inputs (`pivot_use0_ne`). -/
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
+import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 
 open MeasureTheory Finset
 
@@ -173,10 +174,6 @@ open Limits (PseudoLipschitz)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
   (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-
-/-- The limit input of slot s on the horizon-K row ζ. -/
-abbrev xStar (K s : ℕ) (ζ : Fin K → ℝ) : ℝ :=
-  inpM σ φ (thetaStarG mat tr σ φ ψ K K) K s (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ζ)
 
 /-- **Pivots from L² independence.** If the limit input of every use k ≤ u of u's class is L²-far from the span of the
     limit inputs of the earlier uses of the class, the limit pivot of u is nonzero. -/

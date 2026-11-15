@@ -60,7 +60,7 @@ from . import constants
 from .along import INDEPENDENT, Along, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from .errors import FirstStepRefused
-from . import init_law
+from . import init_law, measurable
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -743,6 +743,7 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
+    facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1183,13 +1184,6 @@ class ParamStep:
         return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 
     @property
-    def coherent_amplitude(self) -> float:
-        """The factor of the aligned amplitude in the coherent energy across uses, sqrt(shared_factor): the same for every
-        transform (Stein's lemma: the coherent mean of any step is its derivative with respect to the backward signals, so an
-        entrywise step weights the uses' pairs by x_q . x_u and a spectral step by x_q^T D x_u, `stein_shared`)."""
-        return math.sqrt(self.shared_factor)
-
-    @property
     def shared_factor(self) -> float:
         """The coherent function-space energy over the aligned energy: 1 + share^2 (R - 1) with R = K tr((S Gamma)^2) /
         tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step the divergence-weighted R of its response,
@@ -1390,7 +1384,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    sc = StepContext(ctx, batch, seq_len, data.tokens)
+    sc = StepContext(ctx, batch, seq_len, data.tokens, facts=measurable.analyse(graph))
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

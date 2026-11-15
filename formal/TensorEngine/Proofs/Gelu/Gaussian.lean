@@ -1,6 +1,6 @@
 /- Gaussian moments of the executed GELU (z ~ N(0, v), every v ≥ 0), the integrated form of
    `Proofs/Gelu/Pointwise.lean` with the tools of `Proofs/ActLower/Gaussian.lean`:
-   * v/4 ≤ E gelu(z)² ≤ v/2 (symmetry: gelu(z)² + gelu(−z)² = z²(Φ² + (1 − Φ)²) ∈ [z²/2, z²]);
+   * v/4 ≤ E gelu(z)² ≤ v/2 (`sym_pair_sq`, any symmetric law: gelu(z)² + gelu(−z)² = z²(Φ² + (1 − Φ)²) ∈ [z²/2, z²]);
    * 1/4 ≤ E gelu'(z)² ≤ 13/16 (gelu'(−z) = 1 − gelu'(z), so a² + (1 − a)² ∈ [1/2, 13/8] for a ∈ [−1/4, 5/4]);
    * E[geluVjp(G, X)²] = E[G²] E[gelu'(X)²] for G independent of X;
    * the Gaussian-process kernel recursion with gelu stays positive;
@@ -18,34 +18,11 @@ namespace TensorEngine.Gelu
 
 open Ops ActLower
 
-lemma integrable_gelu_sq (v : NNReal) : Integrable (fun z : ℝ => (gelu z) ^ 2) (gaussianReal 0 v) := by
-  refine (integrable_sq_gauss v).mono' (measurable_gelu.pow_const 2).aestronglyMeasurable
-    (Filter.Eventually.of_forall fun z => ?_)
-  rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-  exact gelu_sq_le z
-
 /-- v/4 ≤ E gelu(z)² ≤ v/2 for z ~ N(0, v). -/
 theorem gauss_gelu_sq (v : NNReal) :
     (v : ℝ) / 4 ≤ ∫ z, (gelu z) ^ 2 ∂(gaussianReal 0 v) ∧ ∫ z, (gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) / 2 := by
-  have hmeas : Measurable fun z : ℝ => (gelu z) ^ 2 := measurable_gelu.pow_const 2
-  have hI := integrable_gelu_sq v
-  have hneg : Integrable (fun z : ℝ => (gelu (-z)) ^ 2) (gaussianReal 0 v) := by
-    refine (integrable_sq_gauss v).mono' ((measurable_gelu.comp measurable_neg).pow_const 2).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => ?_)
-    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-    have := gelu_sq_le (-z); rwa [neg_sq] at this
-  have hs := integral_symmetrize v (fun z => (gelu z) ^ 2) hmeas hI
-  have hsum := hI.add hneg
-  have hv := integral_sq_gauss v
-  constructor
-  · have : ∫ z, z ^ 2 / 2 ∂(gaussianReal 0 v) ≤ ∫ z, ((gelu z) ^ 2 + (gelu (-z)) ^ 2) ∂(gaussianReal 0 v) :=
-      integral_mono ((integrable_sq_gauss v).div_const 2) hsum fun z => gelu_sq_add_ge z
-    rw [integral_div, hv] at this
-    rw [hs]; linarith
-  · have : ∫ z, ((gelu z) ^ 2 + (gelu (-z)) ^ 2) ∂(gaussianReal 0 v) ≤ ∫ z, z ^ 2 ∂(gaussianReal 0 v) :=
-      integral_mono hsum (integrable_sq_gauss v) fun z => gelu_sq_add_le z
-    rw [hv] at this
-    rw [hs]; linarith
+  have h := gauss_of_sym (sym_pair_sq measurable_gelu gelu_sq_add_ge gelu_sq_add_le) v
+  constructor <;> linarith [h.1, h.2]
 
 /-- E gelu(z)² ≤ v (from |gelu z| ≤ |z|). -/
 theorem gauss_gelu_sq_le (v : NNReal) : ∫ z, (gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) := by

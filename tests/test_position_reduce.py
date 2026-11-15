@@ -270,7 +270,8 @@ def test_a_position_mean_of_an_odd_function_of_the_data_averages_down():
     "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): INDEPENDENT_POSITIONS reads "
     "the positions as orthogonal, but relu(x) >= 0 has a structural nonzero mean, so its mean over T positions is "
     "Theta(1) (executed slope -0.01), not the engine's T^-1/2; a data-only lineage is a stated property of the data law "
-    "(INDEPENDENT_DATA) and the engine has no rule for an op's output mean"))
+    "(INDEPENDENT_DATA); the position rule does not read the data parity (`InitProvenance.data_parity`) that decides "
+    "a feature sum's shared mean"))
 def test_a_position_mean_of_a_nonnegative_function_of_the_data_keeps_its_mean():
     from tensor_engine.validate import off
     assert off([_position_mean("relu")], POSITION_MEAN_SIZES) == []

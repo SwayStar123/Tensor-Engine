@@ -469,11 +469,11 @@ def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
     layout.add_source("U", [h])
     kept, merged = (regroup(t.producer, base) for t in (y, z))
     assert layout.regrouped({"V": -1}, kept) == {"V": -1}
-    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
-    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
-    assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
+    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b], [a])[1:] == layout.sum_of({}, [b], [a])[1:]
+    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d], ())[1:] == layout.sum_of({"U": -1}, [h], ())[1:]
+    assert layout.sum_of({"U": -1}, [d], [h]) == layout.sum_of({}, [d], [h])      # a source of h left unmerged
     carried = layout.regrouped({"U": -1}, merged)
-    assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
+    assert layout.sum_of(par_mul(carried, {"U": -1}), [d], [h]) == layout.sum_of({}, [d], [h])   # one draw: U U is even
 
 
 def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
@@ -482,6 +482,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     heads onto that space only, and a residual source (unembed) is unchanged by the merge's gradient map. A graph with
     one space per name is returned as is."""
     from tensor_engine.primitives.depth_read import attnres_graph
+    from tensor_engine.errors import LimitRefusal
     from tensor_engine.tp.spaces import SPACE, split
 
     graph = attnres_graph(layers=1)
@@ -524,7 +525,7 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     g = Graph()             # a dim already named as a split one would be reused: refused
     b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
     g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
-    with pytest.raises(ValueError, match="separates a dim's name"):
+    with pytest.raises(LimitRefusal, match="separates a dim's name"):
         split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
 
 
@@ -551,8 +552,8 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     assert split_graph.tensors["summed"].producer.attrs["over"] == (copy_axis,)
     layout = Layout(split_graph, base, 2)
     layout.add_source("W", split_graph.params["W"].shape)
-    assert layout.sum_of({"W": -1}, [copy_axis])[1:] == (Fraction(1), False)
-    assert layout.sum_of({"W": -1}, [row_axis])[1:] == (Fraction(1, 2), True)
+    assert layout.sum_of({"W": -1}, [copy_axis], [row_axis])[1:] == (Fraction(1), False)
+    assert layout.sum_of({"W": -1}, [row_axis], [copy_axis])[1:] == (Fraction(1, 2), True)
 
     g = Graph()             # a weight's output side of two b axes: each its own space, the reader's prefix the first
     b = g.dim("b", width=1)
@@ -750,10 +751,10 @@ def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     layout.add_source("S", [a])
     parity = par_mul(par_mul({"S": -1}, layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))),
                      layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("c")),)))
-    lln = layout.sum_of({}, [e])
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [e]) == lln
-    assert layout.sum_of(parity, [a])[2]
+    lln = layout.sum_of({}, [e], [a, b, c])
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [e], [a, b, c]) == lln
+    assert layout.sum_of(parity, [a], [b, c])[2]
 
 
 def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
@@ -769,7 +770,7 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
     layout.add_source("S", [a])
     layout.add_source("T", [b])
     view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
-    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b]))
+    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b], ()))
     x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
     assert basis.odd(view).tolist() == [False]

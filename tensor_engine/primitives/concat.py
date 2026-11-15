@@ -8,10 +8,11 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated
+from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
+from ..errors import LimitRefusal
 from ..exponents import leading
-from ..graph import Dim, Graph, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
@@ -48,6 +49,24 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
+def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
+    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
+    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
+    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
+    from . import of
+    joined = op.output.dims.index(op.attrs["axis"])
+    for r in readers:
+        try:
+            groups = of(r).axis_links(r)
+        except NotImplementedError:
+            return False
+        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
+                  for group in groups if ("in", i, joined) in group for slot in group]
+        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
+            return False
+    return True
+
+
 class Concat(Gather, Primitive):
     kind = "concat"
     first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
@@ -70,6 +89,14 @@ class Concat(Gather, Primitive):
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
+
+    def upstream_stated(self, op, d, optimizer):
+        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
+        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
+        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
+            return ()
+        readers = [r for r in d.graph.ops if op.output in r.inputs]
+        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
 
@@ -355,7 +382,7 @@ class Concat(Gather, Primitive):
         """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
         if op.attrs.get("along") != "positions":
-            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+            raise LimitRefusal(f"concat {op.output.name} along features is not executed")
         import torch
         pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
         dim = 2 if pairwise else 1

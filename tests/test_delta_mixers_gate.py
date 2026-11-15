@@ -132,10 +132,12 @@ def test_the_kda_decay_stays_damped_at_every_step_in_the_limit():
 @pytest.mark.parametrize("opt", [ADAM, MUON, SHAMPOO], ids=lambda o: o.name)
 def test_every_damped_optimizer_states_the_bottlenecks_onset(opt):
     """Adam's eps, Muon's orthogonal and Shampoo's Kronecker damping are all eps-dominated below the gradient they are
-    sized at: each states exactly KDA's f_down and f_up, and nothing on GDN's gate."""
-    for channel, expected in ((True, ["f_down", "f_up"]), (False, [])):
+    sized at: each states exactly the parameters that own the Adam limit's real rows (KDA's f_down and f_up), and
+    nothing on GDN's gate, whose limit has none."""
+    for channel in (True, False):
         d = derive_for(mixer(channel), opt)
-        assert [n for n, items in d.param_stated.items() if EPS_DAMPED_ONSET in items] == expected
+        owners = {owner(d.graph, name) for _, name, *_ in real(engine_rows(channel, ADAM))}
+        assert {n for n, items in d.param_stated.items() if EPS_DAMPED_ONSET in items} == owners
 
 
 def test_eps_at_the_onset_gradients_closes_the_kda_decay_deficit():

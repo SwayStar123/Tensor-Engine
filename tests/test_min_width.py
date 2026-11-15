@@ -318,13 +318,15 @@ def test_width_reads_its_claim(monkeypatch):
     assert after["W2"]["init"].width == pytest.approx(100 ** 2 * before["W2"]["init"].width, rel=0.01)   # M = read²
 
 
-def test_window_reads_its_claim(monkeypatch):
-    """The window steps are the registered readers of their claims, and the claims' names are read, not copied."""
+def test_window_names_its_claim(monkeypatch):
+    """The window steps name their claims (registered as mentions: they write the formulas out, computing nothing from
+    the claims), and the claims' names are read, not copied."""
     from tensor_engine import claims
-    from tensor_engine.claim_readers import readers
-    assert "min_width._Chain._width" in readers()[claims.MSE_WINDOW.name]
-    assert "min_width._Chain._width" in readers()[claims.MSE_WINDOW_INTERVAL.name]
-    assert "min_width._UsedOnce.width" in readers()[claims.RESIDUAL_INIT_WINDOW.name]
+    from tensor_engine.claim_readers import mentions, readers
+    for claim, label in ((claims.MSE_WINDOW, "min_width._Chain._width"),
+                         (claims.MSE_WINDOW_INTERVAL, "min_width._Chain._width"),
+                         (claims.RESIDUAL_INIT_WINDOW, "min_width._UsedOnce.width")):
+        assert label in mentions()[claim.name] and claim.name not in readers()
     model = model_of(mlp(depth=2, act="tanh"))
     patch_claim(monkeypatch, claims, "MSE_WINDOW", dataclasses.replace(claims.MSE_WINDOW, name="renamed_window"))
     cert = min_width.min_widths(model, 2.0, 0.25)["W_h1"]["init"]

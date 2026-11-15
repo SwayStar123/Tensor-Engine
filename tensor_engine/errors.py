@@ -17,6 +17,10 @@ class ScaleTooComplex(DerivationError):
     """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size."""
 
 
+class LimitRefusal(Exception):
+    """The TP limit deliberately refuses a graph, op or optimizer it cannot reach (a bug raises another error)."""
+
+
 class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""
 

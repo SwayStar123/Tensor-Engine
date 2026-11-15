@@ -73,5 +73,7 @@ def test_readme_library_python_blocks_run():
 
 def test_readme_quotes_the_formalization_maps_claim_share():
     text = (ROOT / "docs" / "formalization_map.md").read_text(encoding="utf-8")
-    read, total = re.search(r"claim-count share: \d+%\*\* \((\d+) of (\d+) claims\)", text).groups()
-    assert f"{read} of {total} claims are read by the engine's rules" in " ".join(README.split())
+    credited, read, total = re.search(
+        r"\*\*claims: (\d+) credited of the (\d+) the engine computes from\*\* \((\d+) in all\)", text).groups()
+    assert (f"the engine's rules compute from {read} of {total} claims (single source); {credited} of those are "
+            "credited") in " ".join(README.split())

@@ -9,7 +9,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 from __future__ import annotations
 
 from ..assumptions import NORM_EPS_DOMINANCE
-from .core import F, Claim, claim_exports
+from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
@@ -79,6 +79,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
+    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
     statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
                "/ (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: "
@@ -150,6 +151,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
+    unattained="backward attainment needs three centred entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
                "as executed "
@@ -231,6 +233,7 @@ L2_NORM_OUTPUT = Claim(
 
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
+    unattained="backward attainment needs two entries per statistic (Norm.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
                "(sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the "
@@ -320,6 +323,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
+    bounds=Bounds.UPPER,
     used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
     statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
                "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "

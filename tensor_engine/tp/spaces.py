@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 
+from ..errors import LimitRefusal
 from ..graph import Dim, Graph
 
 SPACE = "'"     # separates a dim's name from its space's index (`split`)
@@ -89,9 +90,9 @@ def param_spaces(union: Union, param) -> frozenset:
 def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     """(``graph`` with one dim per index space, ``base`` with each new dim at its name's base size); the graph itself
     where no name labels two spaces. A dim an op attribute or a tensor layout names where no link places it, while the
-    op or tensor holds two spaces of that name, is refused (NotImplementedError)."""
+    op or tensor holds two spaces of that name, is refused (`LimitRefusal`)."""
     if any(SPACE in name for name in graph.dims):
-        raise ValueError(f"{SPACE!r} separates a dim's name from its index space's (`split`)")
+        raise LimitRefusal(f"a dim name with {SPACE!r}, which separates a dim's name from its space's index (`split`)")
     union, ops = index_spaces(graph)
     position = {t.name: i for i, t in enumerate(graph.tensors.values())}
     first: dict = {}        # space -> where it first appears (its first tensor in graph order, then parameters)
@@ -211,7 +212,7 @@ def _substitute(value, local: dict, own: tuple = ()):
         if not _grows(value) or value.name not in local:
             return value
         if local[value.name] is None:
-            raise NotImplementedError(f"{value.name} names two index spaces where an attribute reads it")
+            raise LimitRefusal(f"{value.name} names two index spaces where an attribute reads it")
         return local[value.name]
     if isinstance(value, tuple):
         names = sorted(v.name for v in value if isinstance(v, Dim) and _grows(v))

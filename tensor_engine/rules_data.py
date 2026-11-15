@@ -9,7 +9,7 @@ import typing
 
 from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
-from .exponents import Envelope, Mono, mono_max, mono_min
+from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
@@ -54,7 +54,7 @@ def _mono_data(value: Mono) -> dict:
 
 def _expression(value: Mono | Envelope) -> dict:
     """A monomial, or a min / max of expressions (an envelope: a max of mins of monomials)."""
-    if isinstance(value, Mono):
+    if is_mono(value):
         return _mono_data(value)
     if len(value.groups) == 1:
         return {"kind": "min", "terms": [_mono_data(term) for term in value.groups[0]]}

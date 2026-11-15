@@ -1736,7 +1736,8 @@ def test_gate_21_reads_a_compared_seeds_divergence_inside_seed_1s_block_as_missi
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
                   lambda row: None)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
-    assert "llama engine: slope" in (summary := (collect.collect("2", tmp_path) / "summary.md").read_text())
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text(encoding="utf-8")
+    assert "llama engine: slope" in summary
     assert "(a compared run diverged: the tests reading its loss use certified signs)" in summary
     (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", width=256, seed=3, log2_lr=-8.0) / "final.json").unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"

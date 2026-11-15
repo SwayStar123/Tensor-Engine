@@ -38,7 +38,7 @@ from tensor_engine.claims import (MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_EPS0_DEGEN
                                   MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE, MUON_TAU_ALTERNATIVE_NEEDED,
                                   NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment, _tsteps_layout

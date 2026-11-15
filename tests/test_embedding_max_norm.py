@@ -21,6 +21,7 @@ from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.norm_ball import NormBall, ball_effects
+from tensor_engine.errors import LimitRefusal
 
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
 
@@ -355,7 +356,7 @@ def test_the_limit_calculator_rejects_a_parameter_with_a_norm_ball():
     from tensor_engine.tp.program import LimitModel
     torch.manual_seed(0)
     graph = _trace(max_norm=1.0)[0].graph
-    with pytest.raises(NotImplementedError, match="norm ball"):
+    with pytest.raises(LimitRefusal, match="norm ball"):
         LimitModel(graph, None, {}, None, {})
 
 

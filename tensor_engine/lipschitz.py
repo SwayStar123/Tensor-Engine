@@ -41,7 +41,7 @@ from typing import Mapping
 from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .graph import DENSE
 from .param_geometry import LOOKUP_ENCODINGS
 
@@ -297,14 +297,16 @@ def convert(source: str, target: str, numel: Bound, keys: Bound | None = None) -
 
 def layout_of(tensor) -> tuple | None:
     """A tensor's physical layout: its own, or, for a producer recording none that handles layouts
-    (`Primitive.lipschitz_layouts`) and keeps the number of feature dims, its first input's; None for the default one
-    (batch, positions, *features)."""
+    (`Primitive.lipschitz_layouts`) and keeps the number of feature dims, its first input's mapped through the
+    producer's own rule (`Primitive.layout_map`); None for the default one (batch, positions, *features)."""
     from .primitives import of
-    while ((layout := tensor.physical_layout) is None and tensor.producer is not None and tensor.producer.inputs
-           and of(tensor.producer).lipschitz_layouts(tensor.producer)
-           and len(tensor.producer.inputs[0].dims) == len(tensor.dims)):
-        tensor = tensor.producer.inputs[0]
-    return layout
+    if (layout := tensor.physical_layout) is not None or tensor.producer is None or not tensor.producer.inputs:
+        return layout
+    op = tensor.producer
+    if not of(op).lipschitz_layouts(op) or len(op.inputs[0].dims) != len(tensor.dims):
+        return None
+    inner = layout_of(op.inputs[0])
+    return None if inner is None else of(op).layout_map(op, inner)
 
 
 def feature_axes(tensor) -> tuple[int, ...]:
@@ -605,7 +607,7 @@ def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     """The graph's scaling axes, and those that grow its positions (key counts, traced extents)."""
     fixed = set(graph.seq.axes) | {a for _, scale in graph.position_extents.values() if scale is not None
                                    for a in scale.axes}
-    fixed |= {a for op in graph.ops if isinstance(op.attrs.get("keys"), Mono) for a in op.attrs["keys"].axes}
+    fixed |= {a for op in graph.ops if is_mono(op.attrs.get("keys")) for a in op.attrs["keys"].axes}
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
 
 

@@ -2,7 +2,7 @@
 import math
 
 from .. import provenance, rulelang
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
@@ -135,6 +135,10 @@ class SpatialPool(Reshape):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
+    def flip_parity(self, op, xs, w):
+        generic = "max" in op.attrs["spatial_pool"]["kind"]
+        return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
+
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
 
@@ -182,11 +186,11 @@ class SpatialPool(Reshape):
                              f"{xs[0].axes}, expected {expected_axes}")
         channel = shape[1]
         if channel != op.inputs[0].dims[0]:
-            raise NotImplementedError(f"{name}: spatial_pool TP channel layout does not match its feature dimension")
+            raise LimitRefusal(f"{name}: spatial_pool TP channel layout does not match its feature dimension")
 
         sizes = op.attrs["input_sizes"]
         if len(sizes) != 4:
-            raise NotImplementedError(f"{name}: spatial_pool TP requires concrete physical input sizes")
+            raise LimitRefusal(f"{name}: spatial_pool TP requires concrete physical input sizes")
         height, width = sizes[2:]
 
         canonical = len(xs[0].axes) == 3 and xs[0].axes[:2] == ("B", "P")
@@ -205,7 +209,7 @@ class SpatialPool(Reshape):
 
         kind = op.attrs["spatial_pool"]["kind"]
         if "max" in kind and xs[0].value.lead is None:
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
             )
         if "max" in kind:
@@ -215,14 +219,14 @@ class SpatialPool(Reshape):
             config.pop("kind")
             unique = _max_pool_unique_winners(leading_physical, config, kind == "adaptive_max")
             if not bool(unique.all()):
-                raise NotImplementedError(
+                raise LimitRefusal(
                     f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
                 )
 
         return model.smooth(pool, op, xs[0], model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(
+        raise LimitRefusal(
             f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"
         )
 

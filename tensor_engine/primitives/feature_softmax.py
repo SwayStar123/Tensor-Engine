@@ -24,12 +24,13 @@ import numpy as np
 from .. import provenance, rulelang
 from ..errors import FirstStepRefused
 from ..assumptions import Stated
-from ..exponents import Mono
+from ..errors import LimitRefusal
+from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
+from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
                    coupled_examples, gradient_formed, own_first, passes, same_axes)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
@@ -97,7 +98,7 @@ class FeatureSoftmax(Primitive):
         if layout is None or not -len(layout) <= axis < len(layout):
             raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
         extent = layout[axis]
-        if not isinstance(extent, Mono) or extent.powers:
+        if not is_mono(extent) or extent.powers:
             raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
                              "fixed extent")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
@@ -150,6 +151,9 @@ class FeatureSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -223,7 +227,7 @@ class FeatureSoftmax(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         if "groups" in op.attrs:
-            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
+            raise LimitRefusal(f"{name}: grouped softmax TP requires position covariance statistics")
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
 
     # ----- validation ----------------------------------------------------------------------------------------------

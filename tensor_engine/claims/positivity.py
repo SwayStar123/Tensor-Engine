@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
@@ -39,6 +39,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 NONCANCEL_CORRELATED = Claim(
     name="noncancel_correlated",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (add / bias / offset forward, residual and attend sums: a sum attains each summand's term "
              "when the summands do not cancel)"),
     statement=("Sums of nonnegatively correlated terms do not cancel. For X, Y in L^2 (any joint law) whose "
@@ -372,6 +373,7 @@ SOFTMAX_SPREAD_LOWER = Claim(
 
 ATTEND_NOISE_LOWER = Claim(
     name="attend_noise_lower",
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: "
@@ -452,6 +454,7 @@ CONTRACT_SELF_LOWER = Claim(
 
 LERP_LOWER = Claim(
     name="lerp_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not)",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
                "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
@@ -479,6 +482,7 @@ LERP_LOWER = Claim(
 
 OFFSET_LOWER = Claim(
     name="offset_lower",
+    bounds=Bounds.LOWER,
     used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
     statement=("The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X "
                "after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= "
@@ -627,14 +631,15 @@ def _renormalised_inputs(op, init) -> bool:
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
-def _three_centred_entries(op, init) -> bool:
-    """A centred norm's init constant 1 - 2/n is positive (n >= 3 entries per statistic); other norms centre nothing."""
-    from ..primitives.norm import three_centred_entries
-    return op.attrs.get("norm_kind", "rms") != "layer" or three_centred_entries(op)
+def _backward_entries(op, init) -> bool:
+    """The norm backward's init lower constant is positive: 1 - 2/n (centred) or 1 - 1/n."""
+    from ..primitives.norm import backward_entries  # Import cycle: primitives -> rules -> claims -> positivity.
+    return backward_entries(op, init.graph)
 
 
 STRUCTURAL = {
-    **{('norm', 'backward', 'layer_norm_backward', 0, role): {"three centred entries": _three_centred_entries}
+    **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
+       for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
@@ -1327,12 +1332,16 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the Gaussian lower bounds that pair phi(z) with phi(-z) (relu6: relu's half), so rest on a symmetric input
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+# the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
+# at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
+SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+                            and ATTAINS[key].removeprefix('lower: ') in _PAIRED - {ACT_RELU6_LOWER.name})
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
 ATTAIN_KINDS = ("exact", "lower", "conditional", "upper_only")

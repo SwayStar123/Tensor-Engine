@@ -11,12 +11,11 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.primitives.norm import Orders
-from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import first_steps
 from tensor_engine.tp.program import LimitModel
 
-from .test_tp_kappa import PROBE, _model
+from .test_tp_kappa import PROBE, _model, refused
 from .test_vanishing_order import order
 from .tp_checks import data
 
@@ -72,6 +71,11 @@ def measured_order(graph: Graph, name: str) -> tuple[float, float]:
     return order(recorded[name][0].norm(dim=-1).flatten(), 0.1, 2.0)
 
 
+def gradient_refused(limit: LimitModel, name: str) -> bool:
+    """Whether the gradient pulled back through tensor ``name`` reads a refusal (`Tape.refuse_gradient`)."""
+    return any(node.grad_refused for (t, _), node in limit.values.items() if t == name)
+
+
 def limit_of(graph: Graph) -> LimitModel:
     d = derive_for(graph, ADAM)
     limit = LimitModel(graph, d, parameterize(d, ADAM), ADAM, {**BASE, "hv_out": 32}, virtual=8, sample=32, seed=0)
@@ -93,13 +97,13 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     """`NORMALISER_TAIL` (a bounded input density near 0 over the 8 entries) fails here: the input is a scalar score
     times a vector, or the delta rule's first read behind an act or reshape, so ||x|| vanishes with order <= 4
     (`measured_order`: 100k first-position rows, quantile 0.1 against half of it). The gradient through the normaliser
-    is refused (`LimitModel.backward_refused`)."""
+    is refused (`Tape.refuse_gradient`)."""
     graph, name = build(variant, kind, clamp)
     k, se = measured_order(graph, name)
     assert k + 3 * se <= 4, (k, se)
     assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
     limit = limit_of(graph)
-    assert "on" in limit.backward_refused, (limit.backward_refused, [s.name for _, s in limit.stated])
+    assert gradient_refused(limit, "on"), (limit.refusals, [s.name for _, s in limit.stated])
 
 
 def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
@@ -109,7 +113,7 @@ def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
     k, se = measured_order(graph, name)
     assert k - 3 * se > 4, (k, se)
     limit = limit_of(graph)
-    assert limit.backward_refused == {} and ("on", NORMALISER_TAIL) in limit.stated
+    assert limit.refusals == [] and ("on", NORMALISER_TAIL) in limit.stated
 
 
 def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
@@ -118,8 +122,7 @@ def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
     graph, _ = build("gated")
     found = first_steps(_model(graph, ADAM, {**BASE, "in": 8, "hv_out": 32}), ADAM, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
-    reason = found["W_v"].reason if isinstance(found["W_v"], Undetermined) else None
-    assert reason is not None and reason.startswith("its gradient flows back through what the limit refuses"), found
+    assert "the gradient through it reads E ||x||^-2" in refused(found["W_v"]), found
 
 
 def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
@@ -143,4 +146,4 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     assert Orders(limit.ctx).of(y, 8) == 4
     tokens, _, inputs = data(positions=4, dense=8)
     limit.forward(tokens, inputs=inputs)
-    assert "on" in limit.backward_refused
+    assert gradient_refused(limit, "on")
