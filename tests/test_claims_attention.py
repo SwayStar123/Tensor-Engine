@@ -99,7 +99,7 @@ def test_contract_forward_matches_rule():
 
 
 @pytest.mark.parametrize("n", [2, 3])
-def test_shared_weight_contract_keeps_its_unproved_product_law_stated(n):
+def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity."""
     from itertools import product
     from math import prod
@@ -680,3 +680,26 @@ def test_contract_init_forward_statement_is_conditional():
         assert name in attention.EXTRA_THEOREMS
     # the exponent reading is unchanged by the restatement
     assert CONTRACT_INIT_FORWARD.terms == ((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),)
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_a_weight_reaching_the_other_operand_through_the_stream_keeps_the_product_law_stated(tied):
+    """k = Wk x is one operand's own; the layer writes Wwrite k into the stream the query reads. Depth-tied, the query
+    depends on Wk itself (an E[s^2] twice the product law's at width 1), so the law stays stated; untied, it reads the
+    other layers' copies (separate draws) and the law is derived."""
+    from tensor_engine import measurable
+    from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW
+    graph = Graph()
+    d, k = graph.dim("d", base_size=2, width=1), graph.dim("k", base_size=2, width=1)
+    x = graph.input("x", d, encoding="dense")
+    h = graph.stream(graph.linear(x, d, "embed"), "stream", depth=Mono.of(depth=1))
+    keys = graph.linear(x, k, "Wk")
+    score = graph.contract(graph.linear(graph.norm(h, "ln"), k, "Wq"), keys, k, "score", scale=None)
+    out = graph.residual(h, graph.linear(keys, d, "Wwrite"), "res", scale=None)
+    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"))
+    graph.loss(score)
+    if tied:
+        graph.tie_depth("Wk", "Wq", "Wwrite", "ln")
+    facts = measurable.analyse(graph)
+    assert ("Wk" in facts.atoms["Wq"]) == tied
+    assert (CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(score.producer, facts)) == tied

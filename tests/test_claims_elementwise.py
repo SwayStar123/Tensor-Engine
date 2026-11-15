@@ -1007,6 +1007,7 @@ def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
     phi = resolve(ACTIVATIONS[fn].torch)                            # the executed function
     for m in (0.25, 1.0, 4.0):
         s = math.sqrt(2 * m + 1)
+        # the Markov conjuncts of claims.ACT_SIGMOID_FORWARD / ACT_SOFTPLUS_FORWARD (their last `lean_identity` lines)
         floor = {"sigmoid": (1 / (1 + math.exp(s))) ** 2 / 2, "softplus": math.log1p(math.exp(-s)) ** 2 / 2,
                  "sqrt_softplus": math.log1p(math.exp(-s)) / 2}[fn]
         for n in (16, 1024, 65536):

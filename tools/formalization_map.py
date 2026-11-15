@@ -644,7 +644,7 @@ ASSUMPTION_DISPOSITIONS = {
                                  "a multiplier's RMS alone gives no attained product scale"),
     "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
                                         "sources given their common input; derived where the operands' own weights "
-                                        "are distinct and independent of their inputs"),
+                                        "are random draws independent of their inputs and of the other operand"),
     "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
                                     "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",

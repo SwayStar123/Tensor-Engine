@@ -381,7 +381,7 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
     ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
     member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    known = {"uses", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 

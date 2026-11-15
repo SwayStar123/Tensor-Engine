@@ -28,15 +28,14 @@ def _coherent(op, assumptions) -> bool:
 
 def _distinct_sources(facts, op) -> bool:
     """Whether the operands' rows share no random source beyond their common upstream (else
-    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): the ops reached from one operand only whose weight is unknown at init
-    (`unknown_value`: drawn, traced or pretrained) use distinct weights, each a random draw its input is independent of
-    (`measurable.independent_of_weight`)."""
+    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
+    init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
+    (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say)."""
     sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
     common = sides[0].keys() & sides[1].keys()
-    own = [[u for key, u in side.items() if key not in common and u.param is not None and unknown_value(u) is not None]
-           for side in sides]
-    names = [{u.param.name for u in ops} for ops in own]
-    return not names[0] & names[1] and all(measurable.independent_of_weight(facts, u) for ops in own for u in ops)
+    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
+               for i, side in enumerate(sides) for key, u in side.items()
+               if key not in common and u.param is not None and unknown_value(u) is not None)
 
 
 def _producers(tensor: Tensor):

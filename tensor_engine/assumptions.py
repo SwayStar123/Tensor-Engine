@@ -592,8 +592,8 @@ CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "
     "where the common input x and the two sources p and w are mutually independent. All dependence between the "
     "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
-    "(off their common upstream, unknown at init) are distinct from the other's and independent of their inputs "
-    "(`contract._distinct_sources`); stated elsewhere.",
+    "(off their common upstream, unknown at init) are random draws independent of their inputs and of the other "
+    "operand (`contract._distinct_sources`); stated elsewhere.",
     consequence=("contract_init_forward",),
 )
 

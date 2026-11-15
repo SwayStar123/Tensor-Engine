@@ -43,6 +43,10 @@ exponent <= 0 (an RMS-1 input with a growing max entry). Both now also prove an 
 square: fewer than half the entries exceed 2M + 1). A one-sided claim whose `terms_kind` declares its side is read as
 that bound and keeps its credit. Follow-up (filed separately): derive from each claim's Lean statement whether it is
 total (no domain hypotheses on its inputs). No coefficient changes.
+On master's measurable certificates (#179) linear's forward readings and the contraction product law are discharged by
+`measurable.independent_of_weight`, so a pretrained weight (no random draw) now keeps the product law stated (10
+pretrained derivations). `act_hardsigmoid_forward` declares EXACT, conditional on its symmetric input law. `sde`'s
+runtime claim reads equal its static reads over every schedule branch (`test_sde_computes_from_exactly_the_claims_it_reads_statically`).
 
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 
