@@ -347,8 +347,10 @@ def test_published_claim_categories_respect_current_demotions():
         for claim in module.CLAIMS:
             category = published[f"{area}.{claim.name}"]
             if category in fm.ENGINE:
-                assert fm._demoted(claim, category) == category, claim.name
-            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()))
+                assert fm._demoted(claim, category, total) == category, claim.name
+            if category == fm.UNDECLARED:
+                assert f"`{area}.{claim.name}` (`" in statements, claim.name
+            direct = fm.claim_category(claim, area, readers.get(claim.name, ()), mentions.get(claim.name, ()), total)
             if direct in (fm.CONDITIONAL, fm.ONE_SIDED, fm.UNDECLARED):
                 assert category == direct, claim.name
             read = bool({r.split(".")[0] for r in readers.get(claim.name, ())} - set(fm.VALIDATION_MODULES))
@@ -460,6 +462,18 @@ def test_demoted_areas_report_the_missing_certification_without_name_exceptions(
         assert f"{category}: {fm.BRIDGE_TEXT[category]}" in reason
     with pytest.raises(ValueError, match="no audited reason"):
         fm.uncredited_area_reason("example", ["research"])
+
+
+def test_published_retraction_disposition_includes_raw_spheres():
+    name = "grown update operator: retraction"
+    reason = fm.ASSUMPTION_DISPOSITIONS[name]
+    assert "raw spheres lack a certified invariant radius" in reason
+    assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in reason
+    generated = next(line for line in fm.flags(lambda *_: "rule") if line.startswith(f"- {name} — "))
+    assert generated.startswith(f"- {name} — {reason}. At ")
+    published = fm.DOC.read_text(encoding="utf-8").splitlines()
+    line = next(line for line in published if line.startswith(f"- {name} — "))
+    assert line == generated
 
 
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
@@ -611,6 +625,21 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
     for root in about_model:
         found = groups[uses.theorems[root][:2]]
         assert fm.ONE_SIDED in found and fm.MODEL_BRIDGE not in found, root
+
+
+@requires_lean
+def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
+    from types import SimpleNamespace
+    statements = fm.read_statements(fixture_dump[0])
+    found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
+    assert found == _SHAPES
+    assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
+    reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
+    assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
+    total = {name for name in _SHAPES if fm.not_total(
+        SimpleNamespace(theorems=lambda name=name: [f"Rules.{name}"]), statements) is None}
+    assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_bundle_proved", "shape_fintype",
+                     "shape_equivalence"}
 
 
 @requires_lean

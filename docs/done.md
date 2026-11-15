@@ -42,11 +42,6 @@
   case 7474 s -> 816 s, short of the brief's 10 minutes (todo). Derivation-time refusals are unchanged (threshold rule,
   uncapped too); derivation golden byte-identical. The brief's verify-the-limit jump was not built: a verified limit
   need not be the least fixed point (`_creeping`).
-- **Moonshots 4 (task 106, 2026-11-11).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
-  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
-  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
-  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
-  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
 - **Moonshots 4 shipped subset (task 106, 2026-11-11).** #157: balanced exposure remains conditional on the realised
   selector; no shipped balancer establishes it. #158: stream transport is stated along executed streams, with p32's
   failure modes recorded.

@@ -487,7 +487,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
   Muon, with no gradient-independence assumption.
 
 Status (`docs/formalization_map.md`): the engine's rules compute from 179 of 1101 claims (single source); 28 of those
-are credited (declared bounds covering the reading, no undischarged premise). Every claim's
+are credited (declared bounds, or a statement Lean finds total, covering the reading; no undischarged premise). Every claim's
 proof uses only Lean's three standard axioms: no `sorry`, no `native_decide` (`tests/test_claims.py`). Verify it with
 `python tools/lean_cache.py build --no-cache` (Lean 4.34.1, Mathlib v4.34.1; see "Running").
 
