@@ -77,7 +77,7 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
         raise LimitRefusal("max pooling has an all-padding window (-inf), requiring a structural output mask")
     def gathered(c):
         return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
-    candidates = Series(floor=value.floor and value.floor.mapped(gathered))     # its incomplete orders decide nothing
+    candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
     for e, term in value.items():
         candidates.add_term(e, gathered(term.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):

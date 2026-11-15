@@ -263,13 +263,15 @@ class Floor:
         """At ``e`` more orders, of ``parity`` (default its own), on every coordinate (another op's unknown part)."""
         return Floor(self.order + Fraction(e), self.parity if parity is None else Parity.of(parity))
 
-    def mapped(self, fn, dtype=torch.float64) -> "Floor | None":
-        """Through the linear map ``fn`` of the coefficients (of ``dtype``): on the coordinates it carries the support to
-        (None: none). Positive random weights on the support keep a cancellation from hiding one (probability zero)."""
+    def mapped(self, fn, shapes=(), dtype=torch.float64) -> "Floor | None":
+        """Through the linear map ``fn`` of the coefficients (of ``shapes``, ``dtype``): on the coordinates it carries the
+        support to (None: none). Positive random weights on the support keep a cancellation from hiding one
+        (probability zero)."""
         if self.support is None:
             return self
-        weights = 1 + torch.rand(self.support.shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
-        support = fn(self.support * weights) != 0      # (a support has its series' full coefficient shape)
+        shape = torch.broadcast_shapes(self.support.shape, *shapes)
+        weights = 1 + torch.rand(shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
+        support = fn(self.support.expand(shape) * weights) != 0
         return replace(self, support=support) if bool(support.any()) else None
 
 
@@ -417,7 +419,7 @@ class Series:
         """Apply a linear map to every order (parity unchanged)."""
         dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
         return Series({e: t.mapped(fn) for e, t in self.terms.items()},
-                      self.floor and self.floor.mapped(fn, dtype)).prune()
+                      self.floor and self.floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)).prune()
 
     def floored(self, floor: Floor | None) -> "Series":
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
