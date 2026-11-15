@@ -6,6 +6,8 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+from tensor_engine.errors import LimitRefusal
+from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
@@ -16,7 +18,7 @@ from tensor_engine.tp.series import WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import limit_vs_finite
+from .tp_checks import limit_vs_finite, norm_on_tape, series_at
 
 
 
@@ -25,6 +27,56 @@ def _norm(kind: str, eps: float):
     d = g.dim("d")
     g.norm(g.input("x", d, encoding="dense"), "y", gain=False, kind=kind, eps=eps)
     return g, d, g.ops[-1]
+
+
+@pytest.mark.parametrize("direction", [-1, 0, 1])
+def test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps(direction):
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    base = torch.tensor([[[1., 0.]]], dtype=torch.float64)
+    correction = torch.tensor([[[float(direction), 0.5 if direction else 0.]]], dtype=torch.float64)
+    value = Series.of(base) + Series.of(correction, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = torch.tensor([[[0.7, -0.4]]], dtype=torch.float64)
+    tape.backward([(out, Series.of(seed))])
+    errors = []
+    for ratio in (16384, 65536):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        actual, gradient = series_at(out.value, ratio), series_at(x.cotangent(), ratio)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=3e-6)
+        torch.testing.assert_close(gradient, back(seed)[0], rtol=0, atol=3e-6)
+        errors.append(float((gradient - back(seed)[0]).abs().max()))
+    if direction == 1:
+        assert errors[1] < errors[0] / 4
+    if direction == 0:
+        # Persistent equality is clamped (clamp_min passes no gradient at its threshold): the gradient is seed / eps.
+        torch.testing.assert_close(series_at(x.cotangent(), 16), seed)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_l2_clamp_tie_reads_products_below_the_series_window(side):
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    base = torch.tensor([[[1., 0.]]], dtype=torch.float64)
+    tangent = torch.tensor([[[0., 1.]]], dtype=torch.float64)
+    second = torch.tensor([[[-0.5, float(side)]]], dtype=torch.float64)
+    # The r^-1 energy cancels; 2 * side * r^-3/2 decides the branch, below the input window.
+    value = Series.of(base) + Series.of(tangent, Fraction(-1, 2)) + Series.of(second, -1)
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = base.clone()
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (262144, 1048576):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        torch.testing.assert_close(series_at(out.value, ratio), expected, rtol=0, atol=1e-7)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio), back(seed)[0], rtol=0, atol=1e-7)
+    if side == 1:
+        assert x.cotangent().coef(0) is None
+    else:
+        torch.testing.assert_close(x.cotangent().coef(0), seed)
 
 
 def _random(shape, seed):
@@ -45,6 +97,40 @@ def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
         assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
     else:
         torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_grouped_radial_moments_preserve_a_small_epsilon_gate_gradient(kind):
+    from tensor_engine import torch_ops
+
+    graph = Graph()
+    d = graph.dim("d")
+    source = graph.input("x", d, encoding="dense")
+    over = Reduction.of(graph, (d,), "norm", ((2,), 3), groups=2)
+    graph.norm(source, "norm", gain=False, over=over, kind=kind, eps=1e-12)
+    op, axes = graph.ops[-1], ("B", "P", d)
+    a = torch.ones(1, 1, 6, dtype=torch.float64) if kind == "rms" else torch.tensor(
+        [[[1., 0., -1., 2., -1., -1.]]], dtype=torch.float64)
+    seed = torch.tensor([[[1., 3., 2., -2., 5., 4.]]], dtype=torch.float64)
+    tape = Tape(Layout(graph, {"d": 6}, 1))
+    v = Node(Series.of(a), axes, a.shape, "values")
+    w = Node(Series.of(torch.tensor(1.3, dtype=torch.float64)), (), (), "gate")
+    x = tape.bilinear(torch.mul, v, w, axes, weighted=1)
+    out = tape.smooth(lambda z: of(op).run(op, [z], None, None), [x], [0], axes, odd=True,
+                      radial=(lambda z: radial_share(op, z, 1e-12), (2,), (2, 2)))
+    tape.backward([(out, Series.of(seed))])
+    grouped = (1.3 * a).unflatten(2, (2, 3))
+    if kind == "layer":
+        grouped = grouped - grouped.mean(-1, keepdim=True)
+    share = 1e-12 / (grouped.square().mean(-1, keepdim=True) + 1e-12)
+    moment = (series_at(out.value, 1).unflatten(2, (2, 3)) * seed.unflatten(2, (2, 3))).sum(-1, keepdim=True)
+    expected = (share * moment).sum() / 1.3
+    actual = series_at(w.cotangent(), 1)
+    assert abs(float(actual)) > 1e-13
+    torch.testing.assert_close(actual, expected, rtol=1e-12, atol=0)
+    _, back = torch.func.vjp(lambda weight: torch_ops.norm(weight * a, (2,), eps=1e-12, kind=kind, split=(2, 2)),
+                            torch.tensor(1.3, dtype=torch.float64))
+    torch.testing.assert_close(actual, back(seed)[0], rtol=0, atol=5e-15)
 
 
 def _orders(shape, seed, exponents):
@@ -175,7 +261,7 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     base = torch.tensor(0.3, dtype=torch.float64)
     tangent = torch.tensor(0.2, dtype=torch.float64)
     x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
         smooth(torch.sigmoid, [x], [None], all_orders=True)

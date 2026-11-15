@@ -62,13 +62,14 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
+from ..errors import LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
-from ..exponents import ONE, Mono, Scale, mono_max, mono_min
+from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import DENSE
@@ -380,13 +381,13 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     matrix, a bias, a per-entry map): "full" for an ungrouped parameter whose attributes are all known, the primitive's
     ``declared`` ones or the shared annotations; None for anything else (a slice of a larger stored parameter, a routed
     member's, a silent op's, an attribute not yet read)."""
-    known = {"uses", "parameter_detached", "input_reads_weight", "absorbed"} | declared
+    known = {"uses", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
-    claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
+    claims: tuple[str, ...] = ()            # names of the claims its module holds or its rules name (`CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
@@ -1085,9 +1086,9 @@ class Primitive:
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
-        raise NotImplementedError(f"limit of op kind {self.kind!r}")
+        raise LimitRefusal(f"limit of op kind {self.kind!r}")
 
-    limit_masked: bool = False              # its `limit` reads the key mask of its inputs (`tp.tape.Node.mask`)
+    limit_masked: bool = False              # its `limit` implements extended-real scores via `tp.tape.Node.mask`
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
@@ -1709,7 +1710,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if unknown is not None:
         return unknown
     union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not isinstance(union.keys, Mono) or not isinstance(union.queries, Mono):
+    if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
     return KeyRestriction(union, hidden)
@@ -1779,7 +1780,7 @@ def read_pairs(t) -> None:
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))
-        if not isinstance(current.keys, Mono) or not isinstance(current.queries, Mono):
+        if not is_mono(current.keys) or not is_mono(current.queries):
             raise ValueError(f"{op.output.name}: its readers' pair counts {current} grow differently by direction")
         op.own_pairs = own_counts(op)
         op.attrs.update(keys=current.keys, queries=current.queries)
@@ -1793,10 +1794,10 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
         least = mono_min([count, bound])
-        if not isinstance(least, Mono) and not given:
+        if not is_mono(least) and not given:
             raise ValueError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
                              "direction")
-        capped.append(least if isinstance(least, Mono) else count)
+        capped.append(least if is_mono(least) else count)
     return PairCounts(*capped)
 
 
@@ -1806,7 +1807,7 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
         return counts
     tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not isinstance(tighter.keys, Mono) or not isinstance(tighter.queries, Mono):
+    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
         raise ValueError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                          "by direction")
     return tighter

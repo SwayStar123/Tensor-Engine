@@ -27,7 +27,7 @@ from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import (EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked, GradientScale,
                           Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
-from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -632,7 +632,7 @@ def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
     axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
     rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
     limit (refused)."""
-    groups, terms = [], v.groups if isinstance(v, Envelope) else ((v,),)
+    groups, terms = [], v.groups if is_envelope(v) else ((v,),)
     for g in terms:
         signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
         if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
@@ -649,7 +649,7 @@ def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
 def _at_rate_zero(v: Scale, zetas: set[str]) -> Scale:
     """``v`` with the axes in ``zetas`` at rate 0."""
     return normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
-                   for g in (v.groups if isinstance(v, Envelope) else ((v,),))])
+                   for g in (v.groups if is_envelope(v) else ((v,),))])
 
 
 def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
@@ -657,7 +657,7 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
     group vanishes with a monomial falling in each zeta it reads and drops every other monomial reading one (an
     over-read); a group left empty grows."""
     kept = []
-    for g in excess.groups if isinstance(excess, Envelope) else ((excess,),):
+    for g in excess.groups if is_envelope(excess) else ((excess,),):
         signs = [[m.get(z) for z in zetas if m.get(z)] for m in g]
         if any(e and max(e) < 0 for e in signs):
             continue

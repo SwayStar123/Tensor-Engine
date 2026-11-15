@@ -16,7 +16,7 @@ from fractions import Fraction
 
 from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated
 from ..claims import ROUND_NEAREST_STALL
-from ..exponents import Mono, Scale
+from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
 from ..primitives import of
 from ..primitives.base import Accumulation
@@ -93,7 +93,7 @@ def _gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
     """rho with gain = rho K, which gives |result| / |term| = K0^rho at the base; else None and why."""
     if not k.powers:
         return None, "a fixed-size sum: its gain's base value is not determined by exponents"
-    if not isinstance(gain, Mono):
+    if not is_mono(gain):
         return None, f"a piecewise gain {gain}: no single power of K0"
     axis, power = k.powers[0]
     rho = Fraction(gain.get(axis)) / power

@@ -17,7 +17,7 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
-from ..exponents import Mono
+from ..exponents import is_mono
 from ..formats import FP32, Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
@@ -187,7 +187,7 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
             continue
         if quantity.open:
             why.append(f"{', '.join(sorted(quantity.open.axes))}: {quantity.open.why.reason}")
-        if not isinstance(quantity.exponent, Mono):
+        if not is_mono(quantity.exponent):
             why.append(f"the ratio is piecewise ({quantity.exponent}): no single crossing")
         quantity = replace(quantity, base=None if weight_step is None else weight_step[1] / weight_step[0])
         axes = sorted(quantity.exponent.axes | set(base_sizes))

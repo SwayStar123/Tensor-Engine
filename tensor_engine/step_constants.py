@@ -956,13 +956,6 @@ class ParamStep:
         return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 
     @property
-    def coherent_amplitude(self) -> float:
-        """The factor of the aligned amplitude in the coherent energy across uses, sqrt(shared_factor): the same for every
-        transform (Stein's lemma: the coherent mean of any step is its derivative with respect to the backward signals, so an
-        entrywise step weights the uses' pairs by x_q . x_u and a spectral step by x_q^T D x_u, `stein_shared`)."""
-        return math.sqrt(self.shared_factor)
-
-    @property
     def shared_factor(self) -> float:
         """The coherent function-space energy over the aligned energy: 1 + share^2 (R - 1) with R = K tr((S Gamma)^2) /
         tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step the divergence-weighted R of its response,

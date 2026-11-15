@@ -84,6 +84,23 @@ below them): sound by Knaster–Tarski and monotonicity in shares, stated (`buil
 unchecked. Not yet checked through the shipped ops (open). Task 131's Llama-MoE still caps in the upstream shares
 `through - grad` (negating an envelope gradient: 34 monomials).
 
+## 2026-11-12 — Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count
+
+The formalisation map credits a claim (`rule` / `executor`: engine code computes from it and its Lean conclusion covers
+that reading) only when its `bounds` are declared and no `Stated`, `conditional_on` or degenerate witness conditions it
+(PR #210); current counts are in [the generated map](formalization_map.md). Most claims declare no bounds, so most
+read claims earn no credit. Why: an undeclared claim was read as exact although nothing showed its conclusion covers
+the inputs the engine reads it at. Two credited claims did not: `act_sigmoid_forward` and `act_softplus_forward`
+proved their lower bounds for entrywise-bounded inputs only, while the rule reads exponent 0 for any input of RMS
+exponent <= 0 (an RMS-1 input with a growing max entry). Both now also prove an RMS-only bound (Markov on the mean
+square: fewer than half the entries exceed 2M + 1). A one-sided claim whose `terms_kind` declares its side is read as
+that bound and keeps its credit. Follow-up (filed separately): derive from each claim's Lean statement whether it is
+total (no domain hypotheses on its inputs). No coefficient changes.
+On master's measurable certificates (#179) linear's forward readings and the contraction product law are discharged by
+`measurable.independent_of_weight`, so a pretrained weight (no random draw) now keeps the product law stated (10
+pretrained derivations). `act_hardsigmoid_forward` declares EXACT, conditional on its symmetric input law. `sde`'s
+runtime claim reads equal its static reads over every schedule branch (`test_sde_computes_from_exactly_the_claims_it_reads_statically`).
+
 ## 2026-11-12 ? TP update cancellation and uncertainty states
 
 PR #173 source review found that pruning cumulative updates before adding initialization could delete the entire
@@ -445,7 +462,25 @@ AdEMAMix's slow term needs β3² < β2, which the paper's defaults break; its α
 (R6, tested numerically only). Executed Adam bounds also retain `representable second moment`: a base-betas eps
 floor misses underflow after clock transfer (R8: bf16, base betas (0.5, 0.75), eps 2^-60, gaps scaled by 2^-40,
 g = 2^-49 gives step 2048 > sqrt(2)). The numerical premise is stated at rendered betas, eps and state dtype.
+## 2026-11-10 — A fixed offset or scalar scale on the scores kept the key bias live
 
+TP reference sweep. `completep_transformer`'s key bias has an exactly zero gradient (q . b_k is constant along the keys),
+but its ALiBi `offset` between the scores and the softmax passed no invariance, so the engine stepped b_k (SGD lr L n^2)
+where the TP limit's update is exactly 0 (one `real` row, now gone). `Offset` now passes every shift (identity
+Jacobian). `Scale` passed a position shift through any table, unsound for one varying over positions ((k + b) c_j: b's
+shift varies along the keys; a bias froze that trains); it now passes it only for a table the same at every position, and
+a key shift for a scalar factor. b_k is frozen under SGD, Adam and Muon. CompleteP's Table 1 gives b_k a learning rate
+that never acts: now a recorded disagreement at alpha = 1/2 and 1 (`tests/references.py`, engine None), which also
+fixes the traced fixture's two b_k failures on master.
+
+## 2026-11-10 — The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms
+
+TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below the series' overall leading order, so a
+coordinate exactly zero at the top order lost its own leading terms (fixed-axis prefix products: row j first appears at
+order -j). The window now runs below each coordinate's own leading order (exactly: deeper orders are zeroed per
+coordinate). An unrepresented CLT refuses where it is nonzero inside any coordinate's kept window or on a coordinate the
+series is zero on (`Series.reaches`), not only inside the leading one: the SGD LoRA stack's trained tokens / stream
+gradients are now refused (a coordinate first at r^-3/2 reaches W_up_A's r^-2 CLT).
 
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
@@ -1286,6 +1321,15 @@ layers' TP gradients and updates have the same orders. So the rest of Δq is not
 lineage does not separate the layers (in both, Δq's rest and k share the embedding's and earlier blocks' sources).
 Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an upper bound; a test pins onset ≥ TP on
 every step-1 change of 1- and 2-layer transformers.
+
+## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
+
+gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
+K = 0 and the engine's readouts agree. Conditioning the reader on its training history is false (p24 Prop 3.1) and not
+used; the affine-projection certificate is sufficient, not necessary, for a Gaussian limit (p24 Prop 9.1, reproduced
+numerically). `tp/`'s fluctuation contraction runs at every step but its theorem covers
+fresh readers only: stated in `claim_bridge.TRAINED_READER_OPEN`, trained readers open.
+
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
@@ -1589,6 +1633,7 @@ large f (f (1 - beta) > 1: `param_groups` raises), which the power form never do
 fuzzer tests (the SCG paper states its alpha as 1 - beta). So the linear rendering stays, a stated convention
 ("beta clock kept"); neither form is the finite-K optimum. A clock beyond the horizon (a > 1) has a = 1's grade (p15
 Lemma 3, unverified) and derives; only an uncorrected running second moment under it is refused.
+
 ## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
 
 Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
@@ -1885,6 +1930,41 @@ Task 68 S5. Per-channel statistics over B·T entries leave the width calculus un
 O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
 reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
 measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+
+## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
+
+The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
+untrimmed mean of the changes a re-selection reaches (route, feature_softmax, granularity; five per run;
+`validate.full_mean_gate`) two-sided at 0.05 over those checks by a bootstrap-t interval, 50 draws beyond each tail,
+at 268 seeds (its power rule: 214 on route experts / Muon). Bootstrap-t over the percentile interval: at 128 seeds and
+0.05/61 it fired 0.0013 (MoE law) and 0.0007 (Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, the band's
+two edges together: nominal 0.05, Gaussian 0.056, MoE law 0.046 (3000 runs); 0.05/5 (nominal 0.01), 0.0080 and 0.0096
+(5000 runs); 0.05/61, 0.0007 and 0.0011 (8000 runs). Power at 0.05/5: 40% of seeds at +2 1.00, 20% at +2 0.78, the
+measured share doubled (+0.34, just beyond the allowance) 0.12. The ten routed runs add ~7-24 CPU-minutes.
+
+## 2026-11-05 — Far seeds trimmed where re-selection is stated
+
+Routed-MoE changes are a bulk plus seeds whose step re-selects an expert (slope jump ~2, 15-21% under Muon, more often
+at more members). Their mean needed 70-130 seeds and its t gate fired up to 6x its level on bootstraps of them. Now a
+derivation stating `route.FIXED_SELECTION` (`Stated.far_seeds`) gates the mean of the seeds within 5 robust sd of the
+median (t, h - 1 df) and the untrimmed mean one-sided from below; elsewhere nothing is trimmed. Null centred at the
+bulk, 0.05: Gaussian 0.046-0.056, the measured law (+2 in 17%, -2 in 3%) 0.049-0.055 at 16-48 seeds; at 0.05/61
+0.0007-0.0016 (nominal 0.0008). Power vs ±0.5: ≥ 0.995. Partial-seed mutants at 48 seeds: 40% at +2 fires 0.98 with
+no stated mechanism, passes (0.10, from samples where jumps reach half) with it; 40% at -2 fires 0.99 either way;
+20% at -2 fires 0.31 through the untrimmed gate (0.18 untrimmed). Bootstraps of the measured slopes: 0.045-0.08,
+granularity Muon `moe` / `res` 0.08-0.11 (a re-selection at the threshold). Route now needs 29 seeds, not 96; its
+SWITCHING deviation stays on the routed change only (Adam, experts: +0.29 trimmed), `moe` / `res` / `ln_f` are
+within the allowance once trimmed. Granularity Muon's `moe` and `res` sit at -0.36 to -0.38 without a re-selection,
+beyond the allowance (`EXPERT_CHANGE`); Adam's routed change, -0.38, is restored as a deviation.
+The mean of per-seed log-slopes replaced the log of the seed-mean value on 2026-11-04; Jensen moves it by half the
+log variance's slope. Over the suite's fits (re-selection changes apart) the two differ by 0.001 median, 0.034 at the
+99th percentile; most, hyper_residual depth's `S_pre` gradient (+0.15, 3.4 se) and an L2 case at 3 seeds (+0.32).
+
+## 2026-11-05 — The final gain's gradient mean bends its width slope at B T >= 32, n 32
+
+`depth_read.FINAL_GAIN_MEAN`: its ms ratio to the CLT part, R = B T l^2 (1 - 1/V) / n, is O(1) from B T >= 32 at n 32,
+where the slope bends toward 2x the exponent (`test_final_gain_gradient_mean_bends_its_width_slope`).
+
 ## 2026-11-04 — Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows
 
 Both pinned first-step gaps (mlp depth 2, gelu, 32/128/10) are the drawn step's i.i.d. Gaussian entries. Adam-mini
@@ -1912,6 +1992,48 @@ routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds 
 seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+
+## 2026-11-05 — SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not
+
+arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/research/scg_batch.md`):
+- **Agree, slow class only:** lr·wd = β ~ 1/steps (the engine's `weight_decay_decoupled` B/D); wd fixed (w = 0, up to
+  the paper's log; the full theorem admits every w ≥ 0 only under its literal global A3, which leaves constant f; A3 on
+  the iterate ball forces w = 0, by an unreviewed argument that also leaves only vanishing-Δ problems in the class). At
+  the paper's own point (fixed memory, BS ~ T^2/3) the engine refuses (A10): an engine gap.
+- **Same power, different clocks:** the paper's lr ~ K^-1 holds at its own momentum clock (fixed force saturates the
+  response); the engine's K^-1 holds only at the slow clock under weak force (p9 Thm 14).
+- **Differing assumption:** momentum 1 − β1: paper B·D^-2/3 (constant at BS ~ T^2/3, and with full constants exactly
+  1), engine slow B/D. The paper minimises a worst-case bound for a fixed problem as T → ∞; the engine matches
+  trajectories under weak force. Each is inapplicable in the other's family.
+- **Paper errors:** A1 + A3 globally force constant f; on the iterate ball the theorem needs μη ≥ 3e·log(2Δ/ε) (derived
+  here, unreviewed: then Δ ≲ ε^0.8 for ‖x0‖ ≤ η/2, ε^0.89 from x0 = 0, so no fixed problem qualifies as ε → 0). No
+  manifold variant exists in either paper.
+- **Engine gaps / bug:** fixed-memory Lion / Muon refused (A10); the β1 check sits inside the gain test
+  (sde.py:558), so a slow step without one is derived unchecked (slow Muon / `Dual` executed a constant 0.95 momentum
+  until fixed: they now execute β1).
+
+**β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,bias,measure,transfer}`; EMA-then-sign,
+β1 = β2: SCG's sign step without the FW decay; 128 seeds). Gates: heavy ball's closed-form null per base (B = 1, K = 1024:
+FP 0/60, coverage 60/60, power 20/20 at ±1/4, ±1/3; B = 64: no power, so no "consistent" verdicts); Lion's own bias
+from a brute-force optimum (4096 seeds) gives its band (0.048 at B = 1, K = 1024; 0.038 at K = 4096; |bias| ≤ 0.04
+at B = 1); Holm (0.05) over all verdicts.
+- force family (the engine's assumption): K^-1.02 [−1.07, −0.97] (brute force −0.99), consistent with B/D; along B
+  both clocks predict 0 (B^+0.01), so the data cannot separate them there.
+- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] (brute −0.50) and B^+0.44 (brute +0.49): along K the
+  engine's −1 and the paper's −2/3 both mismatch (residual 0.12 > Lion band 0.048), surviving Holm; along B the
+  paper's constant-sensitive 0 / 1/3 are both rejected (residual ≥ 0.109; Holm only at K = 4096, 0.172 > 0.038). On
+  the BST ray (B ∝ T^2/3, K ∝ T^1/3): T^0.175 [0.163, 0.188] (brute 0.183), the fit's T^1/6; engine T^-1/3 and both
+  of the paper's constant forms (O −2/9, full 0) rejected, surviving Holm. Transfer by 16×: the paper's clock ends
+  19–36% lower than the engine's; both undershoot the far optimum.
+- fixed tokens at B = 1: B^+0.99 (engine 1, consistent).
+- B = 64 (brute force; the estimator has no shown power there): fixed K^−0.52, B^+0.36, fixed tokens B^−0.80 (both
+  families); at fixed tokens the paper's +1 is rejected (Holm) against the Lion band 0.227, and so is the engine's
+  own slow clock B/D (also +1; its rule is Undetermined at this base, so the residual 1.8 is not a gated verdict).
+- β optima are measured at the engine's slow lr (B/D), which A3 flags in the fixed family. With the paper's full
+  constants only its fixed-token exponent stays constant-sensitive (2/3 vs 1); its K-path −2/3 is robust in the fixed problem.
+A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 at B = 1 is an
+open engine finding beside A3 / A5. Slow Muon was not measured.
+
 ## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
 
 The undamped sign step (Lion's) with slow memory, β1 = β2, on a frozen quadratic with force, fixed B along K: the
@@ -1996,6 +2118,7 @@ in late training: the graft keeps Q1's step size (Frobenius) while its action fa
 the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
 `KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
 counted rank stays in the regime derived at the base (`Derivation.crossovers`).
+
 ## 2026-11-04 — Square attention signal checks on hashed seeds: W_k's RMS is high on correlated operands
 
 `step_constants_cases`' 1,800-seed square checks (and the 600-seed selection check) now draw hashed seeds
@@ -2007,6 +2130,7 @@ resolved at 1,800 seeds, so `OPEN_RMS` pins a cell outside the 0.20 budget or wi
 check would pass a regression of that size there): W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214
 join it, W_q under a random key bias stays pinned (0.796 -> 0.831, 1.3 SE inside the edge), and W_q dense at T = 4
 (0.846, 1.5 SE inside) is newly pinned.
+
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two

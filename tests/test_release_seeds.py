@@ -1352,7 +1352,7 @@ def test_pilot_size_refuses_a_run_that_is_not_a_selector(tmp_path, monkeypatch):
     assert seed_options.selector_run({"kind": "selector", "seeds": seeds_, "widths": list(range(6))})
     for kind, run in (("pilot", seeds_), ("selector", list(coord.pilot_seeds(6)))):
         path = tmp_path / f"{kind}.json"
-        path.write_text(json.dumps({"kind": kind, "seeds": run, "widths": list(range(6))}))
+        path.write_text(json.dumps({"kind": kind, "seeds": run, "widths": list(range(6))}), encoding="utf-8")
         monkeypatch.setattr("sys.argv", ["seed_options", str(path), "--pilot-size", "--out", str(tmp_path / "x")])
         monkeypatch.setattr(seed_options, "rejudge", lambda *args: pytest.fail("derived a non-selector run"))
         with pytest.raises(SystemExit) as exit_info:

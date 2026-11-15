@@ -197,6 +197,7 @@ _AVG_CONCL = f"""
 
 BATCH_RELU_MLP_T_STEPS = Claim(
     name="batch_relu_mlp_t_steps",
+    conditional_on=("no atom at 0 of any kink argument (KinksOK)",),
     used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (`netsor_relu_mlp_t_steps` for "
              "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
              "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "

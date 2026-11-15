@@ -15,6 +15,7 @@ from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
+from tensor_engine.errors import LimitRefusal
 
 
 def _downstream_matrix_input(value):
@@ -391,7 +392,7 @@ def test_sigmoid_vjp_degree_fifty_error_names_the_op_degree_gap_and_budget():
     x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(torch.ones_like(base), {})}),
              ("B",), (1,), "x")
     out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
-    with pytest.raises(NotImplementedError, match=(
+    with pytest.raises(LimitRefusal, match=(
             r"sigmoid VJP input 0: exact Taylor degree 50 for window 1 and gap 1/50 exceeds "
             r"the directional-JVP budget degree 12 "
             r"with 1 corrections \(cost is exponential in the degree\)")):
@@ -427,7 +428,7 @@ def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
     case = "coordinate rare events" if exponent < 0 else "growing noise ratio"
-    with pytest.raises(NotImplementedError, match=case):
+    with pytest.raises(LimitRefusal, match=case):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
@@ -512,7 +513,7 @@ def test_fading_per_example_correction_outside_the_series_window_is_rejected(exp
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
-    with pytest.raises(NotImplementedError, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
+    with pytest.raises(LimitRefusal, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
@@ -615,7 +616,7 @@ def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_n
     d = Series.of(d0) + Series.of(d1, half) + Series.of(x0, Fraction(-1))
     x = Series.of(x0) + Series.of(d1, half)
     for rows in ([(Series.of(d0), Series.of(x0)), (Series.of(-d0), Series.of(x0))], [(d, x), (d.scale(-1.0), x)]):
-        with pytest.raises(NotImplementedError, match="below the kept window"):
+        with pytest.raises(LimitRefusal, match="below the kept window"):
             leading_common(rows)
     assert leading_common([(Series(), Series.of(x0))]) is None
     assert leading_common([(Series.of(torch.zeros(8, 1, dtype=torch.float64)), Series.of(x0))]) is None
@@ -630,7 +631,7 @@ def test_a_near_cancellation_is_refused_even_when_its_crossover_is_beyond_reach(
     assert leading_common(small)[2] == Fraction(-1)     # exact cancellation, however small the next order
     imbalanced = [(Series.of((0.5 + 1e-12) * d0) + Series.of(d1, Fraction(-1, 2)), Series.of(x0)),
                   (Series.of(-(0.5 - 1e-12) * d0), Series.of(x0))]
-    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+    with pytest.raises(LimitRefusal, match="gradient_cancellation_unproved"):
         leading_common(imbalanced)
 
 
@@ -645,7 +646,7 @@ def test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss():
     model.forward(torch.zeros(2, 1, dtype=torch.long))
     model.backward(torch.tensor([[0], [1]]),
                    weights=torch.tensor([[0.5 + 1e-12], [0.5 - 1e-12]], dtype=torch.float64))
-    with pytest.raises(NotImplementedError, match="gradient_cancellation_unproved"):
+    with pytest.raises(LimitRefusal, match="gradient_cancellation_unproved"):
         model.step(1)
 
 
@@ -689,7 +690,7 @@ def test_parameter_maps_dropping_growing_storage_axes_refuse_unproved_coordinate
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"d": 1, "in": 2, "out": 2}, virtual=16)
-    with pytest.raises(NotImplementedError, match="parameter_map_coordinate_provenance"):
+    with pytest.raises(LimitRefusal, match="parameter_map_coordinate_provenance"):
         model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 2, dtype=torch.float64)})
 
 
@@ -697,7 +698,7 @@ def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
     """eps = 1e-12 r^(1/32) over a gradient [1, 0] at r^0: the damped expansion's terms (m / eps) (sqrt(v) / eps)^j reach
     1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""
     from tensor_engine.tp.updates import AdamRunning, take_unreached
-    with pytest.raises(NotImplementedError, match="beyond the float range"):
+    with pytest.raises(LimitRefusal, match="beyond the float range"):
         AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
                                                                       Fraction(0))
     take_unreached()

@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.step_damping import damping
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
@@ -32,7 +32,7 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
-                        linear_cubic, log_slope, participation, record_muon)
+                        linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
@@ -750,7 +750,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     assert bool(growing) == (rank == "full")
     assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
     if growing:
-        with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+        with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
         assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     else:
@@ -795,7 +795,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+    with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
     growing = growing_rank(graph, linear)
@@ -983,18 +983,117 @@ def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
 
 
 @pytest.mark.parametrize(("over_width", "zero_init"), [(False, False), (True, True)])
-def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_init):
-    """Over the fixed output dim the norm is Theta(1), and a zero-initialised input has no leading order: the clamp at
-    eps competes with it."""
+def test_clamped_l2_limit_matches_the_executed_clamp_where_it_binds(over_width, zero_init):
+    """Over the fixed output dim the norm is Theta(1) < eps at both steps. Over the width dim of a zero-initialised
+    input the zero input ties the clamp at step 0 (norm and output zero); the step-1 norm grows past eps."""
     g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="clamp may bind"):
-        model.train(TOKENS, TARGETS, 1)
+    trace = model.train(TOKENS, TARGETS, 1)
+    assert not trace.grads[0][("W_in", 0)].is_zero
+    assert trace.movement_rms(("W_in", 0), 0, 1, 8) > 0
+    source = "W_in" if over_width else "W_out"
+    ratio = 1e8 if over_width else 8
+    bound = []
+    for step in (0, 1):
+        expected = series_at(trace.values[step][(source, 0)], ratio)
+        actual = series_at(trace.values[step][("nrm", 0)], ratio)
+        if expected is None:
+            assert actual is None
+            bound.append(True)
+            continue
+        factor = ratio / model.layout.virtual if over_width else 1
+        norm = (factor * expected.square().sum(-1, keepdim=True)).sqrt()
+        bound.append(bool((norm < 100.0).all()))
+        torch.testing.assert_close(actual, expected / norm.clamp_min(100.0))
+    assert bound == ([True, False] if over_width else [True, True])
+
+
+def test_trained_clamp_decision_is_refused_where_its_input_samples_means():
+    """After a step W_in carries sampled coefficients (`Unknown` noise): the branch decision reading them is refused,
+    for the value, the gradient and everything downstream, not at the exact first step."""
+    g = _clamped_l2_graph(over_width=True, zero_init=True)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    trace = model.train(TOKENS, TARGETS, 2)
+    assert trace.refusals and all("nrm" in message for message in trace.refusals)
+    for kind in ("value", "grad"):
+        assert trace.refused[(kind, 1, ("nrm", 0))] == frozenset(trace.refusals)
+        assert (kind, 0, ("nrm", 0)) not in trace.refused
+    assert ("value", 1, ("W_out", 0)) in trace.refused and ("grad", 1, ("W_in", 0)) in trace.refused
+
+
+@pytest.mark.parametrize("entries", [[1.0, 0.0, 0.0], [3 ** -0.5] * 3], ids=["exact", "rounding"])
+def test_clamp_threshold_tie_is_refused_even_off_by_rounding(entries):
+    """||x|| == eps (here 1): which branch the executed clamp takes (value continuous, VJP g/eps against the projected
+    g/||x||) is decided by rounding of the norm, so the limit refuses it."""
+    from tensor_engine.tp.select import TIED
+    from tensor_engine.tp.series import l2_clamp_branches
+
+    a = torch.tensor([[entries]], dtype=torch.float64)
+    *_, ties = l2_clamp_branches(Series.of(a), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 1
+    graph = Graph()
+    graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    _, out, _, tape = norm_on_tape(graph, {"d": 3}, Series.of(a), a.shape)
+    assert [m for m in tape.refusals if TIED in m] and out.refused == frozenset(tape.refusals)
+    *_, ties = l2_clamp_branches(Series.of(a * 1.001), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 0
+
+
+def test_clamped_l2_limit_refuses_a_zero_divisor_and_rejects_a_negative_epsilon():
+    from tensor_engine.tp.series import l2_clamp_branches
+
+    zero = torch.zeros(1, 1, 2, dtype=torch.float64)
+    graph = Graph()
+    graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=0.0, clamp=True)
+    _, out, _, tape = norm_on_tape(graph, {"d": 2}, Series.of(zero), zero.shape)
+    assert [m for m in tape.refusals if "zero input" in m] and out.refused == frozenset(tape.refusals)
+    with pytest.raises(ValueError, match="negative epsilon"):
+        l2_clamp_branches(Series.of(zero + 1), lambda a: a.sum(-1, keepdim=True), -1.0, Scalar(1.0, 0), zero)
+
+
+def test_grouped_radial_sum_counts_the_particles_of_one_group():
+    """A grouped norm's statistic sums its group's share of the width: the null tests see V / groups particles."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.norm import radial_share
+    from tensor_engine.tp.nulltest import Resolution
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms", eps=1e-3,
+               over=Reduction.of(graph, (width,), "norm", ((2,), 3), groups=2))
+    op, axes = graph.ops[-1], ("B", "P", width)
+    seen = []
+
+    class Spy(Resolution):
+        def resolved(self, kind, name, total, second, terms, order=None):
+            seen.append(terms)
+            return super().resolved(kind, name, total, second, terms, order)
+    a = torch.randn(1, 1, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    tape = Tape(Layout(graph, {"width": 4}, 8), resolution=Spy())
+    v = Node.leaf(Series.of(a), axes, a.shape, "values")
+    gate = Node.leaf(Series.of(torch.tensor(1.3, dtype=torch.float64)), (), (), "gate")
+    x = tape.bilinear(torch.mul, v, gate, axes, weighted=1)
+    out = tape.smooth(lambda z: of(op).run(op, [z], None, None), [x], [0], axes, odd=True,
+                      radial=(lambda z: radial_share(op, z, 1e-3), (2,), (2, 2)))
+    tape.backward([(out, Series.of(torch.ones_like(a)))])
+    assert seen and set(seen) == {tape.layout.vsize(width) // 2}, seen
+
+
+def test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width():
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms",
+               over=Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=3))
+    value = Series.of(torch.zeros(1, 1, 8, dtype=torch.float64))
+    with pytest.raises(ValueError, match="3 groups of width.*particle width 8"):
+        norm_on_tape(graph, {"width": 4}, value, (1, 1, 8), virtual=2)
 
 
 @pytest.mark.parametrize("kind", ["l2", "rms", "layer"])
-def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
+def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     """A norm over the batch and positions (BatchNorm's statistics, or an l2 over them)."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
@@ -1003,5 +1102,213 @@ def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
     g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
-    with pytest.raises(NotImplementedError, match="reduces executed axes"):
-        model.train(TOKENS, TARGETS, 1)
+    trace = model.train(TOKENS, TARGETS, 1)
+
+    def error(step, r):
+        source, actual = (series_at(trace.values[step][(name, 0)], r) for name in ("W_in", "nrm"))
+        return (actual - torch_ops.norm(source, (0, 1), kind=kind)).abs().max().item()
+    assert error(0, 32) < 1e-12
+    # step 1's input carries r^-1/2: the norm's series is exact down to its window, off by its first dropped order
+    lead = trace.values[1][("nrm", 0)].lead
+    slopes = [math.log(error(1, 4 * r) / error(1, r), 4) for r in (32, 128, 512)]
+    assert all(abs(slope - float(lead - WINDOW - Fraction(1, 2))) < 0.05 for slope in slopes), slopes
+    assert trace.movement_rms(("W_in", 0), 0, 1, 32) > 0
+
+
+@pytest.mark.parametrize("kind", ["l2", "rms", "layer", "clamped"])
+@pytest.mark.parametrize("variant", ["batch_positions", "nontrailing", "grouped", "channels_first"])
+@pytest.mark.parametrize("zero", [False, True], ids=["dense", "zero_slice"])
+def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, variant, zero):
+    graph = Graph()
+    channel, tail = graph.dim("channel"), graph.dim("tail")
+    dims = (channel, tail) if variant == "nontrailing" else (channel,)
+    source = graph.input("x", dims, encoding="dense")
+    if variant == "batch_positions":
+        extents, axes, shape, groups = (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), (0, 1), (3, 4, 6), 1
+    elif variant == "nontrailing":
+        extents, axes, shape, groups = (channel,), (2,), (2, 3, 6, 2), 1
+    else:
+        extents, axes, shape, groups = (channel, Count(graph.seq)), (2, 1), (2, 3, 6), 2
+        if variant == "channels_first":
+            source.layout = ("batch", channel, graph.seq)
+            axes, shape = (1, 2), (2, 6, 3)
+    over = Reduction.of(graph, extents, "norm", (axes, len(shape)), groups=groups)
+    norm_kind, clamp = ("l2", True) if kind == "clamped" else (kind, False)
+    gen = torch.Generator().manual_seed(37)
+    a = torch.randn(shape, generator=gen, dtype=torch.float64)
+    a = a + a.mean(1, keepdim=True)                       # correlated positions
+    if zero:        # one whole statistic's slice is zero (a zero input: the norm and its gradient stay finite)
+        a[{"batch_positions": (..., 0), "nontrailing": (0, 0, slice(None), 0), "grouped": (0, slice(None), slice(3)),
+           "channels_first": (0, slice(3))}[variant]] = 0
+    eps = 0.3
+    if clamp:       # the median executed norm: some statistics clamp, some do not
+        stats = torch_ops.per_group(a, axes, over.split(len(shape)),
+                                    lambda g, ds: torch.linalg.vector_norm(g, dim=ds, keepdim=True)).flatten()
+        eps = float(stats.quantile(0.5))
+        assert bool((stats < eps).any()) and bool((stats > eps).any()) and not bool((stats == eps).any())
+    output = graph.norm(source, "norm", over=over, kind=norm_kind, eps=eps, clamp=clamp, constant_gain=1.7)
+    if variant == "channels_first":
+        output.producer.attrs["channel_axis"] = 1
+    elif variant == "batch_positions" and norm_kind == "layer":
+        output.producer.attrs["channel_axis"] = 2         # the executed BatchNorm kernel
+    weight_shape = (6, 2) if variant == "nontrailing" else (6,)
+    weight = torch.randn(weight_shape, generator=gen, dtype=torch.float64)
+    x, out, gain, tape = norm_on_tape(graph, {"channel": 6, "tail": 2}, Series.of(a), shape, weight=weight)
+    seed = torch.randn(shape, generator=gen, dtype=torch.float64)
+
+    def execute(a, w):
+        return 1.7 * torch_ops.norm(a, axes, w, eps=eps, kind=norm_kind, clamp=clamp,
+                                    channel_axis=output.producer.attrs.get("channel_axis"),
+                                    split=over.split(len(shape)))
+    expected, back = torch.func.vjp(execute, a, weight)
+    gx, gw = back(seed)
+    tape.backward([(out, Series.of(seed))])
+    torch.testing.assert_close(series_at(out.value, 16), expected)
+    torch.testing.assert_close(series_at(x.cotangent(), 16), gx)
+    torch.testing.assert_close(series_at(gain.cotangent(), 16), gw)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_grouped_norm_retained_series_match_executed_values_and_vjps(kind):
+    graph = Graph()
+    channel = graph.dim("channel", width=1 if kind == "l2" else 0)
+    source = graph.input("x", channel, encoding="dense")
+    over = Reduction.of(graph, (channel, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    eps = 0.0 if kind == "l2" else 0.3
+    graph.norm(source, "norm", gain=False, over=over, kind=kind, eps=eps)
+    gen = torch.Generator().manual_seed(9)
+    a, b, seed = [torch.randn(2, 3, 6, generator=gen, dtype=torch.float64) for _ in range(3)]
+    value = Series.of(a) + Series.of(b, Fraction(-1, 3))
+    x, out, _, tape = norm_on_tape(graph, {"channel": 6}, value, a.shape)
+    tape.backward([(out, Series.of(seed))])
+    errors = []
+    for ratio in (4096, 32768):
+        actual_input = series_at(value, ratio)
+        scale = ratio ** -0.5 if kind == "l2" else 1
+        expected, back = torch.func.vjp(lambda z: scale * torch_ops.norm(z, (2, 1), eps=eps, kind=kind, split=(2, 2)),
+                                        actual_input)
+        errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+                          float((series_at(x.cotangent(), ratio) - back(seed)[0]).abs().max())) / scale)
+    assert errors[1] < errors[0] / 12
+
+
+def test_batch_position_layer_norm_joint_covariance():
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    source = graph.input("x", width, encoding="dense")
+    over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    graph.norm(source, "norm", gain=False, kind="layer", eps=0.0, over=over)
+    gen = torch.Generator().manual_seed(5)
+    samples, slots = 4096, 6
+    a = torch.randn(2, 3, samples, generator=gen, dtype=torch.float64)
+    a += 3 * torch.randn(1, 1, samples, generator=gen, dtype=torch.float64)  # correlated slots, a common mean
+    _, out, _, _ = norm_on_tape(graph, {"width": 8}, Series.of(a), a.shape, virtual=512)
+    y = series_at(out.value, 16).reshape(slots, samples)
+    projection = torch.eye(slots, dtype=torch.float64) - 1 / slots
+    expected = slots / (slots - 1) * projection
+    # The centred Gaussian direction is uniform on the sphere in the (slots - 1)-dimensional mean-zero subspace.
+    fourth = slots ** 2 / ((slots - 1) * (slots + 1)) * (
+        projection.diag()[:, None] * projection.diag()[None, :] + 2 * projection.square())
+    standard_error = ((fourth - expected.square()) / samples).sqrt()
+    assert bool(((y @ y.T / samples - expected).abs() < 5 * standard_error).all())
+
+
+def test_clamped_l2_slices_with_different_leading_orders_match_f_normalize():
+    graph = Graph()
+    d = graph.dim("d")
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    high = torch.zeros(1, 6, 2, dtype=torch.float64)
+    high[0, 0, 0] = 2
+    base = torch.tensor([[[0., 0.], [0., 0.], [0.25, 0.], [2., 0.], [1., 0.], [0., 0.]]], dtype=torch.float64)
+    low = torch.zeros_like(base)
+    low[0, 5, 0] = 0.5
+    value = Series.of(high, Fraction(1, 2)) + Series.of(base) + Series.of(low, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, base.shape)
+    seed = torch.tensor([[[0.7, -0.4]]], dtype=torch.float64).expand_as(base)
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (16, 64):
+        expected, back = torch.func.vjp(lambda a: torch.nn.functional.normalize(a, dim=-1, eps=1.0),
+                                        series_at(value, ratio))
+        torch.testing.assert_close(series_at(out.value, ratio), expected)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio), back(seed)[0])
+
+
+def test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps():
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    graph.norm(graph.input("x", d, encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    a = torch.tensor([[[0.] * 8, [0.5] * 8, [1.] * 8, [1.] * 4 + [0.] * 4]], dtype=torch.float64)
+    value = Series.of(a, Fraction(-1, 2))
+    x, out, _, tape = norm_on_tape(graph, {"d": 2}, value, a.shape, virtual=4)
+    seed = torch.linspace(-0.8, 1.3, a.numel(), dtype=torch.float64).reshape_as(a)
+    tape.backward([(out, Series.of(seed))])
+    for ratio in (16, 64):
+        repeats = ratio // 4
+        finite_input = series_at(value, ratio).repeat_interleave(repeats, -1)
+        expected, back = torch.func.vjp(lambda z: torch.nn.functional.normalize(z, dim=-1, eps=1.0), finite_input)
+        torch.testing.assert_close(series_at(out.value, ratio).repeat_interleave(repeats, -1), expected)
+        torch.testing.assert_close(series_at(x.cotangent(), ratio).repeat_interleave(repeats, -1),
+                                   back(seed.repeat_interleave(repeats, -1))[0])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("opt", [SGD, ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["sgd", "adam", "muon"])
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "binding"])
+def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    if variant == "batch_positions":
+        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    else:
+        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    if variant != "binding":
+        h = graph.norm(h, "norm", kind="layer", eps=1e-5, over=over)
+    y = graph.linear(h, graph.dim("out"), "W_out")
+    if variant == "binding":
+        y = graph.norm(y, "norm", gain=False, kind="l2", eps=10.0, clamp=True)
+    graph.loss(y)
+    gen = torch.Generator().manual_seed(8)
+    inputs = {"x": torch.randn(3, 4, 4, generator=gen)}
+    tokens = torch.zeros(3, 4, dtype=torch.long)
+    targets = torch.randint(0, 3, (3, 4), generator=gen)
+    cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
+                          ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
+    names = {"norm", "W_in", "grad norm", "grad W_in"}
+    for ratio in cmp.ratios:
+        errors = cmp.errors(ratio, names, floor=0)
+        checked = {(step, key[0]) for (step, key), *_ in errors}
+        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
+        # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
+        # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
+        # order within the window), not a row missing or exactly zero
+        for (step, key), row in cmp.rows.items():
+            if key[0] in names and (step, key[0]) not in checked:
+                assert row["lim"][ratio] > 0 and row["fin"][ratio] is not None and not row["ok"][ratio], (step, key)
+        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
+def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
+    """One learned gain shared by every block's grouped norm, trained by Adam or Muon."""
+    graph = Graph()
+    d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
+    h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    over = Reduction.of(graph, (d, Count(graph.seq)), "ln", ((2, 1), 3), groups=2)
+    a = graph.norm(h, "ln", kind="layer", eps=1e-5, over=over)
+    h = graph.residual(h, graph.linear(graph.act(graph.linear(a, d_ff, "W_a"), "relu", name="act"), d, "W_b"), "res")
+    graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"))
+    graph.tie_depth("ln")
+    gen = torch.Generator().manual_seed(8)
+    targets = torch.randint(0, 3, (2, 4), generator=gen)
+    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
+    cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
+                          targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
+                          ratios=(256, 512), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
+                          base_depth={"stream": 1}, other={"depth": 3.0})
+    for ratio in cmp.ratios:
+        errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
+        checked = {(step, *key) for (step, key), *_ in errors}
+        assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
+        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []

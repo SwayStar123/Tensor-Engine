@@ -11,7 +11,7 @@ width reads these constants.
 """
 from __future__ import annotations
 
-from .core import Claim, claim_exports
+from .core import Bounds, Claim, claim_exports
 
 AREA = "RatesGeneral"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MlpTDefs",
@@ -36,6 +36,7 @@ _PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls ma
 
 NETSOR_MASTER_RATE = Claim(
     name="netsor_master_rate",
+    conditional_on=("bounded limit parameters (not checked)",),
     used_by=("no engine width reads it: the n^-1/2 exponent and the 1/δ dependence for general NETSOR⊤+ programs; "
              "nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to 1e115/(t² δ) (the 3-instruction witness)"),
     statement=("Exponent-only result (the n^-1/2 rate and the 1/δ dependence; the constants are astronomical, not a "
@@ -207,6 +208,7 @@ let ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ 
 
 RATE_TO_WIDTH = Claim(
     name="rate_to_width",
+    bounds=Bounds.UPPER,
     used_by=("no engine consumer: the width from which tail constants (A, B) of a positive statistic X → x* "
              "(`netsor_master_rate`) keep X within the factor F² of x* (its root within F) with probability "
              ">= 1 − δ"),
@@ -225,6 +227,7 @@ RATE_TO_WIDTH = Claim(
 
 MSE_WINDOW = Claim(
     name="mse_window",
+    bounds=Bounds.UPPER,
     used_by=("min_width (`_Chain._width`: only part (2): a nonnegative combination Σ_a w_a X_a of "
              "mean-square-controlled statistics, the executed mean squares at the stated positions, has "
              "root-mean-square error <= Σ_a w_a √(M_a/n) (Minkowski; no independence across a). Part (1), the "

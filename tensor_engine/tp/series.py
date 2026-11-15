@@ -7,7 +7,7 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
+``WINDOW`` below each coordinate's own leading order, and zero below it (enough to see a change that is up to r^-1 smaller than its
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
@@ -52,6 +52,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
+from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
 
@@ -317,19 +318,52 @@ class Series:
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
-        sum of parts, the parts that are exactly zero)."""
-        terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
-        for e, t in terms.items():
-            if t.comps:
-                live = [(c, p, d) for c, p, d in t.comps if bool(c.any())]
-                if len(live) < len(t.comps):
-                    terms[e] = Term.of(live, t.origin)
-        if terms:
-            top = max(terms)
-            terms = {e: t for e, t in terms.items() if e >= top - window}
+        """Drop zero parts and, per coordinate, every order more than ``window`` below that coordinate's own leading
+        order; an order stays only where some coordinate keeps it (disjoint rows can first appear at different orders)."""
+        terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
+        orders = sorted(terms, reverse=True)
+        self.terms = terms
+        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+            return self
+        first = None
+        for i, e in enumerate(orders):
+            nonzero = terms[e].coef != 0
+            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
+                (first == len(orders)) & nonzero, i, first)
+        for j, e in enumerate(orders):
+            keep = torch.zeros_like(first, dtype=torch.bool)
+            for i in range(j + 1):
+                if orders[i] - e <= window:
+                    keep = keep | (first == i)
+            t = terms[e]
+            if bool(((t.coef != 0) & ~keep).any()):
+                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
+            if not bool(terms[e].coef.any()):
+                del terms[e]
         self.terms = terms
         return self
+
+    @staticmethod
+    def _live(t: "Term") -> "Term":
+        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
+        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
+
+    def reaches(self, order, support: torch.Tensor) -> bool:
+        """Whether a part at ``order``, nonzero on ``support``, lies inside the window kept: the leading one, the own
+        window of a deeper coordinate it is nonzero on (`prune`), or a coordinate the series is zero on (it leads there)."""
+        if self.is_zero or order >= self.lead - WINDOW:
+            return True
+
+        def meets(mask):
+            return bool(torch.logical_and(*torch.broadcast_tensors(mask, support)).any())
+        seen = None
+        for e, t in self.items():
+            nonzero = t.coef != 0
+            new = nonzero if seen is None else nonzero & ~seen
+            if e - WINDOW <= order and meets(new):
+                return True
+            seen = new if seen is None else seen | new
+        return meets(~seen)
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
@@ -382,7 +416,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     particle sum (`tape.Layout.sum_of`). A CLT pair vanishes in the LLN limit; with ``fluctuations`` it is kept as its
     CLT-order particle contraction (``nonzero(sum, sum of squares)`` masks roundoff of an exact zero), else dropped
     (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented:
-    ``unrepresented(order)`` gets its CLT's order if it is nonzero.
+    ``unrepresented((order, support))`` gets its CLT's order and where it is nonzero.
 
     The contraction is one sample shared by every use, so cross-input correlations are kept; for a fresh Gaussian
     readout it is conditionally Gaussian with the empirical Gram as covariance (converging with the particles; finite
@@ -411,7 +445,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     coef, power, clt = moment(parity)
                     if coef == 0:
                         if unrepresented is not None and bool(fn(ca, cb).any()):
-                            unrepresented(ea + eb + shift + power)
+                            unrepresented((ea + eb + shift + power, fn(ca, cb) != 0))
                         continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
@@ -437,6 +471,37 @@ class Saturated(RuntimeError):
     def __init__(self, message: str, refused: frozenset = frozenset()):
         super().__init__(message)
         self.refused = refused
+
+
+def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
+    """(clamped slices, one unclamped mask per input-leading order, tied slices): the squared norm minus eps^2 decides
+    at its highest order that is not rounding of the terms it sums. A slice tied through every order (||x|| == eps to
+    rounding, or a zero input at eps = 0) is undecided: it reads as clamped, unless eps = 0 (no value then)."""
+    if eps < 0:
+        raise ValueError(f"an L2 clamp at a negative epsilon ({eps})")
+    squared, size = {}, {}
+    for ea, ta in x.terms.items():
+        for eb, tb in x.terms.items():
+            e = ea + eb + factor.exp
+            squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
+            size[e] = size.get(e, 0) + abs(factor.coef) * square_sum((ta.coef * tb.coef).abs())
+    zero = torch.zeros_like(square_sum(like))
+    squared[Fraction(0)] = squared.get(Fraction(0), zero) - eps ** 2
+    size[Fraction(0)] = size.get(Fraction(0), zero) + eps ** 2
+    tied = torch.ones_like(zero, dtype=torch.bool)
+    above = torch.zeros_like(tied)
+    for e, coefficient in sorted(squared.items(), reverse=True):
+        noise = coefficient.abs() <= ROUNDING * size[e]
+        above |= tied & ~noise & (coefficient > 0)
+        tied &= noise
+    remaining, branches = above.clone(), []
+    for _, term in x.items():
+        support = square_sum(term.coef.square()) != 0
+        mask = remaining & support
+        if bool(mask.any()):
+            branches.append(mask)
+        remaining &= ~support
+    return ~above, branches, int(tied.sum())
 
 
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
@@ -627,7 +692,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
         if max_degree > DIRECTIONAL_JVP_DEGREE:
-            raise NotImplementedError(
+            raise LimitRefusal(
                 f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
                 f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
                 f"(cost is exponential in the degree)"

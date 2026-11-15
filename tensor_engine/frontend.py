@@ -46,6 +46,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import torch
@@ -72,6 +73,7 @@ class ProbedEffectivePositions:
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
+from .buffers import BufferFamily
 from .errors import FrontendError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -1146,6 +1148,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
+    _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1178,6 +1181,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
+
+
+def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
+    """Every declared buffer family names a module buffer an op reads (a mistyped or unread key is an error)."""
+    declared = {key for model in models for key in getattr(model, "tensor_engine_buffer_families", {})}
+    buffers = {name for model in models for name, _ in model.named_buffers()}
+    if declared - buffers or declared - attached:
+        raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
+                            f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
@@ -2837,6 +2849,7 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.attached: set[str] = set()        # buffers whose declared family an op carries
         self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
@@ -3402,9 +3415,53 @@ class _Builder:
         values = [record[frequencies.name] for record in self.exact_records]
         if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
             raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
-        if all(torch.equal(value, values[0]) for value in values[1:]):
-            return {"frequencies": tuple(values[0].tolist())}
-        return {"buffer": frequencies.target}
+        if self.declared_family(frequencies.target) is not None or not all(
+                torch.equal(value, values[0]) for value in values[1:]):
+            return {"buffer": frequencies.target}
+        return {"frequencies": tuple(values[0].tolist())}
+
+    def declared_family(self, target: str):
+        """The `BufferFamily` the modules declare for buffer ``target`` (None: none), identical in every build."""
+        families = [getattr(model, "tensor_engine_buffer_families", {}).get(target) for model in self.models]
+        if all(family is None for family in families):
+            return None
+        if not isinstance(families[0], BufferFamily) or any(family != families[0] for family in families):
+            raise FrontendError(f"buffer {target!r}: its family must be declared, identically, in every build")
+        return families[0]
+
+    def attach_family(self, producer, x: Value, x_node, target: str) -> None:
+        """Record buffer ``target``'s declared family on op ``producer`` (reading x) once it reproduces the buffer
+        at every traced size."""
+        family = self.declared_family(target)
+        if family is None:
+            return
+        features, dims = [k for k, axis in enumerate(x.axes) if axis.role == "feat"], producer.inputs[0].dims
+        if len(features) != len(dims):
+            raise FrontendError(f"buffer {target!r}: its declared family needs the input's feature axes to match "
+                                "its dims")
+        for k, model in enumerate(self.models):
+            sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
+            try:
+                ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)
+                sample = torch.as_tensor(family.sample(producer, ctx), dtype=torch.float64)
+            except (KeyError, ValueError) as error:
+                raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
+                    from error
+            buffer = model.get_buffer(target).detach()
+            rounding = 16 * torch.finfo(buffer.dtype if buffer.is_floating_point() else torch.float64).eps
+            value = buffer.to(torch.float64)
+            if sample.shape != value.shape or not torch.allclose(
+                    sample, value, rtol=rounding, atol=rounding * float(sample.abs().max())):
+                raise FrontendError(f"buffer {target!r}: it differs from its declared family in build {k}")
+        producer.attrs["buffer_family"] = family
+        self.attached.add(target)
+
+    def rope_tensor(self, x: Value, x_node, name: str, options: dict):
+        """The rope op over x with ``options``, carrying the declared family of its frequency buffer."""
+        tensor = self.g.rope(x.tensor, name, x.tensor.dims[-1], **options)
+        if "buffer" in options:
+            self.attach_family(tensor.producer, x, x_node, options["buffer"])
+        return tensor
 
     def rotary_rope(self, n) -> Value:
         """Rotary candidate ``n`` as the rope op over its x, times its tables' factor."""
@@ -3415,7 +3472,7 @@ class _Builder:
             options["base"] = law["base"]
         else:
             options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
-        tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
+        tensor = self.rope_tensor(x, match["x"], n.name, options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
@@ -4223,9 +4280,11 @@ class _Builder:
             shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
             shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
                                           physical_rank=rank, buffer_negate=True)
+            self.attach_family(shifted.producer, x, n.args[0], mean_name)
             scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
             scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
                                          physical_rank=rank, buffer_rsqrt_shift=epses[0])
+            self.attach_family(scaled.producer, x, n.args[0], variance_name)
             x = replace(x, tensor=scaled)
 
         name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
@@ -5911,12 +5970,14 @@ class _Builder:
         output = self.g.offset(x.tensor, n.name, table=buffer.target)
         if selection is not None:           # replayed on the buffer loaded per scale
             output.producer.attrs.update(buffer=buffer.target, **self.executor_table(n, x, table_node, None))
+            self.attach_family(output.producer, x, x_node, buffer.target)
             return replace(x, tensor=output)
         order = list(range(rank)) if x.physical_axes is not None else \
             [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs.update(buffer=buffer.target, physical_rank=rank, buffer_order=order)
         own = [tuple(record[buffer.name].shape) for record in self.records]
         output.producer.attrs.update(self.table_rows(x, own, (("unsqueeze", (0,)),) * (rank - len(own[0]))))
+        self.attach_family(output.producer, x, x_node, buffer.target)
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:
@@ -6673,6 +6734,8 @@ class _Builder:
                     raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
         if x.physical_axes is None:
             x = self.materialize_layout(node, x, node.args[0], force=True)
+        elif x.tensor.physical_layout is None:
+            x.tensor.layout = tuple(self.physical_shape(node.args[0], x.axes))
         kernel = config["kernel_size"]
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
@@ -6696,6 +6759,8 @@ class _Builder:
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
         output.producer.attrs["physical_identity"] = True
+        if gathered.physical_layout is not None:
+            output.layout = ("batch", output_feature, gathered.physical_layout[-1])
         self.traced.tensor_nodes[gathered.name] = node.name
         return Value(output, [Axis("batch"), Axis("feat", output_feature),
                               Axis("pos", runtime_position=position)],
