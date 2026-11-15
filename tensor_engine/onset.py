@@ -32,7 +32,7 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
-from .uniform_value import ZERO
+from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -151,11 +151,11 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
 
 def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
-    def rule(op, z):
-        return of(op).forward_zero(op, [z[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
-    return forward_sweep(
-        graph, rule, lambda name: False,
-        lambda x, previous, start, ops: x and all(previous[r.output.name] for r in ops))
+    return _zero_flags(_values(graph, pzero))
+
+
+def _zero_flags(values: dict) -> dict[str, bool]:
+    return {t: v is not None and v.zero for t, v in values.items()}
 
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
@@ -163,8 +163,8 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     def rule(op, values):
         return of(op).forward_value(op, [values[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
     return forward_sweep(graph, rule, lambda name: None,
-                         lambda x, previous, start, ops: x if x == ZERO and all(previous[r.output.name] == ZERO
-                                                                                for r in ops) else None)
+                         lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
+                             previous[r.output.name] == ZERO_VALUE for r in ops) else None)
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -317,8 +317,8 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
     def compute():
         null = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses
-        reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
-                                     null, loss_ignored(graph, zero))
+        reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False), null,
+                                     loss_ignored(graph, zero))
         return loss_read(graph) - reached
     return rule_memo.once(("gradient free", graph, zero), graph, compute)
 
@@ -327,7 +327,7 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
     detached use), through no invariance: their gradient is zero in any arithmetic."""
     # (cut is a subset of gradient_free, so no `zero` argument is needed)
-    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False))
+    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False))
     return loss_read(graph) - reached
 
 
@@ -364,13 +364,13 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
 
 
-def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset(),
-                    values: dict | None = None) -> tuple[set[str], dict[str, bool]]:
+def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
+                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
-    gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero; one an op's `Primitive.flat_at` blocks at
-    the tensors' known ``values``, `_values`, too)."""
+    gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
+    (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
+    z = _zero_flags(values)
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -382,8 +382,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
             continue
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
-        if values is not None:
-            flags = [f or flat for f, flat in zip(flags, of(op).flat_at(op, [values[t.name] for t in op.inputs]))]
+        flags = [f or flat for f, flat in zip(flags, of(op).flat_at(op, [values[t.name] for t in op.inputs]))]
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
@@ -482,10 +481,11 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     j = 0
     while True:
         pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
-        z = _zeros(graph, pzero)
+        values = _values(graph, pzero)
+        z = _zero_flags(values)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero, null, ignored, _values(graph, pzero))
+        live, gzero = _live_gradients(graph, values, pzero, null, ignored)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -517,8 +517,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
-    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null,
-                              ignored)
+    used, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False), null, ignored)
     rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)) for op in graph.ops if rules.reselects(op)}
     zeros, copies = _init_blocks(graph, states[0][0]) if rankings else ({}, {})
     sources = _zero_sources(graph, zero) if any(zeros[t.name] for t in rankings.values()) else {}

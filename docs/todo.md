@@ -324,6 +324,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   whole-matrix normalised sphere: a fraction with no coherent / own split, read SIGN and not refused (routed slope
   0.380 +- 0.012 vs ceiling 0.291 at 16 positions; within it at 512). `tests/test_routing.py`
   `test_a_sphere_normalised_router_step_is_refused_as_experts_grow` (xfail).
+- **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
+  `Primitive.forward_value`, so a flat-piece saddle behind one reads live (conservative; break-it probe on o8-d).
 - **Absorptions no primitive declares.** lerp of equal operands, attend over values equal at every key and a one-entry
   RMSNorm (sign(x), off a sign flip) leave their output still, but `absorption` reads its change as Theta(1): an
   over-estimate, and the desiderata name them open, not failed (they are always stated). Reproducers:

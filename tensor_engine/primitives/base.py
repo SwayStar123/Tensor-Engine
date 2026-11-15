@@ -73,6 +73,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import DENSE
+from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
@@ -883,8 +884,7 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        from ..uniform_value import ZERO
-        return ZERO if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
+        return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
 
     def flat_at(self, op: Op, values: list) -> list[bool]:
         """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;

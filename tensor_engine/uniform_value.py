@@ -32,4 +32,4 @@ class Uniform:
         return Uniform(exact, executed) if all(map(math.isfinite, executed)) else None
 
 
-ZERO = Uniform(Fraction(0), (0.0,) * len(DTYPES))
+ZERO_VALUE = Uniform(Fraction(0), (0.0,) * len(DTYPES))
