@@ -180,11 +180,17 @@ class Contract(Primitive):
         apart = provenance.apart(a, b, xs[1], sweep.out)
         copies = provenance.copies_along((a, b), grown, sweep.out)
         pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
-        coherent = not provenance.odd_product(pa, pb)
+        # terms j != j': E[a_j a_j'] E[b_j b_j'], nonzero where each side reads one entry at both or may have a mean
+        repeated, correlated = zip(*(provenance.summed_terms(t, provenance.summed_parity(p, sweep.out), axes, sweep.out)
+                                     for t, p, axes in zip((a, b), xs, grown)))
+        odd = provenance.odd_product(pa, pb)
+        coherent = not odd or all(correlated)
         if a is b:
             reason = "an operand with itself"
-        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+        elif not odd and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
             reason = f"odd only under sources the operands copy along {', '.join(a.dims[k].name for k in grown[0])}"
+        elif all(correlated) and any(repeated):
+            reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:

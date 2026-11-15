@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
 from ..capture import averaged
@@ -270,10 +270,8 @@ class Mix(Primitive):
         if provenance.grows(op.attrs["over"]):
             pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
-            repeated = [sorted({k for axis in grown_attr_axes(self, op, i, "over")
-                                for k in lineage.repeated_along(sweep.out.lineage[t.name], axis, t.dims[axis].extent)})
-                        for i, t in enumerate(op.inputs)]
-            correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]
+            repeated, correlated = zip(*(provenance.summed_terms(t, p, grown_attr_axes(self, op, i, "over"), sweep.out)
+                                         for i, (t, p) in enumerate(zip(op.inputs, (pw, pv)))))
             coherent = not provenance.odd_product(pw, pv) or all(correlated)
             if all(correlated) and any(repeated):
                 reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"

@@ -1759,6 +1759,43 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
     assert measured.rejects(clt, at=engine), (measured, clt)
 
 
+@pytest.mark.parametrize("transposed, biased, zero", [
+    ((True, True), (True, True), False),        # both biases repeated along the contracted axis: coherent
+    ((False, False), (True, True), False),      # along the free axis
+    ((True, False), (True, True), False),       # one operand's only
+    ((True, True), (True, False), False),       # one operand biased
+    ((True, True), (True, True), True),         # zero biases
+], ids=["TT", "FF", "TF", "T-only", "zero"])
+def test_a_contraction_reads_drawn_biases_both_repeated_along_its_sum_as_coherent(transposed, biased, zero):
+    """s_i = sum_j a_ij b_ij, a = W_a + alpha and b = W_b + beta (drawn), each transposed or not. With both biases
+    repeated along the contracted j (TT), s_i holds n alpha_i beta_i: E[s^2] = sigma^4 (n^2 + 3 n), read coherent
+    (`provenance.summed_terms`); executed, the slope is not above the derived exponent and rejects the CLT reading
+    (finite n sits (1 + 3/n)^1/2 below it). Otherwise a's or b's terms along j are uncorrelated with mean zero:
+    E[s^2] = 4 n sigma^4 (n sigma^4 unbiased), a CLT sum, executed at the derived exponent."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    sides = []
+    for weight, bias, t, b in zip(("Wa", "Wb"), ("alpha", "beta"), transposed, biased):
+        side = g.linear(x, (n, n), weight)
+        side = g.bias(side, bias, dims=(n,), zero_init=zero) if b else side
+        sides.append(g.reshape(side, (n, n), f"{weight}T", order=(0, 1, 3, 2)) if t else side)
+    g.loss(g.contract(*sides, over=(n,), name="s"))
+    coherent = all(transposed) and all(biased) and not zero
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert record.coherent == coherent, record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["s"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
+    measured = _executed_rms_slope(g, d, "s")
+    if coherent:
+        assert record.reason == "terms read alpha, beta at several coordinates", record
+        assert measured.value - measured.band <= engine, (measured, engine)
+        assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+    else:
+        assert engine == clt and measured.conforms(engine), (measured, engine)
+
+
 def test_a_feature_reduction_finds_a_unique_dim_in_a_layout_out_of_dims_order():
     """A transpose leaves r's layout (k, n) against its dims (n, k): the reduced physical axis holds k, unique in the
     dims, so it is the k feature axis; the sum over the fixed k keeps r's scale."""

@@ -194,6 +194,18 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].extent) or mean_sources(t, out))
 
 
+def summed_terms(t: Tensor, parity: Mapping, axes, out) -> tuple[list[str], bool]:
+    """The sources ``t`` reads at several coordinates along one of its summed feature ``axes``, and whether its terms
+    there may correlate (E[t_i t_j] != 0 for i != j): those, or a possible shared mean (not `zero_mean`), unless
+    ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own values of a source ``t`` reads at distinct
+    coordinates along them, which flips t_i and not t_j."""
+    read = out.lineage[t.name]
+    repeated = sorted({k for axis in axes for k in lineage.repeated_along(read, axis, t.dims[axis].extent)})
+    own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
+    cancels = any(k in read and k not in repeated for k in own)
+    return repeated, not cancels and (bool(repeated) or not zero_mean(t.name, out))
+
+
 def copies_along(operands, axes, out) -> frozenset:
     """The sources every operand that reads them reads only as copies along one of its feature ``axes``
     (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
@@ -511,6 +523,14 @@ def source(name: str) -> Parity:
 def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return Parity.of(p).without(_SOURCES.marked)
+
+
+def own_mixed(p: Mapping) -> Parity:
+    """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
+    flipped by no one coordinate's own values."""
+    p = Parity.of(p)
+    own = p.odd & _SOURCES.marked
+    return Parity(p.odd & ~own, p.mixed | own)
 
 
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
