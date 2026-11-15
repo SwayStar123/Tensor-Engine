@@ -110,7 +110,7 @@ from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
-                         identical_copies, init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
+                         copy_sums, identical_copies, init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -3443,6 +3443,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
+            if refused := [c.refused for c in copy_sums(graph) if c.refused]:
+                raise DerivationError(refused[0])
             derivation = _derive(graph, assumptions, init_independent_of, init)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
@@ -6318,7 +6320,7 @@ COPY_COMMON_PREFIX = "common part of copy sum at "
 def _copy_stated(site: str) -> Stated:
     """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
-                  "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
+                  "the copies' gradients' mean (zero at init: each is odd under a readout read after them, `provenance.copy_sums`) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved "
                   "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
                   f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")

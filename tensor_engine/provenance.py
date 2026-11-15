@@ -1473,11 +1473,12 @@ def copy_common(graph: Graph) -> list[str]:
     copies' gradients have a COMMON part, which adds coherently (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2).
 
     A copy's gradient is its consumers' backward: the downstream gradient times operands that differ per copy (independent
-    random weights: queries per head, a block of an output projection per head). At init each copy's gradient is odd in those
-    independent factors, so the copies' mean is exactly zero up to the smooth dependence of the downstream gradient on the
-    copy's own forward value (a Stein term, smaller by r^-1/2 for a sum over r copies): the sum is a CLT one (measured: the
-    mean fraction of the shared K / V gradient over r copies is r^-1/2 at init, experiments/copy_gradient.py; the Tensor
-    Programs limit's step-0 gradient is r^-1/2 against r^0 after one step). Training builds a common part: a trainable
+    random weights: queries per head, a block of an output projection per head). Those operands alone do not zero the
+    copies' mean: their forward reads them too (W^T f(W x) is even in W; its Stein term is common to the copies, coherent
+    for expand -> W_c -> tanh -> loss). At init it is zero where every loss input the copies reach is a random readout
+    read only after them (`copy_sums`; else refused): the sum is a CLT one (measured: the mean fraction of the
+    shared K / V gradient over r copies is r^-1/2 at init, experiments/copy_gradient.py; the Tensor Programs limit's
+    step-0 gradient is r^-1/2 against r^0 after one step). Training builds a common part: a trainable
     weight W on the copies' paths (an ancestor-or-self of a downstream op) that is not upstream of the shared value is
     updated by a gradient built from the copies' values, so the downstream gradient u acquires a part that is a function of
     the copies' own forward values (Delta W_out^T g ~ z |g|^2), and the Stein term E[W_c^T u] = E[u'] v is no longer
@@ -1516,43 +1517,90 @@ def copy_common(graph: Graph) -> list[str]:
     return out
 
 
-def identical_copies(graph: Graph) -> list[str]:
-    """The output names of the sums over copies (an ``expand``'s backward over `Primitive.copy_axes`, a trained
-    broadcast parameter's gradient over its output's axes no parameter axis indexes) whose copies' gradients are
-    identical at every step: along each summed axis that grows (each if none does) the copies read no random source
-    apart (`differs_along`; an expand's copies by construction) and no live path from them to the loss reads one along
-    them (`separated`), so training keeps them identical. Such a sum is coherent at either gradient scale
-    (claims.BROADCAST_BACKWARD_SUM: K^2 m^2, m the whole gradient); one whose copies a random source separates is a
-    CLT sum under `UNCORRELATED_COPY_GRADIENTS`. Refuses a sum where the two meet: its common part's size is not
-    derived."""
+@dataclass(frozen=True)
+class CopySum:
+    """A sum over copies whose forward values are identical along its growing summed axes (`copy_sums`)."""
+    site: str                   # the summing op's output (an expand, a broadcast parameter use)
+    count: Mono                 # the summed count
+    identical: bool             # nothing on the copies' paths separates them: their gradients are identical
+    refused: str | None = None  # why neither reading is derived (None: identical, or a CLT sum of mean-zero copies)
+
+
+def copy_sums(graph: Graph) -> list[CopySum]:
+    """The sums over copies (an ``expand``'s backward over `Primitive.copy_axes`, a trained broadcast parameter's
+    gradient over its output's axes no parameter axis indexes) whose copies are identical in the forward along each
+    summed axis that grows (each if none does): an expand's by construction, a broadcast use's where no random source
+    reads them apart (`differs_along`). Their gradients are identical where no live path to the loss reads a random
+    source along them (`separated`): a coherent sum at either gradient scale (claims.BROADCAST_BACKWARD_SUM: K^2 m^2,
+    m the whole gradient). Otherwise each copy's gradient J_c^T l'(y) has mean zero where every loss input y they reach
+    is a readout read only after them (`readout_after`): J_c is odd under its weight, and l'(y) reads that weight only
+    through the readout's Gaussian limit (its Stein term sums over the readout's fixed outputs). A per-copy weight whose
+    growing output the loss reads does not separate them: W^T f(W x) is even in W, its Stein term sums over that output,
+    common to the copies (executed coherent). Over a growing count a sum that is neither is refused (``refused``, raised
+    by `solve.derive`): its common part's size is not derived."""
     from .primitives import of
     from .primitives.base import linked_slots
 
-    def compute() -> list[str]:
+    def compute() -> list[CopySum]:
         out = []
         for op in graph.ops:
             axes = of(op).copy_axes(op, repeated=True)
-            if not axes:
+            if axes:
+                count = op.output.size - op.inputs[0].size
+            else:
                 if op.param is None or not op.param.trainable or not op.has_copies:
                     continue
                 linked = linked_slots(op, of(op).axis_links(op))
                 axes = tuple(k for k in range(len(op.output.dims))
                              if not any(s[0] == "param" for s in linked.get(("out", k), ())))
-                if not axes or total_size(tuple(op.output.dims[k] for k in axes)) != _summed_count(op):
+                count = total_size(tuple(op.output.dims[k] for k in axes))
+                if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
                 if any(differs_along(graph, op.output, k) for k in axes):
-                    continue            # copies apart in the forward
+                    continue            # copies apart in the forward: `UNCORRELATED_COPY_GRADIENTS` as stated
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
             verdicts = {verdict for k in growing for verdict in separated(graph, op.output, k)}
             if verdicts == {False}:
-                out.append(op.output.name)
-            elif len(verdicts) > 1:
-                raise DerivationError(
-                    f"{op.kind} {op.output.name}: some live path from its copies to the loss reads a random source "
-                    "along them and some reads none, so their gradients' common part is neither the whole gradient nor "
-                    "zero; its size is not derived")
+                out.append(CopySum(op.output.name, count, True))
+                continue
+            unread = [y for y in reached_losses(graph, op.output) if not readout_after(graph, op.output, y)]
+            refused = None
+            if count.powers and (verdicts != {True} or unread):
+                refused = (f"{op.kind} {op.output.name}: the gradients of its identical copies are neither identical (a "
+                           "random source reads them apart on a path to the loss) nor of mean zero (every loss input "
+                           f"they reach a readout read only after them; not {', '.join(unread) or 'every path'}): "
+                           "their common part's size is not derived")
+            out.append(CopySum(op.output.name, count, False, refused))
         return out
-    return rule_memo.once(("identical copies", graph), graph, compute)
+    return rule_memo.once(("copy sums", graph), graph, compute)
+
+
+def identical_copies(graph: Graph) -> list[str]:
+    """The sums over copies whose gradients are identical (`copy_sums`)."""
+    return [c.site for c in copy_sums(graph) if c.identical]
+
+
+def reached_losses(graph: Graph, t: Tensor) -> list[str]:
+    """The loss inputs a forward path from ``t`` reaches (a stream's last update reaching its next block's start)."""
+    from .roles import blocks
+    streams = {b.output.name: b.stream.name for b in blocks(graph).values()}
+    reach = {t.name}
+    while True:
+        before = len(reach)
+        reach |= {streams[name] for name in reach if name in streams}
+        reach |= {op.output.name for op in graph.ops if any(x.name in reach for x in op.inputs)}
+        if len(reach) == before:
+            return [y.name for y in graph.loss_inputs if y.name in reach]
+
+
+def readout_after(graph: Graph, t: Tensor, loss: str) -> bool:
+    """Whether loss input ``loss`` is the output of a contraction read independent (`Contraction`: its input even
+    under the weight, so W x is odd under it) whose weight ``t`` does not read (its parity's or lineage's sources)."""
+    out = init_provenance(graph)
+    read = {k.removesuffix(OWN) for k in (*out.parity[t.name], *out.lineage[t.name])}
+    producer = graph.tensors[loss].producer
+    return (producer is not None and producer.param is not None and producer.param.name not in read
+            and any(c.op == loss and c.of_output and not c.coherent for c in out.contractions))
 
 
 def _summed_count(op) -> Mono:

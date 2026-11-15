@@ -38,6 +38,10 @@ def test_copy_common_is_derived_from_which_weights_train():
     assert provenance.copy_common(M.copy_sum(trainable=False)) == []
     assert provenance.copy_common(M.deep_transformer(kv_groups=True)) == ["k_rep", "v_rep"]       # grouped-query attention
     assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
+    # GQA's copies (and the key norm's gain over them): separated, each copy's gradient odd under the readout read after
+    # them: CLT at init
+    assert [(c.site, c.identical, c.refused) for c in provenance.copy_sums(M.deep_transformer(kv_groups=True))] == [
+        ("k_rep", False, None), ("v_rep", False, None), ("k_norm", False, None)]
 
 
 def _grads(trainable: bool, optimizer, **assumptions):
@@ -68,20 +72,22 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
     return g
 
 
-def _executed_growth(graph: Graph, at: Assumptions) -> float:
+def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True) -> float:
     """The width slope of E's gradient RMS (at its output; GraphModel float64; loss |y - t|^2 / 2, t a fixed Gaussian
-    target over y's last dim, alike in every copy) between ratios 4 and 64, the RMS over four seeds at each."""
-    d = derive_for(graph, SGD, at)
+    target over y's last dim, alike in every copy, or zero) between ratios 4 and 64, the RMS over four seeds at each;
+    run at the derivation under ``at``, or with ``rules`` and no derivation."""
+    d = None if rules is not None else derive_for(graph, SGD, at)
+    rules = rules if rules is not None else parameterize(d, SGD)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
     rms = []
     for ratio in (4, 64):
         runs = []
         for seed in range(4):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, parameterize(d, SGD), Shape(base, {"width": ratio}, {})).double()
+            model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
             (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True)
-            target = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype)
-            ((y - target).pow(2).sum() / 2).backward()
+            t = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype) * target
+            ((y - t).pow(2).sum() / 2).backward()
             runs.append(float(rec["E"][0].grad.pow(2).mean()))
         rms.append(np.sqrt(np.mean(runs)))
     return float(np.log(rms[1] / rms[0]) / np.log(16))
@@ -117,8 +123,29 @@ def test_copies_partly_separated_refuse():
     x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
     g.loss(g.act(x, "tanh"))
     g.loss(g.linear(x, g.dim("h", width=1), "W_c"))
-    with pytest.raises(DerivationError, match="x_c: some live path"):
+    with pytest.raises(DerivationError, match="x_c: the gradients of its identical copies are neither identical"):
         derive_for(g, SGD)
+
+
+def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_executed():
+    """expand -> W_c (per copy) -> tanh -> loss: each copy's gradient W_c^T f(W_c x) is even in W_c, read in the forward
+    too: its Stein term, summed over W_c's growing output, is common to the copies and coherent over them; no readout
+    follows: refused, not read CLT (n^1/2 for E's gradient). Executed with the separated
+    control's rules for E and W_c (the same fans) and a zero target (the loss gradient all logit-dependent): E's
+    gradient grows like the coherent sum, slope 0.94 between ratios 4 and 64 (0.78 with a Gaussian target, whose
+    logit-independent part adds the CLT term a K beside the common b K^2)."""
+    g = _identical_copies(separated=True)
+    rules = parameterize(derive_for(g, SGD, Assumptions(gradient_scale="init")), SGD)
+    graph = Graph()
+    vocab, n = graph.dim("vocab", base_size=8), graph.dim("n", base_size=16)
+    copies = graph.dim("copies", width=1, base_size=2)
+    x = graph.expand(graph.linear(graph.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
+    graph.loss(graph.act(graph.linear(x, graph.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    with pytest.raises(DerivationError, match="x_c: the gradients of its identical copies are neither identical"):
+        derive_for(graph, SGD, Assumptions(gradient_scale="init"))
+    executed = {name: rules[name] for name in ("E", "W_c")}
+    slope = _executed_growth(graph, None, executed, target=False)
+    assert slope == pytest.approx(1, abs=0.1), slope
 
 
 def _sink(growing: bool) -> Graph:

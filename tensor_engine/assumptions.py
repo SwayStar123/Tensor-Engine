@@ -599,8 +599,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random source on their paths separates are read pairwise uncorrelated, so their sum is "
     "K s^2. Identical copies (nothing on their paths separates them, `provenance.identical_copies`) are derived "
-    "coherent, K^2 s^2, and do not rest on it. It fails where the gradient reaching the separating weight has a "
-    "derivative of nonzero mean in that weight's output (no random map after it): their Stein term is common.",
+    "coherent, K^2 s^2, and do not rest on it; separated ones of no derived mean zero are refused (`copy_sums`).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 
