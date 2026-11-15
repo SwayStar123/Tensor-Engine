@@ -107,11 +107,11 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
-from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, across_overlaps, along_ray, averages, gradient_premises,
-                         backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, contractions,
-                         copy_common, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, init_coherence, nonlinear_gradients, score_readers, share_owners,
-                         stated_for, WHOLE_CHANGE_READ)
+from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps, along_ray, averages,
+                         gradient_premises, backward_regimes, broadcast_parameter_means, capped_share,
+                         coherent_averages, contractions, copy_common, correlated_operands, damp_propagation,
+                         derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
+                         score_readers, share_owners, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -5532,12 +5532,8 @@ def _scoped(init: dict):
 UNSETTLED_SHARES = "the built shares of the changes "
 
 
-# a held init (`Derivation.held_inits`) keeps its per-axis rules on joint rays (`_solve_rows`' pins), so the solve reads
-# its use's share at the share's per-axis product there: a share above it on some ray (a min over pieces of opposite
-# signs, e.g. min(1, (n/g)^1/4): 1 on n = g, g^-1/4 per axis) is under-read by the solve. The returned rules are
-# evaluated at the share itself on every ray (`evaluate_at` without rates, `rules.built_share`, `Scale.le`); the
-# failed requirements resting on the use's change, by the engine's dependency closure (`rests_on`), decide: one, the
-# share is pinned at the bound (`JOINT_READ`); none, it is kept (`JOINT_KEPT`)
+# a held init keeps its per-axis rules on joint rays (`_solve_rows`' pins), so the solve reads its use's share at the
+# share's per-axis product (e.g. min(1, (n/g)^1/4): 1 on n = g, g^-1/4 per axis); the rules are checked at the share
 JOINT_READ = f"the held init's per-axis rules under-read it where axes grow together: {WHOLE_CHANGE_READ}"
 JOINT_KEPT = ("the held init's rules, solved at its per-axis product, fail no requirement that rests on it by the "
               "engine's dependency closure (`solve.rests_on`) at the share itself")
@@ -7537,7 +7533,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                          f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
-                # its row: the change's, whose closure (`rests_on`) covers every trained scale the noise reads
+                # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
                 ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
         result[c] = noise
     return result
