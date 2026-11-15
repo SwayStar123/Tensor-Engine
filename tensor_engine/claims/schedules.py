@@ -73,6 +73,7 @@ SDE_MOMENT_CANDIDATE = Claim(
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
 """,
+    conditional_on=("independent, identically scaled per-sample noise (sde_gradient_noise's premise)",),
 )
 
 SDE_TRANSFORM_RESPONSE = Claim(
