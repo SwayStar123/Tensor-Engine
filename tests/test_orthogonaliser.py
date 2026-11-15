@@ -242,13 +242,16 @@ def test_the_limit_core_is_the_polar_factor_on_the_span():
                               atol=1e-12)
 
 
-def test_fixed_memory_muon_states_the_quintics_refutation_and_derives_the_exact_polar_factor():
-    """Fixed-memory Muon at the weak force: with the quintic its response stays underived and its schedule states why
-    no monotone-map certificate derives it (its refutation); with the exact polar factor the certificate derives it,
-    resting on its monotonicity (`sde._readout_certificate`)."""
+def test_fixed_memory_muon_derives_the_quintic_under_its_premise_and_the_exact_polar_factor():
+    """Fixed-memory Muon at the weak force: the quintic is not monotone, so its response derives only under its
+    stated susceptibility premise, its refutation stated beside it; the exact polar factor's derives from its
+    monotonicity (`sde._readout_certificate`). Both give the same exponents."""
     from tensor_engine import sde
     scale = sde.TrainingScale.weak_force()
     quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
-    assert isinstance(quintic.lr, sde.Undetermined) and not isinstance(exact.lr, sde.Undetermined)
-    assert QUINTIC.rules.monotonicity.why in quintic.assumes
+    assert not isinstance(quintic.lr, sde.Undetermined) and (quintic.lr, quintic.weight_decay_decoupled) == (
+        exact.lr, exact.weight_decay_decoupled)
+    monotonicity = QUINTIC.rules.monotonicity
+    assert monotonicity.why in quintic.assumes and monotonicity.premise in quintic.assumes
+    assert sde.NORM_GRADIENT_SUSCEPTIBILITY not in quintic.assumes
     assert POLAR.rules.monotonicity.why in exact.assumes and sde.NORM_GRADIENT_SUSCEPTIBILITY in exact.assumes

@@ -266,37 +266,27 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     assert [args[0] is graph for args in calls] == [True]
 
 
+def _base_point(mean=Mono.of(tokens="-1/2"), **kwargs):
+    return TrainingScale(mean, axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, **kwargs)
+
+
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
     (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)),
-                   mean_noise_ratio=1),
-     "response_source", "derived"),
-    (Chain(Elementwise(memory_class="fixed")),      # no joint drift and diffusion scaling: not called derived
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "offset_certificate_status", "passed"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
-     "offset_certificate_status", "unchecked"),
-    (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "response_source", "underived"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                   innovations="sign_symmetric"),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                   innovations="sign_symmetric"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations=None), "response_source", "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(), "response_source", "derived"),
+    # a fixed force: the mean dominates, read at the filtered mean, and no joint drift and diffusion scaling
+    (Chain(Elementwise(memory_class="fixed")), _base_point(Mono()), "response_source", "transform"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(), "offset_certificate_status", "passed"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations=None), "offset_certificate_status",
+     "unchecked"),
+    (LION, _base_point(innovations=None), "response_source", "underived"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations="sign_symmetric"), "response_source",
+     "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")), _base_point(innovations="sign_symmetric"),
      "offset_certificate_status", "passed"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
@@ -348,9 +338,11 @@ def _exported_rests_on(optimizer, law):
     return data["parameters"]["W_h1"]["rests_on"]
 
 
-def test_innovations_leave_unclaimed_rules_unstated_in_the_export():
-    """The quintic's fixed-memory rule is unclaimed under any law (not monotone), so the law adds nothing."""
-    assert _exported_rests_on(MUON, None) == _exported_rests_on(MUON, "gaussian")
+def test_the_quintics_premise_needs_the_declared_gaussian_law_in_the_export():
+    """The quintic's fixed-memory rule derives under its susceptibility premise only with the Gaussian law declared."""
+    names = {law: {item["name"] for item in _exported_rests_on(MUON, law)} for law in (None, "gaussian")}
+    certificate = {"positive Newton-Schulz susceptibility", "nondegenerate Gaussian innovations"}
+    assert certificate <= names["gaussian"] and not certificate & names[None]
 
 
 def test_a_readout_certificate_needs_the_declared_gaussian_law_in_the_export():

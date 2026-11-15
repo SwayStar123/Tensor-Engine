@@ -87,10 +87,14 @@ batch / duration exponents in all three memory classes equal `sde.schedule`'s (L
 drift positive from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), diffusion from 1.4·10⁷ (1.7·10⁵); β-clock exponents and the
 moving-parameter limit not derived); the offset is zero for independent sign-symmetric laws. Var M_K = K + (π²/6 +
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
-bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
+bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4)
 ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is
-([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)).
+([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)),
+and no band of singular values makes it monotone. Fixed-memory Muon and HyperP derive √(B/D) under a stated premise
+J ≻ 0 that `validate.mean_susceptibility` checks at the base shape; executed transfer holds at momentum 0.5, the MUON
+preset's fixed_tokens slope does not yet (0.73 against ½); with the mean dominant only entrywise fixed readouts derive
+([findings_log](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)).
 
 The Lean master theorems hold almost surely (O(n⁻²)) and at an n^-1/2 rate ([a.s.](findings_log.md#2026-10-31--the-master-theorem-holds-almost-surely-in-probability-rank-stability-is-strictly-weaker-than-yangs), [rates](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)), but
 proved usable widths exist only for init chains and residual MLPs (`min_width`; [usable](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)), and relu training has no
@@ -607,6 +611,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise](findings_log.md#2026-11-15--fixed-memory-muon-and-hyperp-derive-their-batch--duration-rule-under-a-checked-susceptibility-premise)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

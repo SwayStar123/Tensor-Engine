@@ -142,7 +142,24 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     f"The executed quintic ({NEWTON_SCHULZ_STEPS} steps) is not monotone: its singular-value map p has "
     f"p'({QUINTIC_DECREASING_AT}) < 0, and A = diag(1, {QUINTIC_WITNESS[0]}), B = diag(1, {QUINTIC_WITNESS[1]}) give "
     "<NS(A) - NS(B), A - B>_F < 0 (their small singular values map to {:.3f} and {:.3f}); its mean response under "
-    "noise can be indefinite (findings 2026-10-31).".format(*_witness_values())))
+    "noise can be indefinite (findings 2026-10-31). No band of normalised singular values makes it monotone: the "
+    "Frobenius normalisation's Jacobian, diag(p'(t))(I - t t^T) on the singular values t, has an indefinite symmetric "
+    "part wherever p' is not constant over t (findings 2026-11-15).".format(*_witness_values())),
+    premise=Stated(
+        "positive Newton-Schulz susceptibility",
+        "The executed quintic's mean susceptibility J = E DNS(M) under the Gaussian law of the filtered momentum M at "
+        "the base shape is positive definite. Proved for isotropic noise: NS commutes with M -> Q1 M Q2 (orthogonal "
+        "Q1, Q2), whose action on matrices is absolutely irreducible, so J = jI (Schur), and tr J > 0 (claim "
+        "post_filter_muon_susceptibility_trace); on paper at eps = 0 for ||Sigma / lambda_min(Sigma) - I||_F < 1.36 / "
+        "(sqrt(6) 1.21 sqrt(min(m, n)) sqrt(mn + 1)) (findings 2026-10-31); for independent-entry and Kronecker Sigma J is "
+        "diagonal (sign flips) with positive entries in every case tried (24 shapes, not proved: pro prompt P59). "
+        "False in general: a 2x2 law Sigma = "
+        "vec(I) vec(I)^T / 2 + delta I has a negative eigenvalue at small delta and eps (interval enclosures, findings "
+        "2026-10-31). NS is "
+        "0-homogeneous with eps co-scaled (claim post_filter_muon_scale), so at a fixed shape J scales as the inverse "
+        "noise and its sign does not move along batch and duration. Checked at the base shape by "
+        "`validate.mean_susceptibility`.",
+        special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
     "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "

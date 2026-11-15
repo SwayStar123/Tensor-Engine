@@ -3,6 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — Fixed-memory Muon and HyperP derive their batch / duration rule under a checked susceptibility premise
+
+Fixed-memory Muon's √(B/D) rule needs a positive definite mean susceptibility J = E DΦ(M) of the executed quintic
+under the momentum's Gaussian law (Γ ≻ 0 holds for every Σ ≻ 0, `research/adam_sde_theorem.md` §7). No monotone band
+exists: on the singular values t the Frobenius-normalised map's Jacobian is diag(q′(t))(I − t tᵀ), whose symmetric part
+is indefinite wherever q′ is not constant on t (checked at 2x2, spectra (1, 0.9) and (1, 0.5), both inside the band).
+So the engine derives under a stated premise instead (`QUINTIC_MONOTONICITY.premise`; `NORMALISED_STEP_RESPONSE` for a
+sphere step normalised after its filter, HyperP): proved isotropic (J = jI by Schur, tr J > 0 in Lean), on paper
+near-isotropic, positive on every independent-entry / Kronecker Σ tried, false on Σ = ½vec(I)vec(I)ᵀ + δI.
+`validate.mean_susceptibility` checks it at the base shape (finite differences through `EngineOptimizer`'s executed
+step under the minibatch gradients' covariance; force, principal and random probes; Bonferroni z): mlp2_relu's three
+Muon matrices hold at 3 seeds; the 2x2 counterexample reads z ≈ −6, isotropic z ≈ +8; null calibrated (3x4, Stein's j:
+mean −0.10, sd 1.07 of (q − j)/SE over 200 replicates).
+
+With the mean dominant, fixed memory now reads an entrywise readout at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`,
+the delta method): m = r, Γ = 2(σ_step − A + r), 2m − Γ = 2(A − σ_step), slow memory's drift-only lr = B/D. A readout
+coupling entries (Muon, a sphere step) is refused there: RMS dominance does not linearise it (the quintic lifts the
+noise's directions below a⁻ᴷ by up to aᴷ). Derivation golden: of the 1932 "underived" rows 967 derive (Muon / HyperP at
+the weak force, HyperP's Adam sphere step), 964 refuse for that reason, 1 is off the family; all 424 "scalings violate"
+rows (fixed-memory Adam at the mean-dominated scale) derive.
+
+Executed (`tests/test_muon_batch_duration.py`, 8x8 frozen quadratic through the shipped `EngineOptimizer`, momentum 0.5):
+under the rule the final log loss is invariant over D/B ×16 with B and D moved separately (slope −0.004, +0.001, −0.005
+on three seed sets; max |z| 2.6 against a calibrated null), while lr ∝ B/D (+0.22), constant lr (+0.07) and the
+off-family fixed curvature (−0.40) fail on every set. The fuzzer's optimal-lr slope (`optimum.compare`) is consistent on
+both paths (0.514 against ½, −0.560 against −½). The MUON preset (momentum 0.95) is consistent on fixed_batch (−0.546) but
+not on fixed_tokens (0.733 ± 0.017 against ½ at K0 = 128, 0.848 at 32): open, plausibly the finite-K transient of its
+20-step memory. Gaps: isotropic noise only in the executed runs; Kronecker positivity unproved (pro prompt P59).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

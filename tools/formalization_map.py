@@ -353,6 +353,16 @@ ASSUMPTION_DISPOSITIONS = {
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
+                                             "mean, an exponent reading over the stated dominance range; not proved"),
+    "positive Newton-Schulz susceptibility": ("conditional modelling assumption — false for some noise laws (2x2 "
+                                              "enclosures); isotropic case by Schur plus a Lean trace bound; checked "
+                                              "at the base shape by `validate.mean_susceptibility`"),
+    "positive normalised-step susceptibility": ("conditional modelling assumption — not proved for any law; checked "
+                                                "at the base shape by `validate.mean_susceptibility`"),
+    "normalised manifold step not shown monotone": ("not an assumption: it records that no monotonicity is derived "
+                                                    "for a normalised manifold step, so no monotone-map certificate "
+                                                    "covers it"),
     "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",

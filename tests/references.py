@@ -627,10 +627,6 @@ KNOWN_DISAGREEMENTS.update({
         "of `docs/research/scg_batch.md` §7 (unreviewed) gives lr ~ (h1 B / D)^1/2 = B D^-5/6 under weak force, not "
         "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research "
         "M2)."),
-    ("SCG_BATCH_QUINTIC_MUON", "fw_stepsize"): (
-        "An engine gap (fuzzer finding A10, `docs/research/fuzz_report.md`): default Muon's executed Newton-Schulz quintic is "
-        "not monotone, so its fixed-beta stationary response is underived and its decoupled decay Undetermined. Lion's "
-        "monotone sign readout derives it and meets the paper's beta ~ 1/K = lr * wd."),
     ("SCG_BATCH_LION", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
     ("SCG_BATCH_QUINTIC_MUON", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
 })

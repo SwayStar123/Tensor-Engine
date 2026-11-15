@@ -1,4 +1,7 @@
 # Done
+- **O10 Muon / HyperP batch and duration (2026-11-15).** Weak-force fixed-memory Muon and HyperP derive √(B/D) under a
+  stated susceptibility premise checked by `validate.mean_susceptibility`; mean-dominated entrywise fixed readouts
+  derive at the filtered mean. Golden: 967 of 1932 "underived" rows and all 424 "scalings violate" rows derive.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

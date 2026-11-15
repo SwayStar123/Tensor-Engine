@@ -38,7 +38,7 @@ from scipy import stats
 from . import roles
 from .assumptions import CHECKS, NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
-from .calculus import Optimizer
+from .calculus import ManifoldStep, Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
@@ -49,6 +49,7 @@ from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
+from .sde import TrainingScale, parameter_schedules
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -1502,19 +1503,27 @@ class ShippedModel:
     data: object = None
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
+    training: TrainingScale | Mapping[str, TrainingScale] | None = None     # the user's rules' (`parameterize`'s)
 
-    def executions(self, ops, seed: int) -> dict:
-        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+    def _built(self, seed: int) -> tuple[GraphModel, dict] | str:
+        """The base model at ``seed`` and a batch of inputs, or why there is no base build."""
         graph = self.derivation.graph
         base = {d.name: d.base_size for d in graph.dims.values() if d.base_size is not None} | dict(self.base or {})
         base_depth = self.base_depth if self.base_depth is not None else graph.base_depths
         missing = [d for d in graph.dims if d not in base] + [s for s in roles.blocks(graph) if s not in base_depth]
         if missing:     # the build sizes every dim and block, not only the checked ops' own
-            return {op: f"no base build: no base size for {', '.join(missing)}" for op in ops}
+            return f"no base build: no base size for {', '.join(missing)}"
         independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
-        model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
-                                          base_depth=base_depth, data=self.data, derivation=self.derivation,
-                                          init_independent_of=independent, init_law=self.init_law)
+        return _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
+                                 base_depth=base_depth, data=self.data, derivation=self.derivation,
+                                 init_independent_of=independent, init_law=self.init_law)
+
+    def executions(self, ops, seed: int) -> dict:
+        """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
+        built = self._built(seed)
+        if isinstance(built, str):
+            return {op: built for op in ops}
+        model, inputs = built
         model.tape = []
         try:
             with torch.no_grad():
@@ -1529,6 +1538,36 @@ class ShippedModel:
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
+    def assumes(self) -> dict[str, tuple[Stated, ...]]:
+        """Each stepped parameter's batch / duration assumptions under ``training`` (`sde.parameter_schedules`); none
+        without it."""
+        if self.training is None:
+            return {}
+        return {name: s.assumes for name, s in
+                parameter_schedules(self.derivation, self.optimizer, self.training).items()}
+
+    def minibatch_gradients(self, seed: int, batches: int, eps: float) -> tuple[list[dict], dict] | str:
+        """The optimizer's param groups (`torch_model.param_groups`, base lr 1, ``eps``, `DEFAULT_BETAS`) of the base
+        model at ``seed`` and, per group name, ``batches`` independent minibatch gradients of its parameter at init
+        (stacked), or why none is read: inputs whose law the user has not declared (`law_free` on the loss inputs)."""
+        graph = self.derivation.graph
+        if why := next(filter(None, (self.undeclared(t.producer) for t in graph.loss_inputs)), None):
+            return why
+        built = self._built(seed)
+        if isinstance(built, str):
+            return built
+        model, _ = built
+        groups = param_groups(model, 1.0, eps, optimizer=self.optimizer, base_betas=DEFAULT_BETAS)
+        params = [group["params"][0] for group in groups]
+        drawn = []
+        for _ in range(batches):
+            logits, _ = model(None, inputs=_draw_inputs(model, self.batch, self.seq, self.data))
+            targets = _draw_targets(self.data, self.batch, self.seq, logits[0].shape[-1])
+            loss = _mean_loss(graph, logits, targets, self.batch)
+            drawn.append(torch.autograd.grad(loss, params, allow_unused=True))
+        return groups, {group["name"]: None if found[0] is None else torch.stack(found)
+                        for group, found in zip(groups, zip(*drawn))}
 
 
 @dataclass(frozen=True)
@@ -1547,6 +1586,14 @@ class UserModule:
     inputs_are_data: bool = False
 
     undeclared = ShippedModel.undeclared
+
+    def assumes(self) -> dict[str, tuple[Stated, ...]]:
+        """As `ShippedModel.assumes`: each stepped parameter's, from ``rules``."""
+        return {name: rule.assumes for name, rule in self.rules.items() if rule.lr is not None}
+
+    def minibatch_gradients(self, seed: int, batches: int, eps: float) -> str:
+        """Why none is read (as `ShippedModel.minibatch_gradients`)."""
+        return "a traced module's example inputs carry no targets or data law to draw minibatch gradients from"
 
     def _build(self):
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
@@ -1705,6 +1752,139 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
+
+
+FD_STEP = 1e-6      # `susceptibility`'s central-difference step, relative to each noise draw's Frobenius norm
+
+
+class Susceptibility(NamedTuple):
+    """One probe direction H's mean susceptibility q = <J H, H> / |H|^2 and its standard error, both times the noise's
+    Frobenius RMS sqrt(tr Sigma) (J scales as the inverse noise for a 0-homogeneous step): scale-free numbers."""
+    probe: str
+    q: float
+    se: float
+
+    @property
+    def z(self) -> float:
+        return self.q / self.se
+
+
+def susceptibility(step: Callable, factor: torch.Tensor, probes: Mapping[str, torch.Tensor], *, draws: int,
+                   generator: torch.Generator) -> list[Susceptibility]:
+    """Each probe's `Susceptibility` for the map ``step`` of one matrix, under the Gaussian law R = factor w,
+    w ~ N(0, I) (vec R, row-major): the mean over ``draws`` of <S(R + tH) - S(R - tH), H> / (2t |H|^2), t = `FD_STEP` |R|,
+    with common random numbers across sides and probes; the SE is the draws' (a CLT reading)."""
+    shape = next(iter(probes.values())).shape
+    noise = (torch.randn(draws, factor.shape[1], generator=generator, dtype=factor.dtype) @ factor.T).view(draws, *shape)
+    t = FD_STEP * noise.flatten(1).norm(dim=1)
+    batched = torch.func.vmap(step)
+    rms = factor.norm().item()
+    found = []
+    for name, h in probes.items():
+        h = h / h.norm()
+        shifted = t.view(-1, 1, 1) * h
+        quotients = ((batched(noise + shifted) - batched(noise - shifted)) * h).sum((1, 2)) / (2 * t)
+        found.append(Susceptibility(name, quotients.mean().item() * rms,
+                                    quotients.std().item() / math.sqrt(draws) * rms))
+    return found
+
+
+def executed_step(optimizer: EngineOptimizer, group: dict, weight: torch.Tensor) -> Callable | str:
+    """The map from one (rows, cols) gradient of ``weight`` to ``group``'s executed first update direction from a
+    fresh state (`EngineOptimizer._direction`: its transform, then its sphere's normalisation), or why it is not the
+    step's readout of the filtered momentum. The filter is linear from a fresh state (M = c g, c > 0), so this is the
+    readout at a positive multiple of the law: for a step 0-homogeneous with eps co-scaled, J's sign at that law with
+    eps relative to it."""
+    if group["transform"].keeps_second_moment:
+        return (f"transform {group['transform']} reads a running second moment, which its first step does not hold at "
+                "its stationary value")
+    if group["constraint"] is not None or group["step"] == ManifoldStep.TANGENT.value:
+        return f"its {group['constraint'] or 'tangent'} step's executed map is not read"
+    radius = optimizer._norms(weight, group["per"], group["side"]) if group["sphere"] else None
+    return lambda g: optimizer._direction(group, {"t": 1, "radius": radius}, g, weight)
+
+
+def _tangent(h: torch.Tensor, weight: torch.Tensor, group: dict) -> torch.Tensor:
+    """``h`` projected onto the tangent space of ``group``'s sphere at ``weight`` (per matrix, row or column)."""
+    dims = (1 if group["side"] == "in" else 0,) if group["per"] == "row" else (0, 1)
+    return h - weight * (h * weight).sum(dims, keepdim=True) / (weight * weight).sum(dims, keepdim=True)
+
+
+def _probes(gradients: torch.Tensor, principal: int, random: int, generator: torch.Generator) -> dict:
+    """The force direction (the mean gradient), the innovations' ``principal`` top principal directions and
+    ``random`` Gaussian ones, each a matrix of the gradients' shape."""
+    shape = gradients.shape[1:]
+    innovations = (gradients - gradients.mean(0)).flatten(1)
+    directions = torch.linalg.svd(innovations.T, full_matrices=False).U
+    return ({"force": gradients.mean(0)} | {f"principal {i + 1}": directions[:, i].view(shape) for i in range(principal)}
+            | {f"random {i + 1}": torch.randn(shape, generator=generator, dtype=gradients.dtype)
+               for i in range(random)})
+
+
+@dataclass(frozen=True)
+class SusceptibilityReading(CheckReading):
+    """`mean_susceptibility`'s reading: its margins, plus per parameter each seed's smallest-z probe."""
+    smallest: Mapping[str, tuple[Susceptibility, ...]] = field(default_factory=dict)
+
+    def __post_init__(self):
+        super().__post_init__()
+        object.__setattr__(self, "smallest", MappingProxyType({k: tuple(v) for k, v in self.smallest.items()}))
+
+
+def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
+                        draws: int = 1000, principal: int = 2, random: int = 2,
+                        eps: float = DEFAULT_EPS) -> SusceptibilityReading:
+    """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the
+    base shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`,
+    at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (an
+    estimate of the innovations', rank batches - 1; zero mean: the weak force), probed by `susceptibility` along
+    `_probes` (tangent to a sphere's, where the step keeps one) on every layer and stack member. A margin is a seed's
+    smallest z = q / SE over them, over the one-sided Bonferroni critical z at `ERROR_RATE` over every probe read: the
+    premise holds where q - z_crit SE > 0. It validates; it sets no coefficient."""
+    premises = set(mean_susceptibility.checks)
+    stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
+    zs: dict[str, list[float]] = {name: [] for name in stating}
+    smallest: dict[str, list[Susceptibility]] = {name: [] for name in stating}
+    unmeasured: dict[str, str] = {}
+    probes_read = 0
+    for seed in range(first_seed, first_seed + seeds) if stating else ():
+        found = model.minibatch_gradients(seed, batches, eps)
+        if isinstance(found, str):
+            unmeasured |= {name: found for name in stating}
+            break
+        groups, gradients = found
+        optimizer = EngineOptimizer(groups)
+        generator = torch.Generator().manual_seed(seed)
+        for name in stating:
+            readings = []
+            for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
+                p, drawn = group["params"][0], gradients[group["name"]]
+                if drawn is None:
+                    unmeasured.setdefault(name, f"{group['name']}: no gradient reaches it")
+                    continue
+                members, rows = optimizer._members(group, p)
+                for weight, member in zip(p.detach().view(members, rows, -1),
+                                          drawn.view(batches, members, rows, -1).unbind(1)):
+                    step = executed_step(optimizer, group, weight)
+                    if isinstance(step, str):
+                        unmeasured.setdefault(name, f"{group['name']}: {step}")
+                        continue
+                    probes = _probes(member, principal, random, generator)
+                    if group["sphere"]:
+                        probes = {k: _tangent(h, weight, group) for k, h in probes.items()}
+                    factor = (member - member.mean(0)).flatten(1).T / math.sqrt(batches - 1)
+                    readings += susceptibility(step, factor, probes, draws=draws, generator=generator)
+            if readings:
+                least = min(readings, key=lambda r: r.z)
+                zs[name].append(least.z)
+                smallest[name].append(least)
+                probes_read += len(readings)
+    critical = float(stats.norm.isf(ERROR_RATE / max(probes_read, 1)))
+    return SusceptibilityReading({name: tuple(z / critical for z in found) for name, found in zs.items() if found},
+                                 unmeasured, smallest={name: found for name, found in smallest.items() if found})
+
+
+mean_susceptibility.checks = CHECKS[mean_susceptibility.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

@@ -61,10 +61,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
-  - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
-    underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
-    response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
-    spectral law.
+  - **O10 Muon / HyperP batch and duration rules (open part).** Weak-force rows derive under a stated, checked
+    susceptibility premise (2026-11-15); open: prove it for Kronecker noise (pro prompt P59), read HyperP's Adam-inner
+    sphere step in `validate.mean_susceptibility` (needs the stationary second moment), and Muon / sphere steps with
+    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance).
+    Explain the MUON preset's (momentum 0.95) fuzzer fixed_tokens slope, 0.733 against 0.5 at K0 = 128 (shrinking
+    with K0: a transient near its 20-step memory?).
   - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
     shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).
@@ -201,8 +203,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   entry, but needs executable sizes and misses Gain's input constants). Pool, ShortConv, DepthRead and conv kernels
   declare none; a lookup beside a dense use (tied embedding / head) mixes two entry laws on the read columns.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
-  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
-  isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
+  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD, the quintic's isotropic
+  J = jI), mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
   rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
   → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: unfold and spatial maps on unrecorded

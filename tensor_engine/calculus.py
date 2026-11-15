@@ -3508,8 +3508,8 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, centred_response=False, entrywise=False,
-                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
+            return dataclasses.replace(data, centred_response=False, entrywise=False, centring_claims=(),
+                                       response_claims=(), response_scope=None, monotonicity=NORMALISED_STEP_RESPONSE)
         return data
 
     def below_damping_degree(self, param, geometry):
@@ -3532,6 +3532,20 @@ def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
                    optimizer.gradient_coupled_l2_for(r.param, r.geometry),
                    optimizer.memory_clocks_for(r.param, r.geometry))
             for name, r in params.items() if r.mu is not None}
+
+
+NORMALISED_STEP_RESPONSE = Monotonicity(False, Stated(
+    "normalised manifold step not shown monotone",
+    "A manifold step normalised after its filter (`ManifoldStep`) rescales the inner step's tangent part to a fixed "
+    "radius: no monotonicity is derived for it (a Frobenius normalisation composed with a map of non-constant "
+    "slope has an indefinite symmetric Jacobian, findings 2026-11-15)."),
+    premise=Stated(
+        "positive normalised-step susceptibility",
+        "The normalised manifold step's mean susceptibility J = E DS(M) on the tangent space, under the Gaussian law "
+        "of the filtered momentum M at the base shape, is positive definite. Its step is 0-homogeneous in M with eps "
+        "co-scaled, so at a fixed shape J scales as the inverse noise and its sign does not move along batch and "
+        "duration. Not proved for any law; checked at the base shape by `validate.mean_susceptibility`.",
+        check="mean_susceptibility"))
 
 
 class Sphere(Assignment):

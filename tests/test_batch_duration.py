@@ -15,7 +15,9 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
-from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
+from tensor_engine.newton_schulz import QUINTIC_MONOTONICITY
+from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, NORMALISED_STEP_RESPONSE, SIGN_MONOTONICITY,
+                                    Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
                                     transform_rule_data)
@@ -28,6 +30,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
+                               FIXED_MEAN_DOMINATED_RESPONSE,
                                DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
@@ -487,12 +490,12 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
 
 def test_fixed_response_sources():
     transform = Identity(memory_class="fixed")
-    derived = schedule(transform, ranged())
+    derived = schedule(transform, TrainingScale.weak_force())
     stated = schedule(transform, TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                                                 mean_noise_ratio=1,
                                                 stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
                                                 integrated_covariance=Mono()))
-    underived = schedule(LION.transform, ranged())
+    underived = schedule(PREMISE_FREE_QUINTIC, TrainingScale.weak_force())
     assert derived.response_source == "transform_declared"
     assert stated.response_source == "stated"
     assert isinstance(underived.lr, Undetermined)
@@ -548,6 +551,8 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
 EXPONENTS = ("steps", "lr", "eps", "weight_decay", "weight_decay_decoupled", "weight_decay_gradient_coupled",
              "one_minus_beta1", "one_minus_beta2")
 FIXED_ADAM = Elementwise(memory_class="fixed")
+PREMISE_FREE_QUINTIC = dataclasses.replace(transform_rule_data(Orthogonal()),
+                                           monotonicity=dataclasses.replace(QUINTIC_MONOTONICITY, premise=None))
 EXPERT_EXPOSURE = Exposure(Mono.of(experts=-1), Fraction(1, 4))
 DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedule
     (TrainingScale.weak_force(), Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
@@ -636,15 +641,13 @@ def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
     assert result.offset_certificate_status.value == "passed"
 
 
-UNDETERMINED_FIXED_SCALES = [
-    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                  mean_noise_ratio=0.25),
-    TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2),      # strong force
-]
+WEAK_OFF_FAMILY = TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                                mean_noise_ratio=0.25)
+STRONG_FORCE = TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2)
 
 
-@pytest.mark.parametrize("scale", UNDETERMINED_FIXED_SCALES)
-def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scale):
+def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
+    scale = WEAK_OFF_FAMILY
     result = schedule(FIXED_ADAM, scale)
     stated_only = schedule(FIXED_ADAM, with_innovations(scale, None))
     assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_JOINT_DRIFT_DIFFUSION_SCALING
@@ -655,6 +658,26 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scal
     (stays,) = assumption(result, "Gaussian response not derived")
     assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
     assert "proved weak-force class does not apply" in stays.statement
+
+
+@pytest.mark.parametrize("scale, determined", [(STRONG_FORCE, False), (dataclasses.replace(
+    STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100), True)], ids=["fixed force", "iso-horizon"])
+def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determined):
+    """With the mean dominant, fixed-memory Adam is read at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`):
+    m = r and Gamma = 2 (sigma_step - A + r), so it derives slow memory's drift-only lr on the iso-horizon family and
+    is refused off it, as slow memory is; no susceptibility certificate is read. A readout coupling entries (Muon) is refused."""
+    result = schedule(FIXED_ADAM, scale)
+    assert FIXED_MEAN_DOMINATED_RESPONSE in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
+    assert result.response_source == "transform"
+    if determined:
+        slow = schedule(Elementwise(), scale)
+        assert (result.lr, result.weight_decay_decoupled) == (slow.lr, slow.weight_decay_decoupled) == (
+            DRIFT, DRIFT)
+    else:
+        assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_ISO_HORIZON_FAMILY
+    muon = schedule(Orthogonal(), scale)
+    assert isinstance(muon.lr, Undetermined) and "couples entries" in muon.lr.reason
+    assert muon.response_source == "underived"
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
@@ -907,13 +930,17 @@ def test_parameterize_passes_transform_data():
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
 def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
-    convention (`TrainingScale.weak_force`)."""
+    convention (`TrainingScale.weak_force`), where its response derives under the stated susceptibility premise; with
+    the mean dominant its readout couples entries and is refused."""
     optimizer = Sphere(inner)
     rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
-    assert rule.response_source == "underived"
+    weak = training == TrainingScale.weak_force
+    assert rule.response_source == ("transform_declared" if weak else "underived")
+    assert (NORMALISED_STEP_RESPONSE.premise in rule.assumes) == weak
+    assert isinstance(rule.lr, Undetermined) != weak
 
 
 def test_innovations_do_not_reach_a_sphere_normalised_step():
@@ -1677,8 +1704,9 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
 
 
 @pytest.mark.parametrize("data, refutation", [
-    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
-    (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
+    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness), its
+    # susceptibility premise withdrawn
+    (PREMISE_FREE_QUINTIC, "newton-schulz quintic not monotone"),
     # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
     (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
         "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
