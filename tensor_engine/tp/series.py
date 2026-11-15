@@ -7,7 +7,7 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below each coordinate's leading order (enough to see a change that is up to r^-1 smaller than its
+``WINDOW`` below each coordinate's own leading order, and zero below it (enough to see a change that is up to r^-1 smaller than its
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
@@ -317,29 +317,44 @@ class Series:
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop zero orders/parts; an order is kept if any coordinate's leading window reaches it."""
-        terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
-        for e, t in terms.items():
-            if t.comps:
-                live = [(c, p, d) for c, p, d in t.comps if bool(c.any())]
-                if len(live) < len(t.comps):
-                    terms[e] = Term.of(live, t.origin)
-        if terms:
-            top = max(terms)
-            retained = {e: t for e, t in terms.items() if e >= top - window}
-            if len(retained) < len(terms):
-                # Disjoint rows can first appear at different orders (e.g. fixed-axis prefix products).
-                higher = torch.zeros_like(terms[top].coef, dtype=torch.bool)
-                orders, index = sorted(terms, reverse=True), 0
-                for e in orders:
-                    while index < len(orders) and orders[index] > e + window:
-                        higher = higher | (terms[orders[index]].coef != 0)
-                        index += 1
-                    if bool(((terms[e].coef != 0) & ~higher).any()):
-                        retained[e] = terms[e]
-            terms = retained
+        """Drop zero parts and, per coordinate, every order more than ``window`` below that coordinate's own leading
+        order; an order stays only where some coordinate keeps it (disjoint rows can first appear at different orders)."""
+        terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
+        orders = sorted(terms, reverse=True)
+        first = None
+        for i, e in enumerate(orders):
+            nonzero = terms[e].coef != 0
+            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
+                (first == len(orders)) & nonzero, i, first)
+        for j, e in enumerate(orders):
+            keep = torch.zeros_like(first, dtype=torch.bool)
+            for i in range(j + 1):
+                if orders[i] - e <= window:
+                    keep = keep | (first == i)
+            t = terms[e]
+            if bool(((t.coef != 0) & ~keep).any()):
+                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
+            if not bool(terms[e].coef.any()):
+                del terms[e]
         self.terms = terms
         return self
+
+    @staticmethod
+    def _live(t: "Term") -> "Term":
+        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
+        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
+
+    @property
+    def window_floor(self) -> Fraction | None:
+        """The lowest order any coordinate's window reaches: its own leading order less `WINDOW`, minimised over
+        coordinates (a conservative bound for any one of them)."""
+        seen, last = None, None
+        for e, t in self.items():
+            new = t.coef != 0 if seen is None else (t.coef != 0) & ~seen
+            if bool(new.any()):
+                last = e
+            seen = new if seen is None else seen | new
+        return None if last is None else last - WINDOW
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
