@@ -160,8 +160,47 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
     g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
-    assert found["Z"] == Undetermined("its first step moves a normaliser's input exactly zero at init (Z (layer 0)): "
-                                      "the loss along it is eps-dominated (b ~ 1 / eps)")
+    assert found["Z"] == Undetermined("its first step leaves what the limit determines: nz@0: its mean square is zero "
+                                      "at init (its input is exactly zero), and the step moves its input: the loss "
+                                      "along it is eps-dominated")
+
+
+def _constant_layer_norm(control: bool) -> Graph:
+    """LayerNorm (eps 1e-12) of e + Z h, e one value S x copied into every hidden entry and Z zero-initialised: its
+    input is nonzero at init, its centred mean square zero; ``control`` adds h, making the statistic Theta(1)."""
+    g = Graph()
+    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
+    e = g.reshape(g.expand(g.linear(x, g.dim("one"), "S"), (n, g.dim("one")), "copies", new=(0,)), (n,), "e")
+    inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
+    if control:
+        inner = g.add(inner, h, "ezh")
+    g.loss(g.linear(g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12), g.dim("out"), "W"))
+    return g
+
+
+CONSTANT_BASE = {**MLP_BASE, "one": 1}
+CONSTANT_PROBE = {**PROBE, "batch": 32}
+
+
+def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
+    """The exploit: the statistic, not the raw input, is zero at init, so the loss along Z's step is smooth only below
+    c ~ sqrt(eps / m) (the executed kappa converges near 1e7 as the step shrinks, the h-difference reads 1e5)."""
+    found = first_steps(_model(_constant_layer_norm(False), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
+                        replicas=REPLICAS, groups={"Z"})
+    assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
+                                        "square is zero at init (a cancellation"), found["Z"]
+
+
+def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
+    """The exploit's control: with h added the statistic is Theta(1), and the executed kappa at width ratio 16 lies
+    within the limit's bound plus Z of its own standard errors."""
+    graph = _constant_layer_norm(True)
+    (found,) = first_steps(_model(graph, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=REPLICAS,
+                           groups={"Z"}).values()
+    assert isinstance(found, FirstStep), found
+    run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
+    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
 
 
 def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():

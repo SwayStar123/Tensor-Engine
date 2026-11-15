@@ -68,6 +68,8 @@ from .spaces import split
 from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
 
+MOVED_TOL = 1e-9      # `_moved`: relative rounding of a forward at the init parameters
+
 
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
@@ -109,6 +111,17 @@ def mark_init(value: Series, init: Series | None) -> None:
         if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
             value.terms[e] = Term.of([(t0.coef, t0.parity, t0.dependencies),
                                       (t.coef - t0.coef, t.parity, t.dependencies)])
+
+
+def _moved(x: Series, init: Series) -> bool:
+    """Whether ``x`` differs from ``init`` in some order (a missing order is zero) beyond `MOVED_TOL` of init's largest
+    entry (any difference where init is zero)."""
+    scale = max((t.coef.abs().max().item() for t in init.terms.values() if t.coef.numel()), default=0.0)
+
+    def coef(s: Series, e):
+        return s.terms[e].coef if e in s.terms else torch.zeros((), dtype=torch.float64)
+    return any((coef(x, e) - coef(init, e)).abs().max().item() > MOVED_TOL * scale
+               for e in x.terms.keys() | init.terms.keys())
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -324,6 +337,8 @@ class LimitModel:
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self.stated: list = []                 # `Trace.stated`
         self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined, per layer
+        self.step_refused: dict = {}           # op output -> why a step moving its input is undetermined
+        self._degenerate: dict = {}            # op output -> (its input at init, why its rule degenerates there)
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -623,6 +638,18 @@ class LimitModel:
         self.issue(message)
         if message not in self.backward_refused.setdefault(tensor, []):
             self.backward_refused[tensor].append(message)
+
+    def degenerate_at_init(self, name: str, x: Series, why: str | None) -> None:
+        """At init, record that the rule producing ``name`` degenerates at its input ``x`` (``why``; None: it does
+        not); after, refuse (`issue`, and `step_refused`) a forward whose input moved from that value."""
+        if self.at_init:
+            if why is not None:
+                self._degenerate[name] = (x, why)
+            return
+        if name in self._degenerate and _moved(x, self._degenerate[name][0]):
+            message = f"{name}: {self._degenerate[name][1]}, and the step moves its input"
+            self.issue(message)
+            self.step_refused[name] = message
 
     def rests_on(self, where: str, stated: Stated) -> None:
         """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""

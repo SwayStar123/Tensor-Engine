@@ -617,6 +617,8 @@ class Norm(Primitive):
             return _normalise(op, a, None, model.ctx, eps)
         held = model.eps_moments.get(op.output.name)
         held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
+        model.degenerate_at_init(name, xs[0].value, _degenerate(op, xs[0].value, dims, coef, power,
+                                                                    _eps(op, model.ctx), held))
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
         if rows and not power and held is None and lead is not None and lead >= 0:   # law-sampled rows, eps negligible
             _tail_guard(op, model, name)
@@ -631,6 +633,34 @@ class Norm(Primitive):
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
+
+
+STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}
+
+
+def _degenerate(op, x, dims, coef, power, eps, held) -> str | None:
+    """Why the statistic the normaliser divides by is zero or eps-dominated at init on some row (R1 / R2,
+    `cross_arch_conversion.md` §2), or None: its input exactly zero; its statistic a cancellation (at most
+    `MOVED_TOL`^2 of the input's mean square, e.g. LayerNorm of entries all equal); or, eps not held at the statistic's
+    scale (`_held_eps`), the true statistic r^(2 lead + l2's growing power) times the leading coefficients' at most eps
+    (a clamp: its square). There the loss along a step moving the input is not smooth on any scale above sqrt(eps)."""
+    from ..tp.program import MOVED_TOL
+    kind = op.attrs.get("norm_kind", "rms")
+    what = "norm" if op.attrs.get("clamp") else STATISTICS[kind]
+    if x.lead is None:
+        return f"its {what} is zero at init (its input is exactly zero)"
+    a = x.terms[x.lead].coef.double()
+    centred = a - a.mean(dims, keepdim=True) if kind == "layer" else a
+    statistic = centred.pow(2).sum(dims) * (coef if kind == "l2" else 1 / math.prod(a.shape[d] for d in dims))
+    raw = a.pow(2).mean(dims)
+    if (statistic <= MOVED_TOL ** 2 * raw).any():
+        return f"its {what} is zero at init (a cancellation: {centred.abs().max().item():.3g} of {a.abs().max().item():.3g})"
+    order = 2 * x.lead + (power if kind == "l2" else 0)
+    floor = eps ** 2 if op.attrs.get("clamp") else eps
+    if held is None and (order < 0 or order == 0 and (statistic <= floor).any()):
+        return (f"its {what} is eps-dominated at init (order r^{order}, smallest coefficient "
+                f"{statistic.min().item():.3g} against eps {eps:g})")
+    return None
 
 
 def _clamp_threshold(op, model, x, dims, coef, power, name) -> float:

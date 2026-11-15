@@ -112,12 +112,6 @@ def _logits(limit: LimitModel) -> list[torch.Tensor]:
     return out
 
 
-def _zero_norm_inputs(limit: LimitModel) -> list:
-    """The (tensor, layer) keys of the normalisers' inputs exactly zero in the last forward."""
-    names = {op.inputs[0].name for op in limit.graph.ops if op.kind == "norm"}
-    return [key for key, node in limit.values.items() if key[0] in names and node.value.is_zero]
-
-
 def _flat(logits: list[torch.Tensor]) -> torch.Tensor:
     return torch.cat([x.reshape(-1) for x in logits])
 
@@ -138,12 +132,12 @@ class _Scaled:
 
 class _Line:
     """theta0 + c u on a run stepped once at base constant 1 (``before``: its explicit parameters' values before the
-    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving a
-    normaliser's input exactly zero at init (``zero``) is refused: the loss along it is eps-dominated, b ~ 1 / eps
-    (`cross_arch_conversion.md` §2, R1 / R2)."""
+    step): `forward` sets c and reads the held-out rows' logits (``joint``'s from ``held`` on). A step moving the input
+    of a rule degenerate at init (`LimitModel.degenerate_at_init`: a normaliser's statistic zero or eps-dominated) is
+    refused: the loss along it is eps-dominated (`cross_arch_conversion.md` §2, R1 / R2)."""
 
-    def __init__(self, limit: LimitModel, before: dict, joint, held: int, zero: list):
-        self.limit, self.joint, self.held, self.zero = limit, joint, held, zero
+    def __init__(self, limit: LimitModel, before: dict, joint, held: int):
+        self.limit, self.joint, self.held = limit, joint, held
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = {key: (value, limit.params[key].value - value) for key, value in before.items()}
@@ -161,11 +155,9 @@ class _Line:
             self.limit.forward(tokens, step=1, inputs=inputs)
         except Saturated as e:
             raise _Refused(f"its first step saturates a bounded map: {e}") from None
-        moved = [f"{name} (layer {layer})" for name, layer in self.zero
-                 if not self.limit.values[name, layer].value.is_zero]
-        if moved:
-            raise _Refused(f"its first step moves a normaliser's input exactly zero at init ({', '.join(moved)}): the "
-                           "loss along it is eps-dominated (b ~ 1 / eps)")
+        if self.limit.step_refused:
+            raise _Refused(f"its first step leaves what the limit determines: {'; '.join(self.limit.step_refused.values())}"
+                           ": the loss along it is eps-dominated")
         return [x[self.held:] for x in _logits(self.limit)]
 
 
@@ -208,7 +200,6 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     through = [why for name, whys in limit.backward_refused.items() if group in _behind(limit, name) for why in whys]
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
-    zero = _zero_norm_inputs(limit)
     init = [x[held:].clone().requires_grad_() for x in _logits(limit)]
     loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
     grad = torch.autograd.grad(loss, init)
@@ -218,7 +209,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     before = {key: p.value for key, p in limit.params.items()
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
-    line = _Line(limit, before, (tokens, targets, inputs), held, zero)
+    line = _Line(limit, before, (tokens, targets, inputs), held)
     return line, _flat([x.detach() for x in init]), loss.item(), _flat(grad)
 
 
