@@ -47,8 +47,8 @@
      hypothesis <root> <kind> <the hypothesis>
      conclusion <root> <head constant, or - for none>
 
-   A hypothesis is a `Prop` binder (kind `input`), or a binder whose type bundles a proof with its data (`bundle`:
-   `carriesProof`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
+   A hypothesis is a `Prop` binder (kind `input`), or a binder that carries or assumes a proof (`bundle`: a type
+   restricting its values, `carriesProof`; a class on a term, `constrainsTerm`; an index, `indexBinder`). Kind `base` instead of `input`: a closed lower bound (`c < N`, `c ≤ N`) on the first binder of its
    telescope (the scale) when the conclusions use it only as the base of real powers, a scale every large width
    satisfies. With TE_STATEMENTS_ONLY set
    the dump holds these lines and the `requested-root` ones only (the map decides the groups from them first).
@@ -291,20 +291,28 @@ def carriesProof (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM
     | _ => pure ()
   return false
 
-/-- Whether a class binder, instance or explicit, has a `Prop` field and constrains a term (`[Invertible x]`: x ≠ 0),
-    unlike a class on types (`[Fintype ι]`), a domain. -/
-def constrainsTerm (type : Expr) : MetaM Bool := do
+/-- Whether a class binder, instance or explicit, constrains a term (`[Invertible x]`: x ≠ 0): a field of its
+    constructor is a proof or carries one (a parent class, a `Subtype`). A class on types (`[Fintype ι]`) is a
+    domain. -/
+def constrainsTerm (env : Environment) (moduleOf : ModuleOf) (type : Expr) : MetaM Bool := do
   let type ← whnf type
   let some c := type.getAppFn.constName? | return false
   if (← isClass? type).isNone then return false
-  let some (.inductInfo v) := (← getEnv).find? c | return false
+  let some (.inductInfo v) := env.find? c | return false
   let some ctor := v.ctors.head? | return false
   let proofField ← forallTelescope (← getConstInfo ctor).type fun fields _ =>
-    fields.anyM fun field => do isProp (← inferType field)
+    fields.anyM fun field => do
+      let t ← inferType field
+      isProp t <||> restricted t <||> carriesProof env moduleOf t
   let term (a : Expr) : MetaM Bool := do
     let t ← inferType a
     return !t.isSort && (← isClass? t).isNone && !(← isProp t)
   return proofField && (← type.getAppArgs.anyM term)
+
+/-- Whether a binder ranges over an index or a type variable (`i : Fin n`, `i : ι`), which assumes it is nonempty;
+    a function out of one (`Fin n → ℝ`) does not. -/
+def indexBinder (type : Expr) : MetaM Bool :=
+  forallTelescope type fun _ body => return body.isAppOf ``Fin || body.getAppFn.isFVar
 
 /-- A statement's hypotheses (printed, with the variable a closed lower bound bounds), proof-bundling binders
     (printed), the types of its other binders, and its conclusions with their heads. -/
@@ -312,7 +320,7 @@ structure Statement where
   hypotheses : Array (String × Option FVarId) := #[]
   bundles : Array String := #[]
   domains : Array Expr := #[]
-  scales : FVarIdSet := {}
+  scales : FVarIdSet := {}     -- the scale: the first binder of the first telescope with one
   conclusions : Array (Expr × String) := #[]
 
 /-- The variable `b` of a hypothesis `c < b` or `c ≤ b` with `c` closed. -/
@@ -326,52 +334,56 @@ def lowerBounded (type : Expr) : Option FVarId :=
 def oneLine (e : Expr) : MetaM String := do
   return ((← ppExpr e).pretty 1000000).replace "\n" " "
 
-/-- Whether a proposition assumes something: a binder that is a proposition or restricted type (`∀ N, 1 ≤ N → P`),
-    in it or in a proposition it is built from (`∧`, `↔`, `=`). -/
-partial def assumes (p : Expr) : MetaM Bool :=
-  forallTelescope p fun xs body => do
-    if ← xs.anyM fun x => do restricted (← inferType x) <||> isProp (← inferType x) then return true
-    body.getAppArgs.anyM fun a => do
-      if body.getAppFn.isConst && (← isProp a) then assumes a else pure false
+/-- Whether an equation's type is a proposition, `Bool`, a `Set` or a function into one: the equation is between
+    predicates, which can hide any statement. -/
+def predicateLike (type : Expr) : MetaM Bool :=
+  forallTelescope type fun _ body => return body.isProp || body.isConstOf ``Bool || body.isAppOf ``Set
 
-/-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between propositions or between
-    functions on a restricted domain (`Set.restrict`), and `Iff@restricted` for an equivalence with a side that assumes
-    something, which holds only where that does. -/
+/-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between predicates or between functions
+    on a restricted domain (`Set.restrict`), which holds only where that domain does. -/
 def conclusionHead (body : Expr) : MetaM String := do
-  if body.isAppOfArity ``Eq 3 && ((body.getArg! 0).isProp || (← restrictedDomain (body.getArg! 0))) then
+  if body.isAppOfArity ``Eq 3 && ((← predicateLike (body.getArg! 0)) || (← restrictedDomain (body.getArg! 0))) then
     return "Eq@restricted"
-  if body.isAppOfArity ``Iff 2 && ((← assumes body.appFn!.appArg!) || (← assumes body.appArg!)) then
-    return "Iff@restricted"
   return (body.getAppFn.constName?.map toString).getD "-"
 
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
     the head (up to `fuel` times). An `∃` is a conclusion: it pins nothing by itself. -/
-partial def statement (env : Environment) (moduleOf : ModuleOf) (fuel : Nat) (e : Expr) (acc : Statement) :
-    MetaM Statement :=
+partial def statement (env : Environment) (moduleOf : ModuleOf) (exact : Array Name) (fuel : Nat) (e : Expr)
+    (acc : Statement) : MetaM Statement :=
   forallTelescope e fun xs body => do
     let mut acc := acc
     if let some x := xs[0]? then
-      acc := { acc with scales := acc.scales.insert x.fvarId! }
+      if acc.scales.isEmpty then
+        acc := { acc with scales := acc.scales.insert x.fvarId! }
     for x in xs do
       let type ← inferType x
       if ← isProp type then
         acc := { acc with hypotheses := acc.hypotheses.push (← oneLine type, lowerBounded type) }
-      else if ← constrainsTerm type <||>
+      else if ← constrainsTerm env moduleOf type <||> indexBinder type <||>
           (pure !(← x.fvarId!.getDecl).binderInfo.isInstImplicit <&&> carriesProof env moduleOf type) then
         acc := { acc with bundles := acc.bundles.push (← oneLine type) }
       else
         acc := { acc with domains := acc.domains.push type }
     if body.isAppOfArity ``And 2 then
-      return ← statement env moduleOf fuel body.appArg! (← statement env moduleOf fuel body.appFn!.appArg! acc)
+      return ← statement env moduleOf exact fuel body.appArg!
+        (← statement env moduleOf exact fuel body.appFn!.appArg! acc)
     if let some head := body.getAppFn.constName? then
       if fuel > 0 && (projectModule moduleOf head).isSome then
         if let some unfolded ← unfoldDefinition? body then
-          return ← statement env moduleOf (fuel - 1) unfolded acc
-    return { acc with conclusions := acc.conclusions.push (body, ← conclusionHead body) }
+          return ← statement env moduleOf exact (fuel - 1) unfolded acc
+    let head ← conclusionHead body
+    if body.isAppOfArity ``Iff 2 then
+      for side in [body.appFn!.appArg!, body.appArg!] do
+        let sub ← statement env moduleOf exact fuel side {}
+        if !side.isConstOf ``True && (!sub.hypotheses.isEmpty || !sub.bundles.isEmpty ||
+            sub.conclusions.any fun (_, h) => !exact.contains h.toName) then
+          return { acc with conclusions := acc.conclusions.push (body, "Iff@restricted") }
+    return { acc with conclusions := acc.conclusions.push (body, head) }
 
 /-- The `hypothesis` and `conclusion` lines of a root. -/
-def statementLines (env : Environment) (moduleOf : ModuleOf) (root : Name) : MetaM (Array String) := do
-  let found ← statement env moduleOf 8 (← getConstInfo root).type {}
+def statementLines (env : Environment) (moduleOf : ModuleOf) (exact : Array Name) (root : Name) :
+    MetaM (Array String) := do
+  let found ← statement env moduleOf exact 8 (← getConstInfo root).type {}
   let (bases, others) := found.conclusions.foldl (fun acc (c, _) => occurrences c acc) (({}, {}) : FVarIdSet × FVarIdSet)
   let others := found.domains.foldl (fun acc t => (collectFVars {} t).fvarIds.foldl .insert acc) others
   let mut out : Array String := #[]
@@ -451,7 +463,7 @@ def dumpDeps : MetaM Unit := do
       oneSidedRoots := oneSidedRoots.push root
   let mut statements : Array String := #[]
   for (root, _) in requestedRoots do
-    statements := statements ++ (← statementLines env moduleOf root)
+    statements := statements ++ (← statementLines env moduleOf (← namesOf "TE_EXACT") root)
   if (← IO.getEnv "TE_STATEMENTS_ONLY").isSome then
     let requested := requestedRoots.map fun (root, _) => s!"requested-root {root}"
     IO.FS.writeFile outFile ("\n".intercalate (requested ++ statements).toList ++ "\n")

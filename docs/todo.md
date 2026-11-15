@@ -423,7 +423,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules
   that open PRs rewrite:
-  - Credit: engine-read claims with undeclared `bounds` receive no exact credit; sidedness outside the Lean verdict's
+  - Credit: engine-read claims with undeclared `bounds` take exact credit only when Lean finds them total; sidedness outside the Lean verdict's
     predicates is declared by hand; the AbsInt certificates' stated sets are per kind (`statedTable`, from
     `Primitive.assumes`), so op-dependent `stated()` (linear and contraction forward premises, scale's multiplier
     bounds, loaded tables) is missing from Lean (the Lean `Node` needs the op's attributes); the duration rule

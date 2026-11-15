@@ -936,7 +936,8 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
         assert MULTIPLIER_SCALE_BOUNDS in of(tensor.producer).stated(tensor.producer, INIT)
     for claim in (GAIN_FORWARD, GAIN_BACKWARD):
         assert MULTIPLIER_SCALE_BOUNDS.name in fm.conditions(claim)
-        assert fm.claim_category(claim, "Elementwise", claim_readers.readers()[claim.name], total=frozenset()) == fm.CONDITIONAL
+        assert fm.claim_category(claim, "Elementwise", claim_readers.readers()[claim.name],
+                                 total=frozenset()) == fm.CONDITIONAL
 
     # Nonzero constant-magnitude multipliers preserve the mean square, including when their signs vary.
     for tensor, mask in zip((first, second), ([1, -1] * (n // 2), [-1, 1] * (n // 2))):

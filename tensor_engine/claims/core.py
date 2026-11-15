@@ -446,6 +446,10 @@ class Claim:
         _computed(self)
         return self.evaluator(dict(self.constants), **inputs)
 
+    @property
+    def scaling_theorem(self) -> str:
+        return f"{self.name}_scaling_holds"
+
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
         parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)

@@ -75,7 +75,7 @@ def ShapeGuarded : Prop := (∀ x : ℝ, x = x) ∧ ∀ N ξ : ℝ, 1 ≤ N → 
 
 theorem shape_guarded_holds : ShapeGuarded := ⟨fun _ => rfl, fun _ _ _ _ => rfl⟩
 
-theorem shape_index (n : ℕ) (i : Fin n) : i = i := rfl
+theorem shape_index (n : ℕ) (i : Fin n) : i = i := rfl                         -- assumes 0 < n
 
 structure ShapeBundle where
   size : ℕ
@@ -130,6 +130,38 @@ theorem shape_nnreal_matrix (m : Matrix (Fin 2) (Fin 2) NNReal) : m = m := rfl
 theorem shape_hidden_equivalence : (∀ N : ℝ, 1 ≤ N → N = N) ↔ True := ⟨fun _ => trivial, fun _ _ _ => rfl⟩
 
 theorem shape_base_not_first (p x : ℝ) (_ : 0 < x) : x ^ p = x ^ p := rfl     -- x is not the scale
+
+theorem shape_index_function (n : ℕ) (f : Fin n → ℝ) : f = f := rfl
+
+theorem shape_hidden_inequality (ξ : ℝ) : (∀ N : ℝ, N ^ ξ ≤ N ^ ξ + 1) ↔ True :=
+  ⟨fun _ => trivial, fun _ _ => by linarith⟩
+
+theorem shape_hidden_existence : (∃ c : ℝ, ∀ N : ℝ, 1 ≤ N → c = c) ↔ True :=
+  ⟨fun _ => trivial, fun _ => ⟨0, fun _ _ => rfl⟩⟩
+
+theorem shape_hidden_units : (∀ u : ℝˣ, (u : ℝ) = u) ↔ True := ⟨fun _ => trivial, fun _ _ => rfl⟩
+
+theorem shape_predicate_equation (ξ : ℝ) : (fun N : ℝ => N ^ ξ ≤ N ^ ξ + 1) = fun _ => True :=
+  funext fun _ => propext ⟨fun _ => trivial, fun _ => by linarith⟩
+
+theorem shape_set_equation (ξ : ℝ) : {N : ℝ | N ^ ξ ≤ N ^ ξ + 1} = Set.univ :=
+  Set.eq_univ_of_forall fun N => (by linarith : N ^ ξ ≤ N ^ ξ + 1)
+
+class ShapeInv (x : ℝ) where
+  inv : { y : ℝ // y * x = 1 }
+
+theorem shape_subtype_class (x : ℝ) [h : ShapeInv x] : h.inv.1 = h.inv.1 := rfl
+
+class ShapeHasProof (x : ℝ) : Type where
+  positive : 0 < x
+
+class ShapeParent (x : ℝ) extends ShapeHasProof x
+
+theorem shape_parent_class (x : ℝ) [ShapeParent x] : x = x := rfl
+
+theorem shape_type_variable_binder (ι : Type) (i : ι) : i = i := rfl           -- assumes ι is nonempty
+
+theorem shape_base_in_conjunct (p : ℝ) : p = p ∧ ∀ x : ℝ, 0 < x → x ^ p = x ^ p := ⟨rfl, fun _ _ => rfl⟩
 
 theorem shape_existence : ∃ x : ℝ, x = x := ⟨0, rfl⟩
 
