@@ -261,8 +261,8 @@ def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
         if not p.own and not q.own:
             return p.region == q.region and p.coupled == q.coupled
         f = _frame_axis(p, axis)
-        return (p.own and q.own and p.frame == q.frame and f is not None and f == _frame_axis(q, axis)
-                and axis not in p.repeats | q.repeats and _line(p, axis) == _line(q, axis))
+        return (p.own and q.own and (p.frame, p.via) == (q.frame, q.via) and f is not None
+                and f == _frame_axis(q, axis) and axis not in p.repeats | q.repeats and _line(p, axis) == _line(q, axis))
 
     def overlap(p, q):
         off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region)) if k != axis)
