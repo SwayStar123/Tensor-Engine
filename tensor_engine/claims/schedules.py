@@ -20,6 +20,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_STEPS = Claim(
     name="sde_steps",
+    bounds=Bounds.EXACT,
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
                "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
@@ -67,7 +68,7 @@ SDE_MOMENT_CANDIDATE = Claim(
                "both the duration-averaged first moment and batch-averaged root second moment."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
+∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 """,
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
@@ -131,6 +132,7 @@ SDE_FIXED_MATCHING = Claim(
 
 SDE_HORIZON_RESPONSE = Claim(
     name="sde_horizon_response",
+    bounds=Bounds.EXACT,
     used_by="sde.schedule (eta exponent = h - response + displacement)",
     statement=("The learning rate matches the run's drift and diffusion to the displacement Delta it travels: over "
                "K = (B/D)^-1 steps (exponent -h) a step of lr times the response, mean exponent m and integrated "
@@ -142,7 +144,7 @@ SDE_HORIZON_RESPONSE = Claim(
     terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1))),),
     lean_identity="""
 (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 →
   -(c * h * b / a) * rho *
       (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
     -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)) ∧
@@ -252,6 +254,7 @@ def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
 
 SDE_STEP_DIFFUSION = Claim(
     name="sde_step_diffusion",
+    bounds=Bounds.EXACT,
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
