@@ -13,11 +13,12 @@ in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1: a normal
 top-k crossed on entries the limit does not average, `LimitModel.crossing_reach`) or moving the statistic of one
 degenerate at init (`LimitModel.degenerate_at_init`) refuses.
 
-`FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its own
-standard error (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation removed (`FirstStep.step_error`)
-with its paired standard error, times the tail factor `_step_bound`. That factor assumes the expansion of kappa_h in
-h^2 has coefficients decaying at the nearest recorded singularity's rate, ratio rho^2 per order at the stencil's
-largest rho; other singularities (e.g. tanh's poles) are assumed no nearer. A bound reaching kappa refuses.
+`FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its
+standard error paired over the same replicas (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation
+removed (`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`). That assumes
+the expansion of kappa_h in h^2 has coefficients decaying at the nearest recorded singularity's rate, ratio rho^2 per
+order at the stencil's largest rho; other singularities (e.g. tanh's poles) are assumed no nearer. A bound reaching
+kappa refuses.
 """
 from __future__ import annotations
 
@@ -174,7 +175,8 @@ class _Line:
         except Saturated as e:
             raise _Refused(f"its first step saturates a bounded map: {e}") from None
         if self.limit.step_refused:
-            raise _Refused(f"its first step leaves what the limit determines: {'; '.join(self.limit.step_refused.values())}")
+            why = "; ".join(self.limit.step_refused.values())
+            raise _Refused(f"its first step leaves what the limit determines: {why}")
         return [x[self.held:] for x in _logits(self.limit)]
 
 
@@ -306,40 +308,48 @@ def _se(influence: torch.Tensor) -> float:
 
 
 def _estimate(runs: list[_Replica]) -> tuple:
-    """(kappa, se, a, b per replica, the step error, its se) Richardson-extrapolated from h and h/2; the step error is
-    the h^2 term it removes, (kappa at h/2 - kappa at h) / 3, its se from the paired influences."""
+    """(kappa, its influence per replica, a, b per replica, the step error, its se) Richardson-extrapolated from h and
+    h/2; the step error is the h^2 term it removes, (kappa at h/2 - kappa at h) / 3, its se from the paired
+    influences."""
     (a0, b0), (a1, b1) = _differences(runs, 0), _differences(runs, 1)
     a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
     kappa, psi = _ratio(a, b)
     (k0, psi0), (k1, psi1) = _ratio(a0, b0), _ratio(a1, b1)
-    return kappa, _se(psi), a, b, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
+    return kappa, psi, a, b, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
 
 
 def _step_bound(term: float, reach: float) -> float:
-    """``term`` (the h^2 term T the extrapolation removed, with its se) plus the remainder beyond it. With kappa_h =
-    kappa + sum_j k_j h^(2j), |k_(j+1) h^2| <= rho^2 |k_j| (module docstring), T = k_1 h^2 / 4 to leading order and
-    Richardson leaves sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most (4/3) |T| rho^2 / (1 - rho^2)."""
-    return term * (1 + reach ** 2 / 3) / (1 - reach ** 2)
+    """``term`` (a bound on the h^2 term T the extrapolation removed) plus the remainder beyond it. With kappa_h =
+    kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring), q = rho^2 / (1 - rho^2):
+    T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
+    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q). Refused at
+    rho^2 >= 3/7, where T no longer bounds K."""
+    q = reach ** 2 / (1 - reach ** 2)
+    if 4 * q >= 3:
+        raise _Refused(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
+                       "h^2 term no longer bounds the step's remainder")
+    return 3 * term / (3 - 4 * q)
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
-    estimates = []
-    for v, offset in ((virtual, 0), (2 * virtual, replicas)):
-        runs, step = [], None
-        for r in range(seed + offset, seed + offset + replicas):
+    estimates, step = [], None
+    for v in (virtual, 2 * virtual):    # the same replicas at both: the particle bias's se is paired
+        runs = []
+        for r in range(seed, seed + replicas):
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
             runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error, step_se) = estimates
+    (_, k_v, psi_v, *_), (runs, kappa, psi, a, b, step_error, step_se) = estimates
     z = float(stats.t.ppf(1 - TAIL, replicas - 1))
     reach = max(r.reach for run, *_ in estimates for r in run)
-    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + _step_bound(abs(step_error) + z * step_se, reach)
+    se, bias_se = _se(psi), _se(psi_v - psi)
+    error = z * se + abs(k_v - kappa) + z * bias_se + _step_bound(abs(step_error) + z * step_se, reach)
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
-                       f"{k_v - kappa:.3g} +- {math.hypot(se_v, se):.2g} from virtual {virtual} to {2 * virtual}, step "
+                       f"{k_v - kappa:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, step "
                        f"error {step_error:.3g} +- {step_se:.2g})")
     stated = tuple(dict.fromkeys(s for run in runs for s in run.stated))
     return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
@@ -353,8 +363,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     rendered for ``optimizer``, or why it is undetermined. Adam's eps is what `EngineOptimizer` runs, `DEFAULT_EPS`
     times the rule's (in the limit: vanishing, held or dominating by its width exponent against the gradient's).
     ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init
-    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (2 ``replicas``), shared by the model's
-    groups."""
+    logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same at V and 2V),
+    shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit

@@ -249,9 +249,10 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
     assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
 
 
-def test_a_stencil_just_inside_the_smooth_region_widens_the_step_error_by_its_tail(monkeypatch):
-    """The control with h scaled by 6e-4: Z's stencil reaches rho ~ 0.7 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times (1 + rho^2 / 3) / (1 - rho^2)."""
+def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
+    """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
+    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
+    q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -259,13 +260,22 @@ def test_a_stencil_just_inside_the_smooth_region_widens_the_step_error_by_its_ta
         return seen[-1][2]
     step_bound = kappa._step_bound
     monkeypatch.setattr(kappa, "_step_bound", spy)
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+    found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, FirstStep), found
     ((term, reach, bound),) = seen
-    assert reach == found.reach and 0.5 < reach < 1, found
-    assert math.isclose(bound, term * (1 + reach ** 2 / 3) / (1 - reach ** 2)) and bound > 1.5 * term
+    q = reach ** 2 / (1 - reach ** 2)
+    assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
+    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
     assert found.error >= bound
+
+
+def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
+    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
+    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+                        groups={"Z"})["Z"]
+    assert isinstance(found, Undetermined), found
+    assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
 
 
 def test_an_op_without_a_limit_rule_is_refused_with_the_op_named():
