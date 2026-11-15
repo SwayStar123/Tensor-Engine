@@ -1,4 +1,9 @@
 # Done
+- **Summed terms read from linked axes (#189, 2026-11-15).** Mix, contract, feature_reduce/softmax and concat read
+  their summed or joined axes from `axis_links`; one test, `provenance.summed_terms`, decides whether a sum's terms
+  correlate (a repeated source or a mean, unless odd under the own values of a source read at distinct coordinates),
+  with a broadcast drawn bias mixing its input's own-values keys. A copy times an independent centred factor now reads
+  CLT, as executed.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
   size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind

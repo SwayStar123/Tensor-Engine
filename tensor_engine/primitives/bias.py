@@ -161,9 +161,12 @@ class Bias(Primitive):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
         if _shifts(op, sweep):
             return provenance.par_generic(xs[0])
-        # a draw broadcast along an axis adds one entry at several coordinates: no one coordinate's own values flip it
-        broadcast = len(op.attrs.get("bias_dims", op.param.out_dims)) < len(op.output.dims)
-        return provenance.own_mixed(xs[0]) if _draw(op, sweep) and broadcast else xs[0]
+        # a draw broadcast along an output axis no stored axis is added along (`_stored_axes`) adds one entry at several
+        # coordinates: no one coordinate's own values flip it
+        if not _draw(op, sweep):
+            return xs[0]
+        broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
+        return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
     def lineage(self, op, ins, sweep):
         # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the

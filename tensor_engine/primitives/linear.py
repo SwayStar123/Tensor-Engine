@@ -356,13 +356,14 @@ class Linear(Primitive):
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
         # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
-        # (`provenance.correlated_along`) and read as distinct ones (uncorrelated, though dependent) where they do not
+        # (`provenance.summed_terms`) and read as distinct ones (uncorrelated, though dependent) where they do not
         p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
-                      or not provenance.correlated_along(op.inputs[0], carried[k], sweep.out))
         x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        summed = provenance.summed_parity(x, sweep.out)
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
+                      or not provenance.summed_terms(op.inputs[0], summed, (carried[k],), sweep.out)[1])
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]

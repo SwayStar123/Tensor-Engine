@@ -8,9 +8,10 @@ by eta = tau / S_max (claims.QK_CLIP): eta^alpha on one operand's, eta^(1 - alph
 alpha = 1/2). Which parameters: walking back from each operand through the ops it is positively homogeneous of degree
 one in (`Rescaling.homogeneous`: a linear map, a rotation, a reshape, a norm's gain, ...) to the first parameter that
 scales it (`scaling_param`), never by name. Per coordinate where that parameter carries the score's feature dims
-(per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads) cannot be scaled
-per head: the other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can,
-both take the smallest eta over the heads. An operand no parameter scales (behind a norm without gain) leaves all of
+(per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads), or with a score
+dim repeated in the score, the operand or the parameter (no one axis to map it to), cannot be scaled per head: the
+other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can, both take the
+smallest eta over the heads. An operand no parameter scales (behind a norm without gain) leaves all of
 eta to the other; a score neither of whose operands can be scaled is not clipped (`ScoreClip.unclippable`).
 
 Engine view (`update_norms.clip_factor`): the clip enforces the bounded scores the derivation already requires, so

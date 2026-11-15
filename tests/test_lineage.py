@@ -1571,6 +1571,14 @@ def _scaled_pair(g, x, c):
     return g.contract(g.mul(s, q, "sq"), g.mul(t, k, "tk"), over=(c,), name="summed"), q.name
 
 
+def _scaled_sum(g, x, c):
+    """S[a] = sum_c s[a] q[a, c] (s copied along c, q independent and centred): a CLT sum."""
+    a = g.dim("a", width=1)
+    s = g.expand(g.linear(x, a, "W_s"), (a, c), "s", new=(1,))
+    q = g.linear(x, (a, c), "W_q")
+    return g.feature_reduce(g.mul(s, q, "sq"), (c,), (a,), "summed", "sum", (3,), False), q.name
+
+
 def _repeated_self(g, x, c):
     """S[a] = sum_c s[a] k[a, c]^2 (s's size-1 axis repeated along c): odd in s alone, coherent."""
     a, one = g.dim("a", width=1), g.dim("one", base_size=1)
@@ -1589,7 +1597,7 @@ def _copied_and_repeated(g, x, c):
 
 @pytest.mark.parametrize("build, coherent", [
     (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True), (_broadcast_bias, True),
-    (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
+    (_scaled_self, True), (_scaled_pair, False), (_scaled_sum, False), (_repeated_self, True),
     (_copied_and_repeated, True)])
 def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,

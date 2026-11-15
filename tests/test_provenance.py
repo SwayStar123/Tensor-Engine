@@ -1401,8 +1401,9 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
     """S_j=sum_i(W_ij+b_j)V_ij has E[S_j^2]=2n and E[S_j^4]=18n^2+18n.
 
     Conditional on W,b, S is Gaussian with variance Q=sum_i(W_i+b)^2; E[Q^2]=6n^2+6n.
-    Different summands have zero covariance (independent centred V entries), even though they share b: the engine's
-    coherent reading (stated) is an upper bound n^1/2 above the executed CLT size.
+    Different summands have zero covariance (independent centred V entries), even though they share b: odd under V's
+    own values, read at distinct coordinates along the sum (`provenance.summed_terms`), the engine reads the executed
+    CLT size, not the coherent one n^1/2 above it.
     Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
     """
     from types import SimpleNamespace
@@ -1419,7 +1420,9 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
     assert "b" in lineage.repeated_along(prov.lineage[p.name], 0, n.base_size)
     total = g.feature_reduce(p, (n,), (k,), "s", "sum", (2,), False)
     g.loss(total)
-    assert _stated_coherent_over_clt(g, "s") == Fraction(1, 2)
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert not record.coherent, record
+    assert derive_for(g, SGD).forward["s"] == derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"]
 
     draws, columns, generator = 4096, 2, torch.Generator().manual_seed(23)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
@@ -1862,6 +1865,54 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     result = of(total.producer).run(total.producer, [values], None, ctx)
     row_sums = table.sum(-1) if per_head else 8 * table
     torch.testing.assert_close(result[0], weight.sum() + row_sums[torch.tensor([[0, 1], [1, 0]])])
+
+
+def test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent():
+    """s = sum_h (A_h + T_r)(B_h + U_r) over growing heads, T and U score-bias tables read alike by every head (no
+    stored axis on heads): n T_r U_r makes E[s^2] = n^2 + 3 n at unit draws, read coherent (the tables' broadcast mixes
+    the projections' own-values keys, `Bias.init_parity`). Executed (shipped ops at unit draws, pairwise scores have no
+    `GraphModel` layout): the RMS slope, net of the draws' derived scales, is at the derived exponent, not the CLT
+    one's."""
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tests.slope_null import SETS, Mean, log_slope
+
+    g = Graph()
+    heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
+    x = g.input("unit", g.dim("one", base_size=1))
+    sides = []
+    for weight, table in (("Wa", "Ta"), ("Wb", "Tb")):
+        scores = g.linear(x, heads, weight)
+        scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
+        sides.append(g.score_bias(scores, table, rows, ((0, 1), (1, 0)), dims=(), zero_init=False))
+    s = g.mix(*sides, heads, "s")
+    g.loss(s)
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "s"]
+    assert record.coherent and record.reason == "terms read Ta, Tb at several coordinates", record
+    d = derive_for(g, SGD)
+    drawn = sum(float(d.params[name].sigma.get("width")) for name in ("Wa", "Wb"))
+    engine = float(d.forward["s"].get("width")) - drawn
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width")) - drawn
+    widths, draws, unit = (16, 32, 64, 128), 256, torch.ones(1, 2, 2, 1, dtype=torch.float64)
+
+    def second_moment(width, generator):
+        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width / 8},
+                              numel=lambda dims: math.prod(width if dim == heads else dim.base_size for dim in dims))
+
+        def execute(wa, ta, wb, tb):
+            biased = [of(side.producer).run(side.producer, [of(side.producer.inputs[0].producer).run(
+                side.producer.inputs[0].producer, [unit], w, ctx)], t, ctx) for side, w, t in zip(sides, (wa, wb),
+                                                                                               (ta, tb))]
+            return of(s.producer).run(s.producer, biased, None, ctx)
+
+        w = [torch.randn(draws, width, 1, generator=generator, dtype=torch.float64) for _ in range(2)]
+        t = [torch.randn(draws, 2, generator=generator, dtype=torch.float64) for _ in range(2)]
+        return torch.vmap(execute)(w[0], t[0], w[1], t[1]).square().mean().item()
+
+    measured = Mean.of([log_slope(widths, [second_moment(width, torch.Generator().manual_seed(8 * k + w))
+                                           for w, width in enumerate(widths)]) / 2 for k in range(SETS)])
+    assert measured.value - measured.band <= engine, (measured, engine)
+    assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
 
 
 @pytest.mark.parametrize("per_head", [True, False])
