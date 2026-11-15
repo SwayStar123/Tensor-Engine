@@ -342,6 +342,21 @@ class Law:
             out = g if out is None else out + g
         return out
 
+    def merged(self) -> Law:
+        """Terms of one identity factor each as one term (a linear mix of Gaussian rows is one Gaussian)."""
+        if len(self.terms) < 2 or self.exp is None or any(len(t.factors) != 1 or t.factors[0][0] is not IDENTITY
+                                                          for t in self.terms):
+            return self
+        g = None
+        for t in self.terms:
+            part = t.factors[0][1].scale(t.coef)
+            g = part if g is None else g + part
+        return Law(self.axes, self.sizes, self.grow, self.exp, (Term(Num.of(np.ones(self.rows)), ((IDENTITY, g),)),))
+
+    def renamed(self, old, new) -> Law:
+        """The axis ``old`` called ``new`` (same rows)."""
+        return Law(tuple(new if a == old else a for a in self.axes), self.sizes, self.grow, self.exp, self.terms)
+
     def ones(self) -> Law:
         """The constant 1 on this law's rows and particle."""
         return Law(self.axes, self.sizes, self.grow, Fraction(0), (Term(Num.of(np.ones(self.rows))),))
@@ -503,7 +518,7 @@ class Recursion:
     def size(self, axis) -> int:
         if axis == "B":
             return self.batch
-        if axis == "P":
+        if axis in ("P", "K"):         # query and key positions
             return self.positions
         return self.limit.layout.base[axis.name]
 
@@ -697,6 +712,10 @@ class Recursion:
         source = source.reshape([s if a in law.row_axes else 1 for a, s in zip(rows, sizes)])
         return law.gather(np.broadcast_to(source, sizes).reshape(-1), axes, sizes, grow)
 
+    def paired(self, law: Law, axes: tuple, at: str) -> Law:
+        """A tensor over positions "P" on (query "P", key "K") pair ``axes``, its position read at ``at``."""
+        return self.onto(law.renamed("P", at), axes)
+
     def reduce(self, law: Law, axes: tuple) -> Law:
         """``law`` summed over the axes not in ``axes`` (onto their order): fixed ones exactly, the growing one n E."""
         axes = tuple(axes)
@@ -717,6 +736,20 @@ class Recursion:
             part = law.gather(column, target, sizes, law.grow)
             out = part if out is None else out + part
         return self.onto(out, axes)
+
+    def lln(self, law: Law, axes: tuple) -> Law | None:
+        """``law`` summed onto ``axes`` (`reduce`: its particle's sum n E at r^(exp + 1)); None where that mean is exactly
+        zero over every row, so its CLT fluctuation, at r^(exp + 1/2), leads; refused within its error bound of zero."""
+        out = self.reduce(law, axes)
+        if law.grow is None or law.grow in axes or out.exp is None:
+            return out
+        v = out.values()
+        if np.any(np.abs(v.v) > v.e):
+            return out
+        if v.v.any() or v.e.any():
+            raise KernelRefused(f"a sum over {law.grow.name} whose mean is within its error bound of zero: whether it "
+                                "or its CLT fluctuation leads is undetermined")
+        return None
 
     def split(self, law: Law, axes: tuple, copies: int) -> Law:
         """``law`` with its growing axis split into a growing one and a fixed one of ``copies`` entries (a reshape

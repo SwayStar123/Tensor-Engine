@@ -3,12 +3,14 @@ attention scores); the ``factor`` is fused, as in attention kernels."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
+from ..errors import KernelRefused
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
@@ -311,6 +313,55 @@ class Contract(Primitive):
         f = model.factor(op)
         model.record_fluctuation(name, fn, a.value, b.value, grows, f)
         return model.tape.scale(node, f, name)
+
+    def kernel(self, op, model, xs, layer, name):
+        """f sum_over a(t) b(u) per (query t, key u): over a growing axis its LLN part n E[a b'] f (`Recursion.lln`), its
+        CLT fluctuation (order f + exp + 1/2) dropped below r^0 where the LLN part is zero, refused at or above it
+        (random or growing scores); over fixed axes of a particle (heads at a fixed head dim) refused."""
+        a, b = xs
+        pairs, axes = _kernel_axes(op, model, name)
+        if a.exp is None or b.exp is None:
+            return model.zero(axes)
+        over, particle = op.attrs["over"], a.grow if a.grow is not None else b.grow
+        if particle is not None and not any(model.grows(d) for d in over):
+            d, p = math.prod(model.size(x) for x in over), model.positions
+            raise KernelRefused(
+                f"{name}: scores contracted over the fixed axes {[x.name for x in over]} of each {particle.name} "
+                f"particle: a pair moment of its softmax weights is an integral over the particle's (q, k) law of "
+                f"dimension {d} x (2 + the keys both rows see), up to {d * (2 * p + 2)} at {p} positions (values enter "
+                "linearly): no bounded cubature at that dimension")
+        f = model.factor(op)
+        x = model.paired(a, pairs, "P") * model.paired(b, pairs, "K")
+        s = model.lln(x, axes)
+        if s is not None:
+            return s.scale(f.coef, f.exp)
+        order = x.exp + Fraction(1, 2) + f.exp
+        if order < 0:
+            return model.zero(axes)
+        raise KernelRefused(f"{name}: its LLN part is zero and its CLT fluctuation is of order r^{order}: "
+                            + (f"random scores at r^0, each row's softmax an integral over a jointly Gaussian score "
+                               f"vector of dimension the keys it sees (up to {model.positions}): no bounded quadrature"
+                               if order == 0 else "growing random scores"))
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """f sum_u g(t, u) b(u) into a, f sum_t g(t, u) a(t) into b."""
+        a, b = xs
+        pairs, _ = _kernel_axes(op, model, f"{op.output.name}@{layer}")
+        f = model.factor(op)
+        gp = model.onto(g, pairs)
+        ga = model.reduce(gp * model.paired(b, pairs, "K"), a.axes)
+        gb = model.reduce(gp * model.paired(a, pairs, "P"), ("B", "K", *a.axes[2:])).renamed("K", "P")
+        return [x.merged().scale(f.coef, f.exp) for x in (ga, gb)]
+
+
+def _kernel_axes(op, model, name: str) -> tuple[tuple, tuple]:
+    """The (query, key) pair axes of the operands and the scores' axes; refused off the plain self-attention layout."""
+    free, over = tuple(op.output.dims), tuple(op.attrs["over"])
+    if op.attrs["keys"] != op.attrs["queries"] or "position_count" in op.attrs:
+        raise KernelRefused(f"{name}: keys counted apart from the queries: no kernel map")
+    if any(model.axes(t) != ("B", "P", *free, *over) for t in op.inputs):
+        raise KernelRefused(f"{name}: operands off the (batch, position, features) layout: no kernel map")
+    return ("B", "P", "K", *free, *over), ("B", "P", "K", *free)
 
 
 def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:
