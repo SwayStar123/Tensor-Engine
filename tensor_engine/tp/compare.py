@@ -596,8 +596,8 @@ def read_key(quantity: str, name: str, step: int) -> tuple:
 
 def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
     """{`read_key`: the refusals the row reads (`Trace.refused`)}: a forward (or deviation) row its values
-    at that step, a change those before and after it, a gradient or update row its own, a noise row ``noise``'s (by
-    (tensor, layer)), the saturation row its saturating input's; over the layers."""
+    at that step, a change those before and after it and its own, a gradient or update row its own, a noise row
+    ``noise``'s (by (tensor, layer)), the saturation row its saturating input's; over the layers."""
     out: dict = {}
 
     def add(key, why):
@@ -607,7 +607,7 @@ def row_refusals(trace: Trace, noise: dict, steps: int) -> dict:
             for quantity, step in (("forward", t), ("delta", t), ("delta", t + 1)):
                 add((quantity, key[0], step), why)
         else:
-            add((what, key[0] if what == "grad" else key.rsplit("__", 1)[0], t), why)
+            add((what, key.rsplit("__", 1)[0] if what == "update" else key[0], t), why)
     for (name, _), why in noise.items():
         add(("noise", name, steps), why)
     if trace.saturation_refused:

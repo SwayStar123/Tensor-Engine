@@ -9,7 +9,8 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
-from tensor_engine.tp.series import Scalar, Series, Term, smooth
+from tensor_engine.tp.claim_bridge import sum_power
+from tensor_engine.tp.series import UNDETERMINED, Scalar, Series, Term, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
@@ -751,3 +752,97 @@ def test_initialization_cancellation_preserves_later_subwindow_updates(order):
                 stored.sub_(stored.grad / mult ** 2)
         expected = parameter.value.coef(order) * ratio ** float(order)
         torch.testing.assert_close(stored.detach() * mult, expected)
+
+
+def _pruned_tape(shape=(2, 3, 8)):
+    """A tape over a fixed dim d and X + Y / r (+ Z / r^2, pruned below the window: floor r^-2), its arrays and leaf
+    maker; X and Y equal in the two halves of d, Z not."""
+    graph = Graph()
+    d = graph.dim("d")
+    graph.input("x", d, encoding="dense")
+    tape = Tape(Layout(graph, {"d": shape[-1]}, 1))
+    axes = ("B", "P", d)
+    gen = torch.Generator().manual_seed(0)
+    half = shape[-1] // 2
+    x, y = (torch.randn(*shape[:-1], half, generator=gen, dtype=torch.float64).repeat(1, 1, 2) for _ in range(2))
+    z = torch.randn(shape, generator=gen, dtype=torch.float64)
+
+    def leaf(orders, name):
+        return Node.leaf(Series({Fraction(e): Term(c, {}) for e, c in orders}), axes, shape, name)
+    pruned = tape.add(leaf([(0, x), (-1, y)], "head"), leaf([(-2, z)], "tail"), "a")
+    assert set(pruned.value.terms) == {0, -1}
+    return tape, pruned, (x, y, z), leaf, axes
+
+
+def test_a_sum_cancelling_above_its_pruned_orders_is_refused_not_a_decided_zero():
+    """(X + Y/r + Z/r^2) - (X + Y/r) = Z/r^2: the window pruned r^-2 from the first operand, so the sum is undetermined."""
+    tape, a, (x, y, z), leaf, _ = _pruned_tape()
+    s = tape.add(a, leaf([(0, -x), (-1, -y)], "b"), "s")
+    for r in (4.0, 64.0):
+        executed = (x + y / r + z / r ** 2) - (x + y / r)
+        torch.testing.assert_close(executed, z / r ** 2)
+        assert executed.abs().max() > 0
+    why = f"s: {UNDETERMINED}"
+    assert s.refused == {why} and tape.refusals == [why]
+    assert a.value.floor == -2 and s.value.undetermined and s.value.floor == -2
+    assert (a.value + (-a.value)).undetermined            # the same through the series algebra
+
+
+def test_a_bilinear_and_a_smooth_map_cancelling_above_pruned_orders_are_refused():
+    """The rule is each op's own: a difference of d's halves (X and Y equal there, Z not) cancels every kept order."""
+    tape, a, (x, y, z), _, axes = _pruned_tape()
+    half = x.shape[-1] // 2
+    ones = Node.leaf(Series.of(torch.ones(2, 3, half, dtype=torch.float64)), axes, (2, 3, half), "ones")
+    product = tape.bilinear(lambda u, v: (u[..., :half] - u[..., half:]) * v, a, ones, axes, name="product")
+    smoothed = tape.smooth(lambda u: torch.sin(u[..., :half]) - torch.sin(u[..., half:]), [a], [None], axes,
+                           name="smoothed")
+    r = 64.0
+    full = x + y / r + z / r ** 2
+    assert (full[..., :half] - full[..., half:]).abs().max() > 0
+    assert (torch.sin(full[..., :half]) - torch.sin(full[..., half:])).abs().max() > 0
+    for node in (product, smoothed):
+        assert node.refused == {f"{node.name}: {UNDETERMINED}"}
+        assert node.value.undetermined and node.value.floor == -2
+
+
+def test_an_exact_zero_with_nothing_pruned_is_still_decided():
+    tape, _, (x, y, _), leaf, _ = _pruned_tape()
+    s = tape.add(leaf([(0, x), (-1, y)], "head"), leaf([(0, -x), (-1, -y)], "minus"), "s")
+    assert s.value.is_zero and not s.value.undetermined and s.value.floor is None
+    assert s.refused == frozenset() and tape.refusals == []
+
+
+def test_a_product_floor_is_each_factors_floor_times_the_others_top():
+    """Leading orders alone: a = r^0 (floor r^-1/2), b = r^-1/2 (floor r^-1). Elementwise: max(-1/2 - 1/2, 0 - 1); a
+    moment over a growing dim adds the law of large numbers' power (an unknown part's parity is unknown)."""
+    graph = Graph()
+    n = graph.dim("n", width=1)
+    graph.input("x", n, encoding="dense")
+    tape = Tape(Layout(graph, {"n": 2}, 4))
+    axes, shape = ("B", "P", n), (2, 3, 8)
+    gen = torch.Generator().manual_seed(1)
+
+    def leading(orders, name):
+        value = Series({e: Term(torch.randn(shape, generator=gen, dtype=torch.float64), {}) for e in orders})
+        return Node.leaf(value.leading(), axes, shape, name)
+    a = leading([Fraction(0), Fraction(-1, 2)], "a")
+    b = leading([Fraction(-1, 2), Fraction(-1)], "b")
+    assert (a.value.top, a.value.floor, b.value.top, b.value.floor) == (0, Fraction(-1, 2), Fraction(-1, 2), -1)
+    elementwise = tape.bilinear(lambda u, v: u * v, a, b, axes, name="elementwise")
+    assert elementwise.value.floor == -1 and set(elementwise.value.terms) == {Fraction(-1, 2)}
+    moment = tape.bilinear(lambda u, v: (u * v).sum(-1), a, b, ("B", "P"), moment=(n,), name="moment")
+    assert moment.value.floor == -1 + sum_power(1, zero_mean=False) == 0
+
+
+def test_an_undetermined_cotangent_refuses_its_own_gradient_and_passes_on_its_floor():
+    """x's two uses get G and -G (G = r^-1 X, pruned at r^-2): x's cotangent is undetermined; w's, through x and a third
+    use seeded at r^0, holds that use's order and x's floor, and does not read x's refusal."""
+    tape, _, (x, y, _), leaf, _ = _pruned_tape()
+    w = leaf([(0, x)], "w")
+    through = tape.scale(w, Scalar(1.0), "x")
+    u, v = (tape.scale(through, Scalar(1.0), name) for name in ("u", "v"))
+    third = tape.scale(w, Scalar(1.0), "third")
+    cotangent = Series({Fraction(-1): Term(x, {})}, Fraction(-2))
+    tape.backward([(u, cotangent), (v, -cotangent), (third, Series.of(y))])
+    assert through.cotangent().undetermined and through.grad_refused == {f"x (gradient): {UNDETERMINED}"}
+    assert set(w.cotangent().terms) == {0} and w.cotangent().floor == -2 and w.grad_refused == frozenset()

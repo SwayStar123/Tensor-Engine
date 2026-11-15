@@ -24,8 +24,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
-                     derivation_origin, par_mul, product_origin,
+from .series import (UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, WINDOW,
+                     bilinear as series_bilinear, derivation_origin, highest, par_mul, product_floor, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED, crossover
@@ -440,9 +440,9 @@ class Node:
         total = Series()
         for series, reference in pull.terms:
             total = total + (series if reference is None else series.flush(reference))
-        if not total.prune().is_zero:
+        if total.prune().top is not None:
             self.grad = total if self.grad is None else self.grad + total
-        if pull.cov is None or pull.cov.prune().is_zero:
+        if pull.cov is None or pull.cov.prune().top is None:
             return
         if self.over not in (None, pull.over):         # a second normaliser over other axes: its moment is not over ours
             self.grad = pull.cov if self.grad is None else self.grad + pull.cov
@@ -517,9 +517,13 @@ class Tape:
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
         pulled (`backward`) reads it, and so does everything computed from them (`Node.refused`)."""
+        self.pending |= self.refusal(message)
+
+    def refusal(self, message: str) -> frozenset[str]:
+        """Record ``message`` in `refusals` once; returned for the reader that holds it (a cotangent, an update)."""
         if message not in self.refusals:
             self.refusals.append(message)
-        self.pending.add(message)
+        return frozenset({message})
 
     def _unrepresented(self, name: str, orders, value: Series, partial: bool = False) -> None:
         """Refuse the sum ``name`` (`UNREPRESENTED`) if a nonzero part odd only under sources summed out before
@@ -538,14 +542,15 @@ class Tape:
         g = node.cotangent()
         for order, message in node.missing:
             if g is None or g.is_zero or order >= g.lead - WINDOW:
-                if message not in self.refusals:
-                    self.refusals.append(message)
-                node.grad_refused |= {message}
+                node.grad_refused |= self.refusal(message)
         node.missing = []
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
                closes: frozenset = frozenset()) -> Node:
-        """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own)."""
+        """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
+        refused if undetermined (`Series.undetermined`)."""
+        if out.value.undetermined:
+            self.refuse(f"{out.name}: {UNDETERMINED}")
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
@@ -561,25 +566,20 @@ class Tape:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
-        A node's unrepresented CLTs are checked once its cotangent is whole (`_settle`)."""
+        A node's cotangent is checked once whole (`_settle`). An undetermined cotangent (`Series.undetermined`) passes
+        on only its floor (`_probe`): it refuses the node's own gradient, once all are pulled, not its inputs'."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
-        touched = []
+        touched = [node for node, _ in seeds]
         for entry in reversed(self.entries):
             self._settle(entry.out)
             g = entry.out.cotangent()
             self.pending.clear()
             pulls = [None] * len(entry.inputs)
-            if g is not None and not g.is_zero:
-                self.pulling = True
-                try:
-                    if entry.exact:
-                        pulls = entry.vjp(entry.out)
-                    else:
-                        reference = _scale(g)
-                        pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
-                finally:
-                    self.pulling = False
+            if g is not None and g.undetermined:
+                pulls = self._probe(entry, g.floor)
+            elif g is not None and not g.is_zero:
+                pulls = self._pull(entry, g)
             elif not entry.out.grad_refused:
                 continue
             read = entry.out.grad_refused.union(entry.closes, self.pending)
@@ -589,6 +589,7 @@ class Tape:
                     continue
                 if pull is not None:
                     node.accept(pull)
+                    touched.append(node)
                 values = [x.refused for j, x in enumerate(entry.inputs)
                           if entry.reads is True or entry.reads == "others" and j != i]
                 node.grad_refused = node.grad_refused.union(read, *values)
@@ -601,6 +602,36 @@ class Tape:
             self.deferred = []
         for node in touched:        # nodes no entry produced (leaves): their cotangents are whole now
             self._settle(node)
+        for node in touched:
+            g = node.cotangent()
+            if g is not None and g.undetermined:
+                node.grad_refused |= self.refusal(undetermined_gradient(node.name))
+
+    def _pull(self, entry: _Entry, g: Series) -> list:
+        """The `Pull` per input of ``entry``'s VJP of its cotangent ``g``."""
+        self.pulling = True
+        try:
+            if entry.exact:
+                return entry.vjp(entry.out)
+            reference = _scale(g)
+            return [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+        finally:
+            self.pulling = False
+
+    def _probe(self, entry: _Entry, floor: Fraction) -> list:
+        """The pulls of an unknown cotangent at orders up to ``floor``: each input's floor is the top of the VJP of a generic
+        direction (a fixed Gaussian draw) at ``floor``."""
+        out = entry.out
+        held = out.grad, out.cov, out.rad, out.over
+        direction = torch.randn(out.shape, generator=torch.Generator().manual_seed(0), dtype=self.dtype)
+        out.grad, out.cov, out.rad, out.over = Series.of(direction, floor), None, [], None
+        try:
+            pulls = self._pull(entry, out.grad)
+        finally:
+            out.grad, out.cov, out.rad, out.over = held
+        return [None if pull is None else Pull([(Series(floor=highest(
+            *(series.top for series, _ in pull.terms), None if pull.cov is None else pull.cov.top)), None)])
+            for pull in pulls]
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -626,7 +657,7 @@ class Tape:
         null test.
         ``collapse``: the parity of a CLT part (`Layout.collapsed`; default none); without ``fluctuations`` it is
         dropped (its LLN limit is exactly zero). ``kind``: its null tests' family (`Resolution.resolved`)."""
-        out, missing = Series(), []
+        out, missing = Series(floor=self._sum_floor(g.floor, dims, kept)), []
         for e, t in g.terms.items():
             for c, p, d in t.parts():
                 total, second = (c, None) if mapfn is None else (mapfn(c), mapfn(c * c))
@@ -636,11 +667,16 @@ class Tape:
         self._unrepresented(name, missing, out, partial=True)
         return out
 
+    def _sum_floor(self, floor: Fraction | None, dims, kept) -> Fraction | None:
+        """``floor`` through a sum over the particles of ``dims``: its unknown part, of any parity, at most a law of large
+        numbers (`Layout.sum_of`)."""
+        return None if floor is None else floor + self.layout.sum_of({}, dims, kept)[1]
+
     # ----- primitives -----------------------------------------------------------------------
     def add(self, a: Node, b: Node, name: str = "") -> Node:
         shape = torch.broadcast_shapes(a.shape, b.shape)
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
-        out = Series()
+        out = Series(floor=highest(a.value.floor, b.value.floor))
         for x in (a.value, b.value):
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
@@ -699,7 +735,7 @@ class Tape:
     def _regrouped(self, series: Series, segments: tuple) -> Series:
         if not segments:
             return series
-        out = Series()
+        out = Series(floor=series.floor)
         for e, t in series.terms.items():
             out.add_parts(e, [(c, self.layout.regrouped(p, segments), d) for c, p, d in t.parts()], t.origin)
         return out
@@ -774,7 +810,8 @@ class Tape:
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
             """The gradient of operand i from the cotangent g (the other operand's value: ``other``, default its own)."""
             inp, other = operands[i], operands[1 - i].value if other is None else other
-            out, missing = Series(), []
+            floor = self._sum_floor(product_floor(g, other, shift=shift), _broadcast_dims(node.axes, inp.axes), inp.axes)
+            out, missing = Series(floor=floor), []
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
                     def at(u, c):
@@ -853,8 +890,8 @@ class Tape:
         s_out = w.value.map(total)
         cov_good, cov_bad = out.cov.map(lambda c: c * good), out.cov.map(lambda c: c * ~good)
         executed = cov_bad if out.grad is None else out.grad + cov_bad
-        terms = [] if executed.is_zero else [(pull(k, executed), _scale(executed))]
-        if summed and not cov_good.is_zero:
+        terms = [] if executed.top is None else [(pull(k, executed), None if executed.is_zero else _scale(executed))]
+        if summed and cov_good.top is not None:
             share = series_smooth(lambda c: _ratio(c, c.sum(on_w, keepdim=True)), [w.value], [0])
             deviation = Series()            # v_c - mean_w v as sum_t (w_t / S)(v_c - v_t): copies exactly zero
             for t in itertools.product(*(range(w.shape[i]) for i in on_w)):
@@ -863,6 +900,8 @@ class Tape:
                                                         v.value.map(lambda c, t=t: c - _at(c, on_v, t)))
             terms.append((pull(k, cov_good, deviation), _scale(out.cov)))
         rad = sum((moment() for moment in out.rad), Series())
+        if rad.undetermined:
+            self.refuse(f"{w.name} (radial moment): {UNDETERMINED}")
         if not rad.is_zero:
             def first(c):           # (R and S are constant along the covered axes)
                 return _at(c, out.over, (0,) * len(out.over))
@@ -994,6 +1033,7 @@ class Tape:
                     for e, term in batch.terms.items():
                         origin = source_origin if e == batch.lead else product_origin(source_origin, term.origin)
                         outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg), dg | d) for c, p, d in term.parts()], origin)
+                outs[i].floored(product_floor(g, batch))
             # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
@@ -1014,6 +1054,7 @@ class Tape:
             for d, t in batch.terms.items():
                 origin = source_origin if d == batch.lead else product_origin(source_origin, t.origin)
                 cov.add_parts(e + d, [(value, par_mul(q, p), td) for value, q, td in t.parts()], origin)
+            cov.floored(product_floor(g, batch))
 
         def radial() -> Series:
             rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
@@ -1033,6 +1074,11 @@ class Tape:
             self._unrepresented(x.name, missing, moment)
             return series_bilinear(lambda r, m: r * m, rho, moment)
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
+
+
+def undetermined_gradient(name: str) -> str:
+    """The refusal of the node ``name``'s undetermined cotangent (`Tape.backward`)."""
+    return f"{name} (gradient): {UNDETERMINED}"
 
 
 def _diagnose_radial(radial: Series, rest: Series) -> Series:

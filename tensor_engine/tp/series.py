@@ -41,6 +41,7 @@ import torch
 
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
+UNDETERMINED = "cancels to zero above orders pruned below the window (undetermined)"     # an empty series with a floor
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
 # merges into mixed parity where they differ (conservative: a moment it no longer proves zero is sampled and null-tested,
 # `tape.Tape._split_null`). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses what one
@@ -243,13 +244,29 @@ class Term:
         return f"Term(rms={rms:.4g}, shape={tuple(self.coef.shape)}, parity={self.parity})"
 
 
+def highest(*orders) -> Fraction | None:
+    """The largest of the ``orders`` given (None: none)."""
+    given = [order for order in orders if order is not None]
+    return max(given) if given else None
+
+
+def product_floor(*xs: "Series", shift=0) -> Fraction | None:
+    """The floor of a product of ``xs`` (orders add, plus ``shift``): each factor's floor times the others' tops."""
+    tops = [x.top for x in xs]
+    if None in tops:
+        return None
+    return highest(*(x.floor + sum(tops) - top + Fraction(shift) for x, top in zip(xs, tops) if x.floor is not None))
+
+
 class Series:
-    """``sum_e r^e coef_e`` with exact exponents e; a missing order is exactly zero."""
+    """``sum_e r^e coef_e`` with exact exponents e; a missing order above ``floor`` is exactly zero. ``floor``: every
+    order at or below it lost a nonzero contribution to a window (unknown; None: nothing was pruned)."""
 
-    __slots__ = ("terms",)
+    __slots__ = ("terms", "floor")
 
-    def __init__(self, terms: dict | None = None):
+    def __init__(self, terms: dict | None = None, floor=None):
         self.terms: dict[Fraction, Term] = dict(terms or {})
+        self.floor: Fraction | None = None if floor is None else Fraction(floor)
 
     @staticmethod
     def of(coef: torch.Tensor, exp=0, parity: dict | None = None, origin=Origin.ALGEBRAIC, *,
@@ -262,15 +279,29 @@ class Series:
         return max(self.terms) if self.terms else None
 
     @property
+    def top(self) -> Fraction | None:
+        """The highest order the series may hold (None: exactly zero)."""
+        return highest(self.lead, self.floor)
+
+    @property
     def is_zero(self) -> bool:
+        """No represented order: exactly zero unless `undetermined`."""
         return not self.terms
+
+    @property
+    def undetermined(self) -> bool:
+        """No represented order, but pruned ones below the floor: not a decided zero."""
+        return not self.terms and self.floor is not None
 
     def coef(self, e) -> torch.Tensor | None:
         t = self.terms.get(Fraction(e))
         return None if t is None else t.coef
 
     def leading(self) -> "Series":
-        return Series({self.lead: self.terms[self.lead]}) if self.terms else Series()
+        """The leading order alone: the orders below it are dropped (its floor)."""
+        if not self.terms:
+            return Series(floor=self.floor)
+        return Series({self.lead: self.terms[self.lead]}, highest(self.floor, *(e for e in self.terms if e != self.lead)))
 
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
@@ -292,13 +323,13 @@ class Series:
             self.terms[e] = Term.of(existing + list(parts), combined)
 
     def __add__(self, other: "Series") -> "Series":
-        out = Series(self.terms)
+        out = Series(self.terms, highest(self.floor, other.floor))
         for e, t in other.terms.items():
             out.add_parts(e, t.parts(), t.origin)
         return out.prune()
 
     def __neg__(self) -> "Series":
-        return Series({e: t.mapped(lambda c: -c) for e, t in self.terms.items()})
+        return Series({e: t.mapped(lambda c: -c) for e, t in self.terms.items()}, self.floor)
 
     def __sub__(self, other: "Series") -> "Series":
         return self + (-other)
@@ -308,35 +339,45 @@ class Series:
         e = Fraction(e)
         if c == 0:
             return Series()
-        return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()})
+        return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()},
+                      None if self.floor is None else self.floor + e)
 
     def times(self, s: "Scalar") -> "Series":
         return self.scale(s.coef, s.exp)
 
     def map(self, fn) -> "Series":
         """Apply a linear map to every order (parity unchanged)."""
-        return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
+        return Series({e: t.mapped(fn) for e, t in self.terms.items()}, self.floor).prune()
+
+    def floored(self, floor) -> "Series":
+        """Raise the floor to ``floor`` (None: keep it), dropping the orders at or below it (incomplete)."""
+        self.floor = highest(self.floor, floor)
+        if self.floor is not None:
+            self.terms = {e: t for e, t in self.terms.items() if e > self.floor}
+        return self
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
-        sum of parts, the parts that are exactly zero)."""
+        """Drop exactly-zero orders, the orders at or below the floor, and those more than ``window`` below the leading
+        one, the highest of which becomes the floor (and, in an order that is a sum of parts, the parts that are exactly
+        zero)."""
         terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
         for e, t in terms.items():
             if t.comps:
                 live = [(c, p, d) for c, p, d in t.comps if bool(c.any())]
                 if len(live) < len(t.comps):
                     terms[e] = Term.of(live, t.origin)
-        if terms:
-            top = max(terms)
-            terms = {e: t for e, t in terms.items() if e >= top - window}
         self.terms = terms
+        self.floored(None)
+        if self.terms:
+            top = max(self.terms)
+            self.floored(highest(*(e for e in self.terms if e < top - window)))
         return self
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
         series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
         derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
-        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1)."""
+        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1). Not a pruning: the floor stays."""
         self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}
         return self
 
@@ -353,10 +394,10 @@ class Series:
         return 0.0 if total is None else total.pow(2).mean().sqrt().item()
 
     def detach(self) -> "Series":
-        return Series({e: t.mapped(lambda c: c.detach()) for e, t in self.terms.items()})
+        return Series({e: t.mapped(lambda c: c.detach()) for e, t in self.terms.items()}, self.floor)
 
     def __repr__(self) -> str:
-        parts = [f"r^{e}: {t}" for e, t in self.items()]
+        parts = [f"r^{e}: {t}" for e, t in self.items()] + ([] if self.floor is None else [f"floor r^{self.floor}"])
         return "Series(" + ("; ".join(parts) if parts else "0") + ")"
 
 
@@ -391,9 +432,10 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
     output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
     for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented)."""
-    out = Series()
+    r^-1/2 correction to a nonzero LLN term (not represented). The floor: the inputs' pruned orders under the largest
+    power any parity's particle sum has (an even one's law of large numbers)."""
     shift = Fraction(shift)
+    out = Series(floor=product_floor(a, b, shift=shift + (0 if moment is None else moment(Parity())[1])))
     collapse = collapse or (lambda parity: {})
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
@@ -441,8 +483,8 @@ class Saturated(RuntimeError):
 
 
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
-    """Expansion point of each input: its leading order if the map is homogeneous in it (degree d),
-    else order 0 (the input must not grow)."""
+    """Expansion point of each input: its leading order (an undetermined one's floor) if the map is homogeneous in it
+    (degree d), else order 0 (the input must not grow)."""
     out = []
     for x, d in zip(xs, degrees):
         if d is None:
@@ -450,7 +492,7 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
                 raise Saturated(f"input grows like r^{x.lead}")
             b = Fraction(0)
         else:
-            b = x.lead if x.lead is not None else Fraction(0)
+            b = x.top if x.top is not None else Fraction(0)
         out.append((b, x.terms.get(b)))
     return out
 
@@ -596,12 +638,16 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         return out
 
     corrections = []          # (relative order, input index, tangent, parity, dependencies, provenance)
+    floors = []               # where each input's pruned orders (its floor, its orders below the window) enter
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         if roles[i] == "independent":
             continue
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
                 corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
+        lost = highest(x.floor, *(e for e in x.terms if e - b < -window))
+        if lost is not None:
+            floors.append(out_e + lost - b)
     max_degree = None
     gap = None
     if all_orders and corrections:
@@ -618,12 +664,21 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         powers = [int(-delta / gap) for delta, *_ in corrections]
         budget = max_degree = int(window / gap)
         varying = {i for _, i, *_ in corrections}
+        reach = None            # the largest power a polynomial's combinations reach (None: unbounded)
         if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
             input_powers = {i: max(p for p, (_, j, *_) in zip(powers, corrections) if j == i) for i in varying}
-            max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
-
+            reach = sum(max(0, int(degrees[i])) * input_powers[i] for i in varying)
+            max_degree = min(max_degree, reach)
+        if reach is None or reach > budget:     # the combinations beyond the window
+            floors.append(out_e - (budget + 1) * gap)
+    elif corrections:                   # beyond second order, and the pairs below the window
+        options = {(d, i) for d, i, *_ in corrections}
+        floors.extend(out_e + sum(d for d, _ in combo) for degree in (2, 3)
+                      for combo in itertools.combinations_with_replacement(options, degree)
+                      if not any(roles[i] == "linear" and [j for _, j in combo].count(i) > 1 for _, i in combo)
+                      and (degree == 3 or sum(d for d, _ in combo) < -window))
     operation = name or getattr(fn, "__name__", "smooth map")
-    out = Series()
+    out = Series(floor=highest(*floors))
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
     if all_orders and corrections and max_degree > ENUMERATED_DEGREE:

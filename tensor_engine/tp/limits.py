@@ -143,8 +143,8 @@ class Orthogonal(LimitRule):
         moment over the growing side)."""
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
-        if u.is_zero:
-            return Series()
+        if u.is_zero:       # an undetermined u: a normalised step, at most O(lr mult), unknown
+            return Series(floor=None if u.floor is None else h.lr.exp + h.mult.exp)
         e = u.lead
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
@@ -194,12 +194,16 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None}
+        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None, "lost": False}
 
     def explicit_step(self, model, key, node, g, t, h, state):
+        """From an undetermined gradient that may reach the EMAs' order on, the step is unknown: at most O(lr mult)."""
         lead = g.lead
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
+        state["lost"] |= g.undetermined and (state["adam"].top is None or g.floor >= state["adam"].top)
+        if state["lost"]:
+            return Series(floor=h.lr.exp + h.mult.exp)
         if lead is not None:
             term = g.terms[lead]
             if state["top"] is None or lead > state["top"]:

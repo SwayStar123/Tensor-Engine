@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .series import Origin, Series, Term
+from .series import UNDETERMINED, Origin, Series, Term
 
 
 class SubleadingUndefined(ValueError):
@@ -19,10 +19,18 @@ class RmsTruncation:
     next_represented_omitted_order: Fraction | None
 
 
-def _clt_correction(series: Series) -> tuple[Fraction, Term]:
+def _leading(series: Series) -> Fraction:
+    if series.undetermined:
+        raise SubleadingUndefined(f"series {UNDETERMINED}")
     if series.is_zero:
         raise SubleadingUndefined("zero series has no leading finite-width term")
-    exponent = series.lead - Fraction(1, 2)
+    return series.lead
+
+
+def _clt_correction(series: Series) -> tuple[Fraction, Term]:
+    exponent = _leading(series) - Fraction(1, 2)
+    if series.floor is not None and exponent <= series.floor:
+        raise SubleadingUndefined(f"n^{exponent} is at or below the orders pruned at n^{series.floor}: undetermined")
     term = series.terms.get(exponent)
     if term is None:
         raise SubleadingUndefined(f"series has no n^-1/2 correction below leading order n^{series.lead}")
@@ -37,9 +45,7 @@ def rms_truncation(series: Series, width_ratios, *, include_clt: bool = True) ->
     for ratio in ratios:
         if not math.isfinite(ratio) or ratio <= 0:
             raise ValueError(f"width ratio must be finite and positive, got {ratio!r}")
-    if series.is_zero:
-        raise SubleadingUndefined("zero series has no leading finite-width term")
-    retained = [series.lead]
+    retained = [_leading(series)]
     if include_clt:
         correction, _ = _clt_correction(series)
         retained = sorted((exponent for exponent in series.terms if exponent >= correction), reverse=True)
