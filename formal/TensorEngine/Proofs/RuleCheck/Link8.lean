@@ -227,7 +227,7 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   · exact key (by norm_num) (by norm_num) h3
   · exact key (by norm_num) (by norm_num) h4
   · exact key (by norm_num) (by norm_num) h5
-  · exact key (by norm_num) (by norm_num) h6
+  · exact key (by norm_num) (by norm_num) h6.le
   · exact key (by norm_num) (by norm_num) h7
   · exact key (by norm_num) (by norm_num) h8
   · exact key (by norm_num) (by norm_num) h9

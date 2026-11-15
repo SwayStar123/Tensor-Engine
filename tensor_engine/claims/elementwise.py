@@ -80,7 +80,7 @@ ACT_BOUNDED_FORWARD = Claim(
     bounds=Bounds.UPPER,
     terms_kind="bound",     # the rules read [x] as an upper bound; ATTAINS names the lower-bound claims
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
-             "O(1))"),
+             "O(1) is needed only for tightness, via act_*_lower, not for the upper bound)"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
                "Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); "
                "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). "
@@ -92,11 +92,10 @@ ACT_BOUNDED_FORWARD = Claim(
                "ms(tanh x), ms(x) / (1 + exp R)^2 <= ms(silu x), Phi(-R)^2 ms(x) <= ms(gelu x) and, when R <= 3, "
                "(1/2 - R/6)^2 ms(x) <= ms(hardswish x). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an "
                "all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] "
-               "is an upper bound only. So for an O(1)-bounded input "
-               "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
-               "for tanh, silu and gelu; for a large "
-               "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
-               "requirement). Only the lower bounds need |x_i| <= R; a Gaussian input has "
+               "is an upper bound only. So for every input the output's scale is at most the input's (exponent x: the "
+               "rule's [x]), and for an O(1)-bounded input it matches up to constants both ways for tanh, silu and "
+               "gelu; for a large input tanh saturates at 1 (so [x] is tight only for x <= 0, which is the "
+               "BOUNDED_INPUT requirement). Only the lower bounds need |x_i| <= R; a Gaussian input has "
                "unbounded entries, which they do not cover (it needs a tail bound; for a Gaussian input "
                "see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower)."),
     terms=((("x", F(1)),),),
@@ -494,6 +493,7 @@ ACT_BACKWARD_CONSTANTS = (
 ACT_BACKWARD = Claim(
     name="act_backward",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
                "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
@@ -503,8 +503,10 @@ ACT_BACKWARD = Claim(
                "leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) "
                "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
                "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
-               "Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an "
-               "upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input)."),
+               "Hence ms(vjp) <= c^2 ms(dy) for every dy and x, with equality for identity. Deterministic. The rule's "
+               "gradient exponent g is an upper bound (exact for identity, ATTAINS), attained when act' is O(1) on a "
+               "non-vanishing fraction of the entries (an O(1) input). The slope s is in [0, 1] at every reading: "
+               "`activations.member` refuses any other negative_slope."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""
@@ -514,7 +516,7 @@ ACT_BACKWARD = Claim(
   Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ {k_backward_sigmoid} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ {k_backward_silu} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ {k_backward_gelu} ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => id (dy i)) ≤ {k_backward_identity} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => id (dy i)) = {k_backward_identity} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.relu6Vjp (dy i) (x i)) ≤ {k_backward_relu6} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.hardSigmoidVjp (dy i) (x i))
     ≤ {k_backward_hardsigmoid} ^ 2 * Ops.meanSquare n dy ∧
@@ -571,6 +573,7 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
@@ -585,9 +588,10 @@ ACT_LIPSCHITZ = Claim(
                "`OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), "
                "which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's "
                "output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 "
-               "ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is "
-               "smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a "
-               "non-vanishing fraction of the entries."),
+               "ms(d), with equality for identity. Deterministic, no assumption on the size of d (a large change "
+               "saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound (exact for "
+               "identity, ATTAINS), attained when act' is O(1) on a non-vanishing fraction of the entries. The slope "
+               "s is in [0, 1] at every reading: `activations.member` refuses any other negative_slope."),
     terms=((("dx", F(1)),),),
     constants=ACT_LIPSCHITZ_CONSTANTS,
     lean_identity="""
@@ -599,7 +603,7 @@ ACT_LIPSCHITZ = Claim(
     ≤ {k_lipschitz_sigmoid} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ {k_lipschitz_silu} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ {k_lipschitz_gelu} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) = {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ {k_lipschitz_relu6} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i))
     ≤ {k_lipschitz_hardsigmoid} ^ 2 * Ops.meanSquare n d ∧
@@ -1254,8 +1258,9 @@ EXPAND_FORWARD = Claim(
     used_by="rules.forward / rules.delta (expand: [x], repeated features keep their scale)",
     statement=("A feature vector repeated K times per feature as executed (`Ops.expandCopies` = "
                "torch.repeat_interleave; the key/value heads shared by several query heads in grouped-query "
-               "attention): the copies are exact, sum_j sum_c out_jc^2 = K sum_j x_j^2, so for K + 1 >= 1 copies the "
-               "mean square over the n (K + 1) output entries equals the input's. Deterministic. Exponent x. The "
+               "attention): the copies are exact, sum_j sum_c out_jc^2 = K sum_j x_j^2, so for any positive number "
+               "of copies K + 1 the mean square over the n (K + 1) output entries equals the input's. Deterministic. "
+               "Exponent x. The "
                "copies are perfectly correlated, which matters downstream (their gradients add coherently "
                "or independently: `broadcast_backward_sum`) but not for the scale."),
     terms=((("x", F(1)),),),

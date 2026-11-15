@@ -382,7 +382,7 @@ theorem fwdHyp_act_pass_of_claim {op : OpInfo} (hk : op.kind = "act")
         exact h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) (Ops.meanSquare_nonneg _ _))
       obtain ⟨-, -, -, -, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
       rcases hf with hf | hf | hf <;> simp only [hf, actFn, actOp, Option.getD_some]
-      · exact key id rfl (by norm_num) (by norm_num) h6
+      · exact key id rfl (by norm_num) (by norm_num) h6.le
       · exact key Ops.geluTanh (by simp [Ops.geluTanh_real]) (by norm_num) (by norm_num) h10
       · exact key Ops.Scalar.sin (by simp) (by norm_num) (by norm_num) h11))
 

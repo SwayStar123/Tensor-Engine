@@ -481,7 +481,6 @@ private lemma leakyRelu_lipschitz {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (a b :
 
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
-  have hid : ∀ a b : ℝ, |id a - id b| ≤ 1 * |a - b| := fun a b => by simp
   have hrelu : ∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := fun a b => by
     simpa using abs_max_sub_max_le_abs a b 0
   have hrelu6 : ∀ a b : ℝ, |Ops.relu6 a - Ops.relu6 b| ≤ 1 * |a - b| := fun a b => by
@@ -521,7 +520,7 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
     meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
-    meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
+    by simp, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
     meanSquare_change_le (f := Ops.hardswish) hardswish_lipschitz n x d,
     meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,

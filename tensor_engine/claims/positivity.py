@@ -732,7 +732,7 @@ _SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
-    # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
+    # Gaussian (unbounded) inputs: act_bounded_forward's lower bounds need every entry <= R; ActLower's bounds do not
     ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'lower: act_hardswish_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'): 'lower: act_relu6_lower',   # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
