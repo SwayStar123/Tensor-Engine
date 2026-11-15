@@ -1511,7 +1511,7 @@ class CopySum:
     identical: bool             # nothing on the copies' paths separates them: their gradients are identical
     common: bool = False        # training builds a common part (`Assumptions.copy_common`)
     mean: bool = False          # a broadcast use's copies, apart in the forward, of no derived zero mean at init
-    refused: str | None = None  # why neither reading is derived (None: identical, or a CLT sum of mean-zero copies)
+    bound: str | None = None    # why it is read coherent as an upper bound: neither identical nor mean-zero derived
 
 
 def copy_sums(graph: Graph) -> list[CopySum]:
@@ -1523,8 +1523,8 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     random weights or data separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read
     out (`read_out`): by Stein's lemma in the readouts' random weights their mean sums over their fixed outputs
     (data alone gives none: d f(x d) is even in d; cases executed in test_copy_sum). Over a growing count a sum that is
-    neither is ``refused`` (`solve.derive` raises unless `Assumptions.init_coherent` names it); a broadcast use's
-    copies apart in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
+    neither is read coherent, an upper bound (``bound``, stated: `coherent_at_init`); a broadcast use's copies apart
+    in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
@@ -1564,13 +1564,13 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             if apart:                   # its mean is read, an upper bound (`broadcast_parameter_means`)
                 out.append(CopySum(op.output.name, count, False, mean=bool(count.powers and unread)))
                 continue
-            refused = None
+            bound = None
             if count.powers and (False in verdicts or unread):
-                refused = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean "
-                           "zero (every path separated and every loss input they reach read out by a contraction "
-                           f"into fixed outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}"
-                           "): their common part's size is not derived")
-            out.append(CopySum(op.output.name, count, False, common, refused=refused))
+                bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
+                         "(every path separated and every loss input they reach read out by a contraction into fixed "
+                         f"outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}): their common "
+                         "part's size is not derived")
+            out.append(CopySum(op.output.name, count, False, common, bound=bound))
         return out
     state = memoized_state()            # its verdicts read the zero set (`init_provenance`)
     zero = zero_params(graph, {} if state is None else state["init"])
@@ -1588,21 +1588,66 @@ def identical_copies(graph: Graph) -> list[str]:
 
 
 def coherent_at_init(graph: Graph) -> list[str]:
-    """The sums read coherent at init unless `Assumptions.init_coherent` says otherwise: the growing contractions
-    coherent at init (weight reuse, `init_coherence`) and the sums over identical copies (`identical_copies`)."""
-    return [c.op for c in init_coherence(graph) if c.coherent] + identical_copies(graph)
+    """The sums read coherent at init by default (`Assumptions.init_coherent` None; a given tuple replaces it, but must
+    keep the bounded ones, `solve._check_copy_sums`): the growing contractions coherent at init (weight reuse,
+    `init_coherence`), the sums over identical copies and those bounded so (`CopySum.bound`)."""
+    return [c.op for c in init_coherence(graph) if c.coherent] + [
+        c.site for c in copy_sums(graph) if c.identical or c.bound]
+
+
+def coherent_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
+    """The sums over copies not derived identical that ``assumptions`` read coherent (`Assumptions.init_coherent`):
+    an upper bound on each, so the gradients reading them are not attained (`solve.unattained_gradients`)."""
+    coherent = {t.name for t in assumptions.init_coherent or ()}
+    return [c for c in copy_sums(graph) if not c.identical and c.site in coherent]
+
+
+def copy_sum_readers(graph: Graph, site: str) -> set[str]:
+    """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
+    expand's input gradient reaches along the inputs a gradient flows to (`primitives.base.backward_cuts`)."""
+    from .primitives.base import backward_cuts
+    op = graph.tensors[site].producer
+    if op.param is not None:
+        return {op.param.name} if op.param.trainable else set()
+    found, seen, todo = set(), set(), list(op.inputs)
+    while todo:
+        t = todo.pop()
+        if t.name in seen or t.producer is None:
+            continue
+        seen.add(t.name)
+        cut, param_zero = backward_cuts(t.producer)
+        if t.producer.param is not None and t.producer.param.trainable and not param_zero:
+            found.add(t.producer.param.name)
+        todo += [x for x, stopped in zip(t.producer.inputs, cut) if not stopped]
+    return found
+
+
+BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) smaller and an eps tracking it (Adam's) "
+              "larger, so the update falls below maximal, and a decay matched to the predicted update dominates it")
+
+
+def coherent_copies_stated(c: CopySum) -> Stated:
+    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical: an upper bound on
+    it, derived so (``bound``) or given."""
+    why = c.bound or ("given; derived apart in the forward, its mean read at init" if c.mean else
+                      "given; derived a sum of mean-zero copies at init (a readout reads them)")
+    return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
+                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
 
 
 def _reach(graph: Graph, t: Tensor) -> set[str]:
-    """The tensors a forward path from ``t`` reaches, itself included (a stream's last update reaching its next block's
-    start)."""
+    """The tensors a forward path from ``t`` reaches that a gradient flows back along, itself included (a stream's last
+    update reaching its next block's start; not through a cut input, a stop_gradient's: `Primitive.backward_zero`)."""
+    from .primitives.base import backward_cuts
     from .roles import blocks
     streams = {b.output.name: b.stream.name for b in blocks(graph).values()}
+    cut = cached(("backward cuts",), graph, lambda: {op: backward_cuts(op)[0] for op in graph.ops})
     reach = {t.name}
     while True:
         before = len(reach)
         reach |= {streams[name] for name in reach if name in streams}
-        reach |= {op.output.name for op in graph.ops if any(x.name in reach for x in op.inputs)}
+        reach |= {op.output.name for op in graph.ops
+                  if any(x.name in reach and not cut[op][i] for i, x in enumerate(op.inputs))}
         if len(reach) == before:
             return reach
 
@@ -1681,7 +1726,7 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
-    from .primitives.base import linked_slots
+    from .primitives.base import backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
@@ -1703,7 +1748,7 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
         if x.name in streams:
             todo.append((streams[x.name], k))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
-            cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param is not None else None)
+            cut, _ = backward_cuts(op)
             linked = linked_slots(op, of(op).axis_links(op))
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])

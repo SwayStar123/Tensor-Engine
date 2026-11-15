@@ -3,8 +3,8 @@
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
-    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve.unattained_gradients`) are
-    upper bounds;
+    (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
+    (`Derivation.unattained_grads`) are upper bounds;
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -23,7 +23,7 @@ from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
 from .exponents import ONE, Mono
 from .rules import Channel, update_gains
 from .sde import Undetermined
-from .solve import unattained_below, unattained_gradients
+from .solve import unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -61,11 +61,12 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
 
 
 def _gradients(d) -> dict[tuple[str, str], Bound]:
-    zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    weak, tensors = unattained_gradients(d.graph, d.assumptions, zero)
-    why = ("no attained backward path reaches it: each path rests on an unattained claim (`Claim.unattained`) or "
-           "passes a weight that is exactly zero at init")
-    return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
+    weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
+    why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
+           "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
+           "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
+           "envelope is incomparable with it (read unattained)")
+    return ({("grad", name): Bound(UPPER, why) for name in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
 
 

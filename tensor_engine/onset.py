@@ -30,7 +30,7 @@ from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, 
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
+from .primitives.base import ANY, LOCAL, PARAM, backward_cuts, gets_gradient, passes
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -151,7 +151,7 @@ def gradient_tracked(graph: Graph) -> dict[str, bool]:
     """Whether autograd forms each tensor's gradient: a trainable parameter reaches it along inputs its ops send a
     gradient to (`Primitive.backward_zero`), so that parameter's gradient reads it."""
     def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
+        cuts, param_zero = backward_cuts(op)
         return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
                 or (gets_gradient(op, param_zero) and op.param.trainable))
     return forward_sweep(graph, tracked, lambda name: False,

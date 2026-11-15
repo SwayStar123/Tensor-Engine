@@ -1742,17 +1742,18 @@ def _reached(t, gradient: bool = True):
             yield op, shown
             continue
         passed = primitive.pair_inputs(op)
-        stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
+        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
         stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
 
 
-def _stopped(op) -> list[bool]:
-    """Which of ``op``'s inputs it sends no gradient to (`Primitive.backward_zero`)."""
+def backward_cuts(op) -> tuple[list[bool], bool | None]:
+    """Which of ``op``'s inputs it sends no gradient to, and whether its parameter gets none, with every input and the
+    parameter nonzero (`Primitive.backward_zero`)."""
     from . import of
-    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0]
+    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
 
 
 def own_counts(op) -> PairCounts:
@@ -1777,7 +1778,7 @@ def read_by(op) -> None:
     from . import of
     if of(op).pair_inputs(op):
         return
-    for x, stopped in zip(op.inputs, _stopped(op)):
+    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
         if not stopped:
             read_pairs(x)
 

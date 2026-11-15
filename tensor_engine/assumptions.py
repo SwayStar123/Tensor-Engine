@@ -385,15 +385,19 @@ def attained_change_uncancelled(uses) -> Stated:
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
-    parameter to those coefficients."""
+    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
+    `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
+    structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
-                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
+                  "No attained backward path reaches the order of these parameters' gradients (each path of that order "
+                  "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
+                  "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "
+                  "incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients are "
                   f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
-                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
-                  "and epsilon is larger than the gradient it tracks.")
+                  "below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
+                  "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
+                  "counts such an update as meeting its desideratum where the graph's structure alone attains it.")
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
@@ -617,8 +621,8 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
-    "coherent, K^2 s^2, and do not rest on it; separated ones no readout reads are refused (an expand's) or read with "
-    "their mean (a broadcast parameter's).",
+    "coherent, K^2 s^2, and do not rest on it; separated ones no readout reads are read coherent, a "
+    "stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 
@@ -1731,10 +1735,11 @@ class Assumptions:
     init_coherent: output tensors of the growing sums that are coherent at init: contractions (a linear use summing
         over a growing side, or a ``contract``) where E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
-        query / key projections), and sums over identical copies (an expand's backward, a broadcast parameter's
-        gradient: nothing on the copies' paths separates them). They sum like a law of large numbers instead of the
-        CLT. None (default): derived from the graph's structure by `derive` (`provenance.init_coherence`,
-        `provenance.identical_copies`); a tuple overrides it.
+        query / key projections), and sums over copies (an expand's backward, a broadcast parameter's gradient)
+        identical, or neither identical nor mean-zero (read coherent as a stated upper bound,
+        `provenance.CopySum.bound`). They sum like a law of large numbers instead of the CLT. None (default): derived
+        from the graph's structure by `derive` (`provenance.coherent_at_init`); a tuple overrides it (one leaving a
+        bounded copy sum out refuses).
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

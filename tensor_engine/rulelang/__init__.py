@@ -423,16 +423,17 @@ def _independent(e: Expr, stated: tuple[Stated, ...], over: Expr | None) -> Expr
 
 def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), over: Expr | None = None) -> If:
     """Of a sum's coherent and independent (CLT) terms: the coherent one where the sum is coherent at init
-    (`INIT_COHERENT`: identical copies) or the gradient scale is training's (``also``: a further condition there);
-    ``stated``: what the independent term's sum over ``over`` rests on."""
+    (`INIT_COHERENT`: identical copies, or an upper bound) or the gradient scale is training's (``also``: a further
+    condition there); ``stated``: what the independent term's sum over ``over`` rests on."""
     trained = TRAINING if also is None else And(also, TRAINING)
     return If(Or(INIT_COHERENT, trained), Term(e, 0), _independent(e, stated, over))
 
 
 def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:
     """Of a broadcast sum's coherent and independent terms: the coherent one where the sum is coherent at init
-    (`INIT_COHERENT`: identical copies), else the independent one when the use's mean vanishes (or is not yet built,
-    at init), else the larger of it and the coherent one shifted by that mean; ``stated``, ``over``: as `pick`'s."""
+    (`INIT_COHERENT`: identical copies, or an upper bound), else the independent one when the use's mean vanishes (or
+    is not yet built, at init), else the larger of it and the coherent one shifted by that mean; ``stated``, ``over``:
+    as `pick`'s."""
     mean = Var("broadcast_mean")
     independent = _independent(e, stated, over)
     return If(INIT_COHERENT, Term(e, 0),
