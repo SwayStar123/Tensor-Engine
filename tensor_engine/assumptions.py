@@ -596,9 +596,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 BACKWARD_CLT_CONSTANT = Stated(
     "backward CLT constant",
     "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), "
-    "not merely within a constant (`step_constants.mixed_gaussian`). The ratio to this CLT value exceeds 1 "
-    "for the ordered tanh head and equals 1 + rho in the identity head's width limit "
-    "(`tests/test_backward_chronology.py`); the exponent-level init reading does not imply equality.",
+    "not merely within a constant (`Linear.first_step`). Measured, not proved (`tests/test_backward_chronology.py`): "
+    "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
+    "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(

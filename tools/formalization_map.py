@@ -336,9 +336,9 @@ ASSUMPTION_DISPOSITIONS = {
     "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
-                              "mean square as exactly k^2 sigma^2 fan-out ms(g) (`step_constants.mixed_gaussian`); "
-                              "the ordered tanh head exceeds it and the identity head's width limit is 1 + rho "
-                              "(tests/test_backward_chronology.py)"),
+                              "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
+                              "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
+                              "1 + rho (tests/test_backward_chronology.py)"),
     "uncorrelated copy gradients": "conditional modelling assumption — a copy sum read CLT needs pairwise uncorrelated copies; identical copies (expand -> tanh -> quadratic loss) sum coherently",
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
