@@ -1298,3 +1298,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   eigenvalue-ratio bound, `_skipped_screen_bound`). Checked at the planned counts (Llama 66, DeepSeek 6758) on the
   tie, two-reach and cycle families' cone edges. A looser K⁺ (an undecided excess) only passes more rows; the count's
   power rests on the recorded functionals, tried before the screen.
+- 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
+  shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
+  so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
+  certificate missing its threshold is undetermined where the slope search it uses ran out.

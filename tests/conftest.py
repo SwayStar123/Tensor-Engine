@@ -242,6 +242,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
+    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[tie]",
+    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[two reaches]",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
     "test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",

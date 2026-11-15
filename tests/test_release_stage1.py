@@ -1432,7 +1432,7 @@ def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
     """`coord.polar_support` on random stated families (`coord.mix_atoms` of one or two tied reaches, coefficients 1/2,
     1 or −1/2, ratios 1.5 to 20, rates 1/2 or 1, lead 0 or −1: products of two factors among the atoms) and random c
     near the polar: its bound, decided, is at least the dense max at 30 digits (`_dense_support`) and within 10⁻⁴ Σ|c| of it
-    (the dense grid's own resolution); `coord.polar` leaves c·f ≤ 0 on the dense grid."""
+    (the dense grid's own resolution); c lowered at its last width by that bound has c·f ≤ 0 on the dense grid."""
     rng = np.random.default_rng(2)
     ratios = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
     for _ in range(12):
@@ -1450,7 +1450,7 @@ def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
         bound, decided = coord.polar_support(c, fit, 0.0, math.inf)
         assert decided and bound >= Fraction(*libmp.to_rational(dense._mpf_)) - Fraction(1, 10 ** 25)
         assert bound <= Fraction(*libmp.to_rational(dense._mpf_)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
-        assert _dense_support(coord.polar(c, fit, 0.0, math.inf)[0], fit) <= 0
+        assert _dense_support([*c[:-1], c[-1] - max(bound, 0)], fit) <= 0
 
 
 def test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_out(monkeypatch):
@@ -1603,14 +1603,22 @@ def test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge(arch
         assert failed[0.05] / draws <= 0.05 + 4 * math.sqrt(0.05 * 0.95 / draws), (end, failed)
 
 
+def _shifted(fit, w):
+    """c = M w (exact) lowered at its last width by the shift `coord.certified_distance` derives from
+    `coord.family_slopes`: a max(w0 + w1 (hi⁺ if w1 > 0 else lo⁺), 0)."""
+    w = [Fraction(float(x)) for x in w]
+    c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
+    end = coord.family_slopes(fit)[w[1] > 0][0]
+    return [*c[:-1], c[-1] - Fraction(fit["map"][-1][0]) * max(w[0] + w[1] * end, 0)]
+
+
 @pytest.mark.parametrize("family", FAMILIES)
 def test_certified_distance_is_at_most_each_sides_exact_distance(family):
     """`coord.certified_distance` from each side's numerical direction, for rows outside and inside ``family``'s cone
     (both signs; the tie times n^-d at 10 seeds), is at most that side's distance to an outer cone at 50 digits
-    (`_outer_two_cone`) where the reference resolves the family, else at most the numerical distance (the inner
-    cone's, at least the exact one) with the certificate's polar direction c·f ≤ 0 on the dense grid
-    (`_dense_support`); where the reference resolves it, close to it where the target is the distance itself less 1 %
-    (the inner cone's distance can exceed the exact one, so it sets no such target)."""
+    (`_outer_two_cone`) and within 1 % of it where the reference resolves the family, else at most the numerical
+    distance (the inner cone's, at least the exact one) with its shifted c (`_shifted`) c·f ≤ 0 on the dense grid
+    (`_dense_support`)."""
     rng = np.random.default_rng(31)
     tie = _gram_mix(*MIXES["tie"])
     arch = "llama"
@@ -1624,18 +1632,43 @@ def test_certified_distance_is_at_most_each_sides_exact_distance(family):
         outer = _outer_two_cone(fit)
         for k, sign in enumerate((1, -1)):
             d2, w = coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators)
-            bound = coord.certified_distance(fit, samples, w, sign, 0.99 * float(d2))[0]
+            bound = coord.certified_distance(fit, samples, w, sign)[0]
             if outer is None:
                 assert bound <= float(d2) * (1 + 1e-9)
-                c = [sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in fit["map"]]
-                most = coord._shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"]), sign,
-                                         0.99 * float(d2))
-                if most is not None:
-                    assert _dense_support(coord.polar(c, fit, coord.CERTIFY_SHARE * most, most)[0], fit) <= 0
+                assert _dense_support(_shifted(fit, w), fit) <= 0
             else:
                 assert bound <= Fraction(*libmp.to_rational(outer[k]._mpf_)) + Fraction(1, 10 ** 30)
                 if d2 > 0:
                     assert bound > 0.99 * float(d2) * (1 - 1e-9)
+
+
+@pytest.mark.parametrize("family", ["tie", "two reaches"])
+def test_family_slopes_bound_every_directions_support(family):
+    """The shared certificate (`coord.family_slopes`) bounds each direction's own support: for 200 random w (w1 of
+    both signs) on ``family``'s Llama design, s = a (w0 + w1 (hi⁺ if w1 > 0 else lo⁺)) is at least the dense max of
+    c·f / f_W, c = M w (`_dense_support`, a lower bound on the max), and at least `coord.polar_support`'s decided bound
+    on it (budget −∞: no stop before its tolerance) less that search's stopping slack, SUPPORT_TOLERANCE Σ_w |c_w| (r_w / r_W)^lead (times 1 + 2⁻³⁰ for its
+    intervals' outward rounding): a decided bound lies within it of a value the family attains."""
+    rng = np.random.default_rng(37)
+    tie = _gram_mix(*MIXES["tie"])
+    ratios = _ratios("llama")
+    law = np.array([tie(r) ** 2 for r in ratios])
+    fit = _fit_on("llama", np.sqrt(law * (1 + NOISE * rng.standard_normal((10, len(ratios))))), FAMILIES[family])
+    (low, decided_low), (high, decided_high) = coord.family_slopes(fit)
+    assert decided_low and decided_high and low < high
+    amplitude, lead = Fraction(fit["map"][-1][0]), Fraction(fit["mix"]["lead"])
+    with mp.workdps(30):
+        scale = [(mp.mpf(r) / ratios[-1]) ** (mp.mpf(lead.numerator) / lead.denominator) for r in ratios]
+    for k in range(200):
+        w = [Fraction(float(rng.normal())), (-1) ** k * Fraction(float(abs(rng.normal())))]
+        c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
+        shared = amplitude * (w[0] + w[1] * (high if w[1] > 0 else low))
+        bound, decided = coord.polar_support(c, fit, -math.inf, math.inf)
+        with mp.workdps(30):
+            slack = coord.SUPPORT_TOLERANCE * mp.fsum(abs(mp.mpf(x.numerator) / x.denominator) * f
+                                                     for x, f in zip(c, scale)) * (1 + mp.mpf(2) ** -30)
+        assert decided and shared >= bound - Fraction(*libmp.to_rational(slack._mpf_)), (k, w)
+        assert shared >= Fraction(*libmp.to_rational(_dense_support(c, fit, 201)._mpf_)), (k, w)
 
 
 @EACH_MODEL
