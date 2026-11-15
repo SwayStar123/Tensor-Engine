@@ -321,6 +321,9 @@ class Series:
         order; an order stays only where some coordinate keeps it (disjoint rows can first appear at different orders)."""
         terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
         orders = sorted(terms, reverse=True)
+        self.terms = terms
+        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+            return self
         first = None
         for i, e in enumerate(orders):
             nonzero = terms[e].coef != 0
@@ -344,17 +347,19 @@ class Series:
         live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
         return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
-    @property
-    def window_floor(self) -> Fraction | None:
-        """The lowest order any coordinate's window reaches: its own leading order less `WINDOW`, minimised over
-        coordinates (a conservative bound for any one of them)."""
-        seen, last = None, None
+    def reaches(self, order, support: torch.Tensor) -> bool:
+        """Whether a part at ``order``, nonzero on ``support``, lies inside the window kept: the leading one, or the own
+        window of a deeper coordinate it is nonzero on (`prune`)."""
+        if self.is_zero or order >= self.lead - WINDOW:
+            return True
+        seen = None
         for e, t in self.items():
-            new = t.coef != 0 if seen is None else (t.coef != 0) & ~seen
-            if bool(new.any()):
-                last = e
+            nonzero = t.coef != 0
+            new = nonzero if seen is None else nonzero & ~seen
+            if e - WINDOW <= order and bool(torch.logical_and(*torch.broadcast_tensors(new, support)).any()):
+                return True
             seen = new if seen is None else seen | new
-        return None if last is None else last - WINDOW
+        return False
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
@@ -407,7 +412,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     particle sum (`tape.Layout.sum_of`). A CLT pair vanishes in the LLN limit; with ``fluctuations`` it is kept as its
     CLT-order particle contraction (``nonzero(sum, sum of squares)`` masks roundoff of an exact zero), else dropped
     (``dropped()``). A pair of coefficient 0 (odd only under sources summed out before) is not represented:
-    ``unrepresented(order)`` gets its CLT's order if it is nonzero.
+    ``unrepresented((order, support))`` gets its CLT's order and where it is nonzero.
 
     The contraction is one sample shared by every use, so cross-input correlations are kept; for a fresh Gaussian
     readout it is conditionally Gaussian with the empirical Gram as covariance (converging with the particles; finite
@@ -436,7 +441,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     coef, power, clt = moment(parity)
                     if coef == 0:
                         if unrepresented is not None and bool(fn(ca, cb).any()):
-                            unrepresented(ea + eb + shift + power)
+                            unrepresented((ea + eb + shift + power, fn(ca, cb) != 0))
                         continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,

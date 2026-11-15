@@ -836,12 +836,14 @@ def test_unrepresented_clt_inside_a_retained_deep_coordinates_window_is_refused(
     value = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
     value.add_term(far, torch.tensor([0., 7.], dtype=torch.float64), {})
     value.prune()
-    # below lead - WINDOW, but inside the window of the retained row that first appears at `far`
-    model.tape._unrepresented("s", [far - WINDOW / 2], value)
+    deep, shallow = torch.tensor([False, True]), torch.tensor([True, False])
+    # below lead - WINDOW, but inside the window of the retained row that first appears at `far`, where it is nonzero
+    model.tape._unrepresented("s", [(far - WINDOW / 2, deep)], value)
     assert model.tape.refusals and "s" in model.tape.refusals[0]
     model.tape.refusals.clear()
-    model.tape._unrepresented("s", [far - 2 * WINDOW], value)
-    assert not model.tape.refusals
+    for order, support in ((far - WINDOW / 2, shallow), (far - 2 * WINDOW, deep)):    # off that row, or below its window
+        model.tape._unrepresented("s", [(order, support)], value)
+        assert not model.tape.refusals
 
 
 def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():
