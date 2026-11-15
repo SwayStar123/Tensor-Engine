@@ -21,8 +21,9 @@ No exponent bug (`test_training_routed_change_along_granularity_is_below_its_una
 seeds (held-out seeds 5000+, 16): D = 2: 0.12 ± 0.04 / 0.052 ± 0.015 at k = 8 / 32 (0.11 / 0.061); D = 8:
 0.027 ± 0.014 / 0.012 ± 0.003 (0.013 / 0.013); D = 32: 0.017 ± 0.006 / 0.0071 ± 0.0009 (0.012 / 0.0087). Dρ at
 k = 32 is 0.12 / 0.10 / 0.28 (held-out; D = 32 vs 8 differ by 7σ): no one c fits ρ = c/D. At D = 2 the shared stream's
-change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the count law 1 + c k / D at D = 2) is marked
-fitted, pending derivation in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
+change carries it (embedding and norm frozen: ρ ≈ 0). c ≈ 1/16 (the law 1 + c k / D fitted to the count's slope
+over k = 2..64 at D = 2; the direct ρ above gives c = 0.10–0.24 under that law) is marked fitted, pending derivation
+in `ALIGNED_ROUTED_PRODUCT`; no rule reads it. Posed to gpt-6-pro (P59).
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

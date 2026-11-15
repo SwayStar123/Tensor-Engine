@@ -2553,8 +2553,8 @@ def _route_calls(patch) -> list:
     calls, executed = [], torch_ops.route
 
     def recorded(scores, values, k, normalize=True, scale=1.0, **kwargs):
-        out = executed(scores, values, k, normalize, scale, **kwargs)
         assert kwargs.get("bias") is None and kwargs.get("index") is None      # the unbiased top-k draw
+        out = executed(scores, values, k, normalize, scale, **kwargs)
         calls.append((scores.detach().double(), values.detach().double(), k, normalize, scale, out.detach()))
         return out
     patch.setattr(torch_ops, "route", recorded)
