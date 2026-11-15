@@ -2335,7 +2335,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     assert result.sigma == Mono.of(a=-1, b=-1)
     assert result.mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1))
 
-    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
+    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     model = Shared(8, 18)
     group = traced.param_groups(model, rules, {"a": 8, "b": 18}, 0.1, 1e-8, optimizer=optimizer,
@@ -2343,11 +2343,11 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     if view_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.375, 0.125)
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.125, 0.375)
 
     for a, b in ((8, 18), (12, 30)):
         execution_model = Shared(a, b)
@@ -2685,7 +2685,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 12, "b": 24}))
 
-    optimizer = Chain(Kronecker(0.125, 0.375, rank="one"), "asymmetric")       # an explicit rank is not resolved
+    optimizer = Chain(Kronecker(0.125, 0.375), "asymmetric")      # its rank is read off the trace's counts
     rules = parameterize(derive(traced.graph), optimizer)
     group = traced.param_groups(model, rules, {"a": 12, "b": 24}, 0.1, 1e-8, optimizer=optimizer,
                                 base_betas=(0.9, 0.99))[0]
@@ -2693,11 +2693,11 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
     if embedding_first:
         assert traced.transposed == {"weight"}
         assert group["side"] == "out"
-        assert group["transform"] == Kronecker(0.375, 0.125, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.375, 0.125)
     else:
         assert traced.transposed == set()
         assert group["side"] == "in"
-        assert group["transform"] == Kronecker(0.125, 0.375, rank="one")
+        assert (group["transform"].e_left, group["transform"].e_right) == (0.125, 0.375)
 
 
 def test_parameter_selector_must_scale_structurally():
@@ -9848,7 +9848,8 @@ class _Hidden(nn.Module):
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
     """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
     rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
-    rank given."""
+    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`)."""
+    import copy
     from tensor_engine.calculus import Assignment, Chain, Orthogonal
     from tensor_engine.geometry import HYPERP
     traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
@@ -9858,5 +9859,7 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
     given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
                         for applies, update, manifold in HYPERP.rules], "hyperp")
+    undeclared = copy.deepcopy(graph)
+    undeclared.base_uses.clear()
     assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
-            == parameterize(derive_for(graph, given), given)["hidden.weight"].lr)
+            == parameterize(derive_for(undeclared, given), given)["hidden.weight"].lr)

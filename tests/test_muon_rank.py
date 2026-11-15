@@ -66,8 +66,8 @@ BASE = {"vocab": 256, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 128}
 
 
 def _transformer_with_uses(uses=ONE, positions=ONE, base_uses=8):
-    """The deep transformer at the base sizes `BASE`, every use counted ``base_uses`` at the base, growing like
-    ``uses``."""
+    """The deep transformer at the base sizes `BASE`, every use counted ``base_uses`` at the base (None: unknown),
+    growing like ``uses``."""
     graph = M.deep_transformer(positions=positions)
     for op in graph.ops:
         if op.param is not None:
@@ -130,7 +130,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     exponents hold below the crossover where the fans reach R, except the unembedding and the embedding, whose width
     side (64) is below R and their fixed vocab (256): their rank grows with the width up to the vocab (an `ExactRank`)."""
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
-    a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
+    # the explicit regime without the uses, whose reading refuses a declared rank one (`check_rank_one`)
+    a, b = derive_for(graph(), AUTO), derive_for(_transformer_with_uses(base_uses=None), explicit)
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
     # a step's embedding gradient spans the rows it reads, min(vocab 256, R): R = 8 below the fans, rank one; 256
@@ -180,9 +181,10 @@ def test_stored_update_size_follows_the_base_regime_of_uses_and_width(rho):
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(2)])
 def test_lr_and_eps_do_not_depend_on_the_rank_regime(rho):
-    graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
-    tables = {name: format_table(parameterize(derive_for(graph(), opt), opt, MultiplierFree()))
-              for name, opt in [("full", MUON), ("one", ONE_RANK), ("auto", AUTO)]}
+    def graph(base_uses):       # an explicit rank without the uses, whose reading refuses rank one (`check_rank_one`)
+        return _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2), base_uses=base_uses)
+    tables = {name: format_table(parameterize(derive_for(graph(base_uses), opt), opt, MultiplierFree()))
+              for name, opt, base_uses in [("full", MUON, None), ("one", ONE_RANK, None), ("auto", AUTO, 8)]}
     assert tables["auto"] == tables["full"] == tables["one"]
 
 

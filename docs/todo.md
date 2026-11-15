@@ -56,8 +56,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
-  - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
-    never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
+  - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; the router
+    refusal reads the inner transform; rank='auto' reads a fixed R > 1 as rank one; a flat-piece exact saddle
     and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
   - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
     the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
@@ -315,11 +315,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
   unshown there. Needs a regression on such a row, or reading the joint rows the held init enters (review of #169).
-- **A declared rank='one' is not checked against the graph.** Muon / SOAP rank='one' on a router over 16 positions
-  per step reads aligned (`rank_one_gradient`, stated) and escapes the unsplit-router refusal; its routed change
-  rises above the reading as experts grow 16 -> 64. The rank='auto' reading counts the terms per step (R = 16 here):
-  refuse or flag a declared rank below it. Reproducer: `tests/test_routing.py`
-  `test_a_rank_one_polar_router_step_exceeds_its_aligned_reading_as_experts_grow`.
+- **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
+  ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
+  as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).
 - **Router refusal reads the inner transform, not the executed step.** `PRESETS["synthesis"]` runs Adam on a
   whole-matrix normalised sphere: a fraction with no coherent / own split, read SIGN and not refused (routed slope
   0.380 +- 0.012 vs ceiling 0.291 at 16 positions; within it at 512). `tests/test_routing.py`

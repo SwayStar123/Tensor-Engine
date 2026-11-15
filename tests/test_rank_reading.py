@@ -828,6 +828,31 @@ def test_the_full_rank_check_crosses_where_the_cap_passes_both_fans_in_either_or
         full_rank_reading(param_geometry(_cap_graph(*(4 * f for f in fans)))["W"])
 
 
+RANK_ONE = [Orthogonal(rank="one"), Rotated(rank="one"), Kronecker(rank="one"), Dual(rank="one"),
+            SignOrthogonal(rank="one")]
+
+
+@pytest.mark.parametrize("transform", RANK_ONE, ids=lambda t: t.name)
+def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transform):
+    """A declared rank one (`rank_one_gradient`) is checked against the declared counts: at 16 uses per step W_in's
+    gradient reads rank 8 at the base (its fan-in), refused; so is one use per step growing with the batch. A fresh
+    frozen W_in never steps: W's rank 16 is refused. One fixed use per step reads rank one and derives; undeclared
+    uses leave it stated."""
+    optimizer = Chain(transform)
+    refused = r"parameter W_in: rank 'one' .* rank {} at the base \({}"
+    with pytest.raises(ValueError, match=refused.format(8, r"read fan-in, exponents 1\)")):
+        derive_for(_graph(FEW, ONE), optimizer)
+    with pytest.raises(ValueError, match=refused.format(1, r"uses per step.*exponents B\)")):
+        derive_for(_graph(1), optimizer)
+    frozen = _graph(FEW, ONE)
+    frozen.freeze("W_in")
+    with pytest.raises(ValueError, match=fr"parameter W: rank 'one' .* rank {FEW} at the base \(uses per step"):
+        derive_for(frozen, optimizer)
+    from tensor_engine.calculus import RANK_ONE_GRADIENT
+    for base_uses in (1, None):
+        assert RANK_ONE_GRADIENT in derive_for(_graph(base_uses, ONE), optimizer).param_stated["W"]
+
+
 @pytest.mark.slow
 def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_vocabulary():
     """A1 measured: past the vocabulary's cap (2x) HyperP's hidden changes grow with width (a normalised step's

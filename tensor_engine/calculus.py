@@ -1869,6 +1869,18 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
     return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
+def check_rank_one(transform: Transform, geometry: ParamGeometry) -> None:
+    """A declared rank one (`RANK_ONE_GRADIENT`) checked against the declared counts (`counts_declared`): refused where
+    they read a gradient rank above one at the base or growing along an axis (`read_rank`)."""
+    if RANK_ONE_GRADIENT not in transform.assumes or not counts_declared(geometry):
+        return
+    reading = read_rank(geometry, transform)
+    if reading.rank != "one" or reading.base > 1:
+        raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
+                         f"{reading.base} at the base ({reading.chosen.what}, exponents {reading.chosen.size}); give "
+                         "rank='auto' (read off the graph) or the rank")
+
+
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
     """Where rules resting on ``assumes`` rest on `FULL_RANK_GRADIENT`, that premise checked (`full_rank_reading`)."""
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
@@ -3057,9 +3069,14 @@ class Chain(Optimizer):
             raise ValueError(f"parameter {param.name}: {error}") from error
 
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
-        """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
+        """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`), a rank one checked
+        against them where it runs (`check_rank_one`; a fresh frozen weight never steps)."""
         transform = self.transform if param.is_matrix else self.vectors
-        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry, transform):  # "auto": no assumes
+        if transform.unresolved_rank:           # "auto": no assumes
+            return transform
+        if param.trainable or param.pretrained:
+            check_rank_one(transform, geometry)
+        if not declared_rank(transform.assumes, geometry, transform):
             return transform
         return with_settings(transform, rank="auto")
 
