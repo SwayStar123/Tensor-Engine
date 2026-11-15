@@ -898,25 +898,26 @@ class Tape:
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, kept, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
-                 fluctuations: bool = True, kind: str = "tensor") -> Fraction | None:
+                 fluctuations: bool = True, kind: str = "tensor", groups: int = 1) -> Fraction | None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
-        (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
-        programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
-        zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented:
+        (`Layout.sum_of`; ``groups``: one statistic per group, each over its share of the particles). A part odd
+        along a summed growing dim (exactly zero mean in the limit: independent mean-zero programs) is its particle
+        sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented:
         the order of that CLT is returned (for `_unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts
         use the empirical Gram as a Monte Carlo covariance estimate (`series.bilinear`)."""
         coef, shift, clt = self.layout.sum_of(parity, summed, kept)
+        terms = self.layout.particles(summed) // groups
         if shift == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)
         elif coef == 0:
             if bool(array.any()):
                 return exponent + shift
         elif clt:
-            self._add_clt(out, exponent + shift, array, second, coef, parity, name, self.layout.particles(summed),
+            self._add_clt(out, exponent + shift, array, second, coef, parity, name, terms,
                           dependencies, collapse, fluctuations)
         else:
             self._split_null(out, exponent, array, second, coef, self.layout.sum_factor(summed)[1], parity, origin,
-                             name, self.layout.particles(summed), dependencies, collapse, fluctuations, kind)
+                             name, terms, dependencies, collapse, fluctuations, kind)
 
     def _add_clt(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                  parity: dict, name: str, terms: int, dependencies=Families(), collapse=None,
@@ -1045,7 +1046,8 @@ class Tape:
                             origin = derivation_origin((ef, out.value, tf), (eg, g, tg))
                             missing.append(self._add_sum(
                                 moment, ef + eg, total(cf * cg), par_mul(pf, pg), dims, kept,
-                                total(cf * cf * cg * cg), x.name, df | dg, origin))
+                                total(cf * cf * cg * cg), x.name, df | dg, origin,
+                                groups=1 if split is None else split[1]))
             moment.prune()
             self._unrepresented(x.name, missing, moment)
             return series_bilinear(lambda r, m: r * m, rho, moment)

@@ -535,15 +535,26 @@ class Norm(Primitive):
 
 
 def _clamped_l2(op, model, x, axes, dims, name, coef, power):
+    from ..tp.select import TIED, refuse_untracked
     from ..tp.series import Families, Scalar, Series, l2_clamp_branches, par_even, par_merge
     from ..tp.tape import Node
     import torch
+    from ..torch_ops import per_group
 
     def square_sum(a):
         return _per_statistic(op, a, lambda t, ds: t.sum(ds, keepdim=True))
 
     eps = _eps(op, model.ctx)
-    below, branches = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power), x.zeros(model.dtype))
+    decision = []       # the refusals every read of the branch decision carries
+
+    def refuse(message):
+        decision.append(message)
+        model.refuse(message)
+    refuse_untracked(x, refuse, name)
+    below, branches, ties = l2_clamp_branches(x.value, square_sum, eps, Scalar(coef, power), x.zeros(model.dtype))
+    if ties:
+        refuse(f"{name}: {TIED if eps > 0 else 'a zero input at a nonpositive epsilon (the divisor is zero)'}"
+               f" at {ties} positions")
     tape, out = model.tape, None
     # A threshold decision depends on the joint input law, even when the selected branch is linear.
     parity, dependencies = None, Families()
@@ -553,14 +564,15 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     parity = par_even(parity or {})
 
     def masked(mask):
-        if bool(mask.all()):
+        if bool(mask.all()) and not decision:
             return x
         gate = Node(Series.of(mask.to(model.dtype), parity=parity, dependencies=dependencies), axes, x.shape)
         gate.set_noise(x.noise)     # decided from x's coefficients: as exact as they are
+        gate.refused = frozenset(decision)
         return tape.bilinear(torch.mul, x, gate, axes)
 
     if bool(below.any()):
-        out = tape.scale(masked(below), Scalar(1 / eps), name)
+        out = tape.scale(masked(below), Scalar(1 / eps if eps > 0 else 0.0), name)
     for mask in branches:
         branch = masked(mask)
 
@@ -571,7 +583,9 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
 
         radial = None
         if power == 0:
-            radial = (lambda a: torch.zeros_like(square_sum(a)), dims, op.attrs["over"].split(len(axes)))
+            split = op.attrs["over"].split(len(axes))
+            radial = (lambda a: per_group(a, dims, split, lambda g, ds: torch.zeros_like(g.sum(ds, keepdim=True))),
+                      dims, split)
         value = tape.smooth(normalise, [branch], [0], axes, shift=Fraction(-power, 2), odd=True,
                             name=name, radial=radial, all_orders=True)
         out = value if out is None else tape.add(out, value, name)

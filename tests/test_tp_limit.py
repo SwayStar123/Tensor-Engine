@@ -1009,16 +1009,77 @@ def test_clamped_l2_limit_matches_the_executed_clamp_where_it_binds(over_width, 
     assert bound == ([True, False] if over_width else [True, True])
 
 
-def test_clamped_l2_limit_refuses_a_zero_divisor_and_a_negative_epsilon():
-    from tensor_engine.tp.series import Scalar, l2_clamp_branches
+def test_trained_clamp_decision_is_refused_where_its_input_samples_means():
+    """After a step W_in carries sampled coefficients (`Unknown` noise): the branch decision reading them is refused,
+    for the value, the gradient and everything downstream, not at the exact first step."""
+    g = _clamped_l2_graph(over_width=True, zero_init=True)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    trace = model.train(TOKENS, TARGETS, 2)
+    assert trace.refusals and all("nrm" in message for message in trace.refusals)
+    for kind in ("value", "grad"):
+        assert trace.refused[(kind, 1, ("nrm", 0))] == frozenset(trace.refusals)
+        assert (kind, 0, ("nrm", 0)) not in trace.refused
+    assert ("value", 1, ("W_out", 0)) in trace.refused and ("grad", 1, ("W_in", 0)) in trace.refused
+
+
+@pytest.mark.parametrize("entries", [[1.0, 0.0, 0.0], [3 ** -0.5] * 3], ids=["exact", "rounding"])
+def test_clamp_threshold_tie_is_refused_even_off_by_rounding(entries):
+    """||x|| == eps (here 1): which branch the executed clamp takes (value continuous, VJP g/eps against the projected
+    g/||x||) is decided by rounding of the norm, so the limit refuses it."""
+    from tensor_engine.tp.select import TIED
+    from tensor_engine.tp.series import l2_clamp_branches
+
+    a = torch.tensor([[entries]], dtype=torch.float64)
+    *_, ties = l2_clamp_branches(Series.of(a), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 1
+    graph = Graph()
+    graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    _, out, _, tape = norm_on_tape(graph, {"d": 3}, Series.of(a), a.shape)
+    assert [m for m in tape.refusals if TIED in m] and out.refused == frozenset(tape.refusals)
+    *_, ties = l2_clamp_branches(Series.of(a * 1.001), lambda t: t.sum(-1, keepdim=True), 1.0, Scalar(1.0, 0), a)
+    assert ties == 0
+
+
+def test_clamped_l2_limit_refuses_a_zero_divisor_and_rejects_a_negative_epsilon():
+    from tensor_engine.tp.series import l2_clamp_branches
 
     zero = torch.zeros(1, 1, 2, dtype=torch.float64)
     graph = Graph()
     graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=0.0, clamp=True)
-    with pytest.raises(ValueError, match="zero divisor"):
-        norm_on_tape(graph, {"d": 2}, Series.of(zero), zero.shape)
+    _, out, _, tape = norm_on_tape(graph, {"d": 2}, Series.of(zero), zero.shape)
+    assert [m for m in tape.refusals if "zero input" in m] and out.refused == frozenset(tape.refusals)
     with pytest.raises(ValueError, match="negative epsilon"):
         l2_clamp_branches(Series.of(zero + 1), lambda a: a.sum(-1, keepdim=True), -1.0, Scalar(1.0, 0), zero)
+
+
+def test_grouped_radial_sum_counts_the_particles_of_one_group():
+    """A grouped norm's statistic sums its group's share of the width: the null tests see V / groups particles."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.norm import radial_share
+    from tensor_engine.tp.nulltest import Resolution
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms", eps=1e-3,
+               over=Reduction.of(graph, (width,), "norm", ((2,), 3), groups=2))
+    op, axes = graph.ops[-1], ("B", "P", width)
+    seen = []
+
+    class Spy(Resolution):
+        def resolved(self, kind, name, total, second, terms, order=None):
+            seen.append(terms)
+            return super().resolved(kind, name, total, second, terms, order)
+    a = torch.randn(1, 1, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    tape = Tape(Layout(graph, {"width": 4}, 8), resolution=Spy())
+    v = Node.leaf(Series.of(a), axes, a.shape, "values")
+    gate = Node.leaf(Series.of(torch.tensor(1.3, dtype=torch.float64)), (), (), "gate")
+    x = tape.bilinear(torch.mul, v, gate, axes, weighted=1)
+    out = tape.smooth(lambda z: of(op).run(op, [z], None, None), [x], [0], axes, odd=True,
+                      radial=(lambda z: radial_share(op, z, 1e-3), (2,), (2, 2)))
+    tape.backward([(out, Series.of(torch.ones_like(a)))])
+    assert seen and set(seen) == {tape.layout.vsize(width) // 2}, seen
 
 
 def test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width():

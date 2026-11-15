@@ -450,24 +450,26 @@ class Saturated(RuntimeError):
 
 
 def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
-    """Clamped slices and one unclamped mask per input-leading order. Compare the full squared-norm polynomial
-    before truncating (a tie can be decided below the retained window). ||x|| == eps is clamped, the executed op's
-    convention (`clamp_min` passes no gradient at its threshold, VJP g/eps): a tie undecided to the last order too."""
+    """(clamped slices, one unclamped mask per input-leading order, tied slices): the squared norm minus eps^2 decides
+    at its highest order that is not rounding of the terms it sums. A slice tied through every order (||x|| == eps to
+    rounding, or a zero input at eps = 0) is undecided: it reads as clamped, unless eps = 0 (no value then)."""
     if eps < 0:
         raise ValueError(f"an L2 clamp at a negative epsilon ({eps})")
-    squared = {}
+    squared, size = {}, {}
     for ea, ta in x.terms.items():
         for eb, tb in x.terms.items():
             e = ea + eb + factor.exp
             squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
-    squared[Fraction(0)] = squared.get(Fraction(0), torch.zeros_like(square_sum(like))) - eps ** 2
-    tied = torch.ones_like(squared[Fraction(0)], dtype=torch.bool)
+            size[e] = size.get(e, 0) + abs(factor.coef) * square_sum((ta.coef * tb.coef).abs())
+    zero = torch.zeros_like(square_sum(like))
+    squared[Fraction(0)] = squared.get(Fraction(0), zero) - eps ** 2
+    size[Fraction(0)] = size.get(Fraction(0), zero) + eps ** 2
+    tied = torch.ones_like(zero, dtype=torch.bool)
     above = torch.zeros_like(tied)
-    for _, coefficient in sorted(squared.items(), reverse=True):
-        above |= tied & (coefficient > 0)
-        tied &= coefficient == 0
-    if bool(tied.any()) and eps <= 0:
-        raise ValueError("an L2 normalisation has a zero divisor (zero input and nonpositive epsilon)")
+    for e, coefficient in sorted(squared.items(), reverse=True):
+        noise = coefficient.abs() <= ROUNDING * size[e]
+        above |= tied & ~noise & (coefficient > 0)
+        tied &= noise
     remaining, branches = above.clone(), []
     for _, term in x.items():
         support = square_sum(term.coef.square()) != 0
@@ -475,7 +477,7 @@ def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: t
         if bool(mask.any()):
             branches.append(mask)
         remaining &= ~support
-    return ~above, branches
+    return ~above, branches, int(tied.sum())
 
 
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
