@@ -44,9 +44,9 @@ UNIT_RMS_RESCALE = Claim(
     used_by=("update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured "
              "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule))"),
     statement=("The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = "
-               "c RMS(Q) for c >= 0 (exact). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing by "
-               "the actual RMS (rho = RMS(Q), Q != 0) gives RMS exactly gamma for every Q. Exponent reading: with "
-               "gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
+               "|c| RMS(Q) (exact, any c and shape). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing "
+               "by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every Q != 0 (a zero Q stays zero). "
+               "Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
                "ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for "
                "by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for "
                "Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About "
@@ -54,10 +54,10 @@ UNIT_RMS_RESCALE = Claim(
                "tests/test_update_norms.py."),
     terms=((("gamma", F(1)), ("ratio", F(1))),),
     lean_identity="""
-∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ), 0 < m → 0 < n → 0 ≤ c →
-  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
-  (0 ≤ γ → ∑ i, ∑ j, Q i j ^ 2 ≠ 0 →
-    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n)) = γ)
+∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+  Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+    = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 """,
     lean_scaling="""
 ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ({c0_gamma} * g + {c0_ratio} * r)

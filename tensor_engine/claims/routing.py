@@ -184,6 +184,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
 
 SPARSE_RMS = Claim(
     name="sparse_rms",
+    bounds=Bounds.EXACT,    # T: the selected members, off which the scores get no gradient (`torch_ops.route` gathers)
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
              "the others)"),
