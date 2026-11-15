@@ -204,9 +204,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
     **Fixed linear maps over fixed axes** (RoPE, short convolution, reshape, expand): a Gaussian's image is Gaussian
     (RoPE: its coefficient matrices mixed by the position's rotation, the transpose backward), a non-Gaussian input
     refused (a mix of rows is not a term); a growing axis split into a growing and a fixed one carries independent
-    copies, folded back it is one law only where every slice has the same pair law (else a mixture: refused; RoPE's
-    per-pair frequencies make it so, a rotation along the growing axis too); a repeat of a growing axis keeps the law
-    (backward: the sum of independent copies), of a fixed one gathers rows (backward: row sums); a mapped parameter is
+    copies (copy k: the old coordinate at entry k), folded back it is one law only where every slice has the same
+    joint law with the unsplit tensor and earlier folds (else a mixture: refused; RoPE's per-pair frequencies make it
+    so, a rotation along the growing axis too), entry 0 then standing for all (copy 0 the old coordinate itself, a
+    round trip the identity); a repeat of a growing axis keeps the law, shared by each group of repeats (backward: the
+    sum of independent copies), of a fixed one gathers rows (backward: row sums); a mapped parameter is
     read where the map is a bijection of its entries (a table's transpose: still an i.i.d. matrix). **A normaliser over a fixed axis** (QK-norm, the delta
     rule's $\ell_2$ over $d_k$): refused, its output a direction of a $d$-dimensional Gaussian whose consumers read
     joint laws of $2d$ and more entries. **Attention** (single-sequence keys, as executed with its mask). Scores

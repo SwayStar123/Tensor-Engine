@@ -210,8 +210,8 @@ class Expand(Gather, Primitive):
 
     def kernel(self, op, model, xs, layer, name):
         """The input's rows copied (a fixed repeat gathers rows; a growing axis repeated by a fixed ratio repeats
-        particles, its coordinates' law unchanged); a random tensor along a new growing axis is refused (its coordinates
-        would be identical, not i.i.d.)."""
+        particles, its coordinates' law unchanged and its families lifted: `Recursion.repeated`); a random tensor
+        along a new growing axis is refused (its coordinates would be identical, not i.i.d.)."""
         x, plan = xs[0], _copies(op, model, name)
         if x.exp is None:
             return model.zero(plan.out_axes)
@@ -221,7 +221,10 @@ class Expand(Gather, Primitive):
         if x.grow is None and model.shaped(plan.in_axes)[0] is not None:
             raise KernelRefused(f"{name}: a deterministic tensor over a growing axis: no kernel map")
         grow, sizes = model.shaped(plan.out_axes)
-        return x.gather(plan.row_maps(model)[0], plan.out_axes, sizes, grow)
+        out = x.gather(plan.row_maps(model)[0], plan.out_axes, sizes, grow)
+        if plan.repeat_grow and plan.repeat_grow[1] > 1 and x.grow is not None:
+            return model.repeated(out, x.grow, plan.repeat_grow[1])
+        return out
 
     def kernel_backward(self, op, model, xs, g, layer):
         """The gradient summed over the copies: a new growing axis by its mean, a repeated growing axis by the sum of
