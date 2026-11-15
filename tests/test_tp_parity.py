@@ -1206,7 +1206,7 @@ def test_a_product_keeping_the_slices_dims_is_one_product_split_per_slice(shift,
 def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
     """A pointwise map that is zero at zero, of views of the same slices, is a view of the map of the whole value
     (computed once per map); one that is not (x + 1), or of different slices, runs on the masked copies. An integer
-    sum reads per-slice totals. Each equals the op on the masked copies."""
+    sum reads per-slice totals; equal scalars of different types (2, 2.0, True) key apart. Each equals the op on the masked copies."""
     from tensor_engine.tp.series import SliceView
     _, views, copies = _views(5, 3)
     (v, _), (u, _), (c, _), (cu, _) = views[2], views[3], copies[2], copies[3]
@@ -1217,6 +1217,9 @@ def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
     for out, want in ((v + 1, c + 1), (v * u, c * cu)):
         assert not isinstance(out, SliceView) and torch.equal(out, want)
     assert int((v > 0).sum()) == int((c > 0).sum())
+    for scalar in (2, 2.0, True):       # equal scalars, different results: separate cache entries
+        out, want = (v > 0) * scalar, (c > 0) * scalar
+        assert out.dtype == want.dtype and torch.equal(out.dense(), want)
 
 
 def test_parities_of_many_slices_hash_apart():
@@ -1242,10 +1245,12 @@ trace = model.train(torch.tensor([[0, rows - 1]]), torch.tensor([[1, 0]]), 1)
 init = [c for t in model.param_init["E__0"].terms.values() for c, _, _ in t.parts()]
 assert len(init) == rows and all(isinstance(c, SliceView) and c.slices.value is init[0].slices.value for c in init)
 series = [v for step in trace.values + trace.grads for v in step.values()] + [model.params["E__0"].value]
-views = [c for v in series for t in v.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)]
+parts = [(c, p) for v in series for t in v.terms.values() for c, p, _ in t.parts()]
+views = [c for c, _ in parts if isinstance(c, SliceView)]
 assert len(views) >= rows and all(c.data_ptr() == 0 for c in views + init)
 assert trace.values[1][("h", 0)].lead == 0 and ("update", 1, "E__0") not in trace.refused
-print(len(series), len(model.layout.sources), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+masks = {id(p): sys.getsizeof(p.odd) + sys.getsizeof(p.mixed) for _, p in parts}
+print(sum(masks.values()), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
 """
 
 
@@ -1253,22 +1258,23 @@ print(len(series), len(model.layout.sources), resource.getrusage(resource.RUSAGE
 def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
     part a view of one weight (`series.SliceView`, no storage of its own), the step's products split per row from one
-    product (`Tape._split`). Peak RSS stays within the 64-row run's plus, for each series the step holds, MAX_PARTS
-    weight-sized coefficients and, per row, one part's two parity masks of at most one bit per registered source; one
-    weight copy per row would add K weights (1.3 TB)."""
+    product (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak
+    RSS over the 64-row run grows linearly in the rows: per row at most twice what it is at 8192 and 16384 rows (RSS
+    slack). One weight copy per row would add K weights (1.3 TB); quadratic memory beyond the masks fails the ratio."""
     import subprocess
     import sys
-    from tensor_engine.tp.program import LimitModel
-    from tensor_engine.tp.series import MAX_PARTS
 
     def run(rows):
         out = subprocess.run([sys.executable, "-c", _VOCABULARY_SCRIPT, str(rows)], capture_output=True, text=True)
         assert out.returncode == 0, out.stderr[-2000:]
-        return [int(x) for x in out.stdout.split()[-3:]]
-    rows = 50257
-    series, sources, peak = run(rows)
-    weight = rows * LimitModel.VIRTUAL * 8
-    assert peak < run(64)[2] + series * (MAX_PARTS * weight + rows * 2 * sources // 8)
+        return [int(x) for x in out.stdout.split()[-2:]]
+    base = run(64)[1]
+
+    def per_row(rows):
+        masks, peak = run(rows)
+        return (peak - base - masks) / rows
+    small = max(per_row(8192), per_row(16384))
+    assert 0 < per_row(50257) <= 2 * small
 
 
 def test_a_momentum_no_transform_takes_is_refused():

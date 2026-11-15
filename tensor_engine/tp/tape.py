@@ -786,7 +786,7 @@ class Tape:
             inp, other = operands[i], operands[1 - i].value if other is None else other
             floor = self._sum_floor(product_floor(g, other, shift=shift), _broadcast_dims(node.axes, inp.axes), inp.axes)
             out = Series(floor=floor)
-            split = {}
+            split = {}      # keyed by id(): per call, while the operands it names are held
 
             def through(c):
                 """cg -> the VJP of cg through fn at the other operand's part ``c``."""
@@ -825,7 +825,7 @@ class Tape:
     def _sliced(self, fn, a: Node, b: Node, axes: tuple):
         """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their
         dims (`_unread`), else a view of one product at all slices where certified (`_split`)."""
-        unread, split, blank = {}, {}, []
+        unread, split, blank = {}, {}, []     # id()-keyed: per bilinear, while its operands are held
         for k, (x, y) in enumerate(((a, b), (b, a))):
             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
                 unread[k, id(s)] = self._unread(fn if k == 0 else (lambda u, v: fn(v, u)), s, y)

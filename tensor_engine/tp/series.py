@@ -186,7 +186,7 @@ class Slices:
 
     def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple):
         self.value, self.index, self.count, self.dims = value, index, count, dims
-        self.derived: dict = {}         # pointwise maps of it (`SliceView.__torch_dispatch__`)
+        self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, bounded by the program's maps
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
         """``x`` (``value``'s shape) reduced over each slice."""
@@ -282,8 +282,7 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
             isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()
             for x in leaves):
         return None
-    key = (func, tuple(kwargs)) + tuple(("view", id(x.slices)) if isinstance(x, SliceView) else (
-        ("scalar", x.item(), x.dtype) if isinstance(x, torch.Tensor) else x) for x in leaves)
+    key = (func, tuple(kwargs)) + tuple(_leaf_key(x) for x in leaves)
 
     def call(of):
         values = [of(x) if isinstance(x, SliceView) else x for x in leaves]
@@ -291,9 +290,20 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
     if key not in first.derived:
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
         first.derived[key] = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else (
-            Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims), [x.slices for x in views])
+            Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims),
+            [x.slices for x in views])     # held: the key reads their id()s
     found = first.derived[key]
     return None if found is None else SliceView(found[0], views[0].ids)
+
+
+def _leaf_key(x) -> tuple:
+    """An argument of a pointwise map as a cache key: a view by its slices, a scalar by type and repr (2, 2.0 and True,
+    or 0.0 and -0.0, are equal but map differently)."""
+    if isinstance(x, SliceView):
+        return "view", id(x.slices)
+    if isinstance(x, torch.Tensor):
+        return "tensor", x.dtype, repr(x.item())
+    return type(x).__name__, repr(x)
 
 
 def _dense(c):
