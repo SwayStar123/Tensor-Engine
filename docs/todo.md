@@ -312,6 +312,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
     Cov(y_c, y_c') = Var b): it needs that convention replaced first, or the guard `provenance.product_coherence`
     now applies (an operand reading a shared source its parity omits is not read odd along that axis).
+  - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
+    fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
+    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed
+    0; a pair's terms need only one entry the other does not read) and operands scaled by an even copy (the read-once
+    guard takes any omitted source for a joint flip). xfail regressions in `tests/test_lineage.py`.
   - A partly coherent contract (`coherent_size < over`) has no AbsInt obligation: `Pre.contractCoherent` requires
     `coherentSizeOf = over`, so its forward is checked by the rule model only.
   - O16 rope break-it (pre-existing): a sum over the rotary axis itself reads coherent (+1 vs +0.49: each entry is
