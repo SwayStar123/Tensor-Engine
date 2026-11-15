@@ -1061,6 +1061,107 @@ def test_many_slices_of_a_dense_inputs_weight_are_sources_and_merge_conservative
     assert len(set(slices)) == 1024 and any(p.get(k) == 0 for _, p, _ in parts for k in slices)
 
 
+def _views(rows: int, cols: int, dims: tuple = (), seed: int = 0):
+    """The slice parts of a random (rows, cols) init sliced along its rows, and the same parts as masked copies."""
+    from tensor_engine.tp.series import Slices
+    value = torch.randn(rows, cols, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+    index = torch.arange(rows).reshape(rows, 1)
+    parities = [par_mul(source("W"), source(f"W[{i}]")) for i in range(rows)]
+    views = Slices(value, index, rows, dims).views()
+    copies = [value * (index == i).to(value.dtype) for i in range(rows)]
+    return value, list(zip(views, parities)), list(zip(copies, parities))
+
+
+def _same_term(a: Term, b: Term) -> None:
+    assert torch.equal(a.coef, b.coef) and a.parity == b.parity and len(a.parts()) == len(b.parts())
+    for (ca, pa, da), (cb, pb, db) in zip(a.parts(), b.parts()):
+        assert torch.equal(ca, cb) and pa == pb and da == db
+
+
+def test_slice_parts_share_the_init_and_merge_as_their_masked_copies():
+    """A sliced init's parts are views of one weight (`series.SliceView`: no array of their own), equal to its masked
+    copies; a term of them and a weak dense part, past `MAX_PARTS`, merges exactly as the copies do (the same parts,
+    parities and coefficients), and the unmerged slices stay views."""
+    from tensor_engine.tp.series import MAX_PARTS, SliceView
+    value, views, copies = _views(9, 5)
+    assert all(isinstance(c, SliceView) and c.slices.value is value for c, _ in views)
+    assert all(torch.equal(v + 0, c) for (v, _), (c, _) in zip(views, copies))
+    weak = (torch.full((9, 5), 1e-3, dtype=torch.float64), Parity(), Families())
+    for parts in ([(c, p, Families()) for c, p in views], [(c, p, Families()) for c, p in copies]):
+        leaf = Term.of(parts, bound=len(parts))
+        assert torch.equal(leaf.coef, value)
+    made = [Term.of([(c, p, Families()) for c, p in parts] + [weak]) for parts in (views, copies)]
+    _same_term(*made)
+    assert len(made[0].parts()) == MAX_PARTS and any(isinstance(c, SliceView) for c, _, _ in made[0].parts())
+
+
+@pytest.mark.parametrize("shift", [0, 1], ids=["aligned", "rolled"])
+def test_a_slice_the_other_operand_is_zero_on_is_skipped_only_when_certified(shift):
+    """`Tape._unmet` skips the embedding rows no token reads: fn(row, x) is exactly zero for them. A product that reads
+    the vocabulary shifted (``rolled``) makes that guess wrong; the union product certifies it nonzero, so every row is
+    evaluated. Either way the product equals the one evaluating every slice."""
+    from tensor_engine.tp.series import bilinear as series_bilinear
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tape = Tape(Layout(g, {"vocab": 6, "d": 1}, 4))
+    _, views, _ = _views(6, 4, (vocab,))
+    w = Node.leaf(Series({Fraction(0): Term.of([(c, p, Families()) for c, p in views], bound=6)}), (vocab, d), (6, 4))
+    x = Node.leaf(Series.of(torch.nn.functional.one_hot(torch.tensor([[1, 3]]), 6).double()), ("B", "P", vocab),
+                  (1, 2, 6))
+
+    def fn(ww, xx):
+        return xx.roll(shift, -1) @ ww
+    unmet = tape._unmet(fn, w, x, torch.zeros(1, 2, 4, dtype=torch.float64))
+    skipped = [i for i, (c, _) in enumerate(views) if unmet(c, x.value.terms[0].coef) is not None]
+    assert skipped == ([0, 2, 4, 5] if shift == 0 else [])
+    out = tape.bilinear(fn, w, x, ("B", "P", d))
+    _same_term(out.value.terms[Fraction(0)], series_bilinear(fn, w.value, x.value).terms[Fraction(0)])
+
+
+def test_parities_of_many_slices_hash_apart():
+    """One source's bit is 2^i, which an int hashes mod 2^61 - 1: slice parities would share 61 hashes and a term of
+    K slices cost O(K^2) lookups (`Parity.__hash__` hashes the bits instead)."""
+    parities = [par_mul(source("H"), source(f"H[{i}]")) for i in range(610)]
+    assert len({hash(p) for p in parities}) == 610
+
+
+_VOCABULARY_SCRIPT = """
+import resource, sys, torch
+from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine.tp.program import LimitModel
+rows = int(sys.argv[1])
+g = Graph()
+vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), c, "head"))
+der = derive_for(g, SGD)
+model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1, "classes": 2})
+trace = model.train(torch.tensor([[0, rows - 1]]), torch.tensor([[1, 0]]), 0)
+assert f"E__0[{rows - 1}]" in model.layout.sources and trace.values[0][("h", 0)].lead == 0
+print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+"""
+
+
+@pytest.mark.slow
+def test_a_gpt2_vocabulary_embedding_fits_in_memory():
+    """GPT-2's 50257-row embedding at the default virtual width (64 particles): one source per row, all sharing the
+    init (`series.SliceView`), the rows no token reads skipped (`Tape._unmet`). Peak RSS stays within the 64-row run's
+    plus 16 weights (the init and a constant number of temporaries) plus the rows' parity bit masks (each row's keys sit
+    at bits up to 2K: at most three such 2K-bit integers live per row, its part's, its product's and a factor's); one
+    copy per row would be K weights (1.3 TB)."""
+    import subprocess
+    import sys
+    from tensor_engine.tp.program import LimitModel
+
+    def peak(rows):
+        out = subprocess.run([sys.executable, "-c", _VOCABULARY_SCRIPT, str(rows)], capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr[-2000:]
+        return int(out.stdout.split()[-1])
+    rows = 50257
+    weight = rows * LimitModel.VIRTUAL * 8
+    budget = peak(64) + 16 * weight + 3 * rows * (2 * rows // 8)
+    assert peak(rows) < budget
+
+
 def test_a_momentum_no_transform_takes_is_refused():
     """`LimitModel(momentum=...)` under SGD (its heavy ball runs betas[0]) set nothing: refused, not ignored."""
     from tensor_engine import SGD, derive_for, parameterize

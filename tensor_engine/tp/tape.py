@@ -24,7 +24,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Families, Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
+from .series import (Families, Origin, Saturated, Scalar, Series, SliceView, Term, WINDOW, bilinear as series_bilinear,
                      derivation_origin, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
@@ -788,13 +788,15 @@ class Tape:
         weight per output entry), broadcast along the rest (`_weighted`)."""
         terms, missing = self.layout.particles(moment), []
         self._keeps_axes((a, b), axes, name, moment)
+        blank = fn(a.zeros(self.dtype), b.zeros(self.dtype))
+        shape = tuple(blank.shape)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
                                 moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
                                 nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
-                                dropped=lambda: self.dropped.add(name), unrepresented=missing.append)
+                                dropped=lambda: self.dropped.add(name), unrepresented=missing.append,
+                                unmet=self._unmet(fn, a, b, torch.zeros_like(blank)))
         self._unrepresented(name, missing, value)
-        shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
         operands = (a, b)
@@ -826,6 +828,44 @@ class Tape:
             exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
         return self.record(node, [a, b], vjp, exact=True)
+
+    def _unmet(self, fn, a: Node, b: Node, blank: torch.Tensor):
+        """`series.bilinear`'s ``unmet``: the slices of an init in one operand (`series.SliceView`) on which the other
+        is zero along the init's fixed dims (each a dim of it), certified by one product with their union (and one of
+        the squares) per part of the other being exactly zero. Since fn is linear in the slices and they are drawn
+        independently from a continuous law (or as rows of one orthogonal matrix), that product is almost surely zero
+        only if each slice's is; a nonzero one (fn not reading the dim alike in both operands) certifies none."""
+        unread = {}
+        for k, (x, y) in enumerate(((a, b), (b, a))):
+            for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
+                ids = self._unread(s, y)
+                union = SliceView(s, tuple(sorted(ids))).dense() if ids else None
+                if ids and not any(bool((fn(u, v) if k == 0 else fn(v, u)).any())
+                                   for t in y.value.terms.values() for c, _, _ in t.parts()
+                                   for u, v in ((union, c), (union * union, c * c))):
+                    unread[k, id(s)] = ids
+
+        def unmet(ca, cb):
+            for k, c in enumerate((ca, cb)):
+                if isinstance(c, SliceView) and unread.get((k, id(c.slices)), frozenset()).issuperset(c.ids):
+                    return blank
+            return None
+        return unmet
+
+    @staticmethod
+    def _unread(slices, y: Node) -> frozenset:
+        """The slices whose fixed coordinates ``y`` (holding each of their dims once) is zero at in every part."""
+        if any(y.axes.count(d) != 1 for d in slices.dims) or y.value.is_zero:
+            return frozenset()
+        index = torch.zeros((), dtype=torch.long)
+        for d in slices.dims:
+            k = y.axes.index(d)
+            index = index * y.shape[k] + torch.arange(y.shape[k]).reshape([-1 if j == k else 1 for j in range(len(y.shape))])
+        live = torch.zeros(y.shape, dtype=torch.bool)
+        for t in y.value.terms.values():
+            for c, _, _ in t.parts():
+                live |= (c != 0).expand(y.shape)
+        return frozenset(range(slices.count)) - frozenset(index.expand(y.shape)[live].unique().tolist())
 
     def _bilinear_noise(self, a: Node, b: Node, moment: tuple, axes: tuple, name: str) -> Exact | Unknown:
         n = noises((a, b))

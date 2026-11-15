@@ -100,8 +100,8 @@ class Parity(Mapping):
             return self.odd == other.odd and self.mixed == other.mixed
         return dict(self) == dict(other) if isinstance(other, Mapping) else NotImplemented
 
-    def __hash__(self) -> int:
-        return hash((self.odd, self.mixed))
+    def __hash__(self) -> int:      # an int hashes mod 2^61 - 1 (one source's bit repeats every 61): hash the bytes
+        return hash(tuple(m.to_bytes((m.bit_length() + 7) // 8, "little") for m in (self.odd, self.mixed)))
 
     def __reduce__(self):
         return Parity.of, (dict(self),)
