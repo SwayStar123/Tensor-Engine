@@ -580,3 +580,19 @@ def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
     monkeypatch.setattr(crossover_module, "COVERAGE_STEPS", 1)
     assert c.max_ratio(TOLERANCE) is None
     assert c.crossed_by(1.0, 1.0, TOLERANCE)
+
+
+def test_a_crossover_past_the_float_range_is_infinite():
+    """The sign law at n = N with a fan-in exponent so small that its gap puts the crossover past the float range (a
+    damped share iterate's exponents): the ratio is infinite, as the exact law e^(K / gap) gives, not an overflow."""
+    def at(power):
+        fan_in = Mono.of(width=power)
+        counts = (BaseCount("positions", "uses", Mono(), 200, bound=True), BaseCount("fan_in", "fan-in", fan_in, 64))
+        (found,) = crossovers("W", "delta", [(SIGN_UPDATE_COHERENCE, (("fan_in", fan_in), ("positions", Mono())))],
+                              counts)
+        return found
+
+    finite, tiny = at(1), at(Fraction(1, 65536))
+    exponent = mp.log(finite.crossover) * float(finite.leading - finite.dropped) / float(tiny.leading - tiny.dropped)
+    assert mp.exp(exponent) > mp.mpf(1.7976931348623157e308)
+    assert tiny.crossover == math.inf and "infx the base width" in str(tiny)

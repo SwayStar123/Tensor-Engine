@@ -42,7 +42,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
     two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
-    (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
+    (the TP route); MoE at depth 4 (task 131's moe1 / moe4) derives on `cl-share-bound` (`under_read` bounds the
+    w1 / w3 shares; master refuses: the cap stops a damped share iterate creeping to a jump with no fixed point, done.md
+    "O2 MoE cap"), two of its coupled atlases still sampled past `PARAMETRIC_REGION_BUDGET` (unfinished at 64x, 14 on
+    master); the TP calculator's one
     weight copy per slice (share one weight across slice views, so a real vocabulary fits).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.

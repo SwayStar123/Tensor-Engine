@@ -1,4 +1,11 @@
 # Done
+- **O2 MoE cap (2026-11-15): diagnosed, the cap is not the cause.** Task 131's moe1 / moe4 at depth 4 refuse on master
+  (41 monomials > 32; 405 / 424 s, 2.8 / 3.8 GB) because the damped built-share iteration creeps, a breakpoint per
+  step, toward w1 / w3's g^-½, where the coupled step jumps (share 1 at n = g): no fixed point. The 41-term form is
+  irredundant (every drop is exact-LP certified; 15 linear pieces on the (n, g) cone), so no exact reduction fits it.
+  Without the cap: 22 min, forms to 75 terms, then `lp.rational_point` fails; depth 2 runs out of iterations.
+  `cl-share-bound` derives both (`unresolved == []`, 35-40 s) by bounding those shares. Fixed: a crossover past the
+  float range is infinite, not an `OverflowError` (master's depth-2 MoE crashed on it).
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

@@ -142,8 +142,9 @@ class Crossover:
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
-        at = ("unknown" if self.crossover is None else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"
-              if self.unit else f"{self.crossover:.4g}x the base {self.axis}")    # a unit reading: its magnitude only
+        at = ("unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
+              if not self.unit or self.crossover in (0, math.inf)
+              else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}")    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
@@ -485,6 +486,14 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
+def _exp(x: float) -> float:
+    """e^x, infinite past the float range: a crossover beyond every representable ratio (a tiny exponent gap)."""
+    try:
+        return math.exp(x)
+    except OverflowError:
+        return math.inf
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
     """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
     count fixed along ``ray`` sets it."""
@@ -502,7 +511,7 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
     crossover = None
     if all(c.base is not None for c in read.values()):
         log_gap = sum(float(diff[name]) * math.log(c.base) for name, c in read.items())
-        crossover = math.exp(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
+        crossover = _exp(-(log_gap + math.log(constant or 1.0) / claim.power) / float(gap))
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
     return fixed, crossover, claim.power, constant, unit, conservative
