@@ -309,6 +309,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
     Cov(y_c, y_c') = Var b): it needs that convention replaced first.
+  - O16 rope break-it (pre-existing): a sum over the rotary axis itself reads coherent (+1 vs +0.49: each entry is
+    read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
+    pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
+    z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is
