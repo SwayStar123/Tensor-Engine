@@ -215,12 +215,14 @@ KEYMASK_VISIBLE_COUNTS = Claim(
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
                "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
                "r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: "
-               "between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = "
+               "at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t), "
+               "so the count is T / r up to a constant. Exponent reading with T = N^seq, r = "
                "N^ratio: seq - ratio (the window's count is its own size)."),
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-  ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r
+  ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r ∧
+    t.val / r ≤ T / r ∧ (T ≤ 2 * t.val → T / r ≤ 2 * (t.val / r) + 1)
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →

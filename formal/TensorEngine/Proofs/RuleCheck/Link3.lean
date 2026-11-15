@@ -428,21 +428,12 @@ theorem fwdHyp_act_sqrt_softplus_of_claim [∀ N, IsProbabilityMeasure (volume :
       have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).2
       nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)]))
 
-/-- abs, from claims.ACT_ABS_FORWARD: positively homogeneous with |±1| = 1, so abs(z)² = z² and ms(abs x) = ms x for
-    every input. -/
+/-- abs, from claims.ACT_ABS_FORWARD: abs(z)² = z², so ms(abs x) = ms x for every input. -/
 theorem fwdHyp_act_abs_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
-  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by
-    have h := act_abs_forward_identity_holds.1
-    rcases le_or_gt 0 z with hz | hz
-    · have e := h z 1 hz
-      rw [mul_one, show Ops.absAct (1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e]
-    · have e := h (-z) (-1) (by linarith)
-      rw [neg_mul_neg, mul_one, show Ops.absAct (-1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e, neg_sq]
+  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := act_abs_forward_identity_holds.2.1
   exact FwdHypPrim.actAbs hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     simp only [one_mul, Ops.meanSquare_eq, hsq, le_refl]))
 

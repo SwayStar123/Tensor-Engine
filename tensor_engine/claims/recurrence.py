@@ -76,8 +76,8 @@ DELTA_RULE_UNROLL = Claim(
                "reading: with entry scales N^beta, N^q, N^k, N^v and the gains of the two sums (key_sum over the n "
                "channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_"
                "moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at "
-               "its own norm (`delta_rule_contraction`), so the reading is an upper bound in that factor, attained "
-               "while the decay over the memory is Theta(1)."),
+               "its own norm (`delta_rule_contraction`), attained within the effective memory, which is "
+               "`primitives.delta_rule.EFFECTIVE_MEMORY`'s premise (linked)."),
     terms=((("beta", F(1)), ("q", F(1)), ("k", F(1)), ("v", F(1)), ("key_sum", F(1)), ("memory_sum", F(1))),),
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)

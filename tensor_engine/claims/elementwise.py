@@ -24,7 +24,6 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
-    bounds=Bounds.EXACT,
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
@@ -183,12 +182,13 @@ ACT_ABS_FORWARD = Claim(
     used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
     statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian "
-               "pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so "
+               "ms(|x|) = ms(x) for every input (deterministic); for a Gaussian pre-activation z ~ N(0, v): "
+               "E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
+(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ (∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2) ∧
   ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
 """,
     lean_scaling="""

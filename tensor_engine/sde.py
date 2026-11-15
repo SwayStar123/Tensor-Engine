@@ -120,6 +120,7 @@ ISO_HORIZON = Stated(
     "needs its coefficients and corrector drift convergent across scales. Proved per class only (findings "
     "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
     "optimality.",
+    consequence=("sde_horizon_response",),
 )
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
@@ -204,6 +205,7 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
     "(findings 2026-11-10).",
+    consequence=("sde_step_diffusion",),
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",

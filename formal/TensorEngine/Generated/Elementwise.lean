@@ -95,12 +95,12 @@ def act_hardsigmoid_forward_identity : Prop :=
 def act_hardsigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
+/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic); for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
     Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
     Read by (generated): constants.act_rms, primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
-  (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
+  (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ (∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2) ∧
     ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 : ℝ)
 
 /-- Exponent reading of `act_abs_forward_identity` (coefficients generated from the engine). -/

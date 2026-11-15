@@ -487,19 +487,8 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e
-  rw [← mul_add]
-  rcases le_or_gt 0 (lam + ε) with hz | hz
-  · rw [Real.mul_rpow (sq_nonneg c) hz]
-  rcases eq_or_ne c 0 with rfl | hc
-  · by_cases he : -e = 0
-    · simp [he]
-    · simp [Real.zero_rpow he]
-  -- a negative base: rpow is exp (log x * y) * cos (y π) and log (c^2 z) = log c^2 + log z
-  have hc2 : 0 < c ^ 2 := lt_of_le_of_ne (sq_nonneg c) (Ne.symm (pow_ne_zero 2 hc))
-  rw [Real.rpow_def_of_neg (mul_neg_of_pos_of_neg hc2 hz), Real.rpow_def_of_pos hc2, Real.rpow_def_of_neg hz,
-    Real.log_mul hc2.ne' hz.ne, add_mul, Real.exp_add]
-  ring
+  intro c lam ε e _ hz
+  rw [← mul_add, Real.mul_rpow (sq_nonneg c) hz.le]
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
   intro N ℓ x ε₀ hN

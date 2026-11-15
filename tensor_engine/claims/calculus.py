@@ -735,12 +735,13 @@ KRONECKER_DAMPING = Claim(
     statement=("Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue "
                "lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be "
                "of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e "
-               "f_eps(lambda) (exact for all real c, lambda, eps), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) "
-               "is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by "
-               "N^lam, lambda + eps scales by N^lam."),
+               "f_eps(lambda) (exact, c > 0, lambda + eps > 0: torch's root of a negative or zero base is NaN or "
+               "inf), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling "
+               "reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam."),
     terms=((("lam", F(1)),),),
     lean_identity="""
-∀ (c lam ε e : ℝ), (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
+∀ (c lam ε e : ℝ), 0 < c → 0 < lam + ε →
+  (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
 """,
     lean_scaling="""
 ∀ (N ℓ x ε₀ : ℝ), 0 < N →

@@ -55,7 +55,8 @@ theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
   rw [mul_max_of_nonneg _ _ hc, mul_zero]
 
 theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
-  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩
+  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc],
+    fun z => by rw [absAct_real, sq_abs], fun v => ?_⟩
   simpa [absAct_real] using integral_sq_gaussianReal_zero v
 
 theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
