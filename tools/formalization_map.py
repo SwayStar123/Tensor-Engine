@@ -483,9 +483,13 @@ ASSUMPTION_DISPOSITIONS = {
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
-    "per-channel decay energy": ("conditional modelling approximation — a per-channel decay's init energy is read "
-                                 "at the channels' pooled E[alpha^2], not computed for unequal or persistent channel "
-                                 "laws (P54)"),
+    "pooled gate energy": ("conditional modelling approximation — a delta-rule gate whose per-channel law is not "
+                           "derived (`primitives.delta_rule.gate_laws`) is read at its pooled moments; persistent unequal channel laws "
+                           "(a fixed-rank producer, P54) move the init energy either way"),
+    "erasure channel coupling": ("conditional modelling approximation — an erasing scan's cross-channel coupling of a "
+                                 "per-channel decay is read at its channel law's mean"),
+    "isotropic gate source": ("conditional modelling assumption — a gate chain's dense source is read isotropic and "
+                              "Gaussian; the dense encoding fixes only its RMS"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "

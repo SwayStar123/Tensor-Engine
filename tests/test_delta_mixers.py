@@ -10,7 +10,7 @@ from torch import nn
 from experiments.release import coord
 from experiments.release.coord import SLOPE_TOLERANCE, STEPS, TOLERANCE, criteria, judge_at, measure, n_row_tests
 from tensor_engine import ADAM, derive_for, parameterize, trace
-from tensor_engine.primitives.delta_rule import CHANNEL_DECAY_ENERGY
+from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
 from tensor_engine import frontend
 from tensor_engine.frontend import _symbolic_trace, stack_stream
@@ -123,9 +123,10 @@ def test_mixers_derive_with_nothing_unresolved(gdn, kda):
     assert gdn[2].unresolved == [] and kda[2].unresolved == []
 
 
-def test_only_kdas_per_channel_decay_states_its_pooled_init_energy(gdn, kda):
-    """GDN's decay is one per head (heads grow with the width), KDA's per key channel (`CHANNEL_DECAY_ENERGY`)."""
-    assert CHANNEL_DECAY_ENERGY not in gdn[2].stated and CHANNEL_DECAY_ENERGY in kda[2].stated
+def test_both_mixers_state_their_pooled_gate_energy(gdn, kda):
+    """Both gates read a normed token embedding (the decay plus a bias table): no channel law is derived
+    (`gate_laws`), so GDN's per-head decay states it as KDA's per-channel one does (`POOLED_GATE_ENERGY`)."""
+    assert POOLED_GATE_ENERGY in gdn[2].stated and POOLED_GATE_ENERGY in kda[2].stated
 
 
 def test_gdn_decay_gate_takes_the_rule_of_a_hidden_linear_growing_in_both_dims(gdn):

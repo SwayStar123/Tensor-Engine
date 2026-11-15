@@ -19,8 +19,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and is read per slice, an over-statement.
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
-  - `DeltaRule.predict` reads one E[α²] over channels: a per-channel decay with unequal laws (KDA) is stated, not
-    computed (P54: no rank law).
+  - `DeltaRule.predict` derives a gate's channel law along Gaussian maps from a dense input (`channel_law`); a norm on
+    the chain (every repo KDA / GDN graph) leaves it pooled (`pooled gate energy`): derive the norm's sphere law.
   - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)
     (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
@@ -50,7 +50,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master.
   - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
-    KDA's per-channel decay energy stated, not computed (P54).
+    a norm on a gate's chain leaves its channel law pooled (R1 above).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
