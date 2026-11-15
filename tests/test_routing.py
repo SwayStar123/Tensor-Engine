@@ -2550,8 +2550,7 @@ def test_granularity_conformance_scores_frozen():
 def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch, step: int = 1,
                     assumptions=INIT, term=lambda dw, v0, dv: dw * dv):
     """The derivation, the measurement (`measure`'s data) and, per seed, the slope along granularity of half the log
-    effective member count
-    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of a routed term x_e over the selected members (``term`` of the
+    effective member count |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of a routed term x_e over the selected members (``term`` of the
     weights' change, the values and their change; default the product dw_e dv_e, MUL_DELTA's da db), read off the
     scores and values the shipped route op receives around `measure`'s ``step``. The second slopes are the statistic's
     null at the same operating point: each term's sign drawn at random (per position and member), which makes the
@@ -2626,7 +2625,10 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly signed terms reads 0)
     against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
     measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
-    rule reads is no checked equality."""
+    rule reads is no checked equality. The crossover's fitted constant names this test as its source."""
+    from tensor_engine.primitives.route import ROUTED_PRODUCT_CROSSOVER
+    assert ROUTED_PRODUCT_CROSSOVER.fitted.startswith(
+        "tests/test_routing.py::test_unnormalised_routed_product_is_not_uncorrelated ")
     ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
     d, _, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
                                          monkeypatch)
@@ -2672,15 +2674,11 @@ def test_aligned_trained_routed_weights_are_stated_where_only_the_reading_aligns
 
 
 def test_trained_routed_weights_add_below_aligned(monkeypatch):
-    """Why the routed change at the training reading measures below the engine's granularity exponent 0 (-0.47 here,
-    -0.32 in findings 2026-11-12): the term the shipped rule reads at Theta(1) is the weights' change times the values,
-    summed aligned (`route.WEIGHTS` outside the init reading, `ALIGNED_TRAINED_WEIGHTS`); the members' term is
-    granularity^-1/2 in both channels (W_down's coherent part shrinks at its own-sized lr). Measured after 50 Adam
-    steps the weights' term's effective member count stays near sqrt(k) (half-log slope +0.03 +- 0.01 at k = 2..16 <
-    D = 32, 6 seeds; the statistic's random-sign null reads 0), far below the aligned 1/2. Read split as at init
-    (claims.ROUTE_WEIGHTS_SPLIT) it moves no coefficient and the routed change becomes the init reading's crossover form,
-    granularity^-1/2 down to its D^-1/2 floor: the measured sizes lie on the sqrt(k) side. The gate's one-sided slope
-    check passes both readings here (4 widths leave the path mix undetermined), so it does not tell them apart."""
+    """Why the routed change at the training reading measures below the engine's granularity exponent 0 (findings
+    2026-11-15): the shipped rule's only Theta(1) term is the weights' change times the values summed aligned
+    (`ALIGNED_TRAINED_WEIGHTS`). After 50 Adam steps that term's effective member count measures significantly below
+    aligned (its statistic's random-sign null reads 0), and reading it split as at init (claims.ROUTE_WEIGHTS_SPLIT)
+    moves no coefficient and gives the init reading's crossover form, granularity^-1/2 down to its D^-1/2 floor."""
     from tensor_engine import rulelang
     from tensor_engine.primitives import route as module
     ratios, seeds = (1, 2, 4, 8), 6

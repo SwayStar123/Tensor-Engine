@@ -137,8 +137,9 @@ def _weights_split(op: Op, assumptions) -> bool:
 
 def _aligned_trained_weights(op: Op, assumptions) -> bool:
     """Whether the rules read a trained router's weights' change aligned on member-private values only because the
-    reading is the training one (`WEIGHTS`)."""
-    return op.attrs["member_values"] and not _weights_split(op, assumptions) and _trained_router(op)
+    reading is the training one (`WEIGHTS`); over a fixed selection aligned is the split's own reading."""
+    return (op.attrs["member_values"] and not _weights_split(op, assumptions) and _trained_router(op)
+            and not _fixed_selection(op))
 
 
 def _fixed_selection(op: Op) -> bool:
@@ -271,19 +272,18 @@ ALIGNED_ROUTED_PRODUCT = Stated(
 
 ROUTED_PRODUCT_CROSSOVER = Stated(
     "routed product crossover",
-    "on unnormalised weights the members' terms of the routed product (dw_e dv_e) correlate at c / D per pair (D the "
-    "output size): their effective count rises as 1 + c k / D, sqrt(k) below k ~ D / c and aligned past it, c ~ 1/16. "
-    "No rule reads c: it places where `aligned routed product` stops over-stating",
-    fitted="tests/test_routing.py::test_unnormalised_routed_product_is_not_uncorrelated (D = 2: count 1.0 -> 3.0 over "
-           "k = 2..64, 24 seeds); derivation pending (todo O9)")
+    "on unnormalised weights the members' terms of the routed product (dw_e dv_e) correlate at about c / D per pair "
+    "(D the output size), so their effective count rises as 1 + c k / D, c ~ 1/16: sqrt(k) below k ~ D / c, aligned "
+    "past it. No rule reads c: it places where `aligned routed product` stops over-stating",
+    fitted="tests/test_routing.py::test_unnormalised_routed_product_is_not_uncorrelated (D = 2 only: count 1.0 -> 3.0 "
+           "over k = 2..64); derivation pending (todo O9)")
 
 ALIGNED_TRAINED_WEIGHTS = Stated(
     "aligned trained routed weights",
-    "at the training reading, on member-private values, the weights' change times the values (MUL_DELTA's da b over "
-    "the k selected members, `WEIGHTS`) is read aligned (gain k), an upper bound: claims.ROUTE_WEIGHTS_SPLIT proves "
-    "its split (along the output gradient aligned at D^-1/2 of a member's term, the rest sqrt(k)) for the "
-    "per-position descent step at init only. Measured after 50 Adam steps along granularity it adds as sqrt(k) at "
-    "k < D: where it sets the routed change, that row and the coefficients reading it are conservative, not maximal",
+    "at the training reading, on member-private values over a growing selection, the weights' change times the "
+    "values (`WEIGHTS`) is summed aligned over the k members, an upper bound: claims.ROUTE_WEIGHTS_SPLIT proves its "
+    "split (D^-1/2 aligned, the rest sqrt(k)) for the init step only; measured, it adds as sqrt(k) at k < D (findings "
+    "2026-11-15)",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
