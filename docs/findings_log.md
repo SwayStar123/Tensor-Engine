@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A sum over a non-odd map of dense data is coherent
+
+`mean_sources` dropped graph inputs and data carried no parity, so a mean over a growing feature axis of relu(x), x·x,
+relu(x + B) or x + B[b] (B constant) on dense data x derived −½ against an executed 0. `init_provenance` now carries a
+data parity (`InitProvenance.data_parity`): dense data inputs are sources of it, the same `init_parity` rules propagate
+it, and a sum's data part has mean zero only where it is odd (`INDEPENDENT_DATA` now states the sign symmetry). Ids and
+fixed maps stay unseeded (coherent). Derivation golden unchanged.
+`tests/test_lineage.py::test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd`.
+
 ## 2026-11-14 — A refused limit decided rows; refusals are now scoped to the rows reading them
 
 PR #173 review: the shared-matrix CLT refusal (`tape.UNREPRESENTED`), `UNTRACKED` and `SATURATED` went to

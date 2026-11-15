@@ -190,18 +190,18 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source
-        # makes them odd; a graph input's entries rest on the data law) or read one source entry at several coordinates
+        # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (`provenance.mean_sources`)
+        # or read one source entry at several coordinates
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
             repeated = sorted({k for dim in over if provenance.grows((dim,))
                                for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
             even = provenance.mean_sources(x, sweep.out)
-            odd = ", ".join(k for k, v in xs[0].items() if v == -1)
+            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
                       f"no flip of {', '.join(even)} makes its entries odd" if even else
-                      f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
+                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
                                                                  bool(repeated or even), reason, lineage=True,
                                                                  operands=(0,)))

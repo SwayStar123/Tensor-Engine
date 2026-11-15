@@ -43,10 +43,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
-- **Shifted bias on data (soundness, pre-existing).** A const-init or pretrained bias broadcast along c on a dense
-  graph input, averaged over c, derives −½ against an executed 0: `Bias.lineage` adds no source for a non-draw bias, so
-  `mean_sources` sees only data (`INDEPENDENT_DATA`) and no shared mean. A deterministic shift needs its own mark (a
-  nonzero mean, not a random source). Reproducer: findings 2026-11-13.
 - **A once-read random bias on an empty input is deterministic (soundness).** `init_provenance` marks an op
   deterministic when its inputs are and its lineage on empty inputs is empty; a same-rank random bias read once
   adds no lineage source (`Bias.lineage`: broadcast or reread only), so it is marked deterministic though random.
