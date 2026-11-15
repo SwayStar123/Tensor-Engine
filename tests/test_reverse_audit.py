@@ -35,7 +35,6 @@ AUDITED = (
     'tensor_engine/primitives/sink_softmax.py',
     'tensor_engine/primitives/sinkhorn.py',
     'tensor_engine/score_clip.py',
-    'tensor_engine/torch_precond.py',
     'tensor_engine/update_norms.py',
     'tests/test_compression.py',
     'tests/test_depthmix.py',

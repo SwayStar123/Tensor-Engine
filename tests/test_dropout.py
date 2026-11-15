@@ -109,7 +109,7 @@ def test_dropout_changes_no_parameterization(case, per, opt):
     build_graph, kwargs, independent = CASES[case]
     with_ = derive_for(build_graph(per=per, **kwargs), opt, init_independent_of=independent)
     without, rules_without = without_dropout(case, opt)
-    assert with_.issues == [] and without.issues == []
+    assert with_.unresolved == [] and without.unresolved == []
     assert with_.factors == without.factors
     for name, r in without.params.items():
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
@@ -149,7 +149,7 @@ def test_stack_noise_ratio_exponents(per):
     for alpha, stream in ((HALF, 0), (Fraction(1), -HALF)):
         d = derive_for(dropout_stack(alpha, per=per), ADAM, init_independent_of=("depth",))
         got = ratios(d, "depth")
-        assert d.issues == []
+        assert d.unresolved == []
         assert got["res"] == got["ln_f"] == got["stream"] == stream
         assert got["drop"] == 0
 
@@ -157,7 +157,7 @@ def test_stack_noise_ratio_exponents(per):
 @pytest.mark.parametrize("graph", [dropout_mlp(ratio=None), dropout_stack(Fraction(1), ratio=None)], ids=["mlp", "stack"])
 def test_free_ratio_is_a_constant_rate(graph):
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    assert d.issues == []
+    assert d.unresolved == []
     assert d.factors and all(f == Mono() for f in d.factors.values())
 
 
@@ -379,7 +379,7 @@ def test_nn_dropout_and_f_dropout_trace_as_dropout_ops():
     t = _trace_mlp(p=0.1, functional=0.25)
     assert _dropouts(t) == [("drop", 0.1, "coordinate"), ("dropout", 0.25, "coordinate")]
     d = derive_for(t.graph, ADAM)
-    assert d.issues == [] and set(d.noise_ratio()) >= {"drop", "dropout"}        # traced graphs report noise
+    assert d.unresolved == [] and set(d.noise_ratio()) >= {"drop", "dropout"}        # traced graphs report noise
 
 
 def test_dropout_in_eval_mode_or_at_rate_zero_is_the_identity():
@@ -457,7 +457,7 @@ def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
     op = _branch_dropout(t)
     assert (op.attrs["p"], op.attrs["per"]) == (pytest.approx(0.1), "example")
     d = derive_for(t.graph, ADAM)
-    assert d.issues == [] and d.noise_ratio()[op.output.name].get("depth") == 0
+    assert d.unresolved == [] and d.noise_ratio()[op.output.name].get("depth") == 0
 
 
 @pytest.mark.corpus
@@ -574,7 +574,9 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
     from tensor_engine.model_zoo.models import dropout_attention
     d = derive_for(dropout_attention(), ADAM)
-    assert [issue.split(":")[0] for issue in d.issues] == ["attn"]       # q, k, v of one token input (findings)
+    # dropped weights are no softmax rows (`Primitive.overlap_carry`): no overlap derived, the coherent read reported
+    (issue,) = d.issues
+    assert issue.startswith("attn: attend reads probs_drop and W_v across its growing count through 'tokens' only")
     assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
     got = ratios(d, "seq")
     assert got["probs_drop"] == 0 and got["attn"] == got["res"] == -HALF

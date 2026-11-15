@@ -113,6 +113,24 @@ def depth_stack_graph() -> Graph:
     return g
 
 
+def layer_norm_graph() -> Graph:
+    """A trained map into a centred norm with a gain (the norm rules' `layer` arms)."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
+    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("out"), "head"))
+    return g
+
+
+def zero_gain_norm_graph() -> Graph:
+    """head(h + norm(h) * 0): a trained h into a norm with a fixed zero gain (the `zero_gain` arms)."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
+    g.loss(g.linear(g.add(h, g.norm(h, "dead", gain=False, constant_gain=0.0), "sum"), g.dim("out"), "head"))
+    return g
+
+
 def random_bias_pool_graph() -> Graph:
     """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
     g = Graph()
@@ -472,6 +490,8 @@ GRAPHS = {
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
     "frontier_scan": scan_graph,
+    "frontier_layer_norm": layer_norm_graph,
+    "frontier_zero_gain_norm": zero_gain_norm_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -616,6 +636,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             # a name's rank is the last entry of the dict
             "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
+            "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
@@ -639,6 +660,7 @@ def _op_fields(op) -> dict:
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
+         "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
@@ -656,6 +678,8 @@ def _op_fields(op) -> dict:
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
+    from tensor_engine.overlap import mean_collision
+    f["mean_collision"] = _o(mean_collision(op))
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)
@@ -2656,7 +2680,9 @@ def _attribute_accesses(active_reads):
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
+    overlap_module = importlib.import_module("tensor_engine.overlap")
     flag = vocabulary.FLAGS["subgaussian_input"]
+    collision = overlap_module.mean_collision
 
     def unrecorded(env):
         # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
@@ -2666,11 +2692,21 @@ def _attribute_accesses(active_reads):
             return flag(env)
         finally:
             active_reads[0] = saved
+
+    def collision_snapshot(op):
+        # The protocol carries this structural certificate in one field. Its source mutations are checked by
+        # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it, including structural refusal.
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return collision(op)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
+        patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 
 
@@ -3098,6 +3134,8 @@ def _encoding_witness(key, args, owner, values, fields):
                 encoded.append(_o(size))
             elif attr == "transform":
                 encoded.append(str(int(inserts_constant(value))))
+            elif attr == "constant_gain":
+                encoded.append(str(int(value == 0)))
             elif isinstance(value, bool):
                 encoded.append(str(int(value)))
             elif isinstance(value, Mono):
@@ -3121,16 +3159,17 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
-        "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
+        "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"), "constant_gain": (1.0, 0.0),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
+        ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "copy_axis": "copy_axis_size", "uses": "read_share"}
+              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

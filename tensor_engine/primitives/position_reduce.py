@@ -150,6 +150,9 @@ class PositionReduce(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def odd_slots(self, op):
+        return (0,)                         # linear in x
+
     def lipschitz_layouts(self, op):
         return True                    # the builder only reduces verified position axes
 

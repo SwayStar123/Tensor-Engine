@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
 
-from .. import primitives, provenance, roles, rules
+from .. import measurable, primitives, provenance, roles, rules
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
-from .positivity import READINGS, STRUCTURAL
+from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -69,9 +69,9 @@ def attains_table() -> Table:
 
 
 def settled(factor: tuple, table: Table) -> bool:
-    """Whether the table classifies every alternative of a factor, none exact or lower: a reading with such a factor is
-    not attained whatever its other factors' keys."""
-    return all(key in table and table[key][0] not in ("exact", "lower") for key in factor)
+    """Whether the table classifies every alternative of a factor upper_only: a reading with such a factor is not
+    attained, even conditionally, whatever its other factors' keys."""
+    return all(key in table and table[key][0] == "upper_only" for key in factor)
 
 
 def missing(readings, table: Table) -> list:
@@ -89,7 +89,7 @@ def input_names(op: Op) -> tuple[str, ...]:
 
 
 def operand_names(op: Op) -> tuple[str, ...]:
-    """`input_names`, then the further operands a delta reads (`rules.operands`) by position."""
+    """`input_names`, then the further operands a forward or delta reads (`rules.operands`) by position."""
     names = input_names(op)
     return names + tuple(map(str, range(len(names), len(rules.operands(op)))))
 
@@ -103,7 +103,7 @@ def role_prefix(op: Op) -> str:
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
-    names = input_names(op)
+    names = operand_names(op)
     for var, coefficient in term.coeffs:
         index = _input_of(op, var) if var.kind in _INPUT_KINDS or var.kind in _NOISE_KINDS else None
         if index is not None:       # a noise row reads its inputs' trained scales T as x, their noise as dx
@@ -147,10 +147,10 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
-    """A table entry for one op: a lower entry reads as upper_only where the op misses a structural side condition
-    (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
+    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
     required = STRUCTURAL.get(key, {})
-    if value[0] != "lower" or not required:
+    if value[0] not in ("lower", "conditional") or not required:
         return value
     met = holds()
     missing = [condition for condition in required if condition not in met]
@@ -231,11 +231,14 @@ class InitStructure:
 
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
-        prefix (an activation's function) meets all of its structural conditions."""
+        prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
+        (`positivity.SYMMETRIC_READS`)."""
+        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
-                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:
@@ -269,7 +272,7 @@ def whole(parts: list[Reading]) -> Reading:
 
 def _input_of(op: Op, var: Var) -> int | None:
     per_stream = var.kind in ("S", "Sprop") or var.kind in _NOISE_KINDS
-    for index, tensor in enumerate(op.inputs):
+    for index, tensor in enumerate(rules.operands(op)):
         if var.kind not in ("S", "Sprop") and tensor.name == var.owner:
             return index
         if per_stream:
@@ -440,7 +443,7 @@ class Symbolic:
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
-        names, operands = input_names(op), operand_names(op)     # a delta reads its operands (`rules.operands`)
+        names, operands = input_names(op), operand_names(op)     # forward and delta read the operands (`rules.operands`)
         operand_xs, g = [sym(f"x{name}") for name in operands], sym("g")
         xs = operand_xs[:len(names)]
         dxs = [sym(f"dx{name}", sign) if on else None for name, on in zip(operands, present)]
@@ -448,7 +451,7 @@ class Symbolic:
         try:
             with attributing(self), maxes_reported(self.max), unlogged():
                 if direction == "forward":
-                    out = [("", t) for t in rules.forward(op, xs, params, ctx)]
+                    out = [("", t) for t in rules.forward(op, operand_xs, params, ctx)]
                 elif direction == "delta":
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]

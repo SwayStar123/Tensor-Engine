@@ -119,7 +119,7 @@ def test_survey_fails_if_a_derivation_is_excluded(monkeypatch):
 
 def test_survey_fails_if_a_derivation_reports_issues(monkeypatch):
     def issue(_derive):
-        return SimpleNamespace(issues=["deliberate issue"]), None, None, []
+        return SimpleNamespace(issues=["deliberate issue"], unresolved=["deliberate issue"]), None, None, []
 
     monkeypatch.setattr(survey.nd, "nondegeneracy", issue)
     with pytest.raises(DerivationError, match="mlp2_relu/sgd: deliberate issue"):

@@ -11,7 +11,9 @@ namespace TensorEngine
 #print axioms route_flip_probability_identity_holds
 #print axioms route_flip_identity_holds
 #print axioms route_flip_scaling_holds
+#print axioms route_two_scale_identity_holds
 #print axioms RouteFlips.flip_witness
 #print axioms RouteFlips.boundary_witness
+#print axioms RouteFlips.twoScale_witness
 
 end TensorEngine

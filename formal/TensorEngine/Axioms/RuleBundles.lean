@@ -28,7 +28,6 @@ namespace TensorEngine
 #print axioms Rules.Bundles.upperSum_orth
 #print axioms Rules.Bundles.prodBound_of_indep
 #print axioms Rules.Bundles.prodBound_of_le
-#print axioms Rules.Bundles.attn_plain_adam_bounds_derived
 #print axioms Rules.Bundles.deep_adam_bounds_derived
 #print axioms Rules.Bundles.deep_adam_bounds_derived_orth
 #print axioms Rules.Bundles.hDsum_orth_ch

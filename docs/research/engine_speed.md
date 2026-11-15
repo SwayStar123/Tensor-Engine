@@ -26,7 +26,6 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
   own sweeps and the gradient / noise stream loops.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
-- `test_tp_particle_level`: 5440 `LimitModel` runs of series bookkeeping; `_radial` nests one jvp per Taylor degree.
 - Files over 3 min (task 89 full suite, summed durations under `-n 4`), each measured, none cheap to cut further:
   - fuzzer calibrations, one test each (`fuzz_gate` 1535 s: two calibration runs; `fuzz_clocks`, `fuzz`, `fuzz_optim`);
   - statistics at their powered seed counts (`conformance` 805, `lipschitz` 497, `rank_regime_measured` 370,

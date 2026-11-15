@@ -12,6 +12,7 @@ from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
+from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
@@ -139,6 +140,10 @@ class Contract(Primitive):
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
 
+    def overlap_carry(self, op, i):
+        free = len(op.output.dims)
+        return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
+
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
@@ -167,12 +172,17 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
+        # source the operands read only as copies along a growing contracted dim flips every term alike: no cancelling
+        grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
+        copies = provenance.copies_along((a, b), grown, sweep.out)
+        pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
+        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+            reason = f"odd only under sources the operands copy along {', '.join(d.name for d in grown)}"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:

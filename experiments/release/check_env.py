@@ -139,10 +139,10 @@ def _trace_arch(arch):
     cfg = RunConfig(**_target_config(arch))
     started = time.perf_counter()
     traced, derivation, _ = arms._engine(cfg)
-    findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
+    findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     return {
         "seconds": time.perf_counter() - started,
-        "issues": list(derivation.issues),
+        "issues": list(derivation.issues),    # every issue, `NotMaximal` included: a report, not a gate
         "lint_findings": len(findings),    # reported, not gated
         "lint_messages": [str(finding) for finding in findings],
         "cumulative_peak_rss_gib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20,    # KiB on Linux; the process peak so far, later architectures include earlier ones

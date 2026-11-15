@@ -19,7 +19,7 @@ def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover():
         ("blocks.0.layers.3.mixer.kv_norm.weight", "width"), ("rms_norm", "width"), ("rms_norm_1", "width"),
         ("rms_norm_2", "width"), *((f"normalize{s}", "width") for s in ("", "_1", "_2", "_3", "_4", "_5")),
         *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(4))])
-    assert d.issues == [] and notes == expected
+    assert d.unresolved == [] and notes == expected
 
 
 @pytest.mark.slow
@@ -39,4 +39,4 @@ def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover_per_layer(replica_
     expected = sorted([(f"blocks.0.layers.{kda}.mixer.kv_norm.weight", "width"),
                        *((op, "width") for op in numbered("rms_norm", kda) + numbered("normalize", 2 * kda)),
                        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(layers))])
-    assert d.issues == [] and notes == expected
+    assert d.unresolved == [] and notes == expected

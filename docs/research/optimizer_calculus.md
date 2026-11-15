@@ -35,7 +35,7 @@ reason.
 
 ## The upgrade from p9 / p15 (roadmap, 2026-11-05)
 
-From the gpt-6-pro answers P9–P15 (`origin/pro-answers`, unverified until formalised). P9–P13 all refute their targets:
+From the gpt-6-pro answers P9–P15 (unverified until formalised). P9–P13 all refute their targets:
 scalar exponents and invariants don't compose; the exact objects are the tangent law (optimizers) and joint-law
 summaries (architectures). The formulation-first follow-ups P14 (architectures) and P15 (optimizers) don't overlap.
 The upgrade, with the fuzzer's optimizer side as the check (status after task 79):
@@ -57,7 +57,7 @@ Laurent-polynomial exactness for polynomial programs.
 
 ## Accumulated covariance α and fixed-β certificates (task 79, items 2 and 4; 2026-11-06)
 
-*Derived here* = ours, unreviewed. `[p15 (n)]`, `[p9 Thm n]`: `origin/pro-answers` p15.txt, p9.txt (unverified). Checked
+*Derived here* = ours, unreviewed. `[p15 (n)]`, `[p9 Thm n]`: answers p15, p9 (unverified). Checked
 by hand: p15 (4.2), (4.4)–(4.6), (7.19)–(7.20); not Theorem 7.3's proof. h = B/D; weak force A/b = h^1/2 (b = σB^-1/2).
 
 **Rule.** Lemma 4: U = s_B h^u (h^s b + V), lr = s_B^-1 h^r; finite drift and covariance force r = (1+α)/2 − u
@@ -79,14 +79,16 @@ only the upper bound.
 0 / a / 1 (slow: [p9 Thm 14]); beyond the horizon: 1 (bias-corrected [p15 Lemma 3]; uncorrected adds gain K^(1−a));
 heavy ball and shipped Muon's Nesterov (taps 1+β, tails β·β^j): a, sum-type (DC gain 1/(1−β), u = −a/2 if linear);
 Lion's argument β1 m + (1−β1) g: min(2a1, a2) for a2 ≤ 1 [(7.20)], beyond it the run truncates the tail ((1/4, 5/4):
-0); hybrid: 0 (v = 0 for the fast m). The class is the
+0); hybrid: 0 (v = 0 for the fast m). These exponents are exact, but where a fast α < 1 has its DC gain on a tail as
+slow as the run (Lion at a2 ≥ 1, 2a1 < 1) `schedule` refuses: at a2 = 1 the limit is coloured (P47 4), beyond it a
+parameter-only limit is unproved. The class is the
 readout's α, not a state's β: Lion with fixed β1 and slow β2 is α = 0.
 
 **Item 4.** p15's averaging theorems (7, 7.3, Cor. 7.1, 7.2) prove ODE limits, lr ∝ 1/K at fixed force; Cor. 7.2's
 exact corrector also needs a numerator linear in the fast state. None covers weak force (§9: the K^-1/2 diffusion needs
 a martingale limit and the correction drift), so **p15 does not prove the fixed-memory rule**; the engine states a
 "fast-state diffusion limit" (*sketch:* (7.5)'s martingale part has a Brownian limit; the correction drift
-η²K·E[D_x u·T] = O(h^1/2) for constant Σ). *Derived here:* for T = ∇N, N a norm (sign: ℓ1; unit lines: row ℓ2; exact
+η²K·E[D_x u·T] = O(h^1/2) for constant Σ; a moving Σ leaves a nonzero corrector drift, P47 (C), (FV)). *Derived here:* for T = ∇N, N a norm (sign: ℓ1; unit lines: row ℓ2; exact
 polar: nuclear), χ = E ∇²N(R) is PD under a nondegenerate Gaussian R, since t ↦ E N(R + tv) smooths a slope jump
 −N(v) → N(v) on every line.
 

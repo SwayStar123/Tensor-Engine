@@ -3,14 +3,13 @@ coupled (nested init, common data) randomness across widths."""
 
 import argparse
 from dataclasses import replace
-import itertools
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
 import sys
 from types import SimpleNamespace
 import numpy as np
-from scipy.spatial import ConvexHull
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
@@ -18,9 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments import coupling_stats as cs
 from experiments.release import arms, coord, seed_options
 from experiments.release import seeds as release_seeds
-from experiments.release.arms import predicted
 from experiments.release.coord import (ARCHS, ARMS, STEPS, WIDTHS, _config, _publish, append_sample, criteria,
-                                       gated_positions, load_checkpoint, run_sample)
+                                       gated_positions, load_checkpoint, reading, run_sample)
 from experiments.release.train import git_commit, git_edits
 from tensor_engine.frontend import original_parameter_name
 
@@ -126,7 +124,7 @@ def measure_designs(args, widths, seeds, designs, checkpoint, done):
     rows = {design: [] for design in designs}
     for arm in ARMS:
         args.log2_lr = LOG2_LR[arm]
-        traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        traced, derivation = reading(_config(args, args.arch, arm, widths[0], 1, widths))
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         for design in designs:
             rms = {}
@@ -222,100 +220,82 @@ def count_text(entry):
     return f"≈{entry['n']} [{low}, {high}]" + ("" if entry["monotone"] else f" non-monotone near {entry['n']}")
 
 
-def fit_statistics(row, fit, rms, level, draws=release_seeds.DRAWS):
+def fit_statistics(row, fit, rms, level):
     """One design's view of the low-side ``fit`` of ``row`` (`coord.low_side`'s, of ``rms``, seeds x widths): its
-    relative covariance ``sigma``, the lack-of-fit trace tr(QᵀΣQ) (Q at the seed means of RMS^power), and at ``level`` the seed counts and the per-seed information behind them (effect² / v,
-    N ∝ 1 / information): the t's a² / spread² and count (`cs.t_count`, the noncentral t), and ``count``, the power rule
-    on this fit alone (`seeds.seed_count`, its estimates plugged in: the t and the shipped lack-of-fit test against the
-    decay, simulated over ``draws`` draws), with ``decay_info`` the decayed row's Mahalanobis distance² per seed to the null set (its
-    ``decay_distance``; None where unpowered)."""
+    covariance ``sigma`` (of RMS^power over the law's leading power), the lack-of-fit trace tr(QᵀΣQ) (Q at the seed
+    means of RMS^power), and at ``level`` the seed counts and the per-seed information behind them (effect² / v, N ∝ 1
+    / information): the t's a² / spread² and count (`cs.t_count`, the noncentral t), and ``count``, the power rule on
+    this fit alone (`seeds.seed_count`, its estimates plugged in: the t and the shipped lack-of-fit test against the
+    decay, closed form), with ``decay_info`` the decayed row's information per seed (its ``decay_distance``; None where
+    unpowered)."""
     sigma = np.asarray(fit["sigma"], dtype=float)
     mean = (np.asarray(rms, dtype=float) ** fit["power"]).mean(axis=0)
     q = coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], mean)
     spread = fit["se"] * math.sqrt(fit["df"] + 1)
     (judged,) = coord.judge_at([{**row, "low_side": [{**fit}]}], level)
-    count, effects = release_seeds.seed_count([{**judged, "slope": None}], level, draws, None)    # the fit alone
+    count, effects = release_seeds.seed_count([{**judged, "slope": None}], level, None)    # the fit alone
     return {"sigma": sigma, "basis": q, "trace": float(np.trace(q.T @ sigma @ q)), "spread_variance": spread**2,
             "t_info": fit["a"] ** 2 / spread**2, "t_count": counted(cs.t_count, "", fit["a"], spread, level),
-            "count": {**(count or {"n": None, "band": None, "monotone": None}),
+            "count": {"n": count and count["n"], "band": None, "monotone": None,
                       "reason": None if count else "; ".join(effects)},
             "decay_info": None if not count or effects[0]["decay_unpowered"] else effects[0]["decay_distance"]}
 
 
-def law_arguments(fit):
-    """(e, drops) `coord.low_side` was called with to give ``fit``."""
-    e = fit["exponents"][0] / fit["power"]
-    return e, [e - x / fit["power"] for x in fit["exponents"][1:]]
-
-
-def rejections(fit, means, n, level, reps, seed=0):
+def rejections(fit, means, n, level, reps, seed=0, recorded=None):
     """{name: (rate, Monte Carlo se)}: how often the shipped lack-of-fit test (`coord.low_side` of ``fit``'s law and null
-    set, normalised by a pilot of `coord.pilot_seeds` seeds drawn from the same law; `coord.lack_of_fit` at ``level``)
-    rejects over ``reps`` draws of ``n`` seeds of RMS^power = mean (1 + ε), ε ~ N(0, ``fit["sigma"]``), per named mean
-    of ``means``. The noise is common across the means and nested across ``n`` (common random numbers)."""
-    e, drops = law_arguments(fit)
-    sigma = np.asarray(fit["sigma"], dtype=float)
+    family with a count's ``recorded`` fit where given, `seeds.record`; `coord.lack_of_fit` at ``level``) rejects over
+    ``reps`` draws of ``n`` seeds of RMS^power = d ⊙ (mean + ε), ε ~ N(0, Σ_y) (Σ_y the record's seeds' covariance of
+    RMS^power, `seeds.decayed`'s), per named (mean, d) of ``means`` (the decay model, `seeds.decay_factor`; d = 1 on
+    the null set). The noise is common across the means and nested across ``n`` (common random numbers)."""
+    e, drops = coord.law_arguments(fit)
+    lead = np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
+    sigma = np.asarray(fit["sigma"], dtype=float) * np.outer(lead, lead)
     u, s, _ = np.linalg.svd(sigma)
     root = (u * np.sqrt(s)).T
-    pilot = len(coord.pilot_seeds(len(sigma)))
     hits = dict.fromkeys(means, 0)
     for start in range(0, reps, CHUNK):
         chunk = min(CHUNK, reps - start)
         noise = np.random.default_rng([seed, start]).standard_normal((n, chunk, len(sigma))) @ root
-        pilots = np.random.default_rng([seed, start, 1]).standard_normal((pilot, chunk, len(sigma))) @ root
-        if (noise <= -1).any() or (pilots <= -1).any():
-            raise ValueError("a draw of RMS^power is not positive: multiplicative Gaussian noise does not fit this sigma")
-        for name, mean in means.items():
-            mean = np.asarray(mean, dtype=float)
-            for draw, ys in zip((mean * (1 + noise)).transpose(1, 0, 2), (mean * (1 + pilots)).transpose(1, 0, 2)):
-                scale = {"mean": ys.mean(axis=0).tolist(), "sd": ys.std(axis=0, ddof=1).tolist(), "seeds": pilot}
-                found = coord.low_side(e, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]), fit["null"],
-                                       scale)
+        for name, (mean, factor) in means.items():
+            ys = np.asarray(factor, dtype=float) * (np.asarray(mean, dtype=float) + noise)
+            if (ys <= 0).any():
+                raise ValueError("a draw of RMS^power is not positive: Gaussian noise does not fit this sigma")
+            for draw in ys.transpose(1, 0, 2):
+                found = coord.low_side(e, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]),
+                                       fit.get("mix"), recorded)
                 if "unidentifiable" in found:
                     raise ValueError(found["unidentifiable"])
-                d2, threshold = coord.lack_of_fit(found, level)
-                hits[name] += d2 > threshold
+                hits[name] += coord.lack_of_fit_fails(coord.lack_of_fit(found, level))
     return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
 
 
-def null_vertices(fit):
-    """The corners ρ of ``fit``'s null box (per width, `coord.mix_null`) whose images Qᵀρ, Q at the law's curve, are the
-    extreme points of the null set K = {Qᵀρ}: the smallest and largest at p = 1, the convex hull's vertices above; the
-    single corner 0 of an exact law."""
-    corners = np.unique(np.array(list(itertools.product(*zip(fit["null"]["lo"], fit["null"]["hi"])))), axis=0)
-    if len(corners) == 1:
-        return corners
-    image = corners @ coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], fit["curve"])
-    return corners[[image[:, 0].argmin(), image[:, 0].argmax()] if image.shape[1] == 1 else ConvexHull(image).vertices]
-
-
 def null_means(fit):
-    """{name: RMS^power mean} on the null set: "law" (ρ = 0, μ_z = 0) and each extreme corner (`null_vertices`) at the
-    law's curve / (1 − ρ), whose relative residual off the law is ρ, so μ_z = Qᵀρ."""
+    """{name: RMS^power mean} on the null set: "law" (the fitted curve), and for a mix the atoms on its numerical
+    cone's two edges (`coord.family_atoms`; p = 1: a wedge, where the level binds), scaled to the curve at the last
+    width."""
     curve = np.asarray(fit["curve"], dtype=float)
-    return {"law": curve, **{"corner " + " ".join(f"{x:+.3g}" for x in rho): curve / (1 - rho)
-                             for rho in null_vertices(fit) if rho.any()}}
-
-
-def decayed_mean(fit, decay):
-    """The RMS^power mean of ``fit``'s law times n^-``decay``."""
-    r = np.asarray(fit["ratios"], dtype=float)
-    return np.asarray(fit["curve"], dtype=float) * r ** (-decay * fit["power"])
+    if "mix" not in fit:
+        return {"law": curve}
+    atoms = coord.family_atoms(fit)
+    q = coord.lack_of_fit_basis(fit["exponents"], fit["ratios"], curve)
+    slopes = (q.T @ (atoms / curve[:, None]))[0] / (atoms[-1] / curve[-1])
+    return {"law": curve, **{f"edge {name}": atoms[:, k] * curve[-1] / atoms[-1, k]
+                             for name, k in (("low", slopes.argmin()), ("high", slopes.argmax()))}}
 
 
 def calibrate(fit, n, level, reps, seed=0):
     """`rejections` at ``n`` seeds of the null set's means (`null_means`: the level, ≤ ``level`` by `coord.low_side`'s
-    argument) and of the law times n^-DECAY ("decay": power)."""
-    return rejections(fit, {**null_means(fit), "decay": decayed_mean(fit, coord.DECAY)}, n, level, reps, seed)
+    argument) and of the law under the decay model at DECAY ("decay": power)."""
+    return rejections(fit, {**{name: (mean, 1.0) for name, mean in null_means(fit).items()},
+                            "decay": (fit["curve"], release_seeds.decay_factor(fit))}, n, level, reps, seed)
 
 
 def visible_decay(fit, steps=256):
     """The slowest decay d the lack-of-fit test can see at some count: the smallest d on a grid of ``steps`` in (0, 1]
-    whose decayed mean lies outside the null set (`seeds.decayed`, not `coord.in_null`); None if none does. Not
-    monotone in d: a decay the law's terms carry (d = 0.5 or 1 for an RMS² law in n^-1) is invisible again."""
+    whose decayed mean lies outside the null set (`seeds.in_null`); None if none does. Not monotone in d: a decay the
+    law's terms carry (d = 0.5 or 1 for an RMS² law in n^-1) is invisible again."""
     for d in np.arange(1, steps + 1) / steps:
-        q, mu, _ = release_seeds.decayed(fit, d)
-        if not coord.in_null(mu, q, fit["null"]):
+        if not release_seeds.in_null(release_seeds.decayed(fit, d)):
             return float(d)
     return None
 
@@ -401,7 +381,7 @@ def combination_entry(stats):
     return {"count": count, "info": info, "reason": count["reason"]}
 
 
-def combination_counts(row, fit, rms, level, features, pilot, draws=release_seeds.DRAWS):
+def combination_counts(row, fit, rms, level, features, pilot):
     """`combination_entry` of the law of ``row``'s low-side ``fit`` refitted on the evaluation seeds of ``rms`` (seeds x
     widths, those after the first ``pilot``), plain or (``features`` seeds x widths x r) adjusted by `cs.control_adjust`
     on RMS^power, whose mean it keeps. The reason (`coord.low_side`'s) replaces the count where the refit is
@@ -412,11 +392,11 @@ def combination_counts(row, fit, rms, level, features, pilot, draws=release_seed
     else:
         y = y[pilot:]
     rms = np.where(y > 0, y, np.nan) ** (1 / fit["power"])
-    e, drops = law_arguments(fit)
-    refit = coord.low_side(e, fit["power"], drops, fit["ratios"], rms, fit["null"])
+    e, drops = coord.law_arguments(fit)
+    refit = coord.low_side(e, fit["power"], drops, fit["ratios"], rms, fit.get("mix"))
     if "unidentifiable" in refit:
         return {"count": {"n": None, "band": None, "monotone": None}, "info": None, "reason": refit["unidentifiable"]}
-    return combination_entry(fit_statistics(row, refit, rms, level, draws))
+    return combination_entry(fit_statistics(row, refit, rms, level))
 
 
 def check_controls(record, controls):
@@ -477,10 +457,10 @@ def nested_trace(by_fit, widths):
     return float(np.trace(q.T @ cs.nested_prediction(np.diag(by_fit["independent"]["sigma"]), widths) @ q))
 
 
-def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count_reps=release_seeds.DRAWS):
+def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0):
     """{"levels", "rows": {(arm, quantity, tensor): ...}, "skipped": {key: reason}, "gate"} of a record: per gated row and
     design the log-RMS statistics, reduction factors and the nested model's prediction; per low-side fit the
-    lack-of-fit trace, the seed counts (`fit_statistics`, ``count_reps`` draws per simulated count) at the design's
+    lack-of-fit trace, the seed counts (`fit_statistics`) at the design's
     `coord.test_level` of its row tests (`coord.n_row_tests`) plus ``conformance_tests`` (the run's family),
     `calibrate` on the registered and coupled designs' own fit, covariance and seed count, and the power-rule count of each design x control
     (`combination_counts`; ``gate``: `gate_counts`). Without ``controls`` (`control_features`) only the control "none"
@@ -513,7 +493,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count
             "nested": nested_row(stats, widths) if "independent" in stats else None,
             "fits": []}
         for index in range(len(next(iter(by_design.values()))["low_side"])):
-            by_fit = {design: fit_statistics(row, row["low_side"][index], rms[design], levels[design], count_reps)
+            by_fit = {design: fit_statistics(row, row["low_side"][index], rms[design], levels[design])
                       for design, row in by_design.items()}
             combos = {}
             for design, row in by_design.items():
@@ -523,7 +503,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count
                 for control in CONTROLS:
                     combos[design, control] = combination_counts(
                         row, row["low_side"][index], rms[design], levels[design],
-                        features[design] if control != "none" else None, CONTROL_PILOT, count_reps)
+                        features[design] if control != "none" else None, CONTROL_PILOT)
             for combo, found in combos.items():
                 counts.setdefault(combo, []).append(found["count"])
                 infos.setdefault(combo, []).append(found["info"])
@@ -533,7 +513,7 @@ def analyse(record, reps=REPS, seed=0, controls=None, conformance_tests=0, count
                 "calibration": {d: valued(calibrate, "", by_design[d]["low_side"][index],
                                           len(by_design[d]["rms"][str(widths[0])]), CALIBRATION_LEVEL, reps, seed)
                                 for d in ("coupled", "registered") if d in by_fit}})
-    return {"levels": levels, "conformance_tests": conformance_tests, "count_reps": count_reps,
+    return {"levels": levels, "conformance_tests": conformance_tests,
             "calibration_level": CALIBRATION_LEVEL, "reps": reps, "rows": out, "skipped": skipped,
             "pilot": None if controls is None else CONTROL_PILOT, "gate": gate_counts(counts, infos)}
 
@@ -569,7 +549,7 @@ def render(result):
     return "\n".join([
         f"Seed counts at {level_text(result)}, {CONDITIONAL}: t by the noncentral t (exact given the seed-mean weights); "
         f"the power rule (`seeds.seed_count` on the fit alone: the t and the lack-of-fit test against the decay, "
-        f"{result['count_reps']} draws per count; {ESTIMATE}). Factors are variance ratios independent/coupled then "
+        f"closed form; every count exact). Factors are variance ratios independent/coupled then "
         "registered/coupled (diff x: mean over successive differences).",
         "", table(header, lines), "", *[f"- {note}" for note in notes],
         *[f"- skipped {' '.join(map(str, key))}: {why}" for key, why in result["skipped"].items()],
@@ -591,15 +571,15 @@ def rate_text(rate):
 def render_calibration(result):
     """`calibrate`'s rejection rates per gated fit and design."""
     rows = [[*key, index, design, rate_text(rates["law"]),
-             " / ".join(rate_text(r) for name, r in rates.items() if name.startswith("corner")) or "-",
+             " / ".join(rate_text(r) for name, r in rates.items() if name.startswith("edge")) or "-",
              rate_text(rates["decay"])]
             for key, row in result["rows"].items() for index, fit in enumerate(row["fits"])
             for design, found in fit["calibration"].items() if (rates := found["value"])]
     return "\n".join([
         f"Calibration of the lack-of-fit test, rejection rate at level {result['calibration_level']}, {result['reps']} "
-        f"reps, each design's measured covariance and seed count, {CONDITIONAL}. law: on the law (level); corners: at "
-        f"the null set's extreme points (level); decay: the law times n^-{coord.DECAY:g} (power).", "",
-        table(["arm", "quantity", "tensor", "fit", "design", "law", "corners", "decay"], rows)])
+        f"reps, each design's measured covariance and seed count, {CONDITIONAL}. law: on the law (level); edges: on "
+        f"a mix's null cone's edges (level); decay: the law times n^-{coord.DECAY:g} (power).", "",
+        table(["arm", "quantity", "tensor", "fit", "design", "law", "edges", "decay"], rows)])
 
 
 def render_combinations(result):
@@ -611,8 +591,9 @@ def render_combinations(result):
     lines = [f"Gate 1a.1 seed count by design x control, on {seeds}: the power rule per fit, the gate's the largest over "
              f"its fits, at {level_text(result)}, {CONDITIONAL}. Controls: init (role norms) + data (token χ²), "
              "exact means. information: the smallest over fits of effect² / v per seed (t: a² / spread²; "
-             "decay: the decayed row's Mahalanobis distance² per seed to the null set); cut: information / the "
-             f"baseline's (the count ratio where N ∝ 1 / information); count ratio: N_baseline / N. {ESTIMATE}.", "",
+             "decay: the decayed row's λ̂, or a mix's smaller chosen gap², per seed); cut: information / the "
+             "baseline's (the count ratio where N ∝ 1 / information); count ratio: N_baseline / N. Every count exact.",
+             "",
              gate_table(result["gate"], ("independent", "none")), "", "Per row and fit (- : no count):", ""]
     rows, parts, notes = [], [], []
     for (arm, quantity, tensor), row in result["rows"].items():
@@ -629,34 +610,53 @@ def render_combinations(result):
                              parts), "", *notes])
 
 
-def operating_point(record, design, counts, curve_counts, conformance_tests, reps=REPS, draws=release_seeds.DRAWS):
+def mutant_power(fit, decay, n, level, recorded=None):
+    """The decay model's power (`seeds.decay_factor` at ``decay``) of the shipped lack-of-fit test at ``n`` seeds and
+    ``level`` on ``fit``'s law curve as the truth, Σ_y its seeds' (`seeds.decayed`): an exact law's `seeds.decay_power`;
+    a mix's `seeds.directional_power` (a lower bound) at the true gaps of the ``recorded`` functionals, by default
+    those the truth chooses (`seeds.chosen` of `seeds.candidates`). With those functionals' record (None for an exact
+    law)."""
+    found = release_seeds.decayed(fit, decay)
+    if "mix" not in fit:
+        return release_seeds.decay_power(found, n, level), None
+    d = release_seeds.decay_factor(fit, decay)
+    lead = d * np.asarray(fit["ratios"], dtype=float) ** float(Fraction(fit["exponents"][0]))
+    cov = np.asarray(fit["sigma"], dtype=float) * np.outer(lead, lead)      # diag(d) Σ_y diag(d)
+    mean = d * np.asarray(fit["curve"], dtype=float)
+    if recorded is None:
+        sides, deltas = release_seeds.candidate_gaps(fit, mean, cov)
+        recorded = release_seeds.record(fit, release_seeds.chosen(sides[:2], deltas[:2])[1])
+    c = release_seeds.vectors(recorded, [[Fraction(x) for x in w] for w in recorded["functionals"]])
+    gaps = c @ mean / np.sqrt(np.einsum("ij,jk,ik->i", c, cov, c))
+    return release_seeds.directional_power(gaps, n, level), recorded
+
+
+def operating_point(record, design, counts, curve_counts, conformance_tests, reps=REPS):
     """Gate 1a.1's lack-of-fit test at a measured covariance, per low-side fit of ``design``'s rows (the law, null set
-    and relative covariance from the record's seeds): ``level``, its rejection rate (`rejections`) at CALIBRATION_LEVEL
-    at each of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
-    (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped test's
-    rejection rate at ``curve_counts`` (common random numbers across counts and mutants) beside `seeds.decay_power`'s
-    exact (z̄, S) law (the null box a pilot of `coord.pilot_seeds` seeds at the record's spread widens) and that law's
-    crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``,
+    and covariance from the record's seeds): ``level``, its rejection rate (`rejections`) at CALIBRATION_LEVEL at each
+    of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
+    (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped
+    test's rejection rate at ``curve_counts`` (common random numbers across counts and mutants), every gate with the
+    record the truth's functionals give at DECAY (`mutant_power`), beside `mutant_power` with that record (``exact``;
+    a mix's a lower bound) and its crossing of POWER (``count``: each power rises with the count); ``visible``,
     `visible_decay`."""
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
-
-    def decay_power(fit, decay, n):
-        null, at = release_seeds.gate_fit({**fit, "df": len(coord.pilot_seeds(len(fit["ratios"]))) - 1}, level)
-        return release_seeds.decay_power(release_seeds.decayed(fit, decay), null, n, at, draws)
-
     out = []
     for row in record["designs"][design]["criteria"]:
         for fit in row["low_side"]:
-            means = {d: decayed_mean(fit, d) for d in MUTANTS}
-            curves = [rejections(fit, means, n, level, reps) for n in curve_counts]
+            recorded = mutant_power(fit, coord.DECAY, len(fit["centre"]) + 1, level)[1]
+            means = {d: (fit["curve"], release_seeds.decay_factor(fit, d)) for d in MUTANTS}
+            curves = [rejections(fit, means, n, level, reps, recorded=recorded) for n in curve_counts]
             out.append({
                 "arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "p": fit["p"],
-                "half_width": max(fit["null"]["hi"]), "visible": visible_decay(fit),
-                "level": {n: rejections(fit, null_means(fit), n, CALIBRATION_LEVEL, reps) for n in counts},
+                "visible": visible_decay(fit),
+                "level": {n: rejections(fit, {name: (mean, 1.0) for name, mean in null_means(fit).items()}, n,
+                                        CALIBRATION_LEVEL, reps, recorded=recorded) for n in counts},
                 "mutants": {d: {"rate": {n: c[d] for n, c in zip(curve_counts, curves)},
-                                "exact": {n: decay_power(fit, d, n) for n in curve_counts},
-                                "count": release_seeds.estimate(lambda n, d=d: decay_power(fit, d, n), coord.POWER,
-                                                                draws, fit["p"] + 1, release_seeds.CAP)}
+                                "exact": {n: mutant_power(fit, d, n, level, recorded)[0] for n in curve_counts},
+                                "count": {"n": release_seeds.smallest(
+                                    lambda n, d=d: mutant_power(fit, d, n, level, recorded)[0] >= coord.POWER,
+                                    len(fit["centre"]) + 1, release_seeds.CAP), "band": None, "monotone": None}}
                             for d in MUTANTS}})
     return {"design": design, "level": level, "calibration_level": CALIBRATION_LEVEL, "reps": reps, "fits": out}
 
@@ -671,19 +671,19 @@ def render_operating_point(result):
         for d, m in f["mutants"].items():
             curves.append([*name, f"{d:g}", count_text(m["count"]),
                            ", ".join(f"{n}: {rate_text(r)} ({m['exact'][n]:.3f})" for n, r in m["rate"].items())])
-    visible = [[f["arm"], f["quantity"], f["tensor"], f["p"], f"{f['half_width']:.3g}",
-                "-" if f["visible"] is None else f"{f['visible']:.4f}"] for f in result["fits"]]
+    visible = [[f["arm"], f["quantity"], f["tensor"], f["p"], "-" if f["visible"] is None else f"{f['visible']:.4f}"]
+               for f in result["fits"]]
     return "\n".join([
-        f"{result['design']} design, the shipped lack-of-fit test at the measured relative covariance ({CONDITIONAL}).",
-        "", f"Level: rejection rate at {result['calibration_level']}, {result['reps']} draws, on the law and at the null "
-        "set's extreme points (corner: rho per width).", "",
+        f"{result['design']} design, the shipped lack-of-fit test at the measured covariance ({CONDITIONAL}).",
+        "", f"Level: rejection rate at {result['calibration_level']}, {result['reps']} draws, on the law and on a mix's "
+        "null cone's edges.", "",
         table(["arm", "quantity", "tensor", "seeds", "rates"], calibration), "",
         f"Mutants RMS^power ~ law x n^-d at the gate's level {result['level']:.3g}: the crossing of {coord.POWER} by "
-        f"`seeds.decay_power` ({ESTIMATE}) and the shipped test's rate per seed count (`seeds.decay_power` in "
-        "brackets), common random numbers across counts.", "",
+        "`mutant_power` (exact; a mix's directional power a lower bound) and the shipped test's rate per seed count "
+        "(that power in brackets), common random numbers across counts.", "",
         table(["arm", "quantity", "tensor", "d", "count", "rate by seeds"], curves), "",
-        "The slowest decay visible at any count (`visible_decay`) beside the null box's half-width:", "",
-        table(["arm", "quantity", "tensor", "p", "half-width b", "slowest d"], visible)])
+        "The slowest decay visible at any count (`visible_decay`):", "",
+        table(["arm", "quantity", "tensor", "p", "slowest d"], visible)])
 
 
 def render_nested(result):
@@ -712,7 +712,6 @@ def main():
                         "builds models only, no training")
     parser.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the records")
     parser.add_argument("--reps", type=int, default=REPS, help="calibration draws")
-    parser.add_argument("--count-reps", type=int, default=release_seeds.DRAWS, help="draws per simulated seed count")
     parser.add_argument("--conformance-tests", type=int, default=0, help="with --analyse or --operating-point: the run's "
                         "conformance tests, counted in each level's alpha family with its slope checks and low-side "
                         "fits (`coord.judge`)")
@@ -733,7 +732,7 @@ def main():
         records = [json.loads(Path(path).read_text()) for path in args.analyse]
         controls = json.loads(Path(args.with_controls).read_text()) if args.with_controls else None
         print(render(analyse(refitted(merge_records(records)), args.reps, controls=controls,
-                             conformance_tests=args.conformance_tests, count_reps=args.count_reps)))
+                             conformance_tests=args.conformance_tests)))
         return 0
     if args.operating_point:
         if not (args.counts and args.curve_counts):
@@ -741,8 +740,7 @@ def main():
         result = operating_point(refitted(merge_records([json.loads(Path(path).read_text())
                                                           for path in args.operating_point])),
                                  args.design, [int(n) for n in args.counts.split(",")],
-                                 [int(n) for n in args.curve_counts.split(",")], args.conformance_tests, args.reps,
-                                 args.count_reps)
+                                 [int(n) for n in args.curve_counts.split(",")], args.conformance_tests, args.reps)
         print(render_operating_point(result))
         if args.out:
             _publish(Path(args.out), json.dumps(result, indent=1) + "\n")
@@ -771,7 +769,7 @@ def main():
     rows = measure_designs(args, widths, seeds, designs, checkpoint, done)
     record = {key: identity[key] for key in ("arch", "widths", "steps", "seeds", "device")}
     record["designs"] = {design: {"criteria": rows[design]} for design in designs}
-    print(render(analyse(record, args.reps, count_reps=args.count_reps)))
+    print(render(analyse(record, args.reps)))
     _publish(output, json.dumps(record, indent=2) + "\n")
     checkpoint.unlink()
     return 0

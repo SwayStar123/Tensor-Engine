@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from experiments.frontend_probes import PROBES
+from experiments.xarch_transfer import fit_optimum
 from experiments.tinystories import splits, windows
 
 
@@ -113,23 +114,6 @@ def hdit_task(steps: int, device: str = "cuda") -> Task:
 TASKS = {"gpt": gpt_task, "cnn": cnn_task, "hdit": hdit_task}
 
 
-def fit_optimum(log2_lrs, losses):
-    """Sub-grid optimum: vertex of a parabola in (log2 lr, log loss) through the minimum and its
-    neighbours (up to two each side). None if the minimum is at the edge of the grid or the fit is
-    not convex."""
-    x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
-    finite = np.isfinite(y)
-    if not finite.any():
-        return None
-    i = int(np.nanargmin(np.where(finite, y, np.inf)))
-    if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
-        return None
-    lo, hi = max(0, i - 2), min(len(x), i + 3)
-    keep = [k for k in range(lo, hi) if finite[k]]
-    a, b, _ = np.polyfit(x[keep], y[keep], 2)
-    return float(-b / (2 * a)) if a > 0 else None
-
-
 def train(task, traced, rules, width, lr, seed, param, device="cuda", scaled=frozenset(), scale=1.0):
     """``scaled``: engine parameters whose engine lr is multiplied by ``scale``."""
     torch.manual_seed(seed)
@@ -188,7 +172,7 @@ def main():
     lrs = [2.0 ** float(e) for e in args.log2_lrs.split(",")]
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
     derivation = derive_for(traced.graph, ADAM)
-    assert not derivation.issues, derivation.issues
+    assert not derivation.unresolved, derivation.unresolved
     rules = parameterize(derivation, ADAM)
     scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)
     if args.scale_op is None:

@@ -9,9 +9,10 @@ Experiments run in float64 on the shipped path (`GraphModel` / `EngineOptimizer`
 seed-level numbers are in `findings_log.md` (2026-10-29 entries); every command below regenerates them.
 
 The engine's clause is `assumptions.NORMALIZED_STREAM_TRANSPORT`: along the interpolation of a fixed number of steps,
-init included, every stream tangent Jacobian D h_m / D h_l has operator norm ≤ K, the block average of the inverse
-branch RMS is ≤ K and every pre-normalisation sum has RMS ≥ 1/K; K free of depth at each width, subpolynomial in
-width. It is a stated hypothesis. Below: what holds at init, what blocks the trained case, and the drift.
+init included, evaluated at the streams the training inputs execute, every stream tangent Jacobian D h_m / D h_l has
+operator norm ≤ K, the block average of the inverse branch RMS is ≤ K and every pre-normalisation sum has RMS ≥ 1/K; K
+free of depth at each width, subpolynomial in width. It is a stated hypothesis. Below: what holds at init, what blocks
+the trained case, and the drift.
 
 ## The α = ½ rules
 
@@ -185,6 +186,12 @@ walk, which no result covers for ReLU factors.
 the endpoint has no n trend at L = 64, but over n ≥ 128 a drift of about 20% is not excluded.
 
 ## Trained transport
+
+`NORMALIZED_STREAM_TRANSPORT` is stated for every normalised residual; no activation or loss scope is enforced.
+P32's unverified gpt-pro answer gives polynomial-in-width failures over the whole sphere and after one Adam step
+with an auxiliary loss for polynomially growing derivatives (Thms 4.1, 5.1). Section 9 only argues plausibility
+in a depth-first limit with bounded φ' and φ'' and a final-output loss; it proves no transport bound and gives
+no plausibility argument for ReLU or joint width-depth limits. These remain risks to the stated assumption.
 
 ### What the clause gives
 

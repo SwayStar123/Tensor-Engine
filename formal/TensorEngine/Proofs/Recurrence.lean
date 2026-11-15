@@ -14,6 +14,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
 open MeasureTheory ProbabilityTheory
@@ -121,30 +122,9 @@ theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling :=
 
 theorem delta_rule_readout_moment_identity_holds : delta_rule_readout_moment_identity := by
   intro Ω _ _ T a v hL2 horth
-  have hint : ∀ s s', Integrable (fun ω => a s ω * a s' ω) := fun s s' => (hL2 s).integrable_mul (hL2 s')
-  have hcross : ∀ s s', ∫ ω, a s ω * a s' ω = if s = s' then ∫ ω, (a s ω) ^ 2 else 0 := by
-    intro s s'
-    split_ifs with h
-    · subst h
-      simp [sq]
-    · exact horth s s' h
-  refine ⟨?_, fun ω => ?_⟩
-  · calc ∫ ω, (∑ s, a s ω * v s) ^ 2
-        = ∫ ω, ∑ s, ∑ s', (a s ω * a s' ω) * (v s * v s') := by
-          congr 1
-          ext ω
-          rw [sq, Finset.sum_mul_sum]
-          exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun s' _ => by ring
-      _ = ∑ s, ∑ s', (∫ ω, a s ω * a s' ω) * (v s * v s') := by
-          rw [integral_finsetSum _ fun s _ => integrable_finsetSum _ fun s' _ => (hint s s').mul_const _]
-          refine Finset.sum_congr rfl fun s _ => ?_
-          rw [integral_finsetSum _ fun s' _ => (hint s s').mul_const _]
-          exact Finset.sum_congr rfl fun s' _ => integral_mul_const _ _
-      _ = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 := by
-          simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
-          exact Finset.sum_congr rfl fun s _ => by ring
-  · have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ => (1 : ℝ)) (fun s => a s ω * v s)
-    simpa using h
+  refine ⟨sum_sq_integral a v hL2 horth, fun ω => ?_⟩
+  have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ => (1 : ℝ)) (fun s => a s ω * v s)
+  simpa using h
 
 theorem delta_rule_readout_moment_scaling_holds : delta_rule_readout_moment_scaling := by
   intro N t w ξ hN
@@ -354,6 +334,43 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
   · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
     congr 1
     ring
+
+/-! ### delta_rule_decay_weights -/
+
+theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_identity :=
+  ⟨fun T dk dv q k v β t j => ⟨fun decay => DecayWeights.deltaRuleScan_read q k v decay β t j,
+    fun a => DecayWeights.deltaRuleScan_read_scalar q k v a β t j⟩,
+    fun _ _ _ h0 h1 h => DecayWeights.weight_sums_le h0 h1 h,
+    fun erase q k v α β Φ hΦ0 hΦ t _ _ hρ0 hρ1 hB hα hβ hqk =>
+      ⟨fun j => RecurrenceProofs.WriteErasure.scan_read erase k α v β Φ hΦ0 hΦ q t j,
+        DecayWeights.read_weights_le erase k α β Φ hΦ0 hΦ q t hρ0 hρ1 hB hα hβ hqk⟩,
+    fun erase k α β => ⟨_, RecurrenceProofs.WriteErasure.transport_spec erase k α β⟩⟩
+
+theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
+  intro N g ρ K B S₁ S₂ hB hK h1 h2
+  rw [one_mul]
+  rw [← mul_one_div] at h1 h2
+  have hB2 : 0 < B ^ 2 := by positivity
+  refine ⟨(div_le_iff₀ hB).2 ?_, (div_le_iff₀ hB2).2 ?_⟩
+  · nlinarith [mul_le_mul_of_nonneg_left hK hB.le]
+  · nlinarith [mul_le_mul_of_nonneg_left hK hB2.le]
+
+/-! ### delta_rule_state_cap -/
+
+theorem delta_rule_state_cap_identity_holds : delta_rule_state_cap_identity :=
+  ⟨fun k α β => ⟨RecurrenceProofs.WriteErasure.transport true k α β, by
+    simpa using RecurrenceProofs.WriteErasure.transport_spec true k α β⟩, write_erasure_telescope⟩
+
+theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
+  intro N g dk b c Q θ₀ K hdk hθ h1 h2 hg
+  have hθc : 0 < b * c := by linarith
+  have hgap : 0 < 2 - b * c := by linarith
+  have hh : θ₀ ^ 2 ≤ b * c * (2 - b * c) := by nlinarith
+  refine ⟨by field_simp, ?_⟩
+  rw [one_mul]
+  calc dk / (b * c * (2 - b * c)) ≤ K * N ^ g / θ₀ ^ 2 :=
+        div_le_div₀ (by linarith) hg (by positivity) hh
+    _ = K / θ₀ ^ 2 * N ^ g := by ring
 
 /-! ### shortconv_window -/
 

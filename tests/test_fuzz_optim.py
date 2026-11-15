@@ -103,6 +103,12 @@ def test_a_vertex_outside_its_fit_window_is_degenerate_not_clipped():
     assert zigzag == (3.0, "parabola vertex outside its fit window")
 
 
+@pytest.mark.parametrize("boundary", [0.0, 4.0])
+def test_parabola_vertex_preserves_the_grid_edge_and_its_reason(boundary):
+    grid = np.arange(5.0)
+    assert optimum.parabola_vertex(grid, np.exp((grid - boundary) ** 2)) == (boundary, optimum.EDGE)
+
+
 def test_holm_steps_down():
     assert optimum.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
     assert optimum.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]
@@ -260,7 +266,7 @@ def test_named_cases_run_end_to_end(band):
             for row in (optim.run_case(c, optim.case_null(c, band)) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
-    # finding A3 of results/fuzz/REPORT.md: one step at a fixed force has no iso-horizon family, so the engine refuses
+    # finding A3 of docs/research/fuzz_report.md: one step at a fixed force has no iso-horizon family, so the engine refuses
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine"] is None
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_reason"] == NO_ISO_HORIZON_FAMILY
     # fixed Lion is derived: alpha = 0, p16's rule at gamma = 0, judged on fixed-memory heavy ball's null
