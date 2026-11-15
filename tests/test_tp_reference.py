@@ -11,17 +11,22 @@ from experiments.onset_attainment import RECIPES
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
+from tensor_engine import onset
 from tensor_engine.assumptions import EXACT_CANCELLATION
-from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
-                                           transformer)
-from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, orders
+from tensor_engine.errors import ScaleTooComplex
+from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.model_zoo.models import (attention_block, copy_sum, dropout_mlp, mlp, parallel_block,
+                                           readout_into_stack, transformer)
+from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, init_forward,
+                                 orders)
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
-from tests.tp_models import diluted_tied_head
+from tests.tp_checks import assert_decided
+from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
 
@@ -95,6 +100,7 @@ def test_mlp_rows_are_compares(optimizer):
     result = run(d, base, base_depth=base_depth)
     assert_rows_are_compares(result, reference_rows(d, base, base_depth, steps=3, robust=2, virtual=128, sample=512))
     assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.slow
@@ -181,14 +187,14 @@ def test_verdicts_set_each_rows_kind():
     raw = [("update", name, 1, None if e is None else Fraction(e), 1.0) for name, e in tp.items()]
     assert {r.name: r.kind for r in verdicts(raw, engine)} == {
         "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
-    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
+    # flagged: uncalibrated particle-noise diagnostic; seen at a larger order by a replica: real above the engine's order, unresolved at it,
     # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
     noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
                           larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
                                   ("update", "tied", 1): 0})
     judged = {r.name: r for r in verdicts(raw, engine, noisy)}
     assert {name: r.kind for name, r in judged.items()} == {
-        "larger": "noise", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
+        "larger": "unresolved", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
     assert judged["smaller"].tp == Fraction(-1, 2) and judged["smaller"].verdict == "TP smaller"
 
     def first_steps(steps, tp=Fraction(-1), stated=()):
@@ -254,14 +260,15 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
     for optimizer in (SGD, ADAM):
         d = derive_for(build(), optimizer)
         ahead = orders(d, optimizer)
-        assert ahead.trained_alignment == {} and TRAINED_ALIGNMENT not in ahead.stated
-        assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+        assert ahead.trained_alignment == {} and TRAINED_ALIGNMENT.name not in {s.name for s in ahead.stated}
+        assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
 
 @pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
-    the training-built alignment: every nonzero one rests on it, and the orders themselves are the aligned recurrence's."""
+    the training-built alignment: every nonzero one rests on it (stated with the refusal's message), and the orders
+    themselves are the aligned recurrence's."""
     import tensor_engine.onset as onset_module
 
     d = derive_for(mlp(), SGD)
@@ -274,7 +281,7 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
         return recurrence(derivation, optimizer, damping, reading, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
     ahead = orders(derive_for(mlp(), SGD), SGD)
-    assert ahead.update == clean.update and TRAINED_ALIGNMENT in ahead.stated
+    assert ahead.update == clean.update and TRAINED_ALIGNMENT.refused_by(refusal("refused")) in ahead.stated
     assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
     zero = [n for n, v in ahead.delta[-1].items() if v is None]       # an exactly-zero order rests on nothing
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
@@ -320,18 +327,89 @@ def _keys_joined_from_a_zero_part() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("build, refusal, match", [(readout_into_stack, InvalidState, "invalid training state"),
-                                                   (_keys_joined_from_a_zero_part, NoLimit, "forward vanishes")])
-def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(build, refusal, match):
-    """Where onset's recurrence refuses a state (a stream gradient that does not settle; a forward with no limit as a
-    zero-init part vanishes), no order is shown attained at a fixed step: every trained parameter states that refusal,
-    not the training-built alignment."""
-    d = derive_for(build(), ADAM)
-    with pytest.raises(refusal, match=match):
-        orders(d, ADAM)
+# SGD's steps sized by the init-scale peak (`ParamResult.grad_init`), the stream forced to its start's change: that
+# reading's stream gradient does not settle, so the derivation is unsettled and the recurrence refuses on the same reading
+_FORCED_START = (lambda: derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",))), SGD)
+
+
+@pytest.mark.parametrize("case, settled, refusal, match", [
+    (_FORCED_START, False, InvalidState, "invalid training state"),
+    ((lambda: derive_for(_keys_joined_from_a_zero_part(), ADAM), ADAM), True, NoLimit, "forward vanishes")])
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case, settled, refusal, match):
+    """Where onset's recurrence refuses a state (one passed through from an unsettled derivation's init-scale reading;
+    a forward with no limit as a zero-init part vanishes, on a settled one), no order is shown attained at a fixed
+    step: every trained parameter states that refusal, with its message, not the training-built alignment. No settled
+    zoo derivation whose recurrence raises `InvalidState` is known."""
+    derived, optimizer = case
+    d = derived()
+    assert d.settled == settled
+    with pytest.raises(refusal, match=match) as refused:
+        orders(d, optimizer)
     trained = [name for name, r in d.params.items() if r.mu is not None]
-    assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
-    assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+    stated = REFUSED_RECURRENCE.refused_by(refused.value)
+    assert str(refused.value) in stated.statement
+    assert trained and all(stated in d.param_stated[name] for name in trained)
+    assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
+
+
+_CAP = ScaleTooComplex("a reduced scale of 4 monomials (more than 3)")
+
+
+def test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_undetermined(monkeypatch):
+    """A recurrence state outgrowing the scale cap is refused as an unsettled one is (`InvalidState`): every trained
+    parameter states `REFUSED_RECURRENCE` with the cap's message; the derivation is not refused."""
+    def capped(*args, **kwargs):
+        raise _CAP
+    monkeypatch.setattr(onset, "state", capped)
+    d = derive_for(mlp(2), ADAM)
+    trained = [name for name, r in d.params.items() if r.mu is not None]
+    stated = REFUSED_RECURRENCE.refused_by(_CAP)
+    assert str(_CAP) in stated.statement and REFUSED_RECURRENCE not in d.stated
+    assert trained and all(stated in d.param_stated[name] for name in trained)
+
+
+@pytest.mark.parametrize("refusal", [InvalidState("invalid training state"), _CAP])
+def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compare_with(monkeypatch, refusal):
+    """The init-coherence recurrence outgrowing the scale cap leaves every order resting on the alignment, as its
+    refusing a state does: the trained alignment is every order the aligned recurrence derives, stated with the
+    refusal's message."""
+    d = derive_for(mlp(2), ADAM)
+    real = onset._recurrence
+
+    def recurrence(derivation, optimizer, damping, reading, aligned):
+        if not aligned:
+            raise refusal
+        return real(derivation, optimizer, damping, reading, aligned)
+    monkeypatch.setattr(onset, "_recurrence", recurrence)
+    out = onset._orders(d, ADAM, True, None)
+    assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
+    assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
+    assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}
+
+
+_ZETA, _WIDTH = Mono.from_dict({"zero[W_out]": 1}), Mono.of(hidden=1)
+
+
+@pytest.mark.parametrize("excess, tensor, refused", [
+    (_ZETA, "h1", True),                                    # grows as W_out vanishes: fails, not "no limit"
+    (_WIDTH - _ZETA, "h1", False),                          # vanishes with W_out on a tensor nonzero at init
+    (_WIDTH - _ZETA, "W_out", True),                        # W_out's output still zero: read at its bound, n^1
+    (mono_max([_WIDTH - _ZETA, -_WIDTH]), "h1", False),     # an envelope: its zeta-free part is below 1
+    (mono_min([_WIDTH + _ZETA, _WIDTH / 2]), "h1", True)])  # its rising monomial is dropped (an over-read): n^1/2
+def test_a_forward_requirement_is_read_at_the_state(monkeypatch, excess, tensor, refused):
+    """A failed forward requirement (planted) at init, where zero-init W_out is exactly zero: read as W_out vanishes,
+    and on a tensor still zero also at the bound its forward is reported at; refused as an invalid state."""
+    d = derive_for(mlp_zero_readout(), ADAM)
+    real, unplanted = onset.forward_scales, init_forward(d)
+
+    def planted(*args):
+        return real(*args)[0], [Violation(tensor, "forward", "violated: planted", excess)]
+    monkeypatch.setattr(onset, "forward_scales", planted)
+    if refused:
+        with pytest.raises(InvalidState, match="invalid forward state: violated: planted"):
+            init_forward(d)
+    else:
+        assert init_forward(d) == unplanted
 
 
 def test_a_planted_lr_fault_is_real_from_its_first_step():
@@ -471,7 +549,7 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
     """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
     the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
     falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
-    those rows stayed real (results/tp_reference/REPORT.md, pass 2)."""
+    those rows stayed real (docs/research/tp_reference_report.md, pass 2)."""
     _, rows = _parallel_block_rows()
     downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
@@ -507,20 +585,93 @@ def test_reading_the_derivations_own_assumptions_reproduces_its_orders():
         assert again.stated == ahead.stated
 
 
-def test_saturation_is_a_real_row(monkeypatch):
-    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated."""
+def _kinds(rows, quantities=None) -> dict:
+    return {(r.quantity, r.name, r.step): r.kind for r in rows
+            if r.quantity != "limit" and (quantities is None or r.quantity in quantities)}
+
+
+@pytest.mark.parametrize("path", ["replica", "noisy limit", "saturated noisy limit"])
+def test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it(monkeypatch, path):
+    """A replica (`robust`) refusing every row of its own leaves the main rows as they were (it only untests rows of
+    the particle-noise diagnostic); a refusal of the mask-drawing limit (`noise`) refuses its noise rows only, and a
+    saturated one gives none and says so; every other row keeps its clean kind."""
+    import tensor_engine.tp.compare as module
+    kwargs = {**CHEAP, "robust": 2 if path == "replica" else 0, "noise": path != "replica"}
+    if path == "replica":
+        build, base, base_depth = GRAPHS["mlp"]
+        d = derive_for(build(), SGD)
+    else:       # noise rows need random ops
+        d, base, base_depth = derive_for(dropout_mlp(p=0.2), SGD), {"in": 8, "hidden": 16, "out": 4}, None
+    clean = reference_rows(d, base, base_depth, **kwargs)
+    assert_decided(clean)
+    others = {"forward", "delta", "grad", "update"}
+    if path == "replica":
+        real, real_noise, replicas = module.limit_rows, module.particle_noise, []
+
+        def planted(*args, **kw):       # a replica refusing every row, an init-fluctuation one among them
+            model, trace, rows, reads = real(*args, **kw)
+            if "seed" not in kw:
+                return model, trace, rows, reads
+            rows = [*rows, ("forward*", "planted", 0, Fraction(0), 1.0)]
+            return model, trace, rows, {module.read_key(*row[:3]): frozenset({"planted"}) for row in rows}
+
+        def noise(rows, run, *args):
+            replicas.append(run(module.replica_seed(0, 1), 1))
+            return real_noise(rows, run, *args)
+        monkeypatch.setattr(module, "limit_rows", planted)
+        monkeypatch.setattr(module, "particle_noise", noise)
+    elif path == "noisy limit":
+        real = module.LimitModel.noise
+
+        def planted(self, *args, **kw):
+            out = real(self, *args, **kw)
+            self.refuse("planted noisy refusal")
+            self.noise_refused = {key: frozenset({"planted noisy refusal"}) for key in out}
+            return out
+        monkeypatch.setattr(module.LimitModel, "noise", planted)
+    else:
+        real, calls = module.LimitModel.train, []
+
+        def planted(self, *args, **kw):
+            trace = real(self, *args, **kw)
+            calls.append(trace)
+            if len(calls) % 2 == 0:      # the second limit of `limit_rows` is the mask-drawing one
+                trace.saturated, trace.saturation = 1, "planted"
+            return trace
+        monkeypatch.setattr(module.LimitModel, "train", planted)
+    rows = reference_rows(d, base, base_depth, **kwargs)
+    assert _kinds(rows, others) == _kinds(clean, others)
+    stated = [r.verdict for r in rows if r.name == "refusal"]
+    if path == "replica":       # the particle-noise test sees none of its rows: they are untested, not judged
+        assert replicas == [[]] and _kinds(rows) == _kinds(clean) and stated == []
+    elif path == "noisy limit":
+        noise = _kinds(rows, {"noise"})
+        assert noise and set(noise.values()) == {"refused"} and noise.keys() == _kinds(clean, {"noise"}).keys()
+        assert stated == ["open (limit refused): mask-drawing limit: planted noisy refusal"]
+    else:
+        assert _kinds(clean, {"noise"}) and _kinds(rows, {"noise"}) == {}
+        assert stated == ["open (limit refused): mask-drawing limit: no noise rows: LIMIT SATURATES: planted"]
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_saturation_is_a_real_row_unless_its_input_is_refused(monkeypatch, refused):
+    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated: real, or refused when the
+    saturating input reads a refusal (`Trace.saturation_refused`)."""
     import tensor_engine.tp.compare as module
     real = module.limit_rows
 
     def saturating(*args, **kwargs):
-        model, trace, rows = real(*args, **kwargs)
-        trace.saturated = 1
-        trace.issues.append("planted growth")
-        return model, trace, rows
+        model, trace, _, _ = real(*args, **kwargs)
+        trace.saturated, trace.saturation = 1, "planted growth"
+        trace.saturation_refused = frozenset({"planted refusal"} if refused else ())
+        return model, trace, module.tp_orders(trace, 1), module.row_refusals(trace, {}, 1)
     monkeypatch.setattr(module, "limit_rows", saturating)
     build, base, base_depth = GRAPHS["mlp"]
     rows = reference_rows(derive_for(build(), SGD), base, base_depth, **CHEAP)
-    assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
+    (row,) = [r for r in rows if r.name == "saturation"]
+    assert row.kind == ("refused" if refused else "real")
+    assert row.verdict == ("open (limit refused): " if refused else "") + "LIMIT SATURATES: planted growth"
+    assert [r.name for r in rows if r.quantity == "limit" and r.kind not in ("agree", "refused", "real")] == []
 
 
 @pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
@@ -557,7 +708,9 @@ def test_planted_init_fault_is_a_tp_larger_row():
     build, base, base_depth = GRAPHS["mlp"]
     graph = build()
     d, rules, planted = _planted(graph)
-    assert run(d, base, base_depth=base_depth, rules=rules, steps=1).real == []
+    clean = run(d, base, base_depth=base_depth, rules=rules, steps=1)
+    assert clean.real == []
+    assert_decided(clean.rows)
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
     layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
     assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
@@ -680,7 +833,9 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     d = derive_for(copy_sum(trainable=False), optimizer)
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
-    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []
+    result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
+    assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
@@ -696,6 +851,7 @@ def test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit(optimizer, desi
     assert result.applicable, result.out_of_reach
     assert result.kinds[("forward", "head")][0] == "agree"
     assert result.real == []
+    assert_decided(result.rows)
 
 
 def test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stable_one():

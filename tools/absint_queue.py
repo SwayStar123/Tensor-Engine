@@ -8,7 +8,7 @@ Each hypothesis reads the law and sources from its inputs' certificates; ``needs
 that no certificate carries, empty when it is local (the node's own op, draws and constants, plus its inputs'
 certificates). The test checks only that the labels agree with the hypotheses' wording (`FACT_PHRASES`: a local
 hypothesis states no fact's phrase, a needing one its fact's), not that a conclusion follows. `python
-tools/absint_queue.py <file>` writes the queue (the gpt-6-pro / Codex queue), one self-contained block each."""
+tools/absint_queue.py <file>` writes the queue (the external-derivation queue), one self-contained block each."""
 from __future__ import annotations
 
 import argparse

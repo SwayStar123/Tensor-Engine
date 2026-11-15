@@ -75,7 +75,7 @@ theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
 theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff : Exp} (hkeys : op.keys = some kx)
     {p : Option ParamScales} {ctx : Ctx}
     (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
-    {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (pw : ∀ N, Fin (T N) → ℝ) (mv sv : ℝ → ℝ)
+    (hao : acrossOverlapOf op ctx.assumptions = none) {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (pw : ∀ N, Fin (T N) → ℝ) (mv sv : ℝ → ℝ)
     (ξ : ∀ N, Fin (T N) → Fin (d N) → Ω N → ℝ)
     (hξ2 : ∀ N k c, MemLp (ξ N k c) 2) (horth : ∀ N c k k', k ≠ k' → ∫ ω, ξ N k c ω * ξ N k' c ω = 0)
     (hξ0 : ∀ N k c, ∫ ω, ξ N k c ω = 0) (hξs : ∀ N k c, ∫ ω, (ξ N k c ω) ^ 2 = sv N ^ 2)
@@ -85,7 +85,7 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
     FwdHypPrim A r op p ctx ((fun N => Ops.meanSquare (T N) (pw N)) :: (fun N => mv N ^ 2 + sv N ^ 2) :: rest)
       (EQ Ω d fun N ω c => Ops.attend (pw N) fun k => mv N + ξ N k c ω) := by
   obtain ⟨c1, cT, hc1, hcT, hb⟩ := hT
-  refine FwdHypPrim.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => mv N ^ 2) (fun N _ => rfl)
+  refine FwdHypPrim.attend hk hkeys heff hao (n := fun N => N ^ val A r kx) (qm := fun N => mv N ^ 2) (fun N _ => rfl)
     ⟨fun N _ => Ops.meanSquare_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => by positivity⟩ Km hcommon
     (cT ^ 2 + cT) (fun N hN => ?_)
   have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le
@@ -151,7 +151,8 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
 theorem fwdHyp_attend_coherent_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx : Exp} (hkeys : op.keys = some kx)
     {p : Option ParamScales} {ctx : Ctx}
     (hcoh : averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence = "aligned")
-    {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (q : ∀ N, Fin (T N))
+    (hao : acrossOverlapOf op ctx.assumptions = none) {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N)
+    (q : ∀ N, Fin (T N))
     (s : ∀ N, Ω N → Fin (T N) → ℝ) (V : ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ) (M c : ℝ)
     (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
     (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx)
@@ -167,7 +168,8 @@ theorem fwdHyp_attend_coherent_of_claim {op : OpInfo} (hk : op.kind = "attend") 
     simp [effectiveCount, Claim.value, EQUICORRELATED_SUM]
   have hqs : Nonneg fun N => ∫ ω, Bundles.avgMs (V N ω) :=
     fun N _ => integral_nonneg fun ω => Bundles.avgMs_nonneg _
-  refine FwdHypPrim.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => ∫ ω, Bundles.avgMs (V N ω))
+  refine FwdHypPrim.attend hk hkeys heff hao (n := fun N => N ^ val A r kx)
+    (qm := fun N => ∫ ω, Bundles.avgMs (V N ω))
     (fun N _ => rfl) ⟨EQ_nonneg T _, hqs, hqs⟩ 1 (fun N _ => by simp) (Real.exp (4 * M) * |c| * cT ^ 2)
     (fun N hN => ?_)
   have hn : (0 : ℝ) < N ^ val A r kx := Real.rpow_pos_of_pos (by linarith) _

@@ -15,6 +15,7 @@ from .dependence import pointwise
 
 class Add(Primitive):
     kind = "add"
+    flip_sum = True
     elementwise = True
     layout_preserving = True
     equivariant = True

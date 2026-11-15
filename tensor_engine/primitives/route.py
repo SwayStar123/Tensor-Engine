@@ -41,7 +41,9 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           FIXED_COUNT_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw, NotDerived, Stated,
+                           Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
@@ -53,16 +55,36 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
+from .base import (ALL, LOCAL, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients",
+    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, scores selected "
+    "without a bias in a bracket [a, b] of fixed ratio (floored at a positive constant and capped) keep every "
+    "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
+    "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
+    "growing signed sum spread the selected ratio with width",
     consequence=("route_normalizer",))
+
+
+def spreads(op: Op) -> tuple[Stated, ...]:
+    """`SPREAD_ROUTING` unless `spread_decided`."""
+    return () if spread_decided(op) else (SPREAD_ROUTING,)
+
+
+def spread_decided(op: Op) -> bool:
+    """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
+    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
+    and a cap (`act.capped`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
+    sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
+    from .act import capped
+    scores = op.inputs[0]
+    return (not provenance.count_grows(scores.dims[0].size) and not op.attrs["selection_bias"]
+            and entry_floor(scores) == POSITIVE and capped(scores))
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -85,39 +107,132 @@ def top_base(op: Op) -> Fraction:
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
 
 
+def _trained_upstream(op: Op, index: int) -> bool:
+    """Whether a trained parameter is upstream of the route's input ``index``."""
+    from ..solve import upstream_ops
+    return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[index]]))
+
+
 def _trained_router(op: Op) -> bool:
     """Whether a trained parameter is upstream of the route's scores."""
+    return _trained_upstream(op, 0)
+
+
+def _product_read(op: Op) -> bool:
+    """Whether the rules read the weights' and values' changes' product (`PRODUCT`) on unnormalised weights: both
+    inputs are trained, and the weights are the scores themselves (normalised ones carry the sum-to-one constraint,
+    which the measured counts do not cover)."""
+    return not op.attrs["normalize"] and _trained_upstream(op, 0) and _trained_upstream(op, 1)
+
+
+SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
+
+
+def _weights_split(op: Op, assumptions) -> bool:
+    """Whether the route reads its weights' change split on member-private values at the init reading (`WEIGHTS`)."""
+    return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
+
+
+def _fixed_selection(op: Op) -> bool:
+    """Whether the route selects a fixed k of a fixed N members at every size: then the split weights' change
+    (claims.ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over k, and each member's exposure
+    k / N is fixed too (along a growing N a flat router update's routed change measures above it, findings
+    2026-11-10)."""
+    return op.attrs["top"] == ONE and not provenance.count_grows(op.inputs[0].dims[0].size)
+
+
+def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, Structure | str]:
+    """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by
+    update structure."""
     from ..solve import upstream_ops
-    return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
+    return {o.param.name: rules.param_structure(o, assumptions) for o in upstream_ops([op.inputs[index]])
+            if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
+
+
+def row_keeping_use(op: Op, graph: Graph) -> Op | None:
+    """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
+    reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
+    axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
+    or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
+    denominator) or another reader gives the unselected rows a gradient."""
+    from . import of                    # cycle: the registry imports this module
+    readers: dict[int, list[Op]] = {}
+    for o in graph.ops:
+        for t in o.inputs:
+            readers.setdefault(id(t), []).append(o)
+    ends = {id(t) for t in (*graph.loss_inputs, *graph.return_inputs)}
+    t, reader = rules.ranked(op), op
+    while True:
+        if readers.get(id(t)) != [reader] or id(t) in ends:
+            return None
+        p = t.producer
+        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
+            break
+        if of(p).scalar_function(p) is None or len(p.inputs) != 1:
+            return None
+        t, reader = p.inputs[0], p
+    kept = (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
+            and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
+            and sum(o.param is p.param for o in graph.ops) == 1)
+    return p if kept else None
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
     member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
-    router's (scores) sign or aligned update is read as a bound (`summed router update`), any other (flat,
-    independent, a fraction) is unsplit."""
-    from ..solve import upstream_ops
+    router's (scores) sign or aligned update is read as a bound (`summed router update`); any other, at every reading,
+    is the coherent bound over a fixed selection (`fixed-count router update`, `_fixed_selection`), else not derived
+    (`_unsplit_router`)."""
+    members = set(_trained_uses(op, 1, assumptions, True).values())
+    router = set(_trained_uses(op, 0, assumptions, False).values())
+    return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
+            + ((SUMMED_ROUTER_UPDATE,) if split and router & SPLIT_STRUCTURES else ())
+            + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and _fixed_selection(op) else ()))
 
-    def structures(t: Tensor, routed: bool) -> set:
-        return {rules.param_structure(o, assumptions) for o in upstream_ops([t])
-                if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
 
-    summed = {Structure.SIGN, Structure.ALIGNED}
-    members, router = structures(op.inputs[1], True), structures(op.inputs[0], False) if split else set()
-    return (((UNSPLIT_ROUTED_UPDATE,) if members - summed else ())
-            + ((SUMMED_ROUTER_UPDATE,) if router & summed else ())
-            + ((UNSPLIT_ROUTER_UPDATE,) if router - summed else ()))
+def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
+    """The router parameters whose update (flat, independent, a fraction, e.g. Muon's polar update) has no derived
+    coherent / own split, the route's selection not fixed (`_fixed_selection`): not the router's own descent, so no
+    reading of the weights' change (split at the init reading on member-private values, the aligned sum otherwise) is
+    derived or a bound for it; under Muon the router-only change measures above both along N, and above the split
+    along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
+    if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
+        return {}
+    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
+
+
+def _scores_unread(op: Op, assumptions) -> bool:
+    """Whether the route reads no change of its scores (`Route.invariance`): normalised weights over one selected
+    member are identically 1, exactly for small changes (`LOCAL`), and at every change where the selection is held."""
+    kinds = Route().invariance(op, frozenset(), [frozenset(), frozenset()])[0]
+    return ALL <= kinds and (LOCAL not in kinds or assumptions.held_selection)
+
+
+def _unsplit_reason(op: Op, unsplit: dict) -> str:
+    names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
+    return (f"route {op.output.name}: the parameters upstream of its scores {names} have an update with no coherent / "
+            "own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on "
+            "member-private values, else the aligned sum over the selected members) is neither derived nor a bound for "
+            "it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, "
+            "todo P0.10.2)")
+
+
+def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
+    """`_unsplit`: their coefficients are not derived (`Route.decided` records the failure)."""
+    unsplit = _unsplit(op, assumptions)
+    return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
 
 
 SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
-    "normalised weights at uniform weights 1/k (spread routing): the weights' change sum_e ds_e (v_e - u) reads only "
+    "normalised weights near uniform 1/k (the selected scores comparable at every member count; a router concentrated "
+    "on one member, w ~ 1, breaks the factors below): the weights' change sum_e ds_e (v_e - u) reads only "
     "M ds, M = I - J / k idempotent (claims.ROUTE_WEIGHT_CHANGE), so whatever the update, its part off the output "
     "gradient carries (k - 1) / k of the raw mean square for exchangeable uncorrelated members (claims."
     "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "
     "carries (k^2 - 1) / (k^2 + 2k) (proved for that step); another update's along part is not derived (`summed "
-    "router update`, `unsplit router update`). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
+    "router update`; any other: not derived). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
@@ -137,6 +252,14 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
+
+ALIGNED_ROUTED_PRODUCT = Stated(
+    "aligned routed product",
+    "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
+    "(gain k, `route.PRODUCT`), an upper bound. Measured on unnormalised weights it adds as sqrt(k) below k ~ D / c "
+    "(D the output size, c the members' cross-correlation constant, not derived) and aligned past it: the coefficients "
+    "that read it are conservative, not maximal, below that crossover",
+    consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
     "selection bias",
@@ -178,7 +301,8 @@ RANKING, STEP = Input(2), Change(2)
 SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
+PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
+HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
@@ -189,6 +313,11 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
+def _flips(op, assumptions) -> bool:
+    """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
+    return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
+
+
 class Route(Primitive):
     kind = "route"
     carries_copies = True                   # one selection per position for every slice of the values' axes
@@ -197,7 +326,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
@@ -230,21 +359,50 @@ class Route(Primitive):
         sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], (SPREAD_ROUTING,)),)
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
 
+    def decided(self, op, assumptions=None):
+        spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
+                          "selected without a bias"),) if spread_decided(op) else ()
+        if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
+            spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
+        if not _flips(op, assumptions):
+            return spread
+        # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
+        unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
+        return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
+
+    def upstream_stated(self, op, d, optimizer):
+        """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
+        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
+        input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
+        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
+        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
+        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
+        r = None if reader is None else d.params.get(reader.param.name)
+        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            return ()
+        t, x = reader.output.name, reader.inputs[0].name
+        if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
+            return ()
+        replaced = () if op.attrs["selection_bias"] else (Decided(
+            BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
+            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+        return (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-        split = op.attrs["member_values"] and (assumptions is None
-                                               or assumptions.gradient_scale != GradientScale.TRAINING)
-        # the flip term (`FLIP`) and what it rests on
-        flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-        return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
+        split = _weights_split(op, assumptions)
+        flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
+        return (spreads(op) + self.assumes
+                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+                + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
@@ -309,12 +467,12 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
-    def issues(self, op):
-        if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1:
-            return (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router gets "
-                    "no gradient there (nor along any axis k does not grow with) and its base constants cannot be "
-                    "tuned at the reference; declare a reference k >= 2",)
-        return ()
+    def issues(self, op, assumptions):
+        reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
+                     "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
+                     "be tuned at the reference; declare a reference k >= 2",)
+        return ((reference if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1 else ())
+                + _unsplit_router(op, assumptions))
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
@@ -420,15 +578,15 @@ class Route(Primitive):
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
         degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
         route scale."""
-        from ..tp.select import topk_mask
+        from ..tp.select import TIED, refuse_untracked, topk_mask
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
-            model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
-                        "member index)")
-        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)
+            model.refuse(f"{op.output.name}: {TIED} at {ties} positions")
+        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, data=(scores,))
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:
@@ -483,7 +641,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -517,9 +675,11 @@ DENSE = "dense"
 
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
-    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and ``private_input``
-    (`member_private`), and each route with ``member_values`` (`member_values`), from the whole graph (`solve.derive`
-    re-runs it, so a consumer added after the route counts)."""
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure, what its weights'
+    spread rests on (``support_spreads``: `spreads`) and ``private_input`` (`member_private`), and each route with
+    ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
+    route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
+    declared."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
@@ -535,17 +695,29 @@ def refresh_routed_support(graph: Graph) -> None:
                 raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+                                               route.attrs["exposure_constant"],
+                                               spreads(route))))   # Mono attrs: `Graph.along` maps them
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)
+        elif op.attrs.get("support_over") not in (None, *groups):
+            # a support declared on the use with no route carrying it: nothing decides its spread
+            op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
+
+
+def selects_every_member(op: Op) -> bool:
+    """Whether a routed parameter use's route selects every member at every size (exposure exactly one): the routing
+    is constant, so the use's output gradient is the unrouted one."""
+    return op.attrs["exposure_scale"] == ONE and op.attrs["exposure_constant"] == 1
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
     its members' selection at every step and spread weights."""
-    return (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    if "support_over" not in op.attrs:
+        return ()
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *op.attrs["support_spreads"])
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
@@ -737,12 +909,13 @@ def moe_deviations(graph, kwargs: dict):
                       cap=ROUTER_RANK_CAP))
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
+def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
+              positions: Mono = ONE):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
-    shared expert (``shared_act``), into a residual add and an unembedding. Axes: width (d_model, expert hidden),
-    experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts at a
-    fixed active parameter count); ``positions``: the graph's P_eff."""
+    shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
+    hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
+    at a fixed active parameter count); ``positions``: the graph's P_eff."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -750,7 +923,7 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
     topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
-    shared_ff = g.dim("shared_ff", width=1)
+    shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     logits = g.linear(x, experts, "W_router")
@@ -759,7 +932,9 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
     routed = g.route(scores, y, experts, topk, "routed", normalize=normalize)
-    shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
-    h = g.add(h, g.add(routed, shared, "moe"), "res")
+    if shared_ff is not None:
+        shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
+        routed = g.add(routed, shared, "moe")
+    h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g

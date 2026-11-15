@@ -96,7 +96,7 @@ None.
 - `docs/papers/tp5.md:132` records "update $g\leftarrow\frac{\|w\|_F}{\|g\|_F}g$": matches [L:236] (without $\eta$ and $\gamma$ and weight decay).
 - `docs/papers/spectral.md:91` ($\|\Delta W_\ell\|_F\propto\|W_\ell\|_F$ in LARS-type optimizers) matches [L:232, L:236].
 - `docs/papers/rotational_equilibrium.md:132` ("LARS/LAMB: relative update proportional to the LR") matches [L:232, L:236]: $\|\triangle w^l\|/\|w^l\|=\gamma\eta$ before momentum and weight decay.
-- `docs/cloud_leads/24.md:15` ("scale-invariant per tensor"): with $\beta=0$, LARS's local LR cancels the gradient scale [L:243]; with $\beta>0$ it does not [L:246, L:257].
+- Our optimizer brief ("scale-invariant per tensor"): with $\beta=0$, LARS's local LR cancels the gradient scale [L:243]; with $\beta>0$ it does not [L:246, L:257].
 - Engine: `relative.LARS` (1904.00962's restatement, ratio after momentum); `tests/references.py` `LARS_BATCH` records the fixed momentum.
 
 ## Literal TeX excerpts

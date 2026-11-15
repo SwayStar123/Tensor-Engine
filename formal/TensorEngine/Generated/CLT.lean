@@ -9,8 +9,8 @@ import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.ReadoutL2.FirstChaos
 import TensorEngine.Proofs.ReadoutL2.Reveal
+import TensorEngine.Proofs.ReadoutL2.SharedMatrix
 open MeasureTheory
 open ProbabilityTheory
 
@@ -497,5 +497,17 @@ def trained_reader_transcript_identity : Prop :=
             * (1 - (ηu + ηv) * Programs.Training.gram ξ ξ * deriv dloss 0
               + ηu * ηv * Programs.Training.gram ξ ξ * dloss 0 ^ 2) ^ 2
           + 2 * (ηu ^ 2 + ηv ^ 2) * Programs.Training.gram ξ ξ ^ 2 * dloss 0 ^ 2).toNNReal))
+
+/-- W the engine's Gaussian (`normal_`) init array (`Limits.weightLaw m n`, entries scaled by the executed `Ops.linear` factor 1/sqrt(n); the uniform and orthogonal inits change the 2/n term), u, v ~ N(0, I_n) independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, m, n > 0: E F = 0 and E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W for u and W' for v: E F = 0 and E F^2 = 1. The excess (m + 1)/n is the rows' cross covariance (1/n per pair i != j, (m - 1)/n in all) plus a row's fourth-moment term 2/n. Exact finite-width second moments; the CLT limit is not claimed.
+    Used by: prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads of one init matrix rather than give it the independent-read variance 1; this moment's limit, 1 + lim d_out/d_in, is the variance it would need, the limit's Gaussianity is not proved), cited by tests/test_tp_parity.py::test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported. -/
+def shared_matrix_readout_second_moment_identity : Prop :=
+  ∀ {m n : ℕ}, 0 < m → 0 < n →
+    (∫ ω, ReadoutL2.sharedReadout m n ω ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n)) = 0 ∧
+      ∫ ω, ReadoutL2.sharedReadout m n ω ^ 2 ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n))
+        = 1 + ((m : ℝ) + 1) / n) ∧
+    (∫ ω, ReadoutL2.freshReadout m n ω
+        ∂(((Limits.weightLaw m n).prod (Limits.weightLaw m n)).prod (ReadoutL2.uvLaw n)) = 0 ∧
+      ∫ ω, ReadoutL2.freshReadout m n ω ^ 2
+        ∂(((Limits.weightLaw m n).prod (Limits.weightLaw m n)).prod (ReadoutL2.uvLaw n)) = 1)
 
 end TensorEngine

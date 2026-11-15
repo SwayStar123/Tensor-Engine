@@ -1,11 +1,13 @@
 """DeepSeek-V4.1-Flash replica: the Adam derivation, its exported exposure and its structural roles (see
 `test_frontier_replicas.py`)."""
 import copy
+import re
 from fractions import Fraction
 
+import pytest
 import torch
 
-from tensor_engine import ADAM, Exposure, Mono, TrainingScale, derive_for, export_rules
+from tensor_engine import ADAM, DerivationError, Exposure, Mono, TrainingScale, derive_for, export_rules
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.roles import parameter_roles
@@ -50,26 +52,44 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
 
 
 def test_deepseek_v41_topk_changes_the_exported_exposure_constant(replica_tier):
-    def build(width, depth, experts, granularity):
-        model = deepseek.DeepSeekV41(width, depth, experts, granularity)
-        for module in model.modules():
-            if isinstance(module, deepseek.MoE):
-                module.k = granularity
+    """At reference k = 1 (k = granularity) the renormalised top-1 gate is identically 1 wherever granularity stays at
+    its reference: the routers' gradient vanishes on those rays only, no single power law, refused
+    (`solve._check_gradient_free_rays`). At k = 3 granularity the exposure constant is the reference k / N."""
+    def build(per_granularity):
+        def model(width, depth, experts, granularity):
+            built = deepseek.DeepSeekV41(width, depth, experts, granularity)
+            for module in built.modules():
+                if isinstance(module, deepseek.MoE):
+                    module.k = per_granularity * granularity
+            return built
         return model
 
     replica = registry(replica_tier)["deepseek_v41"]
-    top_one = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
-                    axes=replica.trace_axes)
-    derivation = derive_for(top_one.graph, ADAM)
+
+    def traced_k(per_granularity):
+        return trace(build(per_granularity), lambda model: (torch.randint(0, 256, (2, replica.seq)),), None,
+                     {"idx": "BT"}, axes=replica.trace_axes)
+
+    top_one = traced_k(1).graph
+    routers = sorted(name for name in top_one.params if ".router." in name)
+    with pytest.raises(DerivationError, match=re.escape(f"parameters {routers} get an identically zero gradient")):
+        derive_for(top_one, ADAM)
+    top_three = traced_k(3)
+    derivation = derive_for(top_three.graph, ADAM)
     rendered = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_one.bases)
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_three.bases)
+    base = next(m for m in build(3)(**top_three.bases).modules() if isinstance(m, deepseek.MoE))
+    constant = Fraction(base.k, base.router.out_features)      # the reference share k / N each expert sees
     name = "enc.0.moe.body.w_gate"
-    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), constant)
     assert data["parameters"][name]["exposure"] == {
         "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
-        "constant": {"numerator": 1, "denominator": 4},
+        "constant": {"numerator": constant.numerator, "denominator": constant.denominator},
     }
-    assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant == Fraction(1, 2)
+    default = next(m for m in replica.build(**traced("deepseek_v41", replica_tier).bases).modules()
+                   if isinstance(m, deepseek.MoE))
+    assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant == Fraction(
+        default.k, default.router.out_features) != constant
 
 
 def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles(replica_tier):

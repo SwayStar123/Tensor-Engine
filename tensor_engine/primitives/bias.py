@@ -9,9 +9,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, per_entry_support,
+                   released_zeros_stated, rescaled, pairwise_contractions, param_along, scaled_tail, stored_std,
+                   weight_gradient, weight_std, param_axes, same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -19,11 +19,16 @@ from .dependence import param_copies, pointwise
 
 class Bias(Primitive):
     kind = "bias"
+    flip_sum = True             # x + b
     sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True
     equivariant = True
     affine = True
+
+    def gradient_support(self, op):
+        # an unsliced bias receives the backward signal at every stored coordinate
+        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -81,7 +86,7 @@ class Bias(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
+        return (weight_gradient(op, d, self.gradient_positions(op, d.graph)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
@@ -133,9 +138,7 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        from . import of                  # cycle: primitives imports bias
-        producer = op.inputs[0].producer
-        implicit_keys = producer is not None and of(producer).bilinear_score
+        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
         # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
@@ -159,10 +162,15 @@ class Bias(Primitive):
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def lineage(self, op, ins, sweep):
+        # a draw another read sees, or one applied along axes it lacks (one entry at every coordinate along them: a
+        # copy), is read as its own entries; a sliced one in its block of the stored parameter
         read = super().lineage(op, ins, sweep)
-        if not _reread_draw(op, sweep):
+        rank, added = len(op.output.dims), len(op.attrs.get("bias_dims", op.param.out_dims))
+        if not _draw(op, sweep) or rank == added and op.param.name not in sweep.out.reread:
             return read
-        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
+        block = op.attrs.get("param_slice") or lineage.WHOLE
+        along = tuple(range(rank - added, rank))
+        return lineage.merged([read, lineage.source(op.param.name, op.output.dims, along=along, block=block)])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -262,8 +270,12 @@ def _shifts(op, sweep) -> bool:
     return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
 
 
+def _draw(op, sweep) -> bool:
+    """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
+    return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
+
+
 def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
-    flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    p = op.param
-    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread
+    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
+    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
+    return _draw(op, sweep) and op.param.name in sweep.out.reread

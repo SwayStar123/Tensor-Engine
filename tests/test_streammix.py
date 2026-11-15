@@ -17,7 +17,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine.parameterization import coefficient_premises
+from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -391,7 +392,7 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
         r = parameterize(d, optimizer)
-        return {name: (d.params[name].grad_out, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
+        return {name: (d.params[name].grad, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
 
     exact = scales(0.0)
     assert scales(1e-6) == exact
@@ -432,6 +433,16 @@ def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
     projected = graph.along(rates)
     along = _along_assumptions(resolve_assumptions(graph, assumptions), rates, graph, projected)
     assert along.sinkhorn_defect_decay == expected
+
+
+def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
+    graph = conformance_graph(eps=1e-6)
+    assumptions = Assumptions(across_overlaps=(("x", Mono.of(width=-1)),),
+                              broadcast_means=(("x", BroadcastMean(Mono.of(width="1/2"))), ("y", BroadcastMean(None))))
+    rates = {"width": Fraction(2)}
+    along = _along_assumptions(assumptions, rates, graph, graph.along(rates))
+    assert along.across_overlaps == (("x", Mono.of(t=-2)),)
+    assert along.broadcast_means == (("x", BroadcastMean(Mono.of(t=1))), ("y", BroadcastMean(None)))
 
 
 @pytest.mark.parametrize("grows", [False, True])
@@ -813,7 +824,8 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
     generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                         numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99)).load()
+                         premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
+                         base_betas=(0.9, 0.99)).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
@@ -827,7 +839,7 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
         generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 numeric_scales={}, base_betas=(0.9, 0.99))
+                 premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99))
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)

@@ -783,3 +783,13 @@ def test_explore_verifies_its_atlas_on_every_path(monkeypatch, build, path):
     with pytest.raises(parametric.AtlasUncertified, match="probe"):
         explore(family)
     assert True in reached
+
+
+def test_a_later_unbounded_stage_is_certified_at_the_earlier_stages_values():
+    """x <= a is solved first; y >= 0 then has no maximum: the recession certificate's witness keeps x at a."""
+    family = ParametricFamily(("x", "y"), ("a",), (ParametricRow({0: Fraction(1)}, affine(0, 1)),
+                                                   ParametricRow({1: Fraction(-1)}, affine(0, 0))), (), (0, 1))
+    atlas = explore(family)
+    assert [type(c).__name__ for c in atlas.regions] == ["UnboundedCertificate"]
+    assert atlas.regions[0].stage == 1 and atlas.regions[0].direction == (0, 1)
+    assert verify_atlas(family, atlas) == []

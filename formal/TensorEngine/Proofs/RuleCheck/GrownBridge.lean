@@ -189,6 +189,7 @@ theorem grownDelta_lerp {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "
     change part is absent), `qg ≤ K qmu`; the gain's output scale `gout` is the rule's `normOutput` (the saturated
     bound reads it only for an input change, absent here). -/
 theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "norm")
+    (hzg : op.zeroGain = false)
     {gout xe : Exp} (hno : normOutput op (some ⟨some σ, some g, none⟩) = pure gout) (hxe : ctx.exact = some xe)
     {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qmu qgn qg : ℝ → ℝ} (hx : Lower A r qx xe) (hgn : Upper A r qgn gout)
     (hmu : Upper A r qmu g) (h0 : Nonneg qgn ∧ Nonneg qmu) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ qmu N) :
@@ -198,7 +199,7 @@ theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx 
   cases hes with
   | @cons _ x _ xr hxu _ =>
     rw [map_none_cons] at h
-    exact delta_norm_gen_sound hr op hk (some ⟨some σ, some g, none⟩) gout hno x xr none _ { ctx with channel := "shared" } xe hxe s ts s' h qg
+    exact delta_norm_gen_sound hr op hk hzg (some ⟨some σ, some g, none⟩) gout hno x xr none _ { ctx with channel := "shared" } xe hxe s ts s' h qg
       (fun _ => 0) qmu qgn (fun _ => 0) qx hgn (fun _ _ => rfl) hx hmu
       ⟨h0.1, fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.2⟩ 0 0 (fun N _ => by simp) (fun N _ => by simp)
       (fun N hN => by simpa using hid N hN)

@@ -28,8 +28,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   same_axes, visible_counts, weight_gradient)
+from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, per_entry_support,
+                   Sums, gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -113,7 +113,7 @@ class SinkSoftmax(Primitive):
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph)),)
         return sums
 
     def visible_keys(self, op):
@@ -121,6 +121,9 @@ class SinkSoftmax(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
+
+    def gradient_support(self, op):
+        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -140,6 +143,9 @@ class SinkSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or dp
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
