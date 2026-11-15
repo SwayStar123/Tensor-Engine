@@ -1836,8 +1836,9 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
                         eps: float = DEFAULT_EPS) -> SusceptibilityReading:
     """The premises of a positive definite mean susceptibility J = E DS(M) (`Monotonicity.premise`) checked at the
     base shape: per stepped parameter assuming one (`model.assumes`), per seed, its executed step S (`executed_step`,
-    at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (an
-    estimate of the innovations', rank batches - 1; zero mean: the weak force), probed by `susceptibility` along
+    at base eps ``eps``) under the Gaussian law of its ``batches`` minibatch gradients' sample covariance at init (a
+    surrogate of the innovations' law of rank batches - 1, not the full-rank law the premise names, so a confirmed
+    reading is evidence at that rank only; zero mean: the weak force), probed by `susceptibility` along
     `_probes` (tangent to a sphere's, where the step keeps one) on every layer and stack member. A margin is a seed's
     smallest z = q / SE over them, over the one-sided Bonferroni critical z at `ERROR_RATE` over every probe read: the
     premise holds where q - z_crit SE > 0. It validates; it sets no coefficient."""

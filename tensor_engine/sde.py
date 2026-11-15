@@ -147,7 +147,7 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
     "fixed-memory mean-dominated response",
     "With the mean dominant in its filtered states (`two-moment dominance`), an entrywise readout T of a fixed filter "
     "is linearised at the filtered mean (delta method, T differentiable there): its drift is T at the mean, of the "
-    "readout's own scale r (m = r; descending where T(F) F > 0 entrywise, as for sign-like readouts), its fluctuation "
+    "readout's own scale r (m = r; assumed descending, T(F) F > 0 entrywise, as for sign-like readouts), its fluctuation "
     "T's slope times the filtered per-step noise over the filter's O(1) memory (Gamma = 2 (sigma_step - A + r); an "
     "upper bound where T is flat at the mean, as sign is, which moves only the step-diffusion reading). Then 2 m - "
     "Gamma = 2 (A - sigma_step) is the iso-horizon family's condition and lr = h - r, slow memory's drift-only rule "
@@ -825,7 +825,8 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     """What a readout nonlinear in its filtered state, on a filter faster than the run, declared monotone or carrying a
     susceptibility premise (`Monotonicity.premise`), rests on, and why it is refused if it is: a bounded (degree-0)
     readout, a positive definite mean susceptibility under nondegenerate Gaussian noise (so the drift J_1 T is nonzero:
-    a monotone readout's from its unit ball's LMO, the gradient of the dual norm; otherwise its premise), and nonnegative filter taps (checked as ``taps`` says; None: unchecked) for Mehler's covariance sandwich (on a fixed
+    a monotone readout's from its unit ball's LMO, the gradient of the dual norm; otherwise its premise), and
+    nonnegative filter taps (checked as ``taps`` says; None: unchecked) for Mehler's covariance sandwich (on a fixed
     filter a nonzero long-run covariance is stated instead)."""
     name = data.transform.name
     if scale.innovations is not Innovations.GAUSSIAN:
@@ -942,9 +943,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
-    (pro answer p15 (4.7)), as does fixed memory with an entrywise readout, linearised at the mean
-    (`FIXED_MEAN_DOMINATED_RESPONSE`; a readout coupling entries is refused). The displacement Delta scales every lr by Delta (drift and
-    diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    (pro answer p15 (4.7)), as does fixed memory with an entrywise readout not declared non-monotone, linearised at
+    the mean (`FIXED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement Delta scales every lr by Delta
+    (drift and diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
@@ -1163,16 +1164,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         m, gamma = _readout_response(scale.mean_gradient, b, gain, v or Mono(), grade,
                                      noise=step_noise if mean_dominated else None)
     if mean_dominated:
-        if data.entrywise:
-            assumptions.append(FIXED_MEAN_DOMINATED_RESPONSE)
-            if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
-                moment_error = moment_error or NO_ISO_HORIZON_FAMILY
-        else:
+        if not data.entrywise:
             response_source = "underived"
             moment_error = moment_error or (
                 f"transform {name}: its fixed-memory readout couples entries, so the mean's dominance in RMS does not "
-                "linearise it at the mean, which needs dominance in the readout's own geometry (Newton-Schulz "
-                "amplifies the noise's directions below a^-K by up to a^K)")
+                "linearise it at the mean, which needs dominance in the readout's own geometry")
+        elif data.monotonicity is not None and not data.monotonicity.monotone:
+            response_source = "underived"
+            assumptions.append(data.monotonicity.why)
+            moment_error = moment_error or (f"transform {name}: its readout is not monotone, so its value at a dominant "
+                                            "mean need not descend")
+        else:
+            assumptions.append(FIXED_MEAN_DOMINATED_RESPONSE)
+            if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
+                moment_error = moment_error or NO_ISO_HORIZON_FAMILY
     if gated:
         if v is not None:
             assumptions.append(FAST_STATE_DIFFUSION_LIMIT)

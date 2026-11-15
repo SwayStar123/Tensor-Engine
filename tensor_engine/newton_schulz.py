@@ -158,7 +158,9 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "2026-10-31). NS is "
         "0-homogeneous with eps co-scaled (claim post_filter_muon_scale), so at a fixed shape J scales as the inverse "
         "noise and its sign does not move along batch and duration. Checked at the base shape by "
-        "`validate.mean_susceptibility`.",
+        "`validate.mean_susceptibility`. Executed under isotropic noise, momentum 0.5 transfers on both paths; at "
+        "momentum 0.95 the optimal lr's slope at fixed tokens reads 0.73 against 1/2 at 128 base steps (open, findings "
+        "2026-11-15).",
         special_cases=("post_filter_muon_susceptibility_trace",), check="mean_susceptibility"))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",

@@ -665,7 +665,8 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
 def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determined):
     """With the mean dominant, fixed-memory Adam is read at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`):
     m = r and Gamma = 2 (sigma_step - A + r), so it derives slow memory's drift-only lr on the iso-horizon family and
-    is refused off it, as slow memory is; no susceptibility certificate is read. A readout coupling entries (Muon) is refused."""
+    is refused off it, as slow memory is; no susceptibility certificate is read. A readout coupling entries (Muon) or
+    declared not monotone is refused."""
     result = schedule(FIXED_ADAM, scale)
     assert FIXED_MEAN_DOMINATED_RESPONSE in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
     assert result.response_source == "transform"
@@ -678,6 +679,10 @@ def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determi
     muon = schedule(Orthogonal(), scale)
     assert isinstance(muon.lr, Undetermined) and "couples entries" in muon.lr.reason
     assert muon.response_source == "underived"
+    even = Monotonicity(False, Stated("even readout", "T(-m) = T(m): its value at the mean ignores the force's sign."))
+    refused = schedule(dataclasses.replace(transform_rule_data(FIXED_ADAM), monotonicity=even), scale)
+    assert isinstance(refused.lr, Undetermined) and "not monotone" in refused.lr.reason
+    assert even.why in refused.assumes and FIXED_MEAN_DOMINATED_RESPONSE not in refused.assumes
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))

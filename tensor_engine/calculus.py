@@ -3537,14 +3537,16 @@ def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
 NORMALISED_STEP_RESPONSE = Monotonicity(False, Stated(
     "normalised manifold step not shown monotone",
     "A manifold step normalised after its filter (`ManifoldStep`) rescales the inner step's tangent part to a fixed "
-    "radius: no monotonicity is derived for it (a Frobenius normalisation composed with a map of non-constant "
-    "slope has an indefinite symmetric Jacobian, findings 2026-11-15)."),
+    "radius: no monotonicity is derived for it (a Frobenius-normalised spectral map is not monotone wherever its "
+    "slope varies over the spectrum, findings 2026-11-15)."),
     premise=Stated(
         "positive normalised-step susceptibility",
-        "The normalised manifold step's mean susceptibility J = E DS(M) on the tangent space, under the Gaussian law "
-        "of the filtered momentum M at the base shape, is positive definite. Its step is 0-homogeneous in M with eps "
-        "co-scaled, so at a fixed shape J scales as the inverse noise and its sign does not move along batch and "
-        "duration. Not proved for any law; checked at the base shape by `validate.mean_susceptibility`.",
+        "The normalised manifold step's mean susceptibility J = E DS on the tangent space, S read in its filtered "
+        "states (the momentum, and a running second moment where kept) under the Gaussian law of the gradient "
+        "innovations at the base shape, is positive definite. S is 0-homogeneous in those states with eps co-scaled, so "
+        "at a fixed shape J scales as the inverse noise and its sign does not move along batch and duration. Not proved "
+        "for any law; checked at the base shape by `validate.mean_susceptibility` (an inner step keeping a second "
+        "moment is reported unmeasured).",
         check="mean_susceptibility"))
 
 
