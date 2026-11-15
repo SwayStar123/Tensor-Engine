@@ -5,6 +5,7 @@ The exponent engine says how scales grow; exact unit scaling also needs constant
 """
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -331,6 +332,7 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
+@functools.lru_cache(maxsize=64)
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
     target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends

@@ -23,9 +23,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start, gradient_formed,
-                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   GatedStatistic, Primitive, Sums, UnsupportedFirstStepError, backward_sum, constant_start,
+                   gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value,
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -559,10 +559,9 @@ class Norm(Primitive):
         atom below E m - eps, a fixed-size group)."""
         name = op.output.name
         if x.gated:
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows' mean square carries per-use factors "
-                                            "(`Stat.gated`) and varies per use; the step needs the norm's inverse "
-                                            "moments jointly with the factors' own backward (the factors' law alone "
-                                            "over-reads); not derived")
+            raise GatedStatistic(self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) "
+                                 "and varies per use: read jointly with the factors' backward, conditioned on their "
+                                 "latent (`latent`)")
         def floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 

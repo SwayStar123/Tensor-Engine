@@ -236,6 +236,11 @@ class UnsupportedFirstStepError(FirstStepRefused):
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
 
 
+class GatedStatistic(UnsupportedFirstStepError):
+    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
+    (`latent`) instead."""
+
+
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss ignores the tensor (a one-entry gain: every rescaling; contains all)
 LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
@@ -736,6 +741,11 @@ class Primitive:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
         return None
+
+    def positive_values(self, op: Op) -> bool:
+        """Whether every output entry is positive whatever the inputs (a per-use factor the latent conditions on keeps a
+        normalisation's statistic away from 0: `latent`)."""
+        return False
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry

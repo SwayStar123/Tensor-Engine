@@ -1,7 +1,8 @@
 """First-step rules on mHC graphs (sinkhorn, hyper_residual, mixes of copied streams) against the shipped execution.
 
-Predictions come from the rules (`step_constants`); measurements from `validate.measure_first_step` (float64, the shipped
-`GraphModel` and `EngineOptimizer`) at hashed seeds. Budget per parameter: `BUDGET` (Adam / Muon 15%, SGD 25%)
+Predictions come from the rules (`step_constants`; a normalisation of per-use gates conditioned on their latent,
+`latent`); measurements from `validate.measure_first_step` (float64, the shipped `GraphModel` and `EngineOptimizer`) at
+hashed seeds. Budget per parameter: `BUDGET` (Adam / Muon 15%, SGD 25%)
 plus two measured standard errors; a parameter whose
 gradient the structure annihilates (a normalised read of exact copies, the Sinkhorn logits of copied streams) must be
 zero in both: measured below `ZERO` of the total measured gain (the executed step's rounding), predicted below
@@ -23,6 +24,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.exponents import ONE
+from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -306,13 +308,16 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-@pytest.mark.parametrize(("case", "name", "norm"), [("multi_stream", "adam", "ln0"), ("multi_stream", "sgd", "ln0"),
-                                                    ("hyper", "adam", "ln")])
-def test_mhc_normalisations_of_gated_reads_and_writes_are_refused(case, name, norm):
-    """mHC reads copies through per-use sigmoid gates: the first norm of the read carries those per-use factors
-    (`Stat.gated`), whose joint law is not derived."""
-    with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(norm)):
-        _predict(case, name)
+@pytest.mark.parametrize("case", ["multi_stream", "hyper"])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_mhc_gated_normalisations_derive_their_step_from_the_latent(case, name):
+    """mHC reads copies and mixes streams through per-use sigmoid and Sinkhorn gates: every norm after them is read
+    conditioned on the gates' latent (`latent`), every gain within budget of the executed step, each gain's
+    quadrature standard error within its tolerance."""
+    predicted = _predict(case, name)
+    assert LATENT_QUADRATURE in predicted.stated
+    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert _misses(case, name, predicted) == []
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -376,7 +381,7 @@ def _gated_read(offset=0.5):
     vocab, d, n, x = _copies(g)
     z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
     gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
-    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))      # a normalisation of it is refused (gated)
+    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
     return g
 
 
@@ -529,40 +534,69 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
 
 
 def _at_mean(monkeypatch):
-    """Mutant: the normalisation reads a statistic of per-use factors or atoms at its mean (the rule before the
-    refusal)."""
+    """Mutant: the normalisation reads a statistic of per-use factors or atoms at its mean (the rule before the latent
+    reading)."""
     norm = PRIMITIVES["norm"]
     rule = type(norm).first_step
     monkeypatch.setattr(type(norm), "first_step", lambda self, op, xs, y, sc: rule(
         self, op, [dataclasses.replace(x, gated=False, atom=None) for x in xs], y, sc))
 
 
-def gated_refusal(norm):
-    return rf"\}}: {norm}: its rows' mean square carries per-use factors \(`Stat.gated`\)"
+POSITIVE = r"a per-use factor its op does not keep positive"
+RADIAL = r"orthogonality .* is not derived"
+# per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
+# of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
+DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written")
+# factors that can vanish or change sign (zero-mean, tanh, relu, shifted Gaussian gates; copies of a fixed-size
+# Gaussian value along growing heads), a gate bias drawn at init (shared by every use), and refusals of the rules
+# after the latent (a radial share not derived, or lost along a shifted read: `Stat.oblique`; an atom)
+REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_two", "written_relu",
+                                                "written_relu_scaled", "written_shifted_gaussian", "tanh_read",
+                                                "lin_read", "gqa_growing", "parallel_block",
+                                                *(f"written_tanh_{op}" for op in THROUGH))},
+                 "written_tanh_biased": "a parameter of nonzero init acting on the latent's values",
+                 **{case: RADIAL for case in ("written_per_stream", "gelu_read", "nested_sum", "nested_sum_negative",
+                                              "shifted_read", "shifted_read_negative")},
+                 "relu_read": r"its entries have an atom"}
 
 
-# per-use gates on a fixed number of streams or reads, whatever their law (zero-mean, tanh, relu, sigmoid, shifted,
-# sharper, two streams) or what follows them (an offset, an ungated summand, a bias, relu, dropout, a concat);
-# copies of a fixed-size value along growing heads. Each with the norm that refuses.
-GATED = {**{case: "ny" for case in ("written_whole", "written_tanh", "written_tanh_two", "written_sharp", "written_two",
-                                    "written_per_stream", "written_relu", "written_tanh_biased", "written_relu_scaled",
-                                    "written_shifted_gaussian", *(f"written_tanh_{op}" for op in THROUGH))},
-         **{case: "ln" for case in ("tanh_read", "lin_read", "relu_read", "gelu_read", "shifted_read",
-                                    "shifted_read_negative", "shifted_read_tanh", "nested_sum", "nested_sum_negative",
-                                    "bias_before_norm")},
-         "mixed_biased_written": "l0", "gqa_growing": "lnf", "parallel_block": "ln_f"}
+@pytest.mark.parametrize("case", DERIVED_GATED)
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case, name):
+    """Gates kept positive by their op weigh the streams or a read of copies: the normalisation's statistic varies per
+    use, read conditioned on the gates' latent, every gain within budget of the executed step."""
+    predicted = _predict(case, name)
+    assert LATENT_QUADRATURE in predicted.stated
+    assert _misses(case, name, predicted) == []
 
 
-@pytest.mark.parametrize("case", GATED)
-def test_a_statistic_carrying_per_use_factors_is_refused(case):
-    """Gates varying per use weigh the streams or a read of copies, and a fixed-size value copied along growing axes
-    scales each use's mean square: through any op after them (nothing clears the factors' share of the statistic, a
-    nonzero shift or an ungated summand included) the normalisation's statistic keeps a relative variance not small at
-    the shape (Theta(1) at every width for zero-mean gates or a fixed kv head), so the at-mean reading is not the step
-    there and the joint law is refused."""
+@pytest.mark.parametrize("case", REFUSED_GATED)
+def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
+    """Gates that can vanish or change sign let the conditioned statistic reach 0 (its inverse moments are not
+    bounded); a bias drawn at init is shared by every use, not part of the per-use latent; elsewhere a rule after the
+    latent refuses its own reading."""
     for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match=gated_refusal(GATED[case])):
+        with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
             _predict(case, name)
+
+
+def test_the_weights_of_a_read_refuse_a_radial_share_lost_along_its_shift(monkeypatch):
+    """Executed negative control for the `Stat.oblique` guard: copies of sigmoid values read by a gate, shifted by
+    -0.5, normalised: the norm's gradient is orthogonal to the shifted read, not the read; with that share read as the
+    read's own, the gate's gains (conditioned on its latent) are off (W_pre 2.6x SGD, 1.5x Adam)."""
+    split = step_constants_module.summand_gradient
+    monkeypatch.setattr(step_constants_module, "summand_gradient",
+                        lambda g, cosine: dataclasses.replace(split(g, cosine), oblique=False))
+    for name in ("sgd", "adam"):
+        assert _misses("shifted_read_negative", name, _predict("shifted_read_negative", name), {"W_pre"}) != []
+
+
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses(name):
+    """Sigmoid gates of pre-activation std x4 written into four streams (8 sequences of 16): conditioned on the latent
+    every gain is within budget, where the at-mean reading misses W_post (0.60 SGD, 0.79 Adam:
+    `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`)."""
+    assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
 
 
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
@@ -575,8 +609,8 @@ def test_a_statistic_carrying_per_use_factors_is_refused(case):
     *(("written_sharp", name, None, 8, 16) for name in ("sgd", "adam"))])
 def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
                                                                            monkeypatch):
-    """Negative control for the refusal: read at its mean, tanh-gated writes over four streams predict W_post 0.47
-    (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
+    """Negative control for the latent reading and its refusals: read at its mean, tanh-gated writes over four streams
+    predict W_post 0.47 (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
     whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). A small shift (0.05) of tanh-gated
     writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Not listed: relu gates
     under SGD (W_post 0.37) and sigmoid gates over two streams (0.75, SGD), inside their budget at 48 seeds."""
