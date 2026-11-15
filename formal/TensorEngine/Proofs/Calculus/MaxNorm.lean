@@ -316,6 +316,37 @@ lemma submatrix_rows_le {m n w : ℕ} (e : Fin w → Fin n) (he : Function.Injec
     ∀ i, ∑ j', (M.submatrix id e) i j' ^ 2 ≤ b ^ 2 := fun i =>
   (sum_comp_le e he (fun j => M i j ^ 2) fun _ => sq_nonneg _).trans (hM i)
 
+/-- Zero-padding a part `e` back into all columns does not raise the operator norm, line norms or entries. -/
+lemma pad_bounds {m n w : ℕ} (e : Fin w → Fin n) (he : Function.Injective e)
+    (M : Matrix (Fin m) (Fin n) ℝ) (hM : ∀ i j, j ∉ Set.range e → M i j = 0) :
+    (∀ c : ℝ, (∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
+    (∀ b : ℝ, (∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) ∧
+    (∀ b : ℝ, (∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) ∧
+    (∀ a : ℝ, (∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2) → ∀ i j, M i j ^ 2 ≤ a ^ 2) := by
+  refine ⟨fun c hc x => ?_, fun b hb i => ?_, fun b hb j => ?_, fun a ha i j => ?_⟩
+  · have hv : ∀ i, M.mulVec x i = (M.submatrix id e).mulVec (fun j' => x (e j')) i := fun i => by
+      simp only [Matrix.mulVec, dotProduct, Matrix.submatrix_apply, id_eq]
+      exact (Fintype.sum_of_injective e he (fun j' => M i (e j') * x (e j')) (fun j => M i j * x j)
+        (fun j hj => by simp [hM i j hj]) (fun j' => rfl)).symm
+    simp only [hv]
+    exact (hc _).trans (mul_le_mul_of_nonneg_left
+      (sum_comp_le e he (fun j => x j ^ 2) fun _ => sq_nonneg _) (sq_nonneg c))
+  · calc ∑ j, M i j ^ 2 = ∑ j', (M.submatrix id e) i j' ^ 2 :=
+          (Fintype.sum_of_injective e he (fun j' => (M.submatrix id e) i j' ^ 2) (fun j => M i j ^ 2)
+            (fun j hj => by simp [hM i j hj]) (fun j' => rfl)).symm
+      _ ≤ b ^ 2 := hb i
+  · by_cases hj : j ∈ Set.range e
+    · obtain ⟨j', rfl⟩ := hj
+      exact hb j'
+    · calc ∑ i, M i j ^ 2 = 0 := Finset.sum_eq_zero fun i _ => by simp [hM i j hj]
+        _ ≤ b ^ 2 := sq_nonneg b
+  · by_cases hj : j ∈ Set.range e
+    · obtain ⟨j', rfl⟩ := hj
+      exact ha i j'
+    · calc M i j ^ 2 = 0 := by simp [hM i j hj]
+        _ ≤ a ^ 2 := sq_nonneg a
+
 /-- The witnesses: equal columns attain `op = √n · column`. -/
 lemma witness_columns (m n : ℕ) (b : ℝ) (hm : 0 < m) (hn : 0 < n) :
     ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ j, ∑ i, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧

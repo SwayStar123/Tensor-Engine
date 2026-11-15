@@ -138,7 +138,8 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     exact Finset.single_le_sum (f := fun i' => M i' j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i)
   · intro m n w e he M
     exact ⟨fun c hM x => submatrix_op_le e he M c hM x,
-      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j')⟩
+      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j'),
+      pad_bounds e he M⟩
   · intro m n b hm hn _
     exact witness_columns m n b hm hn
   · intro m n b hn _
