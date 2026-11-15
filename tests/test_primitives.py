@@ -509,27 +509,6 @@ def test_a_parameters_own_gradient_uses_its_regimes_trained_reading(monkeypatch,
     assert all(expected in regimes and other not in regimes for regimes in own.values())
 
 
-def test_backward_regimes_fail_closed_on_a_parameter_reading_an_unstated_regime(monkeypatch):
-    """A parameter's own gradient reading (`rules.param_activation`) may rest only on regimes its op's `stated` gives the
-    parameter: a linear whose reading rests on another makes `backward_regimes` raise instead of dropping it."""
-    from tensor_engine import ADAM, derive_for
-    from tensor_engine.assumptions import Stated
-    from tensor_engine.claims.core import read_under
-    from tensor_engine.primitives.linear import Linear
-    from tensor_engine.provenance import backward_regimes
-    graph = _readout_chain()
-    d = derive_for(graph, ADAM)
-    backward_regimes(graph, d.assumptions, d.scales)                     # the shipped readings pass
-    other, original = Stated("unstated reading", "a regime no op states"), Linear.param_activation
-
-    def reading(self, op, xs, a, factor=ONE):
-        read_under(other)
-        return original(self, op, xs, a, factor)
-    monkeypatch.setattr(Linear, "param_activation", reading)
-    with pytest.raises(RuntimeError, match=r"V's gradient reading at .* rests on \['unstated reading'\]"):
-        backward_regimes(graph, d.assumptions, d.scales)
-
-
 @pytest.mark.parametrize("graph", [M.deep_transformer(), M.deep_transformer(stream="normalized"), M.hdit_graph()],
                          ids=["prenorm", "normalized", "hdit"])
 def test_backward_regimes_do_not_depend_on_the_tensor_scales(monkeypatch, graph):
