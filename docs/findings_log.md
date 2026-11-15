@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A product's per-dim CLT needs a source no two terms differing along the dim share
+
+The per-dim verdict of a contract or mix (`provenance.product_coherence`) reads a dim CLT only where the product is
+odd under a source whose entries no two terms differing along it read: a flip of one term's entries then fixes the
+other. Three under-statements of the per-axis verdict (break-it review), each now executed-bounded:
+- copies only counted repeats of a fixed-size frame axis: a repeat of a growing frame (k ~ √n entries over n) read CLT
+  (½ vs executed ¾). The dropped set is now everything `lineage.repeated_along` finds along the dim, over both
+  operands' lineages together (a spread piece too); `apart`'s renamed sources are renamed in the lineage where the two
+  read disjoint entries, so a packed projection's halves stay CLT.
+- `Bias.init_parity` records W x + β (β read once, broadcast along c) odd under W by a joint flip with β; dropping β
+  as a copy along c left "odd under W" (0 vs ~½). An operand whose lineage reads a source shared along the dim that
+  its parity omits is no longer read odd along it.
+- mix factorised E[w_i x_i w_j x_j] = E[w_i w_j] E[x_i x_j], valid only for independent sides: weights T and values
+  T·R (R copied along b) read c and b CLT (1 vs 1.5). Sides sharing an unnormed source take the product test alone.
+Also: z · (z Σz) (`test_a_contract_of_one_source_keeps_its_unproved_moments_stated`) was read CLT (1 vs its true 3/2,
+under premises); it now reads coherent, exact. A partly coherent contract keeps its CLT part's premises
+(`CONTRACT_FORWARD_*`, `GIVEN_INPUT`); a contract or mix over a fixed dim alone had dropped them (and
+`ORTHOGONAL_TERMS`) since the per-axis change (ONE == ONE). A supplied `init_coherent` names summed dims
+(`rules.summed_dims`, from `axis_links`, each as often as summed), all growing ones for a linear or delta rule. The
+derivation golden is unchanged.
+
 ## 2026-11-15 — Rope reads each entry and its pair, not its whole input
 
 Executed rope (rotate-half) makes entry i of the rotary dim read i and i ± d/2 at its own coordinates elsewhere.

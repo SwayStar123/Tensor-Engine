@@ -27,6 +27,7 @@ no edit here).
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -152,19 +153,30 @@ def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     return bool(coherent_dims(op, assumptions))
 
 
-def summable_dims(op: Op) -> dict:
-    """The dims ``op`` may sum over, by name: its inputs' and its parameter's (a convolution's kernel window)."""
-    return {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *(op.param.shape if op.param else ()))}
+def summed_dims(op: Op) -> tuple:
+    """The dims ``op`` sums over, one per summed coordinate: each axis link (`Primitive.axis_links`) of its inputs' and
+    parameter's axes that joins no output axis, and each such axis no link names (a convolution's kernel window)."""
+    def dim(end):
+        return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]
+    sides = ("out_dims", "in_dims") if op.param else ()
+    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
+             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
+    links = primitives.of(op).axis_links(op)
+    inner = [[end for end in link if end[0] in ("in", "param")] for link in links]
+    linked = {end for ends in inner for end in ends}
+    summed = [ends[0] for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link)]
+    return tuple(map(dim, summed)) + tuple(dim(slot) for slot in slots if slot not in linked)
 
 
 def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
     """The size of the summed dims this contraction is read coherent along at init (`coherent_dims`): its terms add as
     an LLN sum over them and a CLT sum over the rest."""
-    names = coherent_dims(op, assumptions)
-    dims = summable_dims(op)
-    if unknown := sorted(set(names) - dims.keys()):
-        raise ValueError(f"init_coherent {op.output.name}: {unknown} are no dims of its inputs or parameter")
-    return total_size(tuple(dims[name] for name in names))
+    names, summed = Counter(coherent_dims(op, assumptions)), summed_dims(op)
+    if names - Counter(d.name for d in summed):
+        raise DerivationError(f"init_coherent {op.output.name}: {sorted(names.elements())} name dims it does not sum "
+                              f"over, or more often than it does ({sorted(d.name for d in summed)})")
+    dims = {d.name: d for d in summed}
+    return total_size(tuple(dims[name] for name in names.elements()))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:

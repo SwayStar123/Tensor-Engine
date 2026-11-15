@@ -1392,12 +1392,13 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
 
 
-def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None, draws: int = 4) -> float:
-    """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over
+def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None, draws: int = 4,
+            ratios: tuple = (2, 16)) -> float:
+    """The executed growth of rms(out) / rms(ref) between the width ``ratios`` (base c = 16), its square averaged over
     ``draws`` draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters
     filled with a value (a "const" init law, which the executor does not draw)."""
     growth = []
-    for ratio in (2, 16):
+    for ratio in ratios:
         squares = []
         for seed in range(draws):
             torch.manual_seed(seed)
@@ -1714,6 +1715,182 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
     growth = _growth(g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+
+def test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c():
+    """t = W_t x + beta_t[b], s = W_s x + beta_s[b] (random biases broadcast along c), contracted over (c, b): the
+    biases' part C sum_b beta_t beta_s is C sqrt(B), coherent along c. A bias read once is recorded odd under W by a joint
+    flip with it (`Bias.init_parity`), so dropping the biases (copies along c) must not leave the product odd under W
+    alone. The derived growth of rms(summed) / rms(t) bounds the executed one (its CLT part crosses over below the
+    asymptote 1/2; 32 draws: the coherent part is one scalar per draw)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    t, s = (g.bias(g.linear(x, (h, c, b), f"W_{name}"), name, dims=(b,), zero_init=False) for name in "ts")
+    g.loss(g.linear(g.contract(t, s, over=(c, b), name="summed"), vocab, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.coherent] == ["c"]
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    assert _growth(g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32) / 8 ** float(exponent) < 1.15
+
+
+def test_a_mix_of_a_map_with_its_product_by_a_copy_along_b_is_coherent_along_b():
+    """Weights T[c, b] and values T[c, b] R[c, h] (R copied along b): sum_c R_ch sum_b T_cb^2 is sqrt(C) B. The terms
+    share T, so E[w_i x_i w_j x_j] is not E[w_i w_j] E[x_i x_j]: terms differing along b (same c) correlate through
+    T^2 R^2 though the weights alone do not. The per-dim verdict reads b coherent, c CLT: the derived growth of
+    rms(summed) / rms(v) is the executed one."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    t = g.linear(x, (c, b), "T")
+    r = g.expand(g.linear(x, (c, h), "R"), (c, b, h), "r", new=(1,))
+    v = g.mul(g.expand(t, (c, b, h), "t3", new=(2,)), r, "v")
+    g.loss(g.linear(g.mix(t, v, (c, b), "summed"), vocab, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert [d.name for d in verdict.coherent] == ["b"]
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["v"]).get("width")
+    growth = _growth(g, derivation, "summed", "v", {"c": 16, "b": 16, "h": 2}, draws=8)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
+    """a, b: maps to k ~ width^1/2 entries each repeated n / k times along n ~ width (repeat_interleave), contracted
+    over n: sum_j (n / k) u_j v_j is n / sqrt(k), not the CLT sqrt(n) (each term correlates with the n / k terms of its
+    repeat; a repeat of any frame axis shares its entries along the axis, `lineage.repeated_along`); the derived
+    growth of rms(summed) / rms(a) bounds the executed one (width 4 -> 64, k 8 -> 32: integer repeats)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    k, n = g.dim("k", width=Fraction(1, 2)), g.dim("n", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    a, b = (g.expand(g.linear(x, (h, k), f"W_{name}"), (h, n), name, new=()) for name in "ab")
+    g.loss(g.linear(g.contract(a, b, over=(n,), name="summed"), vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["a"]).get("width")
+    growth = _growth(g, derivation, "summed", "a", {"k": 4, "n": 16, "h": 2}, draws=8, ratios=(4, 64))
+    assert growth / 16 ** float(exponent) < 1.15
+
+
+@pytest.mark.parametrize("dims", [("h",), ("c", "c")])
+def test_a_supplied_init_coherent_names_distinct_summed_dims(dims):
+    """`Assumptions.init_coherent` names dims the contraction sums over, each once: a kept dim (h) or a repeated one
+    would enter the coherent size (`rules.coherent_size`) as a count the sum does not have."""
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.errors import DerivationError
+    g = _over_two("contract", "centred")
+    with pytest.raises((DerivationError, ValueError)):
+        derive_for(g, ADAM, assumptions=Assumptions(init_coherent=((g.tensors["summed"], dims),)))
+
+
+def test_a_partly_coherent_contract_states_the_premises_of_its_clt_part():
+    """A contract read coherent along c and CLT along b reads its b sum as uncorrelated terms of operands read given
+    their shared input, which the parity shows only in mean, as a fully CLT contract does (`CONTRACT_FORWARD_MOMENTS`,
+    `GIVEN_INPUT`; `Contract.stated` and `correlated_operands` drop them for any coherent dim); a partly coherent mix
+    states its counterpart (`ORTHOGONAL_TERMS`)."""
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS
+    from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
+    assert ORTHOGONAL_TERMS in derive_for(_over_two("mix", "copy_c"), ADAM).stated
+    for case in ("centred", "copy_c"):
+        stated = derive_for(_over_two("contract", case), ADAM).stated
+        assert CONTRACT_FORWARD_MOMENTS in stated
+        assert any(s.name == GIVEN_INPUT.name and s.statement.startswith("summed ") for s in stated)     # its ops
+
+
+def _biased_pair(t_bias: str, s_bias: str):
+    """t = W_t x + beta_t, s = W_s x + beta_s on (h, c, b), contracted over (c, b); a bias's dims are the letters of
+    ``*_bias`` ("" none, "0" a zero-init one over b)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+
+    def term(name, kind):
+        if not kind:
+            return g.linear(x, (h, c, b), name)
+        y = g.linear(x, (h, c, b), f"W_{name}")
+        dims = (b,) if kind == "0" else tuple({"c": c, "b": b}[k] for k in kind)
+        return g.bias(y, name, dims=dims, zero_init=kind == "0")
+    g.loss(g.linear(g.contract(term("t", t_bias), term("s", s_bias), over=(c, b), name="summed"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("t_bias, s_bias", [("b", ""), ("b", "cb"), ("cb", "cb"), ("0", "0")])
+def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bias):
+    """The read-once guard (`provenance.product_coherence`) turns only the operand reading the copied bias generic: the
+    other's oddness under its own weight keeps both dims CLT, as executed (sum_b beta_b sum_c s_cb is CLT along c); a
+    bias over every summed dim or a zero-init one shares nothing. The derived growth of rms(summed) / rms(t) is the
+    executed one (32 draws: the biases' part is a few scalars per draw)."""
+    g = _biased_pair(t_bias, s_bias)
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent == ()
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+
+
+@pytest.mark.xfail(strict=True, reason="pre-existing under-statement: `Linear.lineage` lays one weight's entries as "
+                                       "distinct along an axis its input carries (todo O16 axes review)")
+def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
+    """y = W x_c, s = U x_c (W, U over the fixed h, applied at every c of x[o, c, h]), contracted over (c, b):
+    sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
+    sigma^4 > 0, though each map's entries along c are uncorrelated). The derived growth of rms(summed) / rms(y) must
+    bound the executed one (derived 0, executed 0.45)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
+    c, b = g.dim("c", width=1), g.dim("b", width=1)
+    xx = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (o, c, h), "X")
+    y, s = (g.linear(xx, b, name, over=(h,)) for name in "ys")
+    g.loss(g.linear(g.contract(y, s, over=(c, b), name="summed"), vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["y"]).get("width")
+    growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=8)
+    assert growth / 8 ** float(exponent) < 1.15
+
+
+def _shifted_slices(g, vocab, x):
+    """sum_i y_i y_{i + n/4} of y = W x: rows read at two coordinates, every pair of terms still apart in one row."""
+    n, m, h = g.dim("n", width=1, base_size=16), g.dim("m", width=1, base_size=12), g.dim("h")
+    y = g.linear(x, n, "W")
+    a, s = (g.expand(g.slice(y, (m,), f"{name}0", select={0: span}), (h, m), name, new=(0,))
+            for name, span in (("t", (Fraction(0), Fraction(3, 4))), ("s", (Fraction(1, 4), Fraction(1)))))
+    return g.contract(a, s, over=(m,), name="summed")
+
+
+def _even_scaled(g, vocab, x):
+    """(W_t x) r^2 . (W_s x) r^2 over (c, b), r = R x copied along c: each operand even in R."""
+    h, c, b = g.dim("h"), g.dim("c", width=1), g.dim("b", width=1)
+    r = g.expand(g.linear(x, (h, b), "R"), (h, c, b), "r", new=(1,))
+    r2 = g.mul(r, r, "r2")
+    t, s = (g.mul(g.linear(x, (h, c, b), f"W_{name}"), r2, name) for name in "ts")
+    return g.contract(t, s, over=(c, b), name="summed")
+
+
+@pytest.mark.xfail(strict=True, reason="over-statement of `provenance.product_coherence`: no two terms may share a "
+                                       "source entry, and its read-once guard takes an even factor for a joint flip")
+@pytest.mark.parametrize("build", [_shifted_slices, _even_scaled])
+def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
+    """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone)
+    and operands scaled by an even copy (a flip of W_t alone flips t) are CLT sums, as executed: the derived growth of
+    rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and -0.35)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d")
+    summed = build(g, vocab, g.linear(g.input("tokens", vocab), d, "embed"))
+    g.loss(g.linear(summed, vocab, "head"))
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
+    growth = _growth(g, derivation, "summed", "t", {"n": 16, "m": 12, "c": 16, "b": 16, "h": 2}, draws=8)
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 

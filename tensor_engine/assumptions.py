@@ -1732,7 +1732,8 @@ class Assumptions:
         because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
         shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
         over those dims and like the CLT over the rest. None (default): derived from the graph's structure by
-        `derive` (`provenance.init_coherence`); a tuple overrides it.
+        `derive` (`provenance.init_coherence`); a tuple overrides it, naming dims the op sums over (`rules.summed_dims`)
+        and, for a linear use or a delta rule (one verdict), every growing one.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

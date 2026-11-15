@@ -101,7 +101,8 @@ def test_contract_forward_matches_rule():
 
 @pytest.mark.parametrize("n", [2, 3])
 def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
-    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity."""
+    """Execute z . (z sum(z)); integrate its Gaussian moments exactly despite noncoherent parity. The lineage reads it
+    coherent (z sum(z) reads z's source at every coordinate), the true 3/2; read CLT, it rests on its premises."""
     from itertools import product
     from math import prod
     from types import SimpleNamespace
@@ -123,7 +124,8 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     b = graph.mul(z, copied, "b")
     score = graph.contract(z, b, width, "score")
     graph.loss(score)
-    assert not next(c for c in provenance.init_coherence(graph) if c.op == score.name).coherent
+    verdict = next(c for c in provenance.init_coherence(graph) if c.op == score.name)
+    assert verdict.coherent == verdict.over == (width,)
     for tensor in (z, total, copied, b):
         assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
     reading_ctx = _Ctx(rules.Assumptions(init_coherent=()))

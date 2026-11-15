@@ -23,7 +23,9 @@ from .softmax import ScoreClasses
 
 
 def _coherent(op, assumptions) -> bool:
-    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions))
+    """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
+    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions)
+                                            and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
 
 
 def _distinct_sources(facts, op) -> bool:
@@ -212,25 +214,22 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # per growing contracted dim, CLT where the product is odd under a source the operands' lineages read at
-        # distinct entries along it: sources read at distinct coordinates flipped apart; a pretrained weight's sign is
-        # no symmetry of its law; a source they read only as copies along the dim flips every term differing along it
-        # alike (it may cancel along another dim, where its entries are distinct), and one their lineages do not read
-        # (through a Gaussian product's Gram) may act alike along it
+        # per growing contracted dim, CLT where the product is odd under a source no two terms differing along it share
+        # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
+        # sign is no symmetry of its law
         grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
         apart = provenance.apart(a, b, xs[1], sweep.out)
         pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
-        read = sweep.out.lineage[a.name].keys() | sweep.out.lineage[b.name].keys()
-        unread = frozenset(k.removesuffix(provenance.OWN) for k in {*pa, *pb}
-                           if k.removeprefix(provenance.APART).removesuffix(provenance.OWN) not in read)
-        copies = {d: provenance.copies_along((a, b), (d,), sweep.out) | unread for d in grown}
-        coherent = tuple(d for d in grown if not provenance.odd_product(*(provenance.without_sources(p, copies[d])
-                                                                          for p in (pa, pb))))
+        laid = [sweep.out.lineage[a.name], provenance.apart_read(a, b, sweep.out)]
+        coherent, shared, unread = provenance.product_coherence((a, b), laid, (pa, pb),
+                                                                {d: a.dims.index(d) for d in grown}, sweep.out)
         if a is b:
             reason = "an operand with itself"
         elif coherent and provenance.odd_product(pa, pb):
-            reason = (f"odd only under sources the operands copy along {', '.join(d.name for d in coherent)}"
-                      + f" or do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
+            read = sorted(set().union(*(shared[d] for d in coherent)))
+            reason = (f"odd only under sources terms differing along {', '.join(d.name for d in coherent)} share"
+                      + f" ({', '.join(read)})" * bool(read)
+                      + f" or the operands do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
