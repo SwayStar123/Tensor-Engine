@@ -32,7 +32,7 @@ def se_formula(r, d, seeds):
 def vertex(centre, means):
     """Vertex of the parabola through (centre − h, centre, centre + h); no argmin re-selection, no fallback."""
     return centre + quadratic_vertex(
-        [-H, 0.0, H], means, method="equally_spaced", allow_nonconvex=True
+        [-H, 0.0, H], means, method="equally_spaced"
     )[0]
 
 

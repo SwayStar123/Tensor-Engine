@@ -202,21 +202,19 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # Repeated sources establish dependence, not a nonzero conditional mean or pair covariance.
         x, over = op.inputs[0], op.attrs["over"]
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
-            random = read.keys() - sweep.out.inputs
             axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
             sharing = [lineage.repeated_along(read, axis, x.dims[axis].extent)
                        for axis in axes if provenance.grows((x.dims[axis],))]
             # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
             # bound even for sharing along only some axes (`INIT_MEAN_READING`); independent odd entries are a CLT sum
             repeated = sorted(set().union(*sharing))
-            even = random and not provenance.zero_mean(x.name, sweep.out)
+            even = provenance.mean_sources(x, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-                      f"no flip of {', '.join(sorted(random))} makes its entries odd" if even else
+                      f"no flip of {', '.join(even)} makes its entries odd" if even else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
             coherent = bool(repeated or even)
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,

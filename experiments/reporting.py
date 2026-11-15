@@ -7,15 +7,15 @@ from dataclasses import dataclass
 import numpy as np
 
 
-def quadratic_vertex(xs, losses, *, method="least_squares", allow_nonconvex=False):
+def quadratic_vertex(xs, losses, *, method="least_squares"):
     """Vertex and quadratic coefficient on supplied fit points; callers select windows and enforce bounds.
 
     ``interpolate`` solves centered triples in batches; ``equally_spaced`` uses the three-point formula.
-    Nonconvex fits return a NaN vertex unless explicitly allowed.
+    Callers gate on the returned curvature.
     """
     if method == "least_squares":
         a, b, _ = np.polyfit(xs, losses, 2)
-        return (float(-b / (2 * a)) if a > 0 or allow_nonconvex else math.nan), a
+        return float(-b / (2 * a)), a
     if method == "interpolate":
         xs, losses = np.asarray(xs, float), np.asarray(losses, float)
         centre = xs[..., 1]
@@ -25,12 +25,12 @@ def quadratic_vertex(xs, losses, *, method="least_squares", allow_nonconvex=Fals
                 np.linalg.solve(x[..., :, None] ** np.array([2, 1, 0]), losses[..., :, None])[..., 0], -1, 0
             )
             vertex = centre - b / (2 * a)
-        return (vertex if allow_nonconvex else np.where(a > 0, vertex, np.nan)), a
+        return vertex, a
     if method == "equally_spaced":
         low, mid, high = losses
         step = xs[1] - xs[0]
         second = low - 2 * mid + high
-        vertex = xs[1] + step * (low - high) / (2 * second) if second > 0 or allow_nonconvex else math.nan
+        vertex = xs[1] + step * (low - high) / (2 * second) if second != 0 else math.nan
         return vertex, second / (2 * step**2)
     raise ValueError(f"unknown quadratic fit method: {method}")
 

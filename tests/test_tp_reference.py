@@ -15,8 +15,8 @@ from tensor_engine import onset
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
-from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
-                                           transformer)
+from tensor_engine.model_zoo.models import (attention_block, copy_sum, dropout_mlp, mlp, parallel_block,
+                                           readout_into_stack, transformer)
 from tensor_engine.onset import (REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, init_forward,
                                  orders)
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
@@ -25,6 +25,7 @@ from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, Inval
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+from tests.tp_checks import assert_decided
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
@@ -70,6 +71,7 @@ def test_mlp_rows_are_compares(optimizer):
     result = run(d, base, base_depth=base_depth)
     assert_rows_are_compares(result, reference_rows(d, base, base_depth, steps=3, robust=2, virtual=128, sample=512))
     assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.slow
@@ -156,14 +158,14 @@ def test_verdicts_set_each_rows_kind():
     raw = [("update", name, 1, None if e is None else Fraction(e), 1.0) for name, e in tp.items()]
     assert {r.name: r.kind for r in verdicts(raw, engine)} == {
         "larger": "real", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "real"}
-    # flagged: particle noise; seen at a larger order by a replica: real above the engine's order, unresolved at it,
+    # flagged: uncalibrated particle-noise diagnostic; seen at a larger order by a replica: real above the engine's order, unresolved at it,
     # judged at the replica's order below it (every seed is below the engine's: still TP smaller)
     noisy = ParticleNoise(seeds=2, family=1, flagged={("update", "larger", 1)},
                           larger={("update", "smaller", 1): Fraction(-1, 2), ("update", "none", 1): 2,
                                   ("update", "tied", 1): 0})
     judged = {r.name: r for r in verdicts(raw, engine, noisy)}
     assert {name: r.kind for name, r in judged.items()} == {
-        "larger": "noise", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
+        "larger": "unresolved", "none": "real", "agree": "agree", "smaller": "real", "zero": "real", "tied": "unresolved"}
     assert judged["smaller"].tp == Fraction(-1, 2) and judged["smaller"].verdict == "TP smaller"
 
     def first_steps(steps, tp=Fraction(-1), stated=()):
@@ -557,20 +559,93 @@ def test_reading_the_derivations_own_assumptions_reproduces_its_orders():
         assert again.stated == ahead.stated
 
 
-def test_saturation_is_a_real_row(monkeypatch):
-    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated."""
+def _kinds(rows, quantities=None) -> dict:
+    return {(r.quantity, r.name, r.step): r.kind for r in rows
+            if r.quantity != "limit" and (quantities is None or r.quantity in quantities)}
+
+
+@pytest.mark.parametrize("path", ["replica", "noisy limit", "saturated noisy limit"])
+def test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it(monkeypatch, path):
+    """A replica (`robust`) refusing every row of its own leaves the main rows as they were (it only untests rows of
+    the particle-noise diagnostic); a refusal of the mask-drawing limit (`noise`) refuses its noise rows only, and a
+    saturated one gives none and says so; every other row keeps its clean kind."""
+    import tensor_engine.tp.compare as module
+    kwargs = {**CHEAP, "robust": 2 if path == "replica" else 0, "noise": path != "replica"}
+    if path == "replica":
+        build, base, base_depth = GRAPHS["mlp"]
+        d = derive_for(build(), SGD)
+    else:       # noise rows need random ops
+        d, base, base_depth = derive_for(dropout_mlp(p=0.2), SGD), {"in": 8, "hidden": 16, "out": 4}, None
+    clean = reference_rows(d, base, base_depth, **kwargs)
+    assert_decided(clean)
+    others = {"forward", "delta", "grad", "update"}
+    if path == "replica":
+        real, real_noise, replicas = module.limit_rows, module.particle_noise, []
+
+        def planted(*args, **kw):       # a replica refusing every row, an init-fluctuation one among them
+            model, trace, rows, reads = real(*args, **kw)
+            if "seed" not in kw:
+                return model, trace, rows, reads
+            rows = [*rows, ("forward*", "planted", 0, Fraction(0), 1.0)]
+            return model, trace, rows, {module.read_key(*row[:3]): frozenset({"planted"}) for row in rows}
+
+        def noise(rows, run, *args):
+            replicas.append(run(module.replica_seed(0, 1), 1))
+            return real_noise(rows, run, *args)
+        monkeypatch.setattr(module, "limit_rows", planted)
+        monkeypatch.setattr(module, "particle_noise", noise)
+    elif path == "noisy limit":
+        real = module.LimitModel.noise
+
+        def planted(self, *args, **kw):
+            out = real(self, *args, **kw)
+            self.refuse("planted noisy refusal")
+            self.noise_refused = {key: frozenset({"planted noisy refusal"}) for key in out}
+            return out
+        monkeypatch.setattr(module.LimitModel, "noise", planted)
+    else:
+        real, calls = module.LimitModel.train, []
+
+        def planted(self, *args, **kw):
+            trace = real(self, *args, **kw)
+            calls.append(trace)
+            if len(calls) % 2 == 0:      # the second limit of `limit_rows` is the mask-drawing one
+                trace.saturated, trace.saturation = 1, "planted"
+            return trace
+        monkeypatch.setattr(module.LimitModel, "train", planted)
+    rows = reference_rows(d, base, base_depth, **kwargs)
+    assert _kinds(rows, others) == _kinds(clean, others)
+    stated = [r.verdict for r in rows if r.name == "refusal"]
+    if path == "replica":       # the particle-noise test sees none of its rows: they are untested, not judged
+        assert replicas == [[]] and _kinds(rows) == _kinds(clean) and stated == []
+    elif path == "noisy limit":
+        noise = _kinds(rows, {"noise"})
+        assert noise and set(noise.values()) == {"refused"} and noise.keys() == _kinds(clean, {"noise"}).keys()
+        assert stated == ["open (limit refused): mask-drawing limit: planted noisy refusal"]
+    else:
+        assert _kinds(clean, {"noise"}) and _kinds(rows, {"noise"}) == {}
+        assert stated == ["open (limit refused): mask-drawing limit: no noise rows: LIMIT SATURATES: planted"]
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_saturation_is_a_real_row_unless_its_input_is_refused(monkeypatch, refused):
+    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated: real, or refused when the
+    saturating input reads a refusal (`Trace.saturation_refused`)."""
     import tensor_engine.tp.compare as module
     real = module.limit_rows
 
     def saturating(*args, **kwargs):
-        model, trace, rows = real(*args, **kwargs)
-        trace.saturated = 1
-        trace.issues.append("planted growth")
-        return model, trace, rows
+        model, trace, _, _ = real(*args, **kwargs)
+        trace.saturated, trace.saturation = 1, "planted growth"
+        trace.saturation_refused = frozenset({"planted refusal"} if refused else ())
+        return model, trace, module.tp_orders(trace, 1), module.row_refusals(trace, {}, 1)
     monkeypatch.setattr(module, "limit_rows", saturating)
     build, base, base_depth = GRAPHS["mlp"]
     rows = reference_rows(derive_for(build(), SGD), base, base_depth, **CHEAP)
-    assert [(r.name, r.kind) for r in rows if r.quantity == "limit" and r.kind != "agree"] == [("saturation", "real")]
+    (row,) = [r for r in rows if r.name == "saturation"]
+    assert row.kind == ("refused" if refused else "real")
+    assert row.verdict == ("open (limit refused): " if refused else "") + "LIMIT SATURATES: planted growth"
+    assert [r.name for r in rows if r.quantity == "limit" and r.kind not in ("agree", "refused", "real")] == []
 
 
 @pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
@@ -607,7 +682,9 @@ def test_planted_init_fault_is_a_tp_larger_row():
     build, base, base_depth = GRAPHS["mlp"]
     graph = build()
     d, rules, planted = _planted(graph)
-    assert run(d, base, base_depth=base_depth, rules=rules, steps=1).real == []
+    clean = run(d, base, base_depth=base_depth, rules=rules, steps=1)
+    assert clean.real == []
+    assert_decided(clean.rows)
     caught = run(d, base, base_depth=base_depth, rules=planted, steps=1)
     layer_output = next(op.output.name for op in graph.ops if op.param is not None and op.param.name == "W_h1")
     assert any(r.verdict.startswith("TP LARGER") and r.name == layer_output for r in caught.real)
@@ -730,7 +807,9 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     d = derive_for(copy_sum(trainable=False), optimizer)
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
-    assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []
+    result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
+    assert result.real == []
+    assert_decided(result.rows)
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
@@ -746,6 +825,7 @@ def test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit(optimizer, desi
     assert result.applicable, result.out_of_reach
     assert result.kinds[("forward", "head")][0] == "agree"
     assert result.real == []
+    assert_decided(result.rows)
 
 
 def test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stable_one():

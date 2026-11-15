@@ -70,19 +70,20 @@ import numpy as np
 from . import absorption, copies, crossover, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
+from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
-from .assumptions import (CONTRACTED_CONCAT_AXIS, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA, EPS_DAMPED_ONSET,
+                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
+                          NORM_EPS_DOMINANCE,
                           RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
-                          GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          UNREACHED_PARAMETER, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
@@ -91,6 +92,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
+from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -98,12 +100,13 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
+from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
@@ -460,7 +463,9 @@ class Derivation(DesiderataReport):
     def dropped(self) -> frozenset[str]:
         """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient (loss
         invariance or a cut path, e.g. a stop_gradient); a nonzero-init one is kept, frozen."""
-        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
+        if self.source is None:
+            return frozenset()
+        return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -2892,11 +2897,23 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
-def eps_damped(d: Derivation, damped: list[str], other: Derivation | DerivationError | None,
+# row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
+# undeclared (None) step is read per slice
+WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
+
+
+def damped_params(d: Derivation, optimizer) -> list[str]:
+    """The trained parameters whose step has an eps."""
+    return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
+            and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+
+
+def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
                scale: GradientScale) -> list[str]:
     """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
-    ``scale``; a fused parameter's every row slice, `parts.slice_gradients`) is below the gradient their eps is sized at
-    on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of them where that reading is refused or does not settle."""
+    ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
+    them where that reading is refused or does not settle. A fused parameter's every row slice is read
+    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
@@ -2906,7 +2923,8 @@ def eps_damped(d: Derivation, damped: list[str], other: Derivation | DerivationE
     found = []
     for name in damped:
         r = d.params[name]
-        at = sliced.get(name) or [other.params[name].grad if name in other.params else None]
+        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
+        at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)
     return found
@@ -2938,7 +2956,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
-    _state_uncontracted_concats(d)
+    _state_upstream_premises(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -2946,8 +2964,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     other_scale = GradientScale.INIT if training else GradientScale.TRAINING
     grows = steps_grow_with_gradient(graph, optimizer, geometry)
-    damped = [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
-              and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+    damped = damped_params(d, optimizer)
     other = None
     if grows or damped:
         try:
@@ -3023,7 +3040,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    for name in eps_damped(d, damped, other, other_scale):
+    for name in eps_damped(d, optimizer, damped, other, other_scale):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
@@ -3145,7 +3162,7 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     parameter after them and contributions reaching G: else other ops, uses or deeper updates shape the slices."""
     graph = d.graph
     readers = [r for r in graph.ops if op.output in r.inputs]
-    if (op.output in graph.loss_inputs or not _contract_joined_axis(op, readers)
+    if (op.output in graph.loss_inputs or not contracts_joined_axis(op, readers)
             or not all(r.param is not None and r.param.is_matrix and r.param.trainable and r.param.name in d.params
                        and d.params[r.param.name].mu is not None and d.grad[r.output.name] is not None
                        for r in readers)):
@@ -3181,37 +3198,15 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     return [mono_max(alike + [p + d.trained(t.name) - x_cat for p in proportional]) for t in op.inputs]
 
 
-def _contract_joined_axis(op: Op, readers: list[Op]) -> bool:
-    """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
-    `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
-    rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
-    joined = op.output.dims.index(op.attrs["axis"])
-    for r in readers:
-        try:
-            groups = primitives.of(r).axis_links(r)
-        except NotImplementedError:
-            return False
-        linked = [slot for i, t in enumerate(r.inputs) if t is op.output
-                  for group in groups if ("in", i, joined) in group for slot in group]
-        if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
-            return False
-    return True
-
-
-def _state_uncontracted_concats(d: Derivation) -> None:
-    """State `CONTRACTED_CONCAT_AXIS`, at any gradient scale, on the parameters upstream of each feature concat that a
-    reader does not contract along its joined axis (`_contract_joined_axis`); a concat only on the loss has unit,
-    alike slices (`UNIT_LOSS_GRADIENT`)."""
-    graph = d.graph
-    for op in graph.ops:
-        if INPUT_PROPORTIONAL_UPDATE not in primitives.of(op).stated(op):
-            continue
-        readers = [r for r in graph.ops if op.output in r.inputs]
-        if _contract_joined_axis(op, readers):
-            continue
-        d.stated = tuple(dict.fromkeys(d.stated + (CONTRACTED_CONCAT_AXIS,)))
-        for name in upstream_params(list(op.inputs)) & d.params.keys():
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (CONTRACTED_CONCAT_AXIS,)))
+def _state_upstream_premises(d: Derivation) -> None:
+    """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
+    upstream of it."""
+    for op in d.graph.ops:
+        names = upstream_params(list(op.inputs)) & d.params.keys()
+        for premise in primitives.of(op).upstream_stated(op, d.graph) if names else ():
+            d.stated = tuple(dict.fromkeys(d.stated + (premise,)))
+            for name in names:
+                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (premise,)))
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
@@ -3327,6 +3322,65 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
+def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
+    """The counts a parameter's gradient sums over across its uses: the op's hard uses and the P_eff its primitive gives
+    its weight gradient (`Primitive.gradient_positions`, which `weight_gradient` reads). Not `weight_gradient`'s
+    ``within`` terms (a depth read's sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`,
+    not across uses; its ``share`` and routed fractions only shrink the count."""
+    return op.attrs.get("uses", ONE), primitives.of(op).gradient_positions(op, graph)
+
+
+def _grows_per_example(scale) -> bool:
+    """Whether a count grows along an axis other than the batch (any term of an envelope)."""
+    monos = [scale] if isinstance(scale, Mono) else [m for group in scale.groups for m in group]
+    return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
+
+
+def _layout_lead(t: Tensor) -> tuple | None:
+    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
+    producer's input's): remove one leading example axis and each feature dim
+    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
+    None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
+    layout = layout_of(t)
+    if layout is None:
+        return None
+    lead = list(layout)
+    if lead and lead[0] == "batch":
+        del lead[0]
+    for dim in t.dims:
+        if dim not in lead:
+            return None
+        lead.remove(dim)
+    return ("mul", *lead)
+
+
+def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
+    """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
+    the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
+    scales = {}
+    analysis = CountAnalysis(graph)
+    for t in graph.tensors.values():
+        entries = _layout_lead(t)
+        scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
+    return scales
+
+
+def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_SUM_NONCANCELLATION` on each trained parameter one use of which sums its gradient over a count per example
+    not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight gradient's own counts
+    (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated, never dropped)."""
+    result: dict[str, tuple[Stated, ...]] = {}
+    leads = _lead_scales(graph)
+    for op in graph.ops:
+        if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
+                or d.grad.get(op.output.name) is None):
+            continue
+        scales = [leads[t.name] for t in (*op.inputs, op.output)]
+        if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
+            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
+    return result
+
+
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """Data statistics read by broadcast parameter sums, grouped by parameter."""
     means = dict(assumptions.broadcast_means or ())
@@ -3409,8 +3463,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                                    for name in dict.fromkeys([*graph.params, *regimes, *solved])
                                    if name in regimes or name in solved}
-        for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)

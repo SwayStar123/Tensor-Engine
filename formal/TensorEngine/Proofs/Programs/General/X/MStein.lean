@@ -160,6 +160,26 @@ lemma integrable_coord_mul_pl {k : ℕ} (j : Fin k) {F : (Fin k → ℝ) → ℝ
   have h := PseudoLipschitz.mul' (pseudoLipschitz_coord j) hF
   exact integrable_stdPi_of_growth h.continuous.aestronglyMeasurable fun ξ => h.growth ξ
 
+/-- E|∂_v Φ(G ξ)| < ∞ for Φ pseudo-Lipschitz and G linear: the derivative is polynomially bounded. -/
+lemma integrable_fderiv_comp_clm {k m : ℕ} {Φ : (Fin m → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hpl : PseudoLipschitz Φ L p)
+    (G : (Fin k → ℝ) →L[ℝ] (Fin m → ℝ)) (v : Fin m → ℝ) :
+    Integrable (fun ξ => fderiv ℝ Φ (G ξ) v) (stdPi k) := by
+  refine integrable_stdPi_of_growth
+    ((measurable_fderiv_apply_const ℝ Φ _).comp G.continuous.measurable).aestronglyMeasurable
+    (C := |L| * 2 ^ p * max 1 ‖G‖ ^ p * ‖v‖) (r := p) fun ξ => ?_
+  have h1 := (fderiv ℝ Φ (G ξ)).le_opNorm v
+  have h2 := norm_fderiv_le_of_pl hpl (G ξ)
+  have h3 : 1 + ‖G ξ‖ ≤ max 1 ‖G‖ * (1 + ‖ξ‖) := by
+    have := G.le_opNorm ξ
+    have := le_max_left 1 ‖G‖
+    have := le_max_right 1 ‖G‖
+    nlinarith [norm_nonneg ξ, norm_nonneg G]
+  rw [← Real.norm_eq_abs]
+  calc ‖fderiv ℝ Φ (G ξ) v‖ ≤ ‖fderiv ℝ Φ (G ξ)‖ * ‖v‖ := h1
+    _ ≤ |L| * 2 ^ p * (1 + ‖G ξ‖) ^ p * ‖v‖ := by gcongr
+    _ ≤ |L| * 2 ^ p * (max 1 ‖G‖ * (1 + ‖ξ‖)) ^ p * ‖v‖ := by gcongr
+    _ = |L| * 2 ^ p * max 1 ‖G‖ ^ p * ‖v‖ * (1 + ‖ξ‖) ^ p := by rw [mul_pow]; ring
+
 variable {φ} (hφ : JointPL φ)
 include hφ
 

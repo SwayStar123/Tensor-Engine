@@ -203,9 +203,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
     premises = coefficient_premises(d)
-    dropped = [name for name in d.unstepped if name not in d.params]
-    source_roles = parameter_roles(d.source) if dropped else {}
-    for name in dropped:
+    unruled = [name for name in d.unstepped if name not in d.params]
+    source_roles = parameter_roles(d.source) if unruled else {}
+    for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),

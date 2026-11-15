@@ -5,13 +5,16 @@
    moment replaced by its limit, `phiFrozen`) in mean square, with bad events in I (`frozen_close_I`, by induction over
    instructions with `gvars_msClose_I` and the moments), the frozen program obeys the master theorem at every stage
    with bad events in I and has the same limit (`good_frozen_I`), and degree-1 tests transfer deterministically
-   (`avg_diff_sq_le`). The claim is `netsor_moment_master_stable_as`. -/
+   (`avg_diff_sq_le`). The proof is written once for inputs and moments that also read width-dependent scalars
+   c n → c₀ (`scalar_close_I`, `scalar_master_I`: (scalars, moments) is one coefficient vector, `joinS`); without
+   scalars it gives `frozen_close_I` and `netsorGenM_master_stable_I`. The claims are `netsor_moment_master_stable_as`
+   and `netsor_initial_scalars`. -/
 import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.Programs.Rate.Frozen
 import TensorEngine.Proofs.Programs.Rate.Stab
 import TensorEngine.Proofs.ProgramsAS.StableCalc
 
-open MeasureTheory
+open MeasureTheory Filter Topology
 open scoped ENNReal
 open Finset (sum_congr single_le_sum mem_univ)
 
@@ -81,6 +84,41 @@ lemma cvI_avg_stableLip (hI : RateIdeal I) (hr : 0 < r) (hh : StableLipBnd 1 h m
     exact hω.le
   exact Real.abs_le_sqrt (avg_stableLip_le hh (A n ω) (B n ω) hm)
 
+
+/-- A deterministic convergent sequence converges with bad events in every rate ideal. -/
+lemma CvI.of_tendsto (hI : RateIdeal I) {a : ℕ → ℝ} {c : ℝ} (h : Tendsto a atTop (𝓝 c)) :
+    CvI I μ (fun n _ => a n) c := by
+  intro ε hε
+  obtain ⟨N, hN⟩ := Metric.tendsto_atTop.1 h ε hε
+  refine hI.mono (fun n => ?_) (hI.inv_sq ((N : ℝ≥0∞) ^ 2) (by simp))
+  by_cases hn : N ≤ n
+  · have he : {ω : Ω n | ε ≤ |a n - c|} = ∅ := by
+      ext ω
+      simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false, not_le]
+      simpa only [Real.dist_eq] using hN n hn
+    rw [he, measure_empty]
+    exact zero_le
+  · have h1 : ((n : ℝ≥0∞) + 1) ^ 2 ≤ (N : ℝ≥0∞) ^ 2 := by
+      have : (n : ℝ≥0∞) + 1 ≤ N := by exact_mod_cast (show n + 1 ≤ N by omega)
+      gcongr
+    refine prob_le_one.trans ?_
+    rw [ENNReal.le_div_iff_mul_le (Or.inl (by positivity)) (Or.inl (by simp)), one_mul]
+    exact h1
+
+/-- (c n, Z) → (c₀, z) in sup norm, with bad events in I. -/
+lemma cvI_append (hI : RateIdeal I) {r k : ℕ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ} (hc : Tendsto c atTop (𝓝 c₀))
+    {Z : Fin k → ∀ n, Ω n → ℝ} {z : Fin k → ℝ} (hZ : ∀ i, CvI I μ (Z i) (z i)) :
+    CvI I μ (fun n ω => ‖Fin.append (c n) (fun i => Z i n ω) - Fin.append c₀ z‖) 0 := by
+  refine CvI.norm_pi hI (Z := fun i n ω => Fin.append (c n) (fun i => Z i n ω) i) (z := Fin.append c₀ z) fun i => ?_
+  induction i using Fin.addCases with
+  | left i =>
+    simp only [Fin.append_left]
+    exact CvI.of_tendsto hI (tendsto_pi_nhds.1 hc i)
+  | right i =>
+    simp only [Fin.append_right]
+    exact hZ i
+
+
 end Calculus
 
 section Program
@@ -125,101 +163,132 @@ lemma frozen_weights_pow_I (hI : RateIdeal I) {K : ℕ}
   rw [show 4 * p + 3 + 1 = 4 * (p + 1) by ring] at h4
   exact ⟨⟨_, h2⟩, ⟨_, h4⟩⟩
 
-/-- **The executed program stays close to its frozen program, with bad events in I**: every G-var column is close to
-    the frozen one in mean square and every moment converges to its limit, for Lipschitz-stable nonlinearities. -/
-theorem frozen_close_I (hI : RateIdeal I) {K : ℕ}
-    (hφS : ∀ k < K, StableLipAt 0 (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
-    (hψS : ∀ b ≤ K, StableLipAt 1 (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
-    (∀ c : Fin K, CvI I (fun n => matsLaw M n) (fun n Ws =>
-      ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c) 0) ∧
-    ∀ b ≤ K, CvI I (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
-      (momStar mat tr σ φ ψ K b) := by
-  have hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p :=
-    fun a ha => (hφS a ha).pl
-  have hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p :=
-    fun b hb => (hψS b hb).pl
+end Program
+
+section Scalar
+
+variable {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  {φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ}
+
+lemma joinS_append (f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (x : Fin r → ℝ)
+    (m u : Fin k → ℝ) : joinS f k (Fin.append x m) u = atS f x k m u := by
+  simp only [joinS, atS, Fin.append_left, Fin.append_right]
+
+lemma pl_of_stableLipAt {q : ℕ} (f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ}
+    {m : Fin k → ℝ} (h : StableLipAt q (joinS f k) (Fin.append c₀ m)) :
+    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (atS f c₀ k m) L p := by
+  obtain ⟨L, p, hp⟩ := h.pl
+  refine ⟨L, p, fun u u' => ?_⟩
+  have := hp u u'
+  simpa only [joinS_append] using this
+
+variable (hI : RateIdeal I) {K : ℕ} (hc : Tendsto c atTop (𝓝 c₀))
+  (hφS : ∀ k < K, StableLipAt 0 (joinS φ k)
+    (Fin.append c₀ fun b : Fin k => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b))
+  (hψS : ∀ b ≤ K, StableLipAt 1 (joinS ψ b)
+    (Fin.append c₀ fun b' : Fin b => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b'))
+include hI hc hφS hψS
+
+/-- **The program with scalars stays close to the frozen program at c₀, with bad events in I.** -/
+theorem scalar_close_I :
+    (∀ s : Fin K, CvI I (fun n => matsLaw M n) (fun n Ws =>
+      ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n K Ws i s
+        - gvarsT mat tr (xS σ φ ψ c) n K Ws i s) 0) ∧
+    ∀ b ≤ K, CvI I (fun n => matsLaw M n) (fun n Ws => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n K Ws) b)
+      (momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b) := by
+  have hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ),
+      PseudoLipschitz (atS φ c₀ a (fun b : Fin a => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b)) L p :=
+    fun a ha => pl_of_stableLipAt φ (hφS a ha)
+  have hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ),
+      PseudoLipschitz (atS ψ c₀ b (fun b' : Fin b => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b')) L p :=
+    fun b hb => pl_of_stableLipAt ψ (hψS b hb)
   -- the moments of the executed program converge when its G-vars stay close to the frozen ones
-  have hmom : ∀ k ≤ K, (∀ c : Fin k, CvI I (fun n => matsLaw M n) (fun n Ws =>
-        ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i c
-          - gvarsT mat tr (xM σ φ ψ) n k Ws i c) 0) →
-      ∀ b ≤ k, CvI I (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) b)
-        (momStar mat tr σ φ ψ K b) := by
+  have hmom : ∀ k ≤ K, (∀ s : Fin k, CvI I (fun n => matsLaw M n) (fun n Ws =>
+        ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws i s
+          - gvarsT mat tr (xS σ φ ψ c) n k Ws i s) 0) →
+      ∀ b ≤ k, CvI I (fun n => matsLaw M n) (fun n Ws => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) b)
+        (momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b) := by
     intro k hk hcols b
     induction b using Nat.strong_induction_on with
     | _ b ih =>
     intro hb
-    obtain ⟨r, L, p, hr, hbnd⟩ := hψS b (hb.trans hk)
+    obtain ⟨ρ, L, p, hρ, hbnd⟩ := hψS b (hb.trans hk)
     have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
-    have hrP : ∀ n (Ws : Idx M n → ℝ), (fun i (c : Fin b) => gvarsT mat tr (xM σ φ ψ) n k Ws i (Fin.castLE hb c))
-        = gvarsT mat tr (xM σ φ ψ) n b Ws := fun n Ws => gvars_restrict mat tr (xM σ φ ψ) Ws hb
-    have colsb := cols_restrict_I mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) hb fun s _ => hcols s
-    have hm : ∀ c : Fin b, CvI I (fun n => matsLaw M n)
-        (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (momStar mat tr σ φ ψ K c) := fun c =>
-      ih c c.isLt (c.isLt.le.trans hb)
+    have hrP : ∀ n (Ws : Idx M n → ℝ), (fun i (s : Fin b) => gvarsT mat tr (xS σ φ ψ c) n k Ws i (Fin.castLE hb s))
+        = gvarsT mat tr (xS σ φ ψ c) n b Ws := fun n Ws => gvars_restrict mat tr (xS σ φ ψ c) Ws hb
+    have colsb := cols_restrict_I mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+      (xS σ φ ψ c) hb fun s _ => hcols s
+    have hm : ∀ s : Fin b, CvI I (fun n => matsLaw M n)
+        (fun n Ws => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+        (momStar mat tr σ (atS φ c₀) (atS ψ c₀) K s) := fun s => ih s s.isLt (s.isLt.le.trans hb)
     have hw := frozen_weights_I mat tr σ hI hφP hψP (hb.trans hk)
     have hW := frozen_weights_pow_I mat tr σ hI hφP hψP (hb.trans hk) p
-    have hdiff := cvI_avg_stableLip hI hr hbnd'
-      (A := fun n Ws => gvarsT mat tr (xM σ φ ψ) n b Ws)
-      (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws)
-      (Mo := fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
-      (cvI_rowDist mat tr hI colsb) (CvI.norm_pi hI (Z := fun c n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) hm)
-      hW.1 hW.2 ⟨_, hw.2⟩
+    have hdiff := cvI_avg_stableLip hI hρ hbnd'
+      (A := fun n Ws => gvarsT mat tr (xS σ φ ψ c) n b Ws)
+      (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n b Ws)
+      (Mo := fun n Ws => Fin.append (c n) fun s : Fin b => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+      (cvI_rowDist mat tr hI colsb) (cvI_append hI hc hm) hW.1 hW.2 ⟨_, hw.2⟩
     have hY := frozen_mom_I mat tr σ (good_frozen_I mat tr σ hI hφP hψP (hb.trans hk)) (hψP b (hb.trans hk))
     refine CvI.congr (fun n Ws => ?_) ((hdiff.add hI hY).congr_lim (zero_add _))
+    simp only [joinS_append]
     rw [sub_add_cancel, momF_eq, dif_pos hb]
     congr 1
     refine sum_congr rfl fun i _ => ?_
     rw [← congrFun (hrP n Ws) i]
   -- stability: every G-var of the executed program stays close to the frozen one
-  have hcl := gvars_msClose_I mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) hI K (fun k hk hs => by
+  have hcl := gvars_msClose_I mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+      (xS σ φ ψ c) hI K (fun k hk hs => by
     have cols := cols_restrict_I mat tr _ _ hk.le hs
     have hm := hmom k hk.le cols
-    obtain ⟨r, L, p, hr, hbnd⟩ := hφS k hk
+    obtain ⟨ρ, L, p, hρ, hbnd⟩ := hφS k hk
     have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
     have hW := frozen_weights_pow_I mat tr σ hI hφP hψP hk.le p
-    have hdiff := cvI_ms_stableLip hI hr hbnd'
-      (A := fun n Ws => gvarsT mat tr (xM σ φ ψ) n k Ws)
-      (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
-      (Mo := fun n Ws (c : Fin k) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
-      (cvI_rowDist mat tr hI cols) (CvI.norm_pi hI (Z := fun c n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
-        fun c => hm c c.isLt.le) hW.1 hW.2
+    have hdiff := cvI_ms_stableLip hI hρ hbnd'
+      (A := fun n Ws => gvarsT mat tr (xS σ φ ψ c) n k Ws)
+      (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws)
+      (Mo := fun n Ws => Fin.append (c n) fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+      (cvI_rowDist mat tr hI cols) (cvI_append hI hc fun s => hm s s.isLt.le) hW.1 hW.2
     refine CvI.congr (fun n Ws => ?_) (((CvI.const hI (σ k ^ 2)).mul hI hdiff).congr_lim (mul_zero _))
-    have e1 : ∀ j, xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
-        = σ k * φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)
-          (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := fun j => by
-      rw [xin_xM σ _ ψ _ le_rfl j]
+    have e1 : ∀ j, xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k j
+        = σ k * atS φ c₀ k (fun s : Fin k => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K s)
+          (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws j) := fun j => by
+      rw [xin_xM σ _ (atS ψ c₀) _ le_rfl j]
       simp only [phiFrozen, if_pos hk]
       rfl
-    have e2 : ∀ j, xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k j
-        = σ k * φ k (fun c : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
-          (gvarsT mat tr (xM σ φ ψ) n k Ws j) := fun j => by
-      rw [xin_xM σ φ ψ _ le_rfl j]
+    have e2 : ∀ j, xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j
+        = σ k * atS φ (c n) k (fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+          (gvarsT mat tr (xS σ φ ψ c) n k Ws j) := fun j => by
+      show xin (xM σ (atS φ (c n)) (atS ψ (c n))) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j = _
+      rw [xin_xM σ (atS φ (c n)) (atS ψ (c n)) _ le_rfl j]
       rfl
+    simp only [joinS_append]
     unfold ms
     rw [mul_div_assoc', Finset.mul_sum]
     congr 1
     refine sum_congr rfl fun j _ => ?_
-    show _ = (xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k
-      - xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k) j ^ 2
+    show _ = (xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k
+      - xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k) j ^ 2
     rw [Pi.sub_apply, e1, e2]
     ring)
   exact ⟨hcl, fun b hb => hmom K le_rfl hcl b hb⟩
 
-/-- **Master theorem for NETSOR⊤+ with Lipschitz-stable nonlinearities and bad events in I, no rank hypothesis.**
-    Test functions of degree 1 and every moment. -/
-theorem netsorGenM_master_stable_I (hI : RateIdeal I) {K : ℕ}
-    (hφS : ∀ k < K, StableLipAt 0 (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
-    (hψS : ∀ b ≤ K, StableLipAt 1 (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+/-- **Master theorem with width-dependent scalars, bad events in I, no rank hypothesis.** Test functions of degree 1
+    and every moment, against the limits of the program at c₀. -/
+theorem scalar_master_I :
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε > 0,
-      I fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
-          - ∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) ∧
-    (∀ b ≤ K, ∀ ε > 0, I fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
-          - momStar mat tr σ φ ψ K b|}) := by
-  have hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p :=
-    fun a ha => (hφS a ha).pl
-  have hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p :=
-    fun b hb => (hψS b hb).pl
-  obtain ⟨hcl, hm⟩ := frozen_close_I mat tr σ hI hφS hψS
+      I fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xS σ φ ψ c) n K Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ (atS φ c₀) K (thetaStarG mat tr σ (atS φ c₀) (atS ψ c₀) K K) ξ) ∂(stdPi K)|}) ∧
+    (∀ b ≤ K, ∀ ε > 0, I fun n => matsLaw M n {Ws | ε ≤ |momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n K Ws) b
+          - momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b|}) := by
+  have hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ),
+      PseudoLipschitz (atS φ c₀ a (fun b : Fin a => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b)) L p :=
+    fun a ha => pl_of_stableLipAt φ (hφS a ha)
+  have hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ),
+      PseudoLipschitz (atS ψ c₀ b (fun b' : Fin b => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b')) L p :=
+    fun b hb => pl_of_stableLipAt ψ (hψS b hb)
+  obtain ⟨hcl, hm⟩ := scalar_close_I mat tr σ hI hc hφS hψS
   refine ⟨fun f L hf ε hε => ?_, fun b hb => hm b hb⟩
   have hG := good_frozen_I mat tr σ hI hφP hψP (le_refl K)
   have hΔ := (CvI.finset_sum hI Finset.univ fun s _ => hcl s).congr_lim (c' := 0) (by simp)
@@ -227,14 +296,70 @@ theorem netsorGenM_master_stable_I (hI : RateIdeal I) {K : ℕ}
   have hZ := ((((CvI.const (μ := fun n => matsLaw M n) hI (L ^ 2)).mul hI
     ((CvI.const hI 3).mul hI (((CvI.const hI 1).add hI ((CvI.const hI 4).mul hI hS)).add hI hΔ))).mul hI hΔ)).sqrt hI
   have hdiff : CvI I (fun n => matsLaw M n) (fun n Ws =>
-      (∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
-        - (∑ i, f (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i)) / n) 0 :=
+      (∑ i, f (gvarsT mat tr (xS σ φ ψ c) n K Ws i)) / n
+        - (∑ i, f (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n K Ws i)) / n) 0 :=
     CvI.zero_of_abs_le hI (hZ.congr_lim (by simp)) fun n Ws =>
-      Real.abs_le_sqrt (avg_diff_sq_le (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws)
-        (gvarsT mat tr (xM σ φ ψ) n K Ws) hf)
+      Real.abs_le_sqrt (avg_diff_sq_le
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n K Ws)
+        (gvarsT mat tr (xS σ φ ψ c) n K Ws) hf)
   exact (CvI.congr (fun n Ws => sub_add_cancel _ _) ((hdiff.add hI (hG.2 f L 1 hf)).congr_lim (zero_add _))) ε hε
 
-end Program
+
+end Scalar
+
+/-- A coefficient map that moves toward m0 no faster than its argument keeps the bound. -/
+lemma StableLipBnd.comp_coef {q a a' k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin a → ℝ} {r L : ℝ} {p : ℕ}
+    (hb : StableLipBnd q h m0 r L p) (R : (Fin a' → ℝ) → Fin a → ℝ) {m0' : Fin a' → ℝ} (h0 : R m0' = m0)
+    (hR : ∀ m, ‖R m - m0‖ ≤ ‖m - m0'‖) : StableLipBnd q (fun m => h (R m)) m0' r |L| p := by
+  have hb' := hb.mono (L' := |L|) le_rfl le_rfl le_rfl le_rfl
+  intro m u u' hm
+  show |h (R m) u - h (R m0') u'| ≤ _
+  rw [h0]
+  refine (hb' (R m) u u' ((hR m).trans hm)).trans ?_
+  gcongr
+  exact hR m
+
+/-- No scalars: a coefficient on the moments only is one on (no scalars, moments). -/
+lemma stableLipAt_noScalar {q a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin a → ℝ}
+    (hh : StableLipAt q h m0) :
+    StableLipAt q (fun (m : Fin (0 + a) → ℝ) u => h (fun b => m (Fin.natAdd 0 b)) u) (Fin.append Fin.elim0 m0) := by
+  obtain ⟨ρ, L, p, hρ, hb⟩ := hh
+  refine ⟨ρ, |L|, p, hρ, hb.comp_coef (fun m b => m (Fin.natAdd 0 b)) (funext fun b => Fin.append_right _ _ b)
+    fun m => (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun b => ?_⟩
+  have := norm_le_pi_norm (m - Fin.append Fin.elim0 m0) (Fin.natAdd 0 b)
+  simpa only [Pi.sub_apply, Fin.append_right] using this
+
+section Frozen
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
+  (hI : RateIdeal I) {K : ℕ}
+  (hφS : ∀ k < K, StableLipAt 0 (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+  (hψS : ∀ b ≤ K, StableLipAt 1 (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c))
+include hI hφS hψS
+
+/-- **The executed program stays close to its frozen program, with bad events in I** (`scalar_close_I` without
+    scalars). -/
+theorem frozen_close_I :
+    (∀ c : Fin K, CvI I (fun n => matsLaw M n) (fun n Ws =>
+      ms fun i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c) 0) ∧
+    ∀ b ≤ K, CvI I (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
+      (momStar mat tr σ φ ψ K b) :=
+  scalar_close_I (r := 0) (φ := fun k _ => φ k) (ψ := fun k _ => ψ k) (c := fun _ => Fin.elim0) mat tr σ hI
+    tendsto_const_nhds (fun k hk => stableLipAt_noScalar (hφS k hk)) fun b hb => stableLipAt_noScalar (hψS b hb)
+
+/-- **Master theorem for NETSOR⊤+ with Lipschitz-stable nonlinearities and bad events in I, no rank hypothesis.**
+    Test functions of degree 1 and every moment (`scalar_master_I` without scalars). -/
+theorem netsorGenM_master_stable_I :
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε > 0,
+      I fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) ∧
+    (∀ b ≤ K, ∀ ε > 0, I fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
+          - momStar mat tr σ φ ψ K b|}) :=
+  scalar_master_I (r := 0) (φ := fun k _ => φ k) (ψ := fun k _ => ψ k) (c := fun _ => Fin.elim0) mat tr σ hI
+    tendsto_const_nhds (fun k hk => stableLipAt_noScalar (hφS k hk)) fun b hb => stableLipAt_noScalar (hψS b hb)
+
+end Frozen
+
 
 /-- **NETSOR⊤+ with Lipschitz-stable nonlinearities, no rank hypothesis, almost surely at rate n⁻².** -/
 theorem netsor_moment_master_stable_as : TensorEngine.netsor_moment_master_stable_as_identity := by
