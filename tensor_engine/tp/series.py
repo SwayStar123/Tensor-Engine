@@ -398,7 +398,7 @@ class Series:
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
         the series is undetermined, when they merge into it."""
         self.floor = merged(self.floor, floor)
-        if self.undetermined:
+        if self.undetermined and self.terms:
             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
         return self
 
@@ -429,11 +429,13 @@ class Series:
         return self
 
     def rms(self) -> dict[Fraction, float]:
-        """RMS of each order's coefficient (over particles and all entries)."""
+        """RMS of each kept order's coefficient (over particles and all entries); raw: incomplete orders included."""
         return {e: t.coef.double().pow(2).mean().sqrt().item() for e, t in self.items()}
 
     def value_rms(self, r: float) -> float:
-        """RMS of the series evaluated at width ratio r (all kept orders)."""
+        """RMS of the series evaluated at width ratio r (all kept orders); an undetermined one has none."""
+        if self.undetermined:
+            raise LimitRefusal(f"the series' value: {UNDETERMINED}")
         total = None
         for e, t in self.terms.items():
             x = t.coef.double() * float(r) ** float(e)

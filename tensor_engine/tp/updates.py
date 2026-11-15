@@ -67,7 +67,8 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     floor = merged(*(product_floor(d, x) for d, x in pairs))
     for best in sorted((e for e in orders if e >= top - WINDOW), reverse=True):
         if floor is not None and best <= floor.order:
-            raise LimitRefusal(f"the gradient {UNDETERMINED}: it cancels from r^{top} to above r^{floor.order}")
+            raise LimitRefusal(f"the gradient {UNDETERMINED}: its order r^{best} (its top r^{top}, cancelled above it "
+                               f"if lower) is at or below its floor r^{floor.order}")
         norm, scale = _residue(orders[best])
         if norm > ROUNDING * scale:
             break

@@ -50,7 +50,8 @@ def rms_truncation(series: Series, width_ratios, *, include_clt: bool = True) ->
         correction, _ = _clt_correction(series)
         retained = sorted((exponent for exponent in series.terms if exponent >= correction), reverse=True)
     truncated = Series({exponent: series.terms[exponent] for exponent in retained}, series.floor)
-    omitted = [exponent for exponent in series.terms if exponent not in retained]
+    floor = series.floor.order if series.floor else None      # an order at or below it is incomplete, not represented
+    omitted = [e for e in series.terms if e not in retained and (floor is None or e > floor)]
     return RmsTruncation(
         tuple(truncated.value_rms(ratio) for ratio in ratios),
         tuple(retained),

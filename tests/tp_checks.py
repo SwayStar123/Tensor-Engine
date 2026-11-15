@@ -89,8 +89,8 @@ def series_at(series, r: float) -> torch.Tensor | None:
 
 
 def converged(series, r: float) -> bool:
-    """Every kept lower order, and the unknown part (`Series.floor`, read at a coefficient of the lead's), is at most
-    `CONVERGED` of the lead at ``r``."""
+    """Every kept lower order, and the unknown part (`Series.floor`), is at most `CONVERGED` of the lead at ``r``; the
+    unknown part's coefficient is assumed of the lead's size (a convergence heuristic, not derived)."""
     if series.is_zero:
         return False
     lead = series.lead

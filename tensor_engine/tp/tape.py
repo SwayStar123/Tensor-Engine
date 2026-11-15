@@ -1022,9 +1022,7 @@ class Tape:
 
 def _diagnose_radial(radial: Series, rest: Series) -> Series:
     """Report a norm-epsilon crossover beyond ``REACH`` and return the exact radial series."""
-    if radial.is_zero:
-        return radial
-    if rest.is_zero or radial.lead <= rest.lead:
+    if radial.is_zero or rest.top is None or not rest.is_zero and radial.lead <= rest.lead:
         return radial
     reach = _leading_crossover(radial, rest)
     if reach > REACH:
@@ -1033,21 +1031,25 @@ def _diagnose_radial(radial: Series, rest: Series) -> Series:
 
 
 def _leading_crossover(radial: Series, rest: Series) -> float:
-    """Return the earliest entrywise crossing of the leading radial and remaining monomials."""
+    """Return the earliest entrywise crossing of the leading radial and remaining monomials (their decided orders; an
+    undetermined rest may cross at once)."""
     if radial.is_zero:
         return math.inf
     if rest.is_zero:
         return 0.0
 
-    exponents = sorted(set(radial.terms) | set(rest.terms), reverse=True)
-    coefficients = [series.terms[e].coef for series in (radial, rest) for e in series.terms]
+    def decided(series: Series) -> dict:
+        return {e: t for e, t in series.terms.items() if e > series.floor.order} if series.floor else series.terms
+    radial_terms, rest_terms = decided(radial), decided(rest)
+    exponents = sorted(set(radial_terms) | set(rest_terms), reverse=True)
+    coefficients = [terms[e].coef for terms in (radial_terms, rest_terms) for e in terms]
     shape = torch.broadcast_shapes(*(coefficient.shape for coefficient in coefficients))
 
-    def leading(series: Series) -> dict:
+    def leading(terms: dict) -> dict:
         unseen = torch.ones(shape, dtype=torch.bool, device=coefficients[0].device)
         out = {}
         for exponent in exponents:
-            term = series.terms.get(exponent)
+            term = terms.get(exponent)
             if term is None:
                 continue
             coefficient = torch.broadcast_to(term.coef, shape)
@@ -1057,7 +1059,7 @@ def _leading_crossover(radial: Series, rest: Series) -> float:
                 unseen &= ~mask
         return out
 
-    radial_leads, rest_leads = leading(radial), leading(rest)
+    radial_leads, rest_leads = leading(radial_terms), leading(rest_terms)
     radial_support = torch.zeros(shape, dtype=torch.bool, device=coefficients[0].device)
     rest_support = torch.zeros_like(radial_support)
     for mask, _ in radial_leads.values():
