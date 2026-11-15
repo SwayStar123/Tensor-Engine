@@ -12,7 +12,7 @@ bound on the scale's base (`0 < N`, with `N` only the base of real powers). Unde
 with its reason in the map. Measured: 29 undeclared claims are total; 11 of them the engine reads take a bridge
 (`rope_rotation`, `add_backward`, `residual_backward`, `weighted_sum_vjp`, the two delta-rule backward claims,
 `route_backward_values`, `sde_fixed_matching`, `sde_step_rms`, `sde_transform_response`, and `prenorm_prop_alpha` for
-the rule model), so credit is 16 of 172; four total ones rest on a `Stated` (conditional). The three `sde_*`
+the rule model), so credit is 28 of 179 read claims (17 before); four total ones rest on a `Stated` (conditional). The three `sde_*`
 identities are exponent algebra only. The other 150 undeclared claims assume something of their inputs (probability
 measures, integrability, independence, positive counts, orthogonality). No coefficient changes.
 
