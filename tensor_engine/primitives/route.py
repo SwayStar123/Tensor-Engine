@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
@@ -46,6 +47,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -433,7 +435,7 @@ class Route(Primitive):
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
-        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        `Mono` (how k grows, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
         Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
@@ -582,6 +584,9 @@ class Route(Primitive):
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
+            raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
+                               "growing-member limit rule")
         refuse_untracked(scores, model.refuse, op.output.name)
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
@@ -829,11 +834,27 @@ def members_sum(weights, values):
 
 
 def executed_k(op, ctx) -> int:
-    """The executed number of selected members: the size of the op's ``top`` dim at the current shape."""
+    """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
+    which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
     top_dim = op.attrs.get("top_dim")
-    if top_dim is None:
-        raise NotImplementedError(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
-    return ctx.size(top_dim)
+    if top_dim is not None:
+        k = ctx.size(top_dim)
+    else:
+        top = op.attrs["top"]
+        try:
+            v = reference_top(op) * top.value(ctx.ratios)
+            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
+        except KeyError as e:
+            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > tolerance:
+            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
+        k = round(v)
+    members = ctx.size(op.inputs[0].dims[0])
+    if not 0 < k <= members:
+        raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
+    return k
 
 
 def executed_scale(op, ctx) -> float:

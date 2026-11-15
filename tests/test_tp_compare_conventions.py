@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from experiments.tp_reference import zoo
+from experiments.tp_reference import graph_of
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, limit_reference, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.calculus import Assignment
@@ -189,8 +189,8 @@ def test_saturation_at_step_zero_is_a_real_row():
 @pytest.mark.parametrize(("name", "late"), [("readout_into_stack", "mid.up"), ("two_stage_stack", "b.up")])
 def test_an_update_before_its_width_onset_is_onset(name, late):
     """The update's first step is exactly zero; from step 2 it has its steady width order (another depth order)."""
-    build, base, base_depth = zoo()[name]
-    d = derive_for(build(), SGD)
+    graph, base, base_depth = graph_of("zoo", name)
+    d = derive_for(graph, SGD)
     assert late not in init_bounds(d)       # the zero-init block output is at most the stream: no bound on its start
     rows = kinds(reference(d, base, base_depth=base_depth, lr=0.5))
     assert rows[("update", late, 1)] == "onset"

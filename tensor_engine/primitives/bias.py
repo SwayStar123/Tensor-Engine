@@ -243,6 +243,8 @@ class Bias(Primitive):
         return StepRule(lambda g: (g,), gradient=gradient, kurt=sum_kurtosis(xs[0], b),
                         uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]))
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
         if op.attrs.get("param_slice") is not None:

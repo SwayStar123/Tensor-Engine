@@ -6,6 +6,7 @@ from ..errors import LimitRefusal
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
+from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
                    rescaled, same_axes)
@@ -23,6 +24,26 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    def output_layout(self, op):
+        shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
+        if not shape:
+            return None
+        transform = op.attrs["transform"]
+        if transform[0] == "pad":
+            for k, (before, after) in enumerate(zip(transform[1][::2], transform[1][1::2])):
+                if before != 0 or after != 0:
+                    axis = len(shape) - 1 - k
+                    if shape[axis] == "batch" or any(isinstance(d, Dim) for d in factors(shape[axis])):
+                        return None
+                    shape[axis] = fixed_extent(("add", shape[axis], before, after))
+        elif transform[0] == "interpolate":
+            scales = transform[1] if isinstance(transform[1], (tuple, list)) else [transform[1]] * (len(shape) - 2)
+            for axis, scale in enumerate(scales, 2):
+                if any(isinstance(d, Dim) for d in factors(shape[axis])):
+                    return None
+                shape[axis] = fixed_extent(("resize", shape[axis], scale))
+        return tuple(shape)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -137,31 +158,20 @@ class SpatialTransform(Gather, Primitive):
         raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        shape = op.attrs["input_shape"]
-        if len(xs[0].axes) != 3 or xs[0].axes[:2] != ("B", "P"):
-            raise LimitRefusal(
-                f"{name}: spatial_transform requires canonical TP (batch, positions, features) layout")
-        if len(shape) < 3 or len(op.inputs[0].dims) != 1 or shape[:2] != ("batch", op.inputs[0].dims[0]):
-            raise LimitRefusal(
-                f"{name}: spatial_transform requires canonical physical (batch, feature, spatial...) layout")
+        from ..tp.series import Series     # tp imports torch, which primitives load lazily
+        from ..tp.tape import Node
 
-        sizes = op.attrs["input_sizes"]
-        if len(sizes) != len(shape):
-            raise LimitRefusal(f"{name}: spatial_transform TP requires concrete physical input sizes")
-        spatial_sizes = sizes[2:]
-
-        def transform(value):
-            batch, positions, features = value.shape
-            expected = 1
-            for size in spatial_sizes:
-                expected *= size
-            if positions != expected:
-                raise ValueError(
-                    f"{name}: spatial_transform input has {positions} positions, expected {expected}")
-            physical = value.transpose(1, 2).reshape(batch, features, *spatial_sizes)
-            return self.run(op, [physical], None, model.ctx).flatten(2).transpose(1, 2)
-
-        return model.smooth(transform, op, xs[0], model.act_axes(op.output), name)
+        model.validate_axes(xs[0], op.inputs[0], op, name)
+        shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
+        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
+        target = PhysicalLayout(op.output, model)
+        transform = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
+        constant = transform(xs[0].zeros(model.tape.dtype))
+        linear = lambda value: transform(value) - constant
+        out = model.fixed_map(xs[0], linear, model.act_axes(op.output), name)
+        if bool(constant.any()):
+            return model.tape.add(out, Node.leaf(Series.of(constant), out.axes, out.shape), name)
+        return out
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(
