@@ -382,7 +382,7 @@ class Linear(Primitive):
         p, out = op.param, sweep.out
         if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
             return None
-        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)
+        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)     # coherent along some dim
         steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
         return "gaussian" if _selects(op) or steady else None
 
@@ -428,9 +428,13 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
-            reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
+            # its weight's entries are independent: terms correlate only through a shared mean, along every summed dim
+            grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
+            shares = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
+            reason = f"input shares source {p.name}" if shares else f"input independent of {p.name}"
+            coherent = grown if shares else ()
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
+                                                                 reason))
             return {}                                          # an LLN limit is deterministic
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
 from ..capture import averaged
@@ -27,9 +27,9 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, least
-from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
-                        Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
-                        claim, common_part, present, semantics, str_eq)
+from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
+                        Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
+                        activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
                    derived_factor, gradient_formed, passes, product_sum, rescaled)
@@ -110,9 +110,12 @@ class Mix(Primitive):
 
     rule_set = rulelang.RuleSet(
         "mix",
-        # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
-        # (claims.WEIGHTED_SUM_COHERENT); otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        forward=If(Flag("init_coherent"), claim("WEIGHTED_SUM_COHERENT", size=OVER, weight=X, x=VALUES, factor=K),
+        # coherent at init along some summed dims (weights and values share a random source or correlate along them,
+        # `provenance`): a law-of-large-numbers sum over those (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest;
+        # otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
+        forward=If(INIT_COHERENT,
+                   Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
+                       SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
                    claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
         # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
         # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
@@ -149,8 +152,9 @@ class Mix(Primitive):
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
         w, x = op.inputs
         term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        assumes = () if rules.init_coherent(op, d.assumptions) else (ORTHOGONAL_TERMS,)
-        sums = (product_sum("forward", semantics.quantity(OVER, op), term, op, d, assumes),)
+        size = semantics.quantity(OVER, op)
+        assumes = () if rules.coherent_size(op, d.assumptions) == size else (ORTHOGONAL_TERMS,)     # a CLT dim left
+        sums = (product_sum("forward", size, term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
         if op.attrs.get("targets") and gradient_formed(op, d, 1):
@@ -267,21 +271,24 @@ class Mix(Primitive):
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
-        if provenance.grows(op.attrs["over"]):
+        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
+        if grown:
             pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
-            # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
-            repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
-                                for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
-                                                                dim.base_size)}) for t in op.inputs]
-            correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]
-            coherent = not provenance.odd_product(pw, pv) or all(correlated)
-            if all(correlated) and any(repeated):
-                reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
+            # terms differing along a dim: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or
+            # may have a mean; every dim where the terms may share one
+            repeated = [provenance.repeated_dims(sweep.out.lineage[t.name], t, grown) for t in op.inputs]
+            mean = [not provenance.zero_mean(t.name, sweep.out) for t in op.inputs]
+            correlated = tuple(d for d in grown if all(r[d] or m for r, m in zip(repeated, mean)))
+            coherent = correlated if provenance.odd_product(pw, pv) else grown
+            read = sorted({k for r in repeated for d in correlated for k in r[d]})
+            if read:
+                along = "" if correlated == grown else " along " + ", ".join(d.name for d in correlated)
+                reason = f"terms read {', '.join(read)} at several coordinates{along}"
             elif coherent:
                 reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
             else:
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
         return out
 

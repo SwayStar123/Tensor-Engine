@@ -1,4 +1,8 @@
 # Done
+- **Per-axis coherence (O16, 2026-11-15).** A sum's init verdict is per summed dim (`Contraction.coherent`, the dims
+  read LLN; `Assumptions.init_coherent` per output), its size coherent part × √(CLT part): a feature_reduce, contract
+  or mix over a copy axis and a CLT axis reads C√B, executed. A contract through a weight applied along a copy axis no
+  longer under-states (0 → ½). Rule model and protocol carry `coherentSize`; Lean: `contract_coherent_forward_reads`.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

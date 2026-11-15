@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states
+
+A summed dim is read CLT only where any two terms differing along it (whatever their other summed coordinates) are
+uncorrelated; a shared nonzero mean makes every dim coherent; then Var(Σ) ≤ σ² Π_coh n² Π_CLT n. Each `Contraction`
+records its coherent dims and the rules read an aligned sum over them of CLT sums over the rest. Executed over (c, b)
+growing together, terms copied along c and distinct along b (`test_a_sum_over_a_copy_axis_and_a_clt_axis_...`):
+feature_reduce and mix 2 → 3/2, contract (relative) 1 → 1/2, all = executed; controls (copies along both, a relu's
+shared mean, distinct entries) unchanged. Two findings on the way:
+- `lineage.repeated_along` required off-axis overlap on every other axis; for a multi-dim sum the other summed axes
+  are free (pairs differ along them too): now a parameter.
+- a `contract` of `W u` with `u` copied along c read c CLT through `u`'s source, which `W u`'s lineage does not record
+  (a Gaussian product reads its input only through its Gram): under-stated 0 vs executed ½. A source no operand's
+  lineage reads no longer certifies CLT along any dim. Cost: `Wx · Wy` of one W on inputs of odd product is read
+  coherent (an over-statement; its CLT comes from the Gaussian rows).
+- a linear's weight entries are independent: its terms correlate only through a shared mean, so its verdict is uniform
+  (the premise that a linear over a copy in-dim is C√B is wrong: it is √(C B), executed).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

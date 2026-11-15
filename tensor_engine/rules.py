@@ -40,7 +40,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import Op, Tensor
+from .graph import Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -142,9 +142,29 @@ def init_gain(size: Mono) -> Mono:
     return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
+def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
+    """The names of the summed dims ``Assumptions.init_coherent`` reads this contraction coherent along at init."""
+    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+
+
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
-    """Whether provenance marks this contraction's output tensor as coherent at initialization."""
-    return any(output.source is op.output.source for output in assumptions.init_coherent or ())
+    """Whether this contraction is read coherent at init along some summed dim."""
+    return bool(coherent_dims(op, assumptions))
+
+
+def summable_dims(op: Op) -> dict:
+    """The dims ``op`` may sum over, by name: its inputs' and its parameter's (a convolution's kernel window)."""
+    return {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *(op.param.shape if op.param else ()))}
+
+
+def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
+    """The size of the summed dims this contraction is read coherent along at init (`coherent_dims`): its terms add as
+    an LLN sum over them and a CLT sum over the rest."""
+    names = coherent_dims(op, assumptions)
+    dims = summable_dims(op)
+    if unknown := sorted(set(names) - dims.keys()):
+        raise ValueError(f"init_coherent {op.output.name}: {unknown} are no dims of its inputs or parameter")
+    return total_size(tuple(dims[name] for name in names))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:

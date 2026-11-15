@@ -81,8 +81,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     max-min-plus systems on the certified atlas terminates exactly.
   - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
     refusal with a reason.
-  - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
-    constant" (145 lists) carried from the claims' Lean constants.
+  - **O16 Precision.** Rope's pair rotation (a sum over heads after a fixed-head norm); "unit crossover constant"
+    (145 lists) carried from the claims' Lean constants.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
@@ -304,9 +304,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
   means that cancel (`zero_mean`'s parity heuristic); rope spreads its whole input, so a fixed-head norm after it
   (no longer hiding the spread) makes a sum over heads coherent (1 vs 0.5; no zoo model moves): rope needs a
-  pair-rotation piece. A sum over a copy axis and a CLT axis together (C√B; a
-  feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
-  coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
+  pair-rotation piece. A contraction odd only under sources its operands' lineages do not read (`Wx · Wy` of one W
+  on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15): CLT by its Gaussian rows, which
+  the lineage does not certify.
   - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
     source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
     read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though

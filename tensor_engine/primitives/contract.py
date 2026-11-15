@@ -14,8 +14,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
-from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
-                        semantics, trained_common)
+from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
+                        SumGains, Var, activation_gain, claim, present, semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
                    derived_factor, first_step_keys, passes, rescaled, same_axes, unknown_value)
 from . import softmax
@@ -120,12 +120,15 @@ class Contract(Primitive):
         # rows reading the same or correlated inputs. It reads the exponent a + b + d/2 + factor off the operands'
         # scales when their per-input second moments are bounded by those scales (rows after a norm: the norm
         # bounds its output for every draw); without that, E_x[sa^2 sb^2] can exceed the product of the means.
-        # A tensor with itself, or operands coherent at init (a SHARED weight matrix, e.g. shared query / key
-        # projections; `provenance.init_coherence` derives this: the product of the operands is even under every
-        # random source's sign flip): the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the
-        # largest entry of a row.
-        forward=If(Or(Flag("same_inputs"), Flag("init_coherent")), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
-                   claim("CONTRACT_INIT_FORWARD", **SCORE)),
+        # A tensor with itself: the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the largest
+        # entry of a row. Operands coherent at init along some contracted dims (a SHARED weight matrix, e.g. shared
+        # query / key projections, or copies along a dim; `provenance.init_coherence` derives this: the product of the
+        # operands is even under every random source's sign flip but those read as copies along it): that coherent
+        # sum over those dims, summed as a CLT sum over the rest.
+        forward=If(Flag("same_inputs"), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
+                   If(INIT_COHERENT, Sum(claim("CONTRACT_SELF_DIAGONAL", **{**SCORE, "size": COHERENT_SIZE}),
+                                         SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
+                      claim("CONTRACT_INIT_FORWARD", **SCORE))),
         delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), activation_gain(OVER), K),
         # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
         # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
@@ -209,23 +212,31 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
-        # source the operands read only as copies along a growing contracted dim flips every term alike: no cancelling
-        grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
+        # per growing contracted dim, CLT where the product is odd under a source the operands' lineages read at
+        # distinct entries along it: sources read at distinct coordinates flipped apart; a pretrained weight's sign is
+        # no symmetry of its law; a source they read only as copies along the dim flips every term differing along it
+        # alike (it may cancel along another dim, where its entries are distinct), and one their lineages do not read
+        # (through a Gaussian product's Gram) may act alike along it
+        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        copies = provenance.copies_along((a, b), grown, sweep.out)
-        pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
-        coherent = not provenance.odd_product(pa, pb)
+        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
+        read = sweep.out.lineage[a.name].keys() | sweep.out.lineage[b.name].keys()
+        unread = frozenset(k.removesuffix(provenance.OWN) for k in {*pa, *pb}
+                           if k.removeprefix(provenance.APART).removesuffix(provenance.OWN) not in read)
+        copies = {d: provenance.copies_along((a, b), (d,), sweep.out) | unread for d in grown}
+        coherent = tuple(d for d in grown if not provenance.odd_product(*(provenance.without_sources(p, copies[d])
+                                                                          for p in (pa, pb))))
         if a is b:
             reason = "an operand with itself"
-        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
-            reason = f"odd only under sources the operands copy along {', '.join(d.name for d in grown)}"
+        elif coherent and provenance.odd_product(pa, pb):
+            reason = (f"odd only under sources the operands copy along {', '.join(d.name for d in coherent)}"
+                      + f" or do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True))
         return {}                           # an LLN limit is deterministic
 

@@ -4205,7 +4205,7 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
         value = held(assumptions, named.path)
         if value is None:
             continue
-        dropped = [named.kind == "random" and e.source not in kept or entry_name(e) in gone_of.get(named.kind, ())
+        dropped = [named.kind == "random" and e[0].source not in kept or entry_name(e) in gone_of.get(named.kind, ())
                    for e in value]
         if not any(dropped):
             continue
@@ -4221,7 +4221,8 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
+    ``init_coherent`` None -> the growing contractions coherent at init and the dims they are coherent along
+    (`provenance.init_coherence`);
     ``coherent_averages`` None -> the averages over a growing count whose operands meet
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
@@ -4264,20 +4265,24 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, broadcast_means=means)
     if assumptions.init_coherent is None:
         contractions = init_coherence(graph)
-        assumptions = replace(assumptions,
-                              init_coherent=tuple(graph.tensors[c.op] for c in contractions if c.coherent))
+        assumptions = replace(assumptions, init_coherent=tuple(
+            (graph.tensors[c.op], tuple(d.name for d in c.coherent)) for c in contractions if c.coherent))
     else:
         _check_coherent_tensors(graph, assumptions)
     return assumptions
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have."""
+    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, or a dim its producer cannot sum
+    over (`rules.summable_dims`)."""
     outputs = {tensor.source for tensor in graph.tensors.values()}
-    for output in assumptions.init_coherent or ():
+    for output, dims in assumptions.init_coherent or ():
         if not isinstance(output, Tensor) or output.source not in outputs:
             name = getattr(output, "name", repr(output))
             raise DerivationError(f"init_coherent {name!r}: tensor does not belong to this graph")
+        known = rules.summable_dims(output.producer) if output.producer else {}
+        if unknown := sorted(set(dims) - known.keys()):
+            raise DerivationError(f"init_coherent {output.name!r}: {unknown} are no dims of its inputs or parameter")
 
 
 def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
@@ -4297,11 +4302,11 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     coherent = assumptions.init_coherent
     if coherent is not None:
         outputs = {t.source: projected.tensors[name] for name, t in graph.tensors.items()}
-        missing = [getattr(t, "name", repr(t)) for t in coherent
+        missing = [getattr(t, "name", repr(t)) for t, _ in coherent
                    if not isinstance(t, Tensor) or t.source not in outputs]
         if missing:
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
-        coherent = tuple(outputs[t.source] for t in coherent)
+        coherent = tuple((outputs[t.source], dims) for t, dims in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
@@ -7055,7 +7060,7 @@ def _incoherent(a: Assumptions, op: Op) -> Assumptions:
     """``a`` without ``op`` among the outputs coherent at init, once per rule-memo scope."""
     same = rule_memo.token(a)
     return rule_memo.once(("incoherent", id(same), op), same, lambda: replace(
-        a, init_coherent=tuple(t for t in a.init_coherent if t.source is not op.output.source)))
+        a, init_coherent=tuple(entry for entry in a.init_coherent if entry[0].source is not op.output.source)))
 
 
 def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
