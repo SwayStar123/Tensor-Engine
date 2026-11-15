@@ -72,6 +72,8 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "slice":
         start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
         return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+    if kind == "resize":
+        return math.floor(count_value(args[0], leaf) * args[1])
     values = [count_value(arg, leaf) for arg in args]
     if kind == "add":
         return sum(values)

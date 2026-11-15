@@ -26,19 +26,76 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G1 and G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G10 (math refereed,
   P67–P76), G1 and G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
-- **R5 The review queue.** #161, #170, #175, #179 → #189 → #201 → #208, #190, #205, #206, #210, #213, #215, after a
-  Claude review and a cloud verification each; the TP-gaps stack #187 → #188 → #191 → #193 → #194 → #195 → #196.
+- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
+  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+- **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
+  Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
+  - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
+    random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
+    delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+  - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
+    two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
+  - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
+    (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
+    weight copy per slice (share one weight across slice views, so a real vocabulary fits).
+  - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
+    seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
+  - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
+    golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
+    1200 s on master.
+  - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
+    KDA's per-channel decay energy stated, not computed (P54).
+  - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
+    most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
+  - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
+    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
+    (`test_position_reduce.py:287`; read #242's data parity).
+  - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
+    never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
+    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+  - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
+    the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
+  - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
+    underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
+    response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
+    spectral law.
+  - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
+    shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
+    (110), spread attention (100), declared P_eff (99).
+  - **O12 Generated aggregates and pool waste.** 1094 master merges and 589 regenerations since 10-01; each map
+    regeneration costs a Lean build. Generate aggregates once per train on master, outside PR diffs; shard the
+    derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
+    stalled or stopped).
+  - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
+    non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
+    zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
+    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
+  - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
+    DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
+    max-min-plus systems on the certified atlas terminates exactly.
+  - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
+    refusal with a reason.
+  - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
+    constant" (145 lists) carried from the claims' Lean constants.
+  - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
+    ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
+    for the whole TP calculator into O0.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
 
 ## Now: the library path and the release
 
+- **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
+  is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
+  classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
+- **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
+  (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
@@ -148,9 +205,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
   rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
   → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
-- **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
+- **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: unfold and spatial maps on unrecorded
+  layouts (e.g. a traced tensor unfold, which records none), all-padding max-pool windows, a max-pool tie through every kept order (`Series.prune` records no dropped order: refused), step-1
   transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
+  a table scale's fluctuation RMS (no joint law with the table) is refused; a traced module cannot declare
+  `AlibiSlopes` (the frontend samples families without runtime extents, and its table is (heads, T, T));
+  a family-declared buffer in a block (one law at every layer) is still read as per-layer and differing by
+  `roles._per_block` / `solve._tied_stated`: exempting it changes derivations (sqrt L vs L reads), left until a golden check;
   per-index-space keys cost transformer limit runs 1.1-1.6x (`series.smooth`); the sweep runner's worker crashes on
   forward-AD state after a cap overrun; the frontend records no executed layout for a conv's output or a permute's
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
@@ -217,6 +279,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
+  the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
+  (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
+  r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
+- TP limit, open after G1/G6/G14 (all refused): a score table over growing positions (the pairs per table row as a
+  function of the length: the index table is a stated function of the length, `ScoreBias.score_bias`; the tape's
+  positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise
+  physical index or moved position axis, a mask through a packed physical layout, a masked op without a limit rule, an
+  empty masked softmax group or row (NaNs in execution).
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
@@ -303,6 +374,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
+  Scan: a growing scan axis needs a separate process limit; a cumprod gradient mixing prefixes more than `WINDOW` apart
+  is truncated (error r^-2, `test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate`). Clamped norms: a
+  clamp tied beyond the retained window reads as clamped.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over
@@ -317,6 +391,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
+  Zoo sweep blockers (stack, 231 runs, 162 ran; each a missing piece, none a `limit_reference` verdict):
+  - G10 width-growing graph inputs (14): hdit `fourier` (adam, sgd), `lookup_mlp*` and `prenorm_attention_block` `x`
+    refused at `program.py` (no particle draw for an input with a width-growing dim);
+  - G4 concat along features (3, `cat_norm`): `concat.limit` runs only `along="positions"`;
+  - a dim growing like width^p, p not 0 or 1 (3, `slow_stream`'s `mid`, p = 1/2): `tape.py` takes only fixed or
+    linear dims;
+  - InvalidState (4: `readout_into_stack`, `two_stage_stack` under Adam and Muon; SGD runs): the derivation's stream
+    sweep stops unconverged (below, "stream least fixed points");
+  - copy-sum CLT self-correlation (2, `topk_moe_growing_experts` Adam, SGD): `tape.py` refuses a sum reading one source
+    through two slots, the fluctuation correlated with its own summands has no exponent or parity rule;
+  - Muon rank regime (3 gaps in 1 run, `topk_moe_growing_experts`): the limit's counted rank (R <= tBP) still differs
+    from the derivation's r^±1 for the growing-expert group after `derive_in_limit_regime`;
+  - `merge` base uses (1, `hdit` Muon): rank 'auto' needs base uses the zoo graph does not declare, and `generic_bases`
+    derives none;
+  - 120 s deadline (38 runs, 2 workers): `deep_transformer_*` variants, `multi_stream*`,
+    `transformer_glu`, `transformer_qk_norm`, and SGD of `transformer_plain`, `transformer_head_dim`,
+    `dropout_attention*`, `untied_unit_logits`: cost, not a theory gap.
   → `research/tp_calculator.md`
   - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
     `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
@@ -434,7 +525,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules
   that open PRs rewrite:
-  - Credit: engine-read claims with undeclared `bounds` receive no exact credit; sidedness outside the Lean verdict's
+  - Credit: engine-read claims with undeclared `bounds` take exact credit only when Lean finds them total; sidedness outside the Lean verdict's
     predicates is declared by hand; the AbsInt certificates' stated sets are per kind (`statedTable`, from
     `Primitive.assumes`), so op-dependent `stated()` (linear and contraction forward premises, scale's multiplier
     bounds, loaded tables) is missing from Lean (the Lean `Node` needs the op's attributes); the duration rule

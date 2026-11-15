@@ -952,3 +952,74 @@ def test_a_floor_bounds_what_was_pruned(case):
     errors = [float((_at(value, r) - exact(r)).abs().max()) for r in (1e2, 1e4)]
     assert errors[1] > 0
     assert math.log(errors[1] / errors[0]) / math.log(1e2) <= float(value.floor.order) + 0.05
+
+
+def _scan_model():
+    graph = Graph()
+    source_tensor = graph.input("x", graph.dim("feature"), encoding="dense")
+    output = graph.scan(source_tensor, "prefix", "prod", 1)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
+    return model, source_tensor, output.producer
+
+
+def test_a_cancellation_through_a_scans_per_coordinate_prune_is_refused_not_a_decided_zero():
+    """x = a + b/r along a fixed scan axis: prefix 1 = a0 a1 + (a0 b1 + b0 a1)/r + b0 b1/r^2, whose r^-2 the product's
+    per-coordinate prune cuts (`Series.prune`): its floor, on prefix 1 only. Subtracting the kept orders leaves b0 b1/r^2
+    executed: undetermined and refused, not a decided zero. Prefix 0, cut nowhere, stays decided alone."""
+    from tensor_engine.primitives import of
+    model, source_tensor, op = _scan_model()
+    a, b = torch.tensor([1., 2.], dtype=torch.float64), torch.tensor([3., 5.], dtype=torch.float64)
+    shape = (1, 2, 1)
+    value = Series.of(a.reshape(shape)) + Series.of(b.reshape(shape), -1)
+    x = Node.leaf(value, model.act_axes(source_tensor), shape, "x")
+    prefixes = of(op).limit(op, model, [x], 0, "prefix@0")
+    assert prefixes.value.floor.order == -2 and prefixes.value.floor.support.flatten().tolist() == [False, True]
+    kept = Series.of(torch.stack([a[0], a[0] * a[1]]).reshape(shape))
+    kept.add_term(Fraction(-1), torch.stack([b[0], a[0] * b[1] + b[0] * a[1]]).reshape(shape), {})
+    rest = model.tape.add(prefixes, Node.leaf(-kept, prefixes.axes, shape, "kept"), "rest")
+    for r in (4.0, 64.0):
+        executed = (a + b / r).cumprod(0) - torch.stack([a[0] + b[0] / r, a[0] * a[1] + (a[0] * b[1] + b[0] * a[1]) / r])
+        assert executed[1].abs() > 0 and executed[0] == 0
+    why = f"rest: {UNDETERMINED}"
+    assert rest.value.undetermined and why in model.tape.refusals and why in rest.refused
+    first = model.fixed_map(prefixes, lambda c: c[:, :1], prefixes.axes, "first")
+    assert first.value.floor is None and first.value.lead == 0 and not first.refused
+
+
+def test_a_cancellation_into_an_l2_clamp_refuses_its_branch_not_a_decided_clamp():
+    """c r^2 + d r + e is pruned to c r^2 + d r (floor r^0); minus its kept orders it is undetermined at r^0, where the
+    clamp (eps = 1) binds or not as ||e|| does: the branch is refused, not read as clamped (a decided zero output)."""
+    from tensor_engine.tp.series import l2_clamp_branches
+    from .tp_checks import norm_on_tape
+    graph = Graph()
+    graph.norm(graph.input("x", graph.dim("d"), encoding="dense"), "norm", gain=False, kind="l2", eps=1.0, clamp=True)
+    c, d, e = (torch.tensor([[[u, v]]], dtype=torch.float64) for u, v in ((1., 2.), (3., -1.), (0.5, 0.25)))
+    full = Series.of(c, 2) + Series.of(d, 1) + Series.of(e, 0)
+    assert full.floor.order == 0 and set(full.terms) == {2, 1}
+    value = full - (Series.of(c, 2) + Series.of(d, 1))
+    assert value.undetermined
+    _, out, _, tape = norm_on_tape(graph, {"d": 2}, value, c.shape)
+    assert [m for m in tape.refusals if "the clamp's branch" in m and UNDETERMINED in m]
+    assert out.refused >= {m for m in tape.refusals if "the clamp's branch" in m}
+    # a decided input tied at ||x|| = eps through every order above its floor: undetermined, not a rounding tie
+    tied = Series.of(torch.tensor([[[0.6, 0.8]]], dtype=torch.float64)).floored(Floor(Fraction(-1, 2)))
+    square_sum = lambda t: t.sum(-1, keepdim=True)    # noqa: E731
+    _, _, ties, unknown = l2_clamp_branches(tied, square_sum, 1.0, Scalar(1.0, 0), c)
+    assert (ties, unknown) == (0, 1)
+    _, _, ties, unknown = l2_clamp_branches(Series(tied.terms), square_sum, 1.0, Scalar(1.0, 0), c)
+    assert (ties, unknown) == (1, 0)
+
+
+def test_a_max_pool_winner_is_not_decided_by_an_order_at_its_floor():
+    """Two entries equal at r^0 and differing only at r^-1, the floor: the winner is undecided (counted as a tie, which
+    `SpatialPool.limit` refuses), as it is without the r^-1 order; with no floor r^-1 decides it."""
+    from tensor_engine.primitives.spatial_pool import _max_pool_winners
+    value = Series.of(torch.ones(1, 1, 1, 2, dtype=torch.float64))
+    value.add_term(Fraction(-1), torch.tensor([[[[1., 2.]]]], dtype=torch.float64), {})
+    config = {"kernel_size": (1, 2)}
+    *_, ties = _max_pool_winners(Series(value.terms), lambda t: t, (1, 1, 1, 2), config, False)
+    assert ties == 0
+    *_, ties = _max_pool_winners(Series(value.terms, Floor(Fraction(-1))), lambda t: t, (1, 1, 1, 2), config, False)
+    assert ties == 1
