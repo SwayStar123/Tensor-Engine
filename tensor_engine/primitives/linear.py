@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 from functools import reduce
 
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, KernelRefused
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
@@ -658,6 +659,72 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+    def kernel(self, op, model, xs, layer, name):
+        """f W x at init: a growing output side is a new Gaussian image (a moment over the input's growing side, an
+        exact sum over its fixed one); a readout's r^0 is zero while its CLT fluctuation is below r^0 (the GP f_0
+        dropped: `KAPPA_AT_INIT`), refused at or above it (random or growing logits), and refused where its weight is
+        read upstream of its input (tied: the backward is then not independent of the forward)."""
+        p, init, x, f = op.param, _kernel_init(op, model, name), xs[0], model.factor(op)
+        axes = model.axes(op.output)
+        if init is None or x.exp is None:
+            return model.zero(axes)
+        variance, exp = init
+        grown = [d for d in p.out_dims if model.grows(d)]
+        if grown:
+            image = model.image(("forward", model.limit._param_key(op, layer)), grown[0], x, p.in_dims, variance, exp,
+                                axes)
+            return image.scale(f.coef, f.exp)
+        if not any(model.grows(d) for d in p.in_dims):
+            raise KernelRefused(f"{name}: a Gaussian matrix between fixed axes gives a random fixed tensor at r^0 (an "
+                                "integral over its entries)")
+        if input_may_depend_on_weight(op):
+            raise KernelRefused(f"{name}: a readout whose weight is read upstream of its input (tied): its backward is "
+                                "not independent of the forward")
+        order = exp + x.exp + Fraction(sum(model.grows(d) for d in p.in_dims), 2) + f.exp
+        if order >= 0:
+            raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: the logits are "
+                                f"{'random' if order == 0 else 'growing'} at init (an integral over the vocabulary's "
+                                "law)")
+        return model.zero(axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """W's gradient factors f g (its output side) and x (its input side); x's gradient f W^T g, a new Gaussian
+        image where its side grows (none into a graph input; refused into another fixed tensor: its Z-dot is not
+        derived)."""
+        name = f"{op.output.name}@{layer}"
+        p, init, f = op.param, _kernel_init(op, model, name), model.factor(op)
+        back = g.scale(f.coef, f.exp)
+        if not op.attrs.get("parameter_detached"):
+            model.record(op, layer, [(back, tuple(p.out_dims)), (xs[0], tuple(p.in_dims))])
+        axes = model.axes(op.inputs[0])
+        if init is None or back.exp is None:
+            return [None if op.inputs[0].producer is None else model.zero(axes)]
+        grown = [d for d in p.in_dims if model.grows(d)]
+        if grown:
+            return [model.image(("backward", model.limit._param_key(op, layer)), grown[0], back, p.out_dims, *init,
+                                axes)]
+        if op.inputs[0].producer is None:
+            return [None]
+        raise KernelRefused(f"{name}: a gradient into a fixed tensor through a Gaussian matrix: its Z-dot (the "
+                            "tensor's dependence on the matrix) is not derived")
+
+
+def _kernel_init(op, model, name: str) -> tuple | None:
+    """A plain linear map's (entry variance, its std's exponent) at init (None: zero), refused for what the kernel does
+    not read as one Gaussian matrix."""
+    other = [why for present, why in ((not executes_plain_linear(op), "not a plain linear map"),
+                                      (op.attrs.get("transpose"), "a transposed use"),
+                                      (op.param.group_dims, "a grouped weight"),
+                                      ("parameter_map" in op.attrs, "a mapped parameter")) if present]
+    if other:
+        raise KernelRefused(f"{name}: {other[0]}: no kernel map")
+    init = model.limit.init[op.param.name]
+    if init is None:
+        return None
+    if not drawn(op.param) or op.param.pretrained:
+        raise KernelRefused(f"{name}: its weight is not an i.i.d. Gaussian draw")
+    return weight_std(op, model.limit.ctx) ** 2, init.exp
 
 
 def drawn(p) -> bool:

@@ -1,0 +1,185 @@
+"""`tp.kernel`: the exact first-order gain a_h against `tp.kappa`'s particle estimator of the same quantity at the same
+replica draws (paired per replica, and unpaired against its mean), a negative control showing the check fires, and the
+kernel's refusals."""
+import math
+from dataclasses import replace
+from functools import lru_cache
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, MUON, SGD, Graph
+from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.tp import kappa
+from tensor_engine.tp.kernel import ExactGain, Kernel, first_order_gains
+from tensor_engine.tp.program import LimitModel
+
+from .test_tp_kappa import MLP_BASE, PROBE, Z, _model, mlp
+from .tp_models import mlp_zero_readout
+
+REPLICAS = 16
+VIRTUAL = 32        # the particle estimate is read at 2 VIRTUAL, its O(1/V) bias from VIRTUAL to 2 VIRTUAL
+
+
+def linear_mlp() -> Graph:
+    """`mlp` without its activations: every gradient factor is Gaussian or deterministic (Adam's first step exact)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.linear(g.linear(g.input("x", d_in), n, "W_in"), n, "W_h"), d_out, "W_out"))
+    return g
+
+
+def normed() -> Graph:
+    """An embedding through an RMSNorm with its gain, a biased tanh branch gated by a sigmoid one, a residual add."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "ln")
+    a = g.act(g.bias(g.linear(h, n, "W_a"), "b_a"), "tanh", name="a")
+    b = g.act(g.linear(h, n, "W_b"), "sigmoid", name="b")
+    g.loss(g.linear(g.add(g.mul(a, b, name="m"), h, name="s"), d_out, "W_out"))
+    return g
+
+
+CASES = {"tanh-sgd": (mlp, SGD), "linear-adam": (linear_mlp, ADAM), "normed-sgd": (normed, SGD)}
+
+
+def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Per replica, `kappa.first_steps`' Richardson-extrapolated a (its `FirstStep.a` is their mean) at VIRTUAL and
+    2 VIRTUAL: its runs (`kappa._run`) at the same seeds and batches, the step piloted on the first replica."""
+    rules = {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
+    out, step = [], None
+    for v in (VIRTUAL, 2 * VIRTUAL):
+        runs = []
+        for r in range(REPLICAS):
+            gen = torch.Generator().manual_seed(r)
+            batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
+                       for _ in range(2)]
+            runs.append(kappa._run(model, group, rules, optimizer, PROBE["betas"], v, r, PROBE["data"], batches, step))
+            step = runs[0].step
+        (a0, _), (a1, _) = kappa._differences(runs, 0), kappa._differences(runs, 1)
+        out.append((4 * a1 - a0) / 3)
+    return out[0], out[1]
+
+
+@lru_cache(maxsize=None)
+def _case(name: str) -> tuple:
+    build, optimizer = CASES[name]
+    model = _model(build(), optimizer, MLP_BASE)
+    exact = first_order_gains(model, optimizer, **PROBE, replicas=REPLICAS)
+    return exact, {h: _particles(model, optimizer, h) for h in exact}
+
+
+def _paired_miss(exact: ExactGain, at_v: torch.Tensor, at_2v: torch.Tensor) -> float:
+    """How far the mean paired difference (particle at 2V minus exact, per replica) lies beyond Z standard errors plus
+    the particle bias |a_V - a_2V| (`KAPPA_PARTICLE_BIAS`) and the exact value's error bound (> 0: outside)."""
+    d = at_2v - torch.tensor(exact.per_replica, dtype=torch.float64)
+    band = Z * d.std().item() / math.sqrt(len(d)) + abs((at_v - at_2v).mean().item()) + exact.error
+    return abs(d.mean().item()) - band
+
+
+@pytest.mark.parametrize("name", [n if n != "normed-sgd" else pytest.param(n, marks=pytest.mark.slow) for n in CASES])
+def test_the_exact_gain_matches_the_particle_estimate(name):
+    """Every group's exact a against kappa's particle a: paired per replica within Z standard errors plus the particle
+    bias, and unpaired within Z of the particle mean's standard error (`FirstStep.a`, `FirstStep.a_se`)."""
+    exact, particles = _case(name)
+    for h, found in exact.items():
+        assert isinstance(found, ExactGain), (h, found)
+        at_v, at_2v = particles[h]
+        assert _paired_miss(found, at_v, at_2v) <= 0, (h, found.a, at_2v.mean().item())
+        assert abs(found.a - at_2v.mean().item()) <= Z * at_2v.std().item() / math.sqrt(REPLICAS), h
+
+
+@pytest.mark.parametrize("name", ["tanh-sgd", "linear-adam"])
+def test_the_paired_check_fires_on_a_twenty_percent_lr_error(name):
+    """Each group's exact a at 1.2 times its lr (a is linear in it: SGD's step and Adam's first step are) falls outside
+    the paired band."""
+    exact, particles = _case(name)
+    for h, (at_v, at_2v) in particles.items():
+        wrong = replace(exact[h], a=1.2 * exact[h].a, per_replica=tuple(1.2 * a for a in exact[h].per_replica))
+        assert _paired_miss(wrong, at_v, at_2v) > 0, h
+
+
+def _refusals(graph: Graph, optimizer) -> dict:
+    found = first_order_gains(_model(graph, optimizer, MLP_BASE), optimizer, **PROBE, replicas=1)
+    assert all(not isinstance(v, ExactGain) for v in found.values()), found
+    return {h: v.reason for h, v in found.items()}
+
+
+def _two_tanh() -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="a"), "tanh", name="b")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def _fixed_axis_norm() -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="a")
+    g.loss(g.norm(g.linear(h, d_out, "W_out"), "ln_f"))
+    return g
+
+
+def _tied_readout() -> Graph:
+    """The readout's weight R also read upstream of its input (through a fixed bottleneck fed back into the width)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h0 = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h1 = g.add(g.act(g.linear(g.linear(h0, d_out, "R"), n, "W_z"), "tanh", name="h1"), h0, name="s")
+    g.loss(g.linear(h1, d_out, "R2", shared="R"))
+    return g
+
+
+@pytest.mark.parametrize("graph, optimizer, reason", [
+    (mlp, ADAM, "over a non-Gaussian law of dimension 64"),
+    (_two_tanh, SGD, "act b@0: its input is not a centred Gaussian"),
+    (mlp_zero_readout, SGD, "activation relu declares no analytic strip"),
+    (_fixed_axis_norm, SGD, "norm ln_f@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
+    (_tied_readout, SGD, "R2@0: a readout whose weight is read upstream of its input (tied)"),
+    (mlp, MUON, "an orthogonalised first step is not entrywise"),
+], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "tied-readout", "muon"])
+def test_what_the_kernel_does_not_derive_is_refused_with_its_reason(graph, optimizer, reason):
+    for h, why in _refusals(graph(), optimizer).items():
+        assert reason in why, (h, why)
+
+
+def _zero_into_norm() -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h")
+    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "ln"), d_out, "W_out"))
+    return g
+
+
+def test_a_norm_of_an_exactly_zero_input_refuses_the_steps_moving_it():
+    """R1: the steps reaching the norm's input are refused for its zero statistic; the readout reading its zero output
+    does not move the logits."""
+    found = _refusals(_zero_into_norm(), SGD)
+    for h in ("W_in", "Z"):
+        assert "ln@0: its mean square is zero at init (its input is exactly zero)" in found[h], found[h]
+    assert "does not move the logits at leading order" in found["W_out"]
+
+
+def test_a_split_carries_independent_copies_of_the_law():
+    """`Kernel.split` (a growing axis reshaped into a growing and a fixed one): each copy has the original's pair law,
+    distinct copies are independent (their pair moment the product of the means: sigmoid's are not zero)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "sigmoid", name="h"), d_out, "W_out"))
+    model = _model(g, SGD, MLP_BASE)
+    limit = LimitModel(model.graph, model.derivation, model.rules, SGD, dict(model.shape.base), {},
+                       dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS, virtual=1)
+    gen = torch.Generator().manual_seed(0)
+    kernel = Kernel(limit, [kappa.probe(model.graph, model.shape.base, 2, 2, PROBE["data"], gen) for _ in range(2)])
+    h = kernel.values[("h", 0)]
+    out = next(d for d in limit.graph.dims.values() if d.name == "out")
+    split = kernel.split(h, (*h.axes, out), MLP_BASE["out"])
+    pair = kernel.expect(split, split).v.reshape(*split.sizes, *split.sizes)
+    same = kernel.expect(h, h).v.reshape(*h.sizes, *h.sizes)
+    mean = kernel.expect(h, h.ones(), diagonal=True).v.reshape(h.sizes)
+    for k in range(MLP_BASE["out"]):
+        assert np.allclose(pair[..., k, :, :, k], same, rtol=0, atol=1e-12)
+        assert np.allclose(pair[..., k, :, :, (k + 1) % MLP_BASE["out"]], np.multiply.outer(mean, mean), rtol=0,
+                           atol=1e-12)

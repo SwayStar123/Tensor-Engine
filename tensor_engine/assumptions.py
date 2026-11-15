@@ -582,6 +582,14 @@ KAPPA_PARTICLE_BIAS = Stated(
     "the 2V value's bias; a slower decay is not covered. Not derived.",
 )
 
+KERNEL_FIRST_ORDER_ERROR = Stated(
+    "kernel first-order error",
+    "`tp.kernel`'s error bound on the exact a: each integral's own bound (trapezoid, Riemann brackets) is rigorous; "
+    "the errors of its inputs (earlier integrals' covariances and coefficients) are propagated to first order (Price's "
+    "theorem for Gaussian expectations, products' linear terms plus their cross term), their higher orders dropped; "
+    "Adam's sign gain reads its covariances' errors as relative scalings (its homogeneity), not entrywise.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "

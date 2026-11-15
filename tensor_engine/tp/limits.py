@@ -11,8 +11,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+import numpy as np
 import torch
 
+from ..errors import KernelRefused
 from .series import Families, Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
@@ -62,6 +64,25 @@ class LimitRule:
     def explicit_step(self, model, key: str, node, g: Series, t: int, h, state: dict) -> Series:
         raise NotImplementedError
 
+    def kernel_gain(self, gradient, h) -> tuple:
+        """(coefficient, exponent) of the first step's a at init from its `kernel.Gradient` (`tp.kernel`), ``h`` its
+        `Hyper`; exponent None: exactly zero."""
+        raise KernelRefused(f"{type(self).__name__}: no exact first-order gain")
+
+
+def _bilinear(gradient, scale: float, exp: Fraction) -> tuple:
+    """scale r^exp times the sum over held-out x step row pairs of the product of the factors' grams: a step linear in
+    the gradient (the held-out and step gradients' inner product, factor by factor)."""
+    product = None
+    for k in range(len(gradient.factors)):
+        g, e = gradient.gram(k)
+        if e is None:
+            return None, None
+        product, exp = (g if product is None else product * g), exp + e
+    if product is None:
+        return None, None
+    return gradient.pairs(product) * scale, exp
+
 
 class Linear(LimitRule):
     """SGD with its momentum filter: a finite-rank sum of the past gradients' outer products."""
@@ -83,6 +104,11 @@ class Linear(LimitRule):
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         return u.scale(-h.lr.coef * h.mult.coef ** 2, h.lr.exp + 2 * h.mult.exp)
+
+    def kernel_gain(self, gradient, h):
+        """lr mult^2 h_0 (the momentum filter's first tap) times the held-out and step gradients' inner product."""
+        lr = h.lr.coef * h.mult.coef ** 2 * h.transform.momentum_filter(h.betas)(0)
+        return _bilinear(gradient, lr, h.lr.exp + 2 * h.mult.exp)
 
 
 class Orthogonal(LimitRule):
@@ -176,6 +202,10 @@ class Orthogonal(LimitRule):
                          dependencies=term.dependencies)
         return out.prune()
 
+    def kernel_gain(self, gradient, h):
+        raise KernelRefused("an orthogonalised first step is not entrywise: its gain reads the gradient's whole "
+                            "spectrum, not derived by the kernel")
+
 
 class AdamEntrywise(LimitRule):
     """Adam: Delta W_ij a function of the gradient history at (i, j) (`updates.AdamPairs`), its EMAs, bias
@@ -216,6 +246,123 @@ class AdamEntrywise(LimitRule):
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
                          state["origin"], dependencies=state["dependencies"])
         return out.prune()
+
+    def kernel_gain(self, gradient, h):
+        """The first step psi(G) = G / (|G| + eps) entrywise, eps the effective damping at its order (`_stored_eps`;
+        `cross_arch_conversion.md` §2): eps above the gradient's order, an SGD step of lr / eps; else, with one factor a
+        centred Gaussian independent of the rest, E[X psi(Y) | rest] = C E psi'(sqrt(V) Z): closed with the rest
+        deterministic (`_closed`), its sign part from `expectation.sign_gain` with the rest Gaussian (`_sign`); else
+        refused (a non-Gaussian law of the rows' dimension)."""
+        k = len(gradient.factors)
+        if not k:
+            return None, None
+        order = sum(gradient.exp(i) for i in range(k))
+        eps = _stored_eps(h)
+        scale, exp = h.lr.coef * h.mult.coef, h.lr.exp + h.mult.exp
+        if eps is not None and eps.exp > order:
+            return _bilinear(gradient, scale / eps.coef, exp - eps.exp)
+        damp = eps.coef if eps is not None and eps.exp == order else 0.0
+        kinds = [gradient.kind(i) for i in range(k)]
+        if kinds.count("gaussian") == 1 and kinds.count("constant") == k - 1:
+            value, particles = _closed(gradient, kinds.index("gaussian"), damp)
+        elif kinds == ["gaussian", "gaussian"]:
+            value, particles = _sign(gradient, damp)
+        elif kinds.count("constant") == k:
+            value, particles = _explicit(gradient, damp)
+        else:
+            raise KernelRefused(f"Adam's first step on gradient factors {kinds} (None: neither Gaussian nor "
+                                "deterministic): E[X psi(Y)] is over a non-Gaussian law of dimension "
+                                f"{gradient.dimension}")
+        return value * scale, exp + order + particles
+
+
+def _deterministic(gradient, skip: int | None = None) -> tuple:
+    """The deterministic factors' product per row and entry (rows x entries, their fixed entries' outer product), their
+    particles' base sizes' product and count."""
+    q, base, particles = None, 1.0, 0
+    for i in range(len(gradient.factors)):
+        if i == skip:
+            continue
+        v, b, p = gradient.entries(i)
+        q = v if q is None else (q.map(lambda x: x[:, :, None]) * v.map(lambda x: x[:, None, :])).map(
+            lambda x: x.reshape(len(x), -1))
+        base, particles = base * b, particles + p
+    return q, base, particles
+
+
+def _psi_mean(v, damp: float):
+    """E psi'(sqrt(V) Z) per entry with its error (the damped derivative's bracket, and V's to first order: its
+    derivative in V is at most mean / V)."""
+    from . import expectation
+    from .kernel import TOL, Num
+    live = v.v > 0
+    safe = np.where(live, v.v, 1.0)
+    if damp:
+        mean, error = expectation.damped_derivative_mean(safe, damp, TOL)
+    else:
+        mean, error = math.sqrt(2 / math.pi) / np.sqrt(safe), np.zeros_like(safe)
+    mean = np.where(live, mean, 0.0)
+    return Num(mean, np.where(live, np.asarray(error) + mean / safe * v.e, 0.0))
+
+
+def _closed(gradient, g: int, damp: float) -> tuple:
+    """One Gaussian factor (covariance Pi over rows), the rest deterministic (q per row and entry): per entry
+    C = q_H^T Pi q_S, V = q_S^T Pi q_S, the sum over entries of C E psi'(sqrt(V) Z) times the particles' sizes."""
+    from .kernel import Num
+    pi, base = gradient.cov(g)
+    q, b, particles = _deterministic(gradient, skip=g)
+    if q is None:
+        q = Num.of(np.ones((len(gradient.held), 1)))
+    held, step = q.map(lambda x: x * gradient.held[:, None]), q.map(lambda x: x * gradient.step[:, None])
+    c = (held.T @ pi @ step).map(np.diagonal)
+    v = (step.T @ pi @ step).map(np.diagonal)
+    total = (c * _psi_mean(v, damp)).map(np.sum) * (base * b)
+    return total, particles + 1
+
+
+def _explicit(gradient, damp: float) -> tuple:
+    """Every factor deterministic: sum over entries of X psi(Y), X and Y the held-out and step rows' sums."""
+    from .kernel import Num
+    q, base, particles = _deterministic(gradient)
+    x = q.map(lambda a: a[gradient.held].sum(0))
+    y = q.map(lambda a: a[gradient.step].sum(0))
+    psi = y.v / (np.abs(y.v) + damp) if damp else np.sign(y.v)
+    if damp:
+        slope = damp / (np.abs(y.v) + damp) ** 2
+    else:       # sign: flat unless Y's error reaches 0
+        slope = np.where(np.abs(y.v) > y.e, 0.0, np.where(y.e > 0, np.inf, 0.0))
+    return Num(x.v * psi, x.e * np.abs(psi) + np.abs(x.v) * slope * y.e).map(np.sum) * base, particles
+
+
+def _sign(gradient, damp: float) -> tuple:
+    """Two Gaussian factors p, q on independent particles: given q, (X, Y) is Gaussian with C = q^T A q,
+    V = q^T B q (A, B from p's covariance), so the sign part is sqrt(2 / pi) E[C V^(-1/2)] (`expectation.sign_gain`;
+    its inputs' errors read as relative scalings, by its homogeneity: degree 1 in A, -1/2 in B, 1/2 in Pi_q) and eps's
+    part at most sqrt(E X^2) (4 eps (2 pi)^(-1/2) E V^(-1/2))^(1/2), |psi - sign| <= min(1, eps / |y|)."""
+    from . import expectation
+    from .kernel import TOL, Num
+    (pi_p, base_p), (pi_q, base_q) = gradient.cov(0), gradient.cov(1)
+    h, s = np.diag(gradient.held.astype(float)), np.diag(gradient.step.astype(float))
+    a_half = h @ pi_p.v @ s
+    a, b = (a_half + a_half.T) / 2, s @ pi_p.v @ s
+    try:
+        value, error = expectation.sign_gain(a, b, pi_q.v, TOL)
+    except ValueError as e:
+        raise KernelRefused(f"Adam's sign step on two Gaussian gradient factors: {e}") from None
+    value *= math.sqrt(2 / math.pi)
+    error = math.sqrt(2 / math.pi) * error + abs(value) * sum(
+        degree * _relative(x) for degree, x in ((1.0, pi_p), (0.5, pi_p), (0.5, pi_q)))
+    if damp:
+        second = np.trace(h @ pi_p.v @ h @ pi_q.v)
+        inverse, inverse_error = expectation.inverse_sqrt_mean(b, pi_q.v, TOL)
+        error += math.sqrt(max(second, 0.0) * 4 * damp * (inverse + inverse_error) / math.sqrt(2 * math.pi))
+    return Num.of(value * base_p * base_q, error * base_p * base_q), 2
+
+
+def _relative(x) -> float:
+    """The largest relative error of a covariance's entries (0 where exact)."""
+    scale = np.abs(x.v).max()
+    return float(x.e.max() / scale) if scale > 0 else 0.0
 
 
 LINEAR = Linear()

@@ -184,6 +184,14 @@ class Mul(Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
+    def kernel(self, op, model, xs, layer, name):
+        axes = model.axes(op.output)
+        return model.onto(xs[0], axes) * model.onto(xs[1], axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        a, b = (model.onto(x, g.axes) for x in xs)
+        return [model.reduce(g * b, xs[0].axes), model.reduce(g * a, xs[1].axes)]
+
 
 def _powers(t, seen=None) -> Counter:
     """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""

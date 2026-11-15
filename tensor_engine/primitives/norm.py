@@ -7,8 +7,10 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, KernelRefused
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMPED_NORM_LAW, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            Coherence, Stated)
@@ -642,8 +644,80 @@ class Norm(Primitive):
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
+    def kernel(self, op, model, xs, layer, name):
+        """The input over its growing axis times a deterministic per-row scale (`_kernel_scaled`), then its gain."""
+        scaled = _kernel_scaled(op, model, xs[0], name, backward=False)
+        if scaled is None:
+            return model.zero(model.axes(op.output))
+        centred, inverse, exp = scaled
+        out = centred.times(inverse, exp).scale(op.attrs.get("constant_gain", 1.0))
+        return out * model.vector(op, layer, out.axes) if op.param is not None else out
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """(g - [LayerNorm] E[g] - y K E[g y]) / s, y the normalised input, s its scale, K 1 for a mean (n for a sum);
+        the gain's gradient g y."""
+        x = xs[0]
+        centred, inverse, exp = _kernel_scaled(op, model, x, f"{op.output.name}@{layer}", backward=True)
+        y = centred.times(inverse, exp)
+        if op.param is not None:
+            model.record(op, layer, [(g * y.scale(op.attrs.get("constant_gain", 1.0)), tuple(op.param.shape))])
+            g = g * model.vector(op, layer, g.axes)
+        g = g.scale(op.attrs.get("constant_gain", 1.0))
+        if g.exp is None:
+            return [g]
+        l2 = op.attrs.get("norm_kind", "rms") == "l2"
+        count = model.limit.layout.base[x.grow.name] if l2 else 1.0
+        out = g + y.times(-model.expect(g, y, diagonal=True) * count, g.exp + y.exp + int(l2))
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            out = out + x.ones().times(-model.expect(g, x.ones(), diagonal=True), g.exp)
+        return [out.times(inverse, exp)]
+
 
 STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}
+
+
+def _kernel_scaled(op, model, x, name: str, backward: bool):
+    """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.kernel`),
+    None for an exactly zero input; refused over a fixed axis, where eps dominates a statistic of order above r^0 at
+    the base shape (or a clamp binds), and, ``backward``, where the statistic is zero, cancelled or eps-dominated
+    (R1 / R2: a step moving it is undetermined)."""
+    from ..tp.kernel import Num
+    over, kind, clamp = op.attrs["over"].extents, op.attrs.get("norm_kind", "rms"), op.attrs.get("clamp", False)
+    if x.grow is None or tuple(over) != (x.grow,):
+        raise KernelRefused(f"norm {name}: a normaliser over {[str(e) for e in over]}, not one growing axis: over a "
+                            "fixed axis its output is a direction of a d-dimensional Gaussian whose consumers read "
+                            "joint laws of 2d and more entries")
+    try:
+        _feature_statistics(op)
+    except FirstStepRefused as e:
+        raise KernelRefused(str(e)) from None
+    what = "norm" if clamp else STATISTICS[kind]
+    if x.exp is None:
+        if backward:
+            raise KernelRefused(f"norm {name}: its {what} is zero at init (its input is exactly zero): {SINGULAR}")
+        return None
+    centred = x + x.ones().times(-model.expect(x, x.ones(), diagonal=True), x.exp) if kind == "layer" else x
+    statistic, order = model.expect(centred, centred, diagonal=True), 2 * x.exp
+    if kind == "l2":
+        statistic, order = statistic * model.limit.layout.base[x.grow.name], order + 1
+    if (statistic.v <= CANCELLED * model.expect(x, x, diagonal=True).v).any():
+        if backward:
+            raise KernelRefused(f"norm {name}: its {what} is zero at init (a cancellation): {SINGULAR}")
+        return None
+    eps = _eps(op, model.limit.ctx)
+    held = model.limit.eps_moments.get(op.output.name) if kind != "l2" and not clamp else None
+    level = Fraction(0) if held is None else Fraction(held)
+    lowest = statistic.v.min()
+    if clamp and (order < 0 or order == 0 and lowest <= eps ** 2) or order > level and held is None and lowest <= eps:
+        raise KernelRefused(f"norm {name}: its {what} is eps-dominated at init (order r^{order}, smallest value at "
+                            f"the base shape {lowest:.3g} against eps {eps:g}): eps sets its output at the base shape, "
+                            "which the limit does not describe")
+    if not clamp and (order < level or order == level and held is None and lowest <= eps):
+        if backward:
+            raise KernelRefused(f"norm {name}: its {what} is eps-dominated at init (order r^{order}): {SINGULAR}")
+        return centred, Num.of(np.full(x.rows, eps ** -0.5)), -level / 2
+    damped = statistic + eps if order == level and not clamp else statistic
+    return centred, damped.power(-0.5), -order / 2
 
 
 def _centred(op, a, dims):
