@@ -60,8 +60,8 @@ bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure i
 min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
-fixed-rank gate Adam's ε leaves lazy in the limit (open). Trained delta-rule memory is read aligned only as a stated
-upper bound over a growing memory (P53). A tied head's n^-1 in
+fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.eps_sizes`). Trained
+delta-rule memory is read aligned only as a stated upper bound over a growing memory (P53). A tied head's n^-1 in
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
@@ -607,6 +607,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)

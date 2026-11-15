@@ -530,6 +530,8 @@ class Orders:
     stated: tuple[Stated, ...]
     # quantity -> the names whose fixed-point order rests on `TRAINED_ALIGNMENT`
     trained_alignment: dict[str, frozenset[str]] = field(default_factory=dict)
+    # the unaligned recurrence's parameter gradients (`_recurrence`'s ``aligned`` false); None: it refused a state
+    unaligned_grad: list[dict[str, Mono | None]] | None = None
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -614,16 +616,42 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, at_init: Mono | None,
-                eps_at: Mono | None) -> Mono | None:
+                eps_at: Scale | None) -> Mono | None:
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity
-    if eps_at is not None and damped is not None and g != g.max(eps_at):
+    if eps_at is not None and damped is not None and not eps_at.le(g):
         return mu + (g - g.max(eps_at)) * damped
     sized_by = training.max(at_init) if optimizer.sized_by_peak(param, geometry) else training     # `step_gradient`
     return mu + (g - sized_by) * degree
+
+
+def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bool) -> Scale | None:
+    """The gradient below which ``p``'s eps damps its step (`ParamResult.eps_gradient`, else ``training``): read with
+    ``damping``, and always for a falling step, unbounded without it (`calculus.FALLING_STEP`); None: not read."""
+    param = derivation.graph.params[p]
+    if optimizer.below_damping_degree(param, geometry) is None:
+        return None
+    if damping or optimizer.noise_powers(param, geometry)[0] < 0:
+        return derivation.params[p].eps_gradient or training
+    return None
+
+
+def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
+    """Whether each eps ``damping`` reads sits at or below every gradient it meets in the undamped recurrence ``free``
+    (aligned and unaligned): then step by step the damped recurrence reads ``free``'s states, so it is ``free``."""
+    if free.unaligned_grad is None:
+        return False
+    geometry = param_geometry(derivation.graph)
+    for p, training in free.steady["grad"].items():
+        at = _eps_at(derivation, optimizer, p, geometry[p], training, True)
+        if at is None or _eps_at(derivation, optimizer, p, geometry[p], training, False) is not None:
+            continue
+        if any(step[p] is not None and not at.le(step[p]) for step in (*free.grad, *free.unaligned_grad)):
+            return False
+    return True
 
 
 def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
@@ -714,7 +742,7 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
-    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale. ``reading``:
+    """Stepwise orders through the fixed point; ``damping`` damps each step below its eps size (`_eps_at`). ``reading``:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
@@ -724,6 +752,13 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
     if key not in derivation.orders_memo:
+        try:
+            free = orders(derivation, optimizer, False, reading) if damping else None
+        except DerivationError:
+            free = None
+        if free is not None and _damps_nothing(derivation, optimizer, free):
+            derivation.orders_memo[key] = read, free
+            return free
         with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
             derivation.orders_memo[key] = read, _orders(derivation, optimizer, damping, reading)
     return derivation.orders_memo[key][1]
@@ -747,6 +782,7 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
                           and not (q == "tensor_grad" and n in inputs))
              for q in QUANTITIES}
     out.trained_alignment = {q: names for q, names in rests.items() if names}
+    out.unaligned_grad = None if unaligned is None else unaligned.grad
     if out.trained_alignment:
         out.stated += (alignment,)
     return out
@@ -787,6 +823,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
     read, unsettled, change, tensor_grad, training, at_init = start()
+    eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -816,9 +853,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
-                                 None if at_init is None else at_init[p],
-                                 (derivation.params[p].eps_gradient or training[p]) if damping else None)
-                  for p in trained}
+                                 None if at_init is None else at_init[p], eps_at[p]) for p in trained}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = scales[p].mu

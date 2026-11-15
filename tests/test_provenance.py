@@ -796,15 +796,18 @@ def test_first_steps_of_zero_init_readout():
 def test_rank_bottleneck_onset_from_the_graph():
     """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
     g = lora_stack()
-    sign = orders(derive_for(g, ADAM), ADAM, damping=False)
+    d = derive_for(g, ADAM)
+    sign = orders(d, ADAM, damping=False)
     assert only_transient(sign)
+    # Adam's eps sits at each adapter's smallest reading (`solve.eps_sizes`): damping changes no step
+    assert orders(d, ADAM) is sign
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
     assert sign.first("grad", "W_up_B") == 3
     assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
-    for opt, damping in ((SGD, True), (ADAM, True)):
+    for opt, damping in ((SGD, True),):
         o = orders(derive_for(g, opt), opt, damping=damping)
         assert only_transient(o)
         assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
@@ -858,6 +861,7 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         return change, tensor_grad, grads
 
     monkeypatch.setattr(module, "state", deficient_state)
+    derivation.orders_memo.clear()      # the derivation's own read, memoised unpatched
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
@@ -1129,6 +1133,7 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         return change, tensor_grad, grads
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
+    d.orders_memo.clear()       # the derivation's own read, memoised unpatched
     with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
         onset_module.orders(d, SGD, damping=False)
     assert "changing quantities: update W_" in str(error.value)
@@ -1142,10 +1147,13 @@ def test_orders_skip_parameters_the_loss_ignores():
 
 
 def test_a_sphere_step_breaks_the_saddle():
-    """A sphere-normalised step escapes the saddle."""
+    """A sphere-normalised step escapes the saddle, at the undamped recurrence's steps: its eps sits at each adapter's
+    smallest reading (`solve.eps_sizes`)."""
     g = lora_stack()
-    o = orders(derive_for(g, HYPERP), HYPERP, damping=True)
-    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 3)
+    d = derive_for(g, HYPERP)
+    o = orders(d, HYPERP, damping=True)
+    assert o is orders(d, HYPERP, damping=False)
+    assert None not in (o.first("update", "W_up_A"), o.first("update", "W_up_B"))
 
 
 def test_zero_init_attention_output_delays_qkv():

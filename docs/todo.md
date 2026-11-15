@@ -12,9 +12,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
   Task 133 opens:
-  - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP
-    limit (`test_delta_mixers_gate.py`); stated per parameter (`eps-damped onset`), not fixed. Fix ε sizing at its
-    root (ε at the smaller of the init-time and trained gradient orders): its own task.
   - Each transform declares whether its ε reads the whole matrix; Kronecker blocked or powers > ½ returns None today
     and is read per slice, an over-statement.
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
@@ -49,8 +46,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master.
-  - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
-    a norm on a gate's chain leaves its channel law pooled (R1 above).
+  - **O5 Deferred root causes.** A norm on a gate's chain leaves its channel law pooled (R1 above).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),

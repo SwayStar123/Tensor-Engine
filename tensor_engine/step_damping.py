@@ -166,16 +166,14 @@ def _update_dependencies(graph: Graph) -> dict[str, frozenset[str]]:
 
 
 def _response_degree(optimizer, param, geometry) -> int:
-    """Gradient degree of the executed update in the deficient-gradient regime."""
+    """Gradient degree of the executed update above its damping."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
         raise RuntimeError(f"damping: {param.name} uses unexecuted transform {transform}")
-    degree = optimizer.below_damping_degree(param, geometry)
-    if degree is None:
-        probe = Mono.of(gradient=1)
-        degree = transform.entry(probe, ONE, ONE).get("gradient")
     manifold = optimizer.manifold_for(param, geometry)
-    return 0 if manifold is not None and manifold.step in ("normalized", "tangent") else degree
+    if manifold is not None and manifold.step in ("normalized", "tangent"):
+        return 0
+    return transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
@@ -204,6 +202,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it
     ref = {p: optimizer.step_gradient(replace(training.params[p], grad_init=G0[p])) for p in trained}
     degree = {p: _response_degree(optimizer, graph.params[p], geometry[p]) for p in trained}
+    damped = {p: optimizer.below_damping_degree(graph.params[p], geometry[p]) for p in trained}
+    # the gradient each damped step's eps damps below: its size (`ParamResult.eps_gradient`), else the sizing one
+    eps_at = {p: d.params[p].eps_gradient or ref[p] for p in trained}
     full = {t: v for t, v in training.delta.items() if v is not None}
     history: dict[str, list[Step]] = {p: [] for p in trained}
     peak: dict[str, Estimate] = {}           # the largest gradient so far, with the status of the step that set it
@@ -231,6 +232,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                                                                              deficit_built.status))
             peak[p] = _peak(peak.get(p), g)
             deficit = (ref[p] - peak[p].value).max(ONE) * degree[p]
+            if damped[p] is not None:
+                deficit = deficit.max((eps_at[p] - peak[p].value).max(ONE) * damped[p])
             history[p].append(Step(g.value, leads, deficit, peak[p].status))
             least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)

@@ -1,11 +1,11 @@
-"""`EPS_DAMPED_ONSET`: a damped step whose gradient at the run's other gradient scale is below the gradient its eps is
-sized at (`solve.eps_damped`), in both directions, and its fallback where that reading is refused or does not settle."""
+"""`EPS_DAMPED_ONSET`: a damped step's eps sized at the smallest reading of its run (`solve.eps_sizes`), so nothing is
+stated, and its fallback where a reading is refused, does not settle or is exactly zero."""
 import pytest
 
 from tensor_engine import ADAM, derive_for, parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale
 from tensor_engine.errors import DerivationError
-from tests.test_delta_mixers_gate import mixer
+from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
 from tests.test_gradient_peak import normalised_projection
 
@@ -20,17 +20,16 @@ def damped(d) -> set[str]:
     return set(solve.damped_params(d, ADAM))
 
 
-def test_an_init_sized_eps_above_the_trained_gradient_is_stated():
-    """Under `GradientScale.INIT` eps is sized at the init gradient; a normaliser makes W_r's (and upstream) larger at
-    init than in training, so every trained step is eps-damped. Sized at the training gradient nothing is: the init
-    one is the larger."""
+def test_an_init_sized_eps_sits_at_the_smaller_trained_gradient():
+    """Under `GradientScale.INIT` a normaliser makes W_r's (and upstream) gradient larger at init than in training:
+    eps sits at the smaller trained one (the run's smallest reading), so no step is damped and nothing is stated."""
     init = derive_for(normalised_projection(), ADAM, Assumptions(gradient_scale="init"))
     trained = derive_for(normalised_projection(), ADAM)
-    # stated where the init gradient (its eps's size) is above the trained one on some ray
-    assert stated(init) == {n for n in damped(init) if not init.params[n].grad.le(trained.params[n].grad)} != set()
-    assert all(trained.params[n].grad.le(init.params[n].grad) and trained.params[n].grad != init.params[n].grad
-               for n in stated(init))
-    assert stated(trained) == set()
+    smallest = smallest_readings(init, ADAM)
+    assert set(smallest) == damped(init) and stated(init) == stated(trained) == set()
+    assert {n: init.params[n].eps_gradient for n in smallest} == smallest
+    below = {n for n in smallest if not init.params[n].grad.le(trained.params[n].grad)}
+    assert below and all(smallest[n].le(trained.params[n].grad) and smallest[n] != init.params[n].grad for n in below)
 
 
 @pytest.mark.parametrize("failure", ["refused", "unsettled"])
@@ -50,6 +49,22 @@ def test_an_unread_other_scale_states_every_damped_step(monkeypatch, failure):
     monkeypatch.setattr(solve, "evaluate_resolved", other)
     d = derive_for(mixer(False), ADAM)
     assert stated(d) == damped(d) != set()
+
+
+def test_an_exactly_zero_other_scale_gradient_states_its_step(monkeypatch):
+    """A parameter whose gradient at the other scale is exactly zero (None) has no order to size its eps at: it alone
+    is stated."""
+    real = solve.evaluate_resolved
+
+    def other(graph, scales, assumptions, factors, unsettled=False):
+        result = real(graph, scales, assumptions, factors, unsettled)
+        if assumptions.gradient_scale is GradientScale.INIT:
+            result.params["W_v"].grad = None
+        return result
+
+    monkeypatch.setattr(solve, "evaluate_resolved", other)
+    d = derive_for(mixer(False), ADAM)
+    assert "W_v" in damped(d) and stated(d) == {"W_v"}
 
 
 def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):

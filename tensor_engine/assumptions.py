@@ -646,14 +646,12 @@ INIT_SIZED_STEP = Stated(
 
 EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
-    "a damped step's eps is sized at its gradient at the derivation's gradient scale; where its gradient at the run's "
-    "other scale (a fused parameter's: any row slice's, where its eps is per row block) is below that on some ray, "
-    "the step is eps-damped there by their ratio; an exactly zero gradient (no ratio), or one not read (that "
-    "evaluation refused or not settled), is stated as an onset too. Training-sized: the first steps "
-    "reach the derived update only once the gradient grows to the trained scale, which the engine does not derive (a "
-    "closed loop of damped steps stays damped at every fixed step in the Tensor Programs limit: KDA's fixed-rank decay "
-    "gate, tests/test_delta_mixers_gate.py). Init-sized (`GradientScale.INIT`): every step once training shrinks the "
-    "gradient")
+    "a damped step's eps is sized at the smallest gradient of its run (both gradient scales, its row slices' where its "
+    "eps is per row block, each step of the onset recurrence: `solve.eps_sizes`), so it damps no step; stated where "
+    "it may still damp one: a reading is refused, not settled or exactly zero, a falling step keeps eps at its sizing "
+    "gradient (`calculus.FALLING_STEP`), or a step still damped lowers another's gradient below its eps. There the "
+    "derived update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps "
+    "stays damped at every fixed step in the Tensor Programs limit)")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
