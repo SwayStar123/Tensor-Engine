@@ -252,6 +252,11 @@ ASSUMPTION_DISPOSITIONS = {
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "kappa at init": "transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model "
                      "along the first step at init, exact in the width limit, Monte Carlo with a stated error",
+    "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
+                            "remainder bounded only if kappa's step expansion decays at the nearest recorded "
+                            "singularity's rate",
+    "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
+                           "kappa_2V|, exact only for an O(1/V) bias",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "

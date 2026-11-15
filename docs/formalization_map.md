@@ -304,7 +304,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (251):
+*(c) Explicit assumption, nothing proved* (253):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -422,6 +422,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics. At `sde.ISO_HORIZON`
 - joint capture independence — conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on. At `assumptions.JOINT_CAPTURE_INDEPENDENCE`, `primitives.delta_rule.JOINT_CAPTURE_INDEPENDENCE`, `primitives.mul.JOINT_CAPTURE_INDEPENDENCE`, `primitives.pool.JOINT_CAPTURE_INDEPENDENCE`, `primitives.route.JOINT_CAPTURE_INDEPENDENCE`
 - kappa at init — transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model along the first step at init, exact in the width limit, Monte Carlo with a stated error. At `assumptions.KAPPA_AT_INIT`, `cross_arch.KAPPA_AT_INIT`
+- kappa particle bias — estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - kappa_2V|, exact only for an O(1/V) bias. At `assumptions.KAPPA_PARTICLE_BIAS`, `tp.kappa.KAPPA_PARTICLE_BIAS`
+- kappa step expansion — estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a remainder bounded only if kappa's step expansion decays at the nearest recorded singularity's rate. At `assumptions.KAPPA_STEP_EXPANSION`, `tp.kappa.KAPPA_STEP_EXPANSION`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection. At `capture.KEY_CONTRAST`
 - key-count score rate — conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42). At `assumptions.KEY_COUNT_SCORE_RATE`, `primitives.base.KEY_COUNT_SCORE_RATE`
 - lag lift — conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R below the fan it meets); shared directions lift less; checked against execution (tests/test_lag_count.py). At `calculus.LAG_LIFT`

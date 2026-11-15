@@ -569,6 +569,19 @@ KAPPA_AT_INIT = Stated(
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
 
+KAPPA_STEP_EXPANSION = Stated(
+    "kappa step expansion",
+    "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
+    "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
+    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Not derived.",
+)
+
+KAPPA_PARTICLE_BIAS = Stated(
+    "kappa particle bias",
+    "`tp.kappa`'s particle bias: kappa at virtual width V is the limit's plus O(1/V), so |kappa_V - kappa_2V| bounds "
+    "the 2V value's bias; a slower decay is not covered. Not derived.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "

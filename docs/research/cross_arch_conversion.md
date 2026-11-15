@@ -116,33 +116,39 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   so the normalisation is analytic on the stencil iff the distance ratio $\rho=|c|/R=\sqrt{s(o(c)-o_0)/(s(o_0)+\epsilon)}<1$
   at $c=\pm h,\pm h/2$ for every row (a clamp: $\rho=|o(c)-o_0|/(|o_0|-\epsilon)$; $o(c)-o_0$ the realised change:
   the radius is exact for an input affine in $c$, to first order otherwise). A kink or top-k selection on entries the
-  limit does not average (no growing axis, or constant along it; top-k's selection axis) has its singularity on the
-  real line: $\rho=|\Delta g|/|g_0|$, $g$ the input minus the kink or the selection margin (`LimitModel.crossing_reach`,
+  limit does not average (no growing axis, or constant along it at the order deciding $\rho$; top-k's selection
+  axis) has its singularity on the real line: $\rho=|\Delta g|/|g_0|$, $g$ the input minus the kink or the selection margin (`LimitModel.crossing_reach`,
   from the activation's breakpoints and the route / keymask rules); an entry exactly on a kink or tie at init that the
   step moves is $\rho=\infty$, on growing axes too (an atom, which averaging does not smooth). Not checked: averaged
   kink coordinates read at the logits' $r^0$ order by a zero-mean contraction (a standard-parameterisation readout) make
   each replica's $L$ only $C^1$, $b$'s variance $\sim1/h$; μP readouts put that term at $r^{-1/2}$. Refuse: R1/R2, a step moving the input of a normaliser whose statistic is zero (exactly zero
   input, or a cancellation such as LayerNorm of equal entries) or $\epsilon$-dominated at init (at the base shape;
-  of order above $r^0$ every group refuses, the limit dropping the $\epsilon$ that sets the base value), movement read
-  as its $\rho$ beyond rounding
+  of order above $r^0$ every group refuses, the limit dropping the $\epsilon$ that sets the base value; a zero or
+  cancelled statistic refuses only a step moving it), movement read as $\rho>0$ once each entry of the change the
+  statistic squares is zeroed within $10^{-12}$ of its row's largest $|o_0|$ (`program.MOVED_TOL`, float64 rounding
+  with margin; a smaller genuine change is read as rounding; a kink's or margin's change within it of the largest
+  gap likewise)
   (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
   on the stencil (`LimitModel.smooth_reach`) at the piloted $h$ (no smaller $h$ is searched); a fixed-axis normaliser whose input vanishes with
-  order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$;
+  order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
+  at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
-- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$ and across $V$, $2V$), $\bar b/\bar a$
-  with a delta-method SE, which bounds only the replica scatter at fixed $V$: not the $O(1/V)$ particle bias
-  (in-sample conditioning, the fluctuation Gram, `tp/program.py`), the ratio's $O(1/R)$, the step error, nor what no
-  replica sampled. Reported at $2V$ and Richardson-extrapolated in $h$; the bound is the sum of: $t_{R-1}$-quantile SE
+- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$ and across $V$, $2V$).
+  Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
+  $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
+  Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
   at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
-  (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated) with its paired $t$-quantile SE (not
-  extrapolated in $V$: measured $\kappa_V$ is not $O(1/V)$ at small $V$, findings log 2026-11-15), and
+  (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated: `KAPPA_PARTICLE_BIAS`) with its paired
+  $t$-quantile SE (not extrapolated in $V$: measured $\kappa_V$ is not $O(1/V)$ at small $V$, findings log
+  2026-11-15), the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
+  $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ from the replicas, and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
   $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
-  $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones), $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
+  $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
+  $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
   and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$. No Chebyshev step: coverage is per term,
-  not joint. The limit's
-  $r^{-1/2}$ gap to finite width is not an MC error.
+  not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner

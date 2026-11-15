@@ -34,6 +34,7 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
     probe = {"betas": tuple(cfg.betas), "batch": cfg.batch_seqs, "seq_len": cfg.seq,
              "data": architecture_part.data_law(model)}
     limit = first_steps(model, ADAM, **probe, replicas=replicas, virtual=virtual, groups=groups)
+    z = float(stats.t.ppf(1 - TAIL, seeds - 1))
     rows = {}
     for name, found in limit.items():
         if isinstance(found, Undetermined):
@@ -41,7 +42,8 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
             print(f"{name:34s} refused: {found.reason[:160]}", flush=True)
             continue
         row = {"kappa": found.kappa, "se": found.se, "error": found.error, "bias": found.bias,
-               "step_error": found.step_error, "stated": [s.name for s in found.stated], "executed": {}}
+               "step_error": found.step_error, "ratio_bias": found.ratio_bias,
+               "stated": [s.name for s in found.stated], "executed": {}}
         for r in widths:
             at = GraphModel(model.graph, model.derivation, model.rules,
                             replace(model.shape, ratios={**model.shape.ratios, "width": float(r)}))
@@ -50,7 +52,6 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
             except ValueError as e:
                 row["executed"][r] = {"refused": str(e)}
                 continue
-            z = float(stats.t.ppf(1 - TAIL, seeds - 1))
             gap = (abs(ex.kappa - found.kappa) - z * ex.se) / found.error
             row["executed"][r] = {"kappa": ex.kappa, "se": ex.se, "gap": gap, "inside": gap <= 1}
         rows[name] = row

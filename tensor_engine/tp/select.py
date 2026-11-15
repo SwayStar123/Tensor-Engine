@@ -49,17 +49,22 @@ def topk_reach(model, axes, init: Series, value: Series, k: int, dim: int, shape
                allowed: torch.Tensor | None = None) -> float:
     """How far the step takes the init selection (`topk_mask` of ``init``) toward changing: the largest
     `LimitModel.crossing_reach` of the margins s_i - s_j, i selected at init and j not (both ``allowed``), averaged
-    only along growing dims other than ``dim``."""
+    only along growing dims other than ``dim``; one i at a time (its rounding scale: every pair's largest margin)."""
     keep = topk_mask(init, k, dim, shape, allowed)[0].movedim(dim, -1)
     ok = torch.ones_like(keep) if allowed is None else allowed.movedim(dim, -1)
+    before, after = ({e: t.coef.expand(shape).movedim(dim, -1) for e, t in s.terms.items()} for s in (init, value))
+    scale = max(((c.amax(-1) - c.amin(-1)).double().max().item() for c in before.values()), default=0.0)
 
-    def margins(s: Series) -> Series:
+    def margins(coefs: dict, i: int) -> Series:
         out = Series()
-        for e, t in s.terms.items():
-            c = t.coef.expand(shape).movedim(dim, -1)
-            out.terms[e] = Term(c.unsqueeze(-1) - c.unsqueeze(-2), {})
+        for e, c in coefs.items():
+            out.terms[e] = Term(c[..., i:i + 1] - c, {})
         return out
-    pairs = (keep & ok).unsqueeze(-1) & (~keep & ok).unsqueeze(-2)
     rest = tuple(a for i, a in enumerate(axes) if i != dim % len(shape))
-    reach = model.crossing_reach(rest + ("i", "j"), pairs.shape, margins(init), margins(value))
-    return reach[pairs].max().item() if pairs.any() else 0.0
+    reach = 0.0
+    for i in range(keep.shape[-1]):
+        pairs = (keep & ok)[..., i:i + 1] & (~keep & ok)
+        if pairs.any():
+            found = model.crossing_reach(rest + ("j",), pairs.shape, margins(before, i), margins(after, i), scale=scale)
+            reach = max(reach, found[pairs].max().item())
+    return reach

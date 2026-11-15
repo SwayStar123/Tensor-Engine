@@ -3,13 +3,14 @@
 its refusals; `architecture_part` on identical models."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import DataLaw
+from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.norm import _reach
 from tensor_engine.sde import Undetermined
@@ -18,7 +19,9 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
-from tensor_engine.tp.series import Series
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.select import topk_mask, topk_reach
+from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of
 
 from .tp_models import mlp_zero_readout
@@ -229,13 +232,29 @@ def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
 
 
 def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
-    """The constant at 1e6: Z's step moves the input by ~1e-8, far below 1e-9 of its 1e6 entries, yet takes the centred
-    mean square from 0 to ~1e-16 against eps 1e-12 (rho ~ 1e-2): movement is read in the statistic, so refused."""
+    """The constant at 1e6: Z's step at c = 1 moves the centred input by ~10, ~1e-5 of its ~1e6 entries (above
+    rounding's 1e-12), taking the centred mean square off 0: movement is read in the statistic, so refused."""
     found = first_steps(_model(_constant_layer_norm(None, 1e6), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
                         replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
                                         "square is zero at init (a cancellation"), found["Z"]
     assert found["Z"].reason.endswith("below what the logits resolve, and the step moves it"), found["Z"]
+
+
+def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it():
+    """LayerNorm of 1e6 S x copied over the hidden entries plus 1e-4 tanh(W_in x) (a cancellation at 1e6), S also read
+    by R: S's step shifts every entry equally, so the statistic does not move; the ~1e-10 rounding of 1e6 + shift per
+    entry is within 1e-12 of the row's 1e6 and is not read as movement."""
+    g = Graph()
+    x, n, one, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one"), g.dim("out")
+    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
+    s = g.linear(x, one, "S")
+    e = g.scale(g.reshape(g.expand(s, (n, one), "copies", new=(0,)), (n,), "e"), Mono.of(), base_factor=1e6)
+    inner = g.add(e, g.scale(h, Mono.of(), base_factor=1e-4), "eh")
+    g.loss(g.add(g.linear(g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
+                 g.linear(s, out, "R"), "logits"))
+    found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
+    assert isinstance(found, FirstStep) or "the step moves it" not in found.reason, found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
@@ -341,12 +360,15 @@ def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
 
 
 def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
-    """abs(A x) over the fixed out dim, added to the logits: its entries are not averaged in the limit, and A's step
-    moves some past abs's kink (|change| >= |distance|), so the loss along it is piecewise; W_out's step leaves them."""
+    """0.01 abs(A x) over the fixed out dim, added to the logits: its entries are not averaged in the limit, and the
+    factor makes A's step (sized to move the logits by `kappa.MOVE`) move A x by ~100 times that, past abs's kink on
+    every replica (rho >> 1, about 20 to 250 over seeds 0, 2, 5, 11), so the loss along it is piecewise; W_out's step
+    leaves the kinks."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh")
-    g.loss(g.add(g.linear(h, out, "W_out"), g.act(g.linear(x, out, "A"), "abs", name="k"), "sum"))
+    k = g.scale(g.act(g.linear(x, out, "A"), "abs", name="k"), Mono.of(), base_factor=0.01)
+    g.loss(g.add(g.linear(h, out, "W_out"), k, "sum"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"A", "W_out"})
     assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
     assert "the smooth region of k@0 (reach " in found["A"].reason, found["A"]
@@ -374,13 +396,16 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
 
 def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scores_is_not():
     """Top-2 of 4 sigmoid(A x) scores per token (fixed dims: not averaged), routing fixed-size values V x into the
-    logits: over a batch of 32 x 4 tokens A's step moves some margin between a selected and an unselected score past
-    its init value, so the selection flips on the stencil; V's step leaves the scores."""
+    logits at 0.01: the factor makes A's step (sized to move the logits by `kappa.MOVE`) move the scores ~100 times
+    as much, so over 32 x 4 tokens it moves some margin between a selected and an unselected score far past its init
+    value on every replica (rho about 8 to 40 over seeds 0, 2, 5, 11): the selection flips on the stencil; V's step
+    leaves the scores."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     experts, top = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
     scores = g.act(g.linear(x, experts, "A"), "sigmoid", name="s")
     routed = g.route(scores, g.linear(x, (experts, out), "V"), experts, top, "routed")
+    routed = g.scale(routed, Mono.of(), base_factor=0.01)
     g.loss(g.add(g.linear(g.act(g.linear(x, n, "W_in"), "tanh"), out, "W_out"), routed, "sum"))
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
@@ -420,6 +445,21 @@ def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_mov
     assert found["W"].reason.endswith("which the limit (where the statistic outgrows eps) does not describe"), found
 
 
+def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_only_the_group_moving_its_input():
+    """An l2 norm over the growing hidden features of rope(h) - h, exactly zero at position 0 for every step: its
+    statistic is zero there at init and its order is r^1, but it is not eps-dominated, so the groups whose steps leave
+    the norm's input (W, W_h) are not refused for it; W_in's moves the other rows and is."""
+    g = Graph()
+    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
+    d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
+    g.loss(g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), out, "W"), g.linear(h, out, "W_h"), "logits"))
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
+    assert found["W_in"].reason.startswith("its first step leaves what the limit determines: n@0: its sum of squares "
+                                           "is zero at init (a cancellation"), found["W_in"]
+    assert _not_crossing(found["W"]) and _not_crossing(found["W_h"]), found
+
+
 def test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps():
     """The clamp at eps 1e-12 (eps^2 1e-24, below the ~1e-19 sum): the limit's dropped eps is negligible already."""
     found = first_steps(_model(_tanh_norm("l2", 1e-12, 1e-10, True), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2,
@@ -436,3 +476,93 @@ def test_the_reach_is_the_distance_ratio_to_the_nearest_singularity():
     assert math.isclose(_reach(clamp, x, x0, (1,), 1.0, 0, 1.0), 0.5)
     assert math.isclose(_reach(l2, x, x0, (1,), 1.0, 0, 1.0), math.sqrt(0.25 / 5))
     assert _reach(clamp, x0, x0, (1,), 1.0, 0, 1.0) == 0.0
+
+
+def _growing(*names: str) -> SimpleNamespace:
+    """A stand-in `LimitModel` carrying `crossing_reach`: the dims named grow."""
+    model = SimpleNamespace(layout=SimpleNamespace(grows=lambda d: d.name in names))
+    model.crossing_reach = lambda *args, **kwargs: LimitModel.crossing_reach(model, *args, **kwargs)
+    return model
+
+
+def test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along_a_growing_dim():
+    """Rows over a fixed axis, columns a growing dim: row 0's leading gap is constant along it, row 1's varies; a
+    subleading term varies on both. Row 0 keeps its finite rho, row 1 is averaged to 0."""
+    hidden = Graph().dim("hidden", width=1)
+    lead0 = torch.tensor([[2.0, 2.0, 2.0], [1.0, 2.0, 3.0]], dtype=torch.float64)
+    sub = torch.tensor([[0.1, 0.2, 0.3], [0.3, 0.2, 0.1]], dtype=torch.float64)
+    gap0 = Series({Fraction(0): Term(lead0, {}), Fraction(-1, 2): Term(sub, {})})
+    gap = Series({Fraction(0): Term(lead0 - 0.5, {}), Fraction(-1, 2): Term(sub, {})})
+    reach = _growing("hidden").crossing_reach(("row", hidden), (2, 3), gap0, gap)
+    assert reach.tolist() == [[0.25, 0.25, 0.25], [0.0, 0.0, 0.0]]
+
+
+@pytest.mark.parametrize("moved", [0.0, 0.3], ids=["subleading", "leading"])
+@pytest.mark.parametrize("grows", [(), ("tokens",)], ids=["fixed", "growing"])
+def test_the_top_k_reach_one_selected_index_at_a_time_equals_every_pair_at_once(moved, grows):
+    """`topk_reach` against the margins of all (i, j) pairs in one tensor (the materialised form), on two orders with
+    exact ties at the leading one; the step moves the subleading order and, ``moved``, the leading one (breaking
+    ties: rho infinite). Moving only the subleading order on fixed dims gives a finite, nonzero reach."""
+    gen = torch.Generator().manual_seed(0)
+    batch = Graph().dim("tokens", width=1)
+    shape, k = (5, 7), 3
+    lead, sub = torch.randint(0, 3, shape, generator=gen).double(), torch.randn(shape, generator=gen,
+                                                                                 dtype=torch.float64)
+    init = Series({Fraction(0): Term(lead, {}), Fraction(-1, 2): Term(sub, {})})
+    value = Series({Fraction(0): Term(lead + moved * torch.randn(shape, generator=gen, dtype=torch.float64), {}),
+                    Fraction(-1, 2): Term(sub + 0.3 * torch.randn(shape, generator=gen, dtype=torch.float64), {})})
+    allowed = torch.rand(shape, generator=gen) > 0.2
+    model = _growing(*grows)
+    keep = topk_mask(init, k, -1, shape, allowed)[0]
+
+    def margins(s):
+        return Series({e: Term(t.coef.unsqueeze(-1) - t.coef.unsqueeze(-2), {}) for e, t in s.terms.items()})
+    pairs = (keep & allowed).unsqueeze(-1) & (~keep & allowed).unsqueeze(-2)
+    whole = model.crossing_reach((batch, "i", "j"), pairs.shape, margins(init), margins(value))[pairs].max().item()
+    assert topk_reach(model, (batch, "e"), init, value, k, -1, shape, allowed) == whole
+    assert (whole == math.inf) == bool(moved)
+    if not moved and not grows:
+        assert 0 < whole < math.inf
+
+
+def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
+    """Independent a, b ~ N(1, 0.2^2) over R = 8 replicas: E[b-bar / a-bar] - 1 ~ Var a / R = 0.005; the mean of
+    `_stencil`'s estimate over 20000 replica sets matches the mean of the realised b-bar / a-bar - 1 within z
+    standard errors plus the third-order term."""
+    gen = torch.Generator().manual_seed(0)
+    a, b = (1 + 0.2 * torch.randn(20000, 8, generator=gen, dtype=torch.float64) for _ in range(2))
+    realised = b.mean(1) / a.mean(1) - 1
+    estimated = torch.tensor([kappa._stencil(x, y)[2] for x, y in zip(a, b)])
+    tolerance = Z * realised.std().item() / math.sqrt(len(realised)) + 3 * (0.04 / 8) ** 2
+    assert abs(realised.mean().item() - estimated.mean().item()) <= tolerance
+    assert abs(estimated.mean().item() - 0.005) <= 0.001
+
+
+def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
+    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
+    seeds run at V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
+    the extrapolated means), the error carries |ratio bias|, and the step-expansion and particle-bias assumptions
+    are stated."""
+    seen = []
+
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+        seen.append((virtual, seed))
+        u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
+        a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
+
+        def loss(c):
+            return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
+        return kappa._Replica(0.0, (), h, [[loss(h), loss(-h)], [loss(h / 2), loss(-h / 2)]], 0.0)
+    monkeypatch.setattr(kappa, "_run", run)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
+    assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
+    stencils = []
+    for i, h in enumerate((0.3, 0.15)):
+        runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
+        a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
+        b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
+        stencils.append(math.fsum(b) / math.fsum(a))
+    assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
+    assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
+    assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
+    assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)

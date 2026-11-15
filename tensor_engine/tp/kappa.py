@@ -3,22 +3,24 @@
 
 L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0), of the logits' r^0 coefficients in
-the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa_h = E[b_h] / E[a_h] over
+the width limit (`program.LimitModel`) at fixed batch, positions, depth and vocabulary. kappa = E[b] / E[a] over
 replicas, at virtual widths V and 2V.
 
 Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
 conditioned sample path (separate runs per c draw a changed input's fresh part |c| times one draw: a kink at 0).
-Central differences at h (`MOVE`) and h/2, Richardson-extrapolated; a stencil reaching a rule's nearest singularity
-in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1: a normaliser row's complex zero; a kink or
-top-k crossed on entries the limit does not average, `LimitModel.crossing_reach`) or moving the statistic of one
-degenerate at init (`LimitModel.degenerate_at_init`) refuses.
+Central differences at h (`MOVE`) and h/2 give per replica a, b and per stencil kappa_h = mean b / mean a (refused
+unless both means are positive); kappa = (4 kappa_(h/2) - kappa_h) / 3, its delta-method influence combined alike. A
+stencil reaching a rule's nearest singularity in c (`LimitModel.smooth_reach`, the distance ratio rho = |c| / R at 1:
+a normaliser row's complex zero; a kink or top-k crossed on entries the limit does not average,
+`LimitModel.crossing_reach`) or moving the statistic of one degenerate at init (`LimitModel.degenerate_at_init`)
+beyond float64 rounding (`program.MOVED_TOL`) refuses.
 
-`FirstStep.error` bounds kappa: t-quantile standard errors, the particle bias |kappa_V - kappa_2V| with its
-standard error paired over the same replicas (exact for an O(1/V) bias, stated), and the h^2 term the extrapolation
-removed (`FirstStep.step_error`) with its paired standard error, widened by its remainder (`_step_bound`). That assumes
-the expansion of kappa_h in h^2 has coefficients decaying at the nearest recorded singularity's rate, ratio rho^2 per
-order at the stencil's largest rho; other singularities (e.g. tanh's poles) are assumed no nearer. A bound reaching
-kappa refuses.
+`FirstStep.error` bounds kappa: t-quantile standard errors; the particle bias |kappa_V - kappa_2V| with its standard
+error paired over the same replicas (exact for an O(1/V) bias: `KAPPA_PARTICLE_BIAS`); the ratios' O(1/R) bias
+(`_stencil`, combined as kappa); and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired
+standard error, widened by its remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in
+h^2 has coefficients decaying at ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the
+recorded ones). A bound reaching kappa refuses.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from dataclasses import dataclass, replace
 import torch
 from scipy import stats
 
-from ..assumptions import DataLaw, Stated
+from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
 from ..errors import DerivationError
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -74,11 +76,11 @@ _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-const
 
 @dataclass(frozen=True)
 class FirstStep:
-    """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
-    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``bias`` kappa at V
-    minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the
-    extrapolation removed; ``error`` the bound (module docstring); ``stated`` what the limit's value rests on;
-    ``reach`` the stencil's largest rho (`_step_bound`)."""
+    """A group's first-step quadratic model at virtual width 2V: ``a``, ``b`` the replica means Richardson-extrapolated
+    in the step, ``a_se`` E[a]'s standard error, ``kappa`` (4 kappa_(h/2) - kappa_h) / 3 with standard error ``se``;
+    ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias); ``step_error`` (kappa_(h/2) - kappa_h) / 3, the h^2
+    term the extrapolation removed; ``ratio_bias`` the ratios' O(1/R) delta-method bias; ``error`` the bound (module
+    docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`)."""
     kappa: float
     se: float
     a: float
@@ -86,6 +88,7 @@ class FirstStep:
     b: float
     bias: float
     step_error: float
+    ratio_bias: float
     error: float
     stated: tuple[Stated, ...]
     reach: float
@@ -303,19 +306,32 @@ def _ratio(a: torch.Tensor, b: torch.Tensor) -> tuple[float, torch.Tensor]:
     return kappa, (b - kappa * a) / mean_a
 
 
+def _stencil(a: torch.Tensor, b: torch.Tensor) -> tuple[float, torch.Tensor, float]:
+    """`_ratio`'s (kappa, influence) and the ratio's bias E[b-bar / a-bar] - E[b] / E[a] to second order in the replica
+    means, (kappa Var a-bar - Cov(a-bar, b-bar)) / a-bar^2 = -Cov(a, influence) / (a-bar R)."""
+    kappa, psi = _ratio(a, b)
+    cov = torch.cov(torch.stack((a, b)))
+    return kappa, psi, ((kappa * cov[0, 0] - cov[0, 1]) / (a.mean() ** 2 * len(a))).item()
+
+
 def _se(influence: torch.Tensor) -> float:
     return influence.std().item() / math.sqrt(len(influence))
 
 
+def _richardson(stencils) -> tuple:
+    """(kappa, its influence per replica, its ratio bias, the step error, its se) of per-replica (a, b) at h and h/2:
+    kappa = (4 kappa_(h/2) - kappa_h) / 3, influence and ratio bias combined alike; the step error is the h^2 term it
+    removes, (kappa_(h/2) - kappa_h) / 3, its se from the paired influences."""
+    (k0, psi0, bias0), (k1, psi1, bias1) = (_stencil(a, b) for a, b in stencils)
+    return (4 * k1 - k0) / 3, (4 * psi1 - psi0) / 3, (4 * bias1 - bias0) / 3, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
+
+
 def _estimate(runs: list[_Replica]) -> tuple:
-    """(kappa, its influence per replica, a, b per replica, the step error, its se) Richardson-extrapolated from h and
-    h/2; the step error is the h^2 term it removes, (kappa at h/2 - kappa at h) / 3, its se from the paired
-    influences."""
-    (a0, b0), (a1, b1) = _differences(runs, 0), _differences(runs, 1)
-    a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
-    kappa, psi = _ratio(a, b)
-    (k0, psi0), (k1, psi1) = _ratio(a0, b0), _ratio(a1, b1)
-    return kappa, psi, a, b, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
+    """(`_richardson`'s kappa, influence and ratio bias, a and b per replica Richardson-extrapolated, the step error,
+    its se) of the stencils at h and h/2."""
+    (a0, b0), (a1, b1) = stencils = _differences(runs, 0), _differences(runs, 1)
+    kappa, psi, ratio_bias, step_error, step_se = _richardson(stencils)
+    return kappa, psi, (4 * a1 - a0) / 3, (4 * b1 - b0) / 3, ratio_bias, step_error, step_se
 
 
 def _step_bound(term: float, reach: float) -> float:
@@ -342,18 +358,20 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, psi_v, *_), (runs, kappa, psi, a, b, step_error, step_se) = estimates
+    (_, k_v, psi_v, *_), (runs, kappa, psi, a, b, ratio_bias, step_error, step_se) = estimates
     z = float(stats.t.ppf(1 - TAIL, replicas - 1))
     reach = max(r.reach for run, *_ in estimates for r in run)
     se, bias_se = _se(psi), _se(psi_v - psi)
-    error = z * se + abs(k_v - kappa) + z * bias_se + _step_bound(abs(step_error) + z * step_se, reach)
+    error = (z * se + abs(k_v - kappa) + z * bias_se + abs(ratio_bias)
+             + _step_bound(abs(step_error) + z * step_se, reach))
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
-                       f"{k_v - kappa:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, step "
-                       f"error {step_error:.3g} +- {step_se:.2g})")
-    stated = tuple(dict.fromkeys(s for run in runs for s in run.stated))
+                       f"{k_v - kappa:.3g} +- {bias_se:.2g} from virtual {virtual} to {2 * virtual}, ratio bias "
+                       f"{ratio_bias:.2g}, step error {step_error:.3g} +- {step_se:.2g})")
+    stated = tuple(dict.fromkeys((*(s for run in runs for s in run.stated), KAPPA_STEP_EXPANSION,
+                                  KAPPA_PARTICLE_BIAS)))
     return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
-                     k_v - kappa, step_error, error, stated, reach)
+                     k_v - kappa, step_error, ratio_bias, error, stated, reach)
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
@@ -394,8 +412,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 
 @dataclass(frozen=True)
 class Executed:
-    """The executed first step's quadratic model at one finite width: ``kappa`` = E[b] / E[a] with standard error
-    ``se``, ``a`` = E[a] with ``a_se``."""
+    """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
+    ``se``, ``a`` = E[a] (Richardson-extrapolated) with ``a_se``."""
     kappa: float
     se: float
     a: float
@@ -407,11 +425,11 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared) and h / 2, Richardson-extrapolated; refused (ValueError) without a quadratic optimum or
-    under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    first seed and shared) and h / 2, kappa Richardson-extrapolated as there (`_richardson`); refused (ValueError)
+    without a quadratic optimum or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    a, b, h = [], [], None
+    stencils, h = [], None
     for seed in seeds:
         torch.manual_seed(seed)
         net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
@@ -442,11 +460,11 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         for c in (h, h / 2):
             plus, minus = loss(c), loss(-c)
             rows.append(((minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2))
-        a.append((4 * rows[1][0] - rows[0][0]) / 3)
-        b.append((4 * rows[1][1] - rows[0][1]) / 3)
-    a, b = torch.tensor(a, dtype=torch.float64), torch.tensor(b, dtype=torch.float64)
+        stencils.append(rows)
+    (a0, b0), (a1, b1) = stencils = torch.tensor(stencils, dtype=torch.float64).permute(1, 2, 0)
     try:
-        kappa, psi = _ratio(a, b)
+        kappa, psi, *_ = _richardson(stencils)
     except _Refused as e:
         raise ValueError(str(e)) from None
+    a = (4 * a1 - a0) / 3
     return Executed(kappa, _se(psi), a.mean().item(), a.std().item() / math.sqrt(len(a)))
