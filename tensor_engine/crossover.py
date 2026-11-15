@@ -487,7 +487,7 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
 
 
 def _exp(x: float) -> float:
-    """e^x, infinite past the float range: a crossover beyond every representable ratio (a tiny exponent gap)."""
+    """e^x, infinite past the float range: a crossover beyond float range (a tiny exponent gap)."""
     try:
         return math.exp(x)
     except OverflowError:

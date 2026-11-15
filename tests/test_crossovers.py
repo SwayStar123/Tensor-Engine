@@ -596,3 +596,12 @@ def test_a_crossover_past_the_float_range_is_infinite():
     exponent = mp.log(finite.crossover) * float(finite.leading - finite.dropped) / float(tiny.leading - tiny.dropped)
     assert mp.exp(exponent) > mp.mpf(1.7976931348623157e308)
     assert tiny.crossover == math.inf and "infx the base width" in str(tiny)
+
+
+@pytest.mark.parametrize("ratio, printed", [(0.0, "at 0x the base width"), (math.inf, "at infx the base width")])
+def test_a_unit_reading_prints_a_zero_or_infinite_crossover_as_is(ratio, printed):
+    """A unit reading prints its crossover's magnitude (~1eKx), which 0 and inf do not have: they print as they are."""
+    reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
+    (found,) = crossovers("W", "delta", reads, (BaseCount("positions", "uses", Mono(), 200, bound=True),))
+    shown = str(replace(found, crossover=ratio, unit=("share",)))
+    assert printed in shown and "~1e" not in shown

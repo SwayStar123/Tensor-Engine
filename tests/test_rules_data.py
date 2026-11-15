@@ -1,5 +1,6 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
 import json
+import math
 from dataclasses import replace
 
 import pytest
@@ -933,3 +934,17 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def test_an_infinite_crossover_survives_strict_json():
+    """A crossover past the float range (`crossover._exp`) is exported as "inf": strict JSON (no Infinity) loads it back."""
+    from tests.test_crossovers import head
+    derivation = derive_for(head(), ADAM)
+    rules = parameterize(derivation, ADAM)
+    key = ("delta", "head")
+    derivation.crossovers[key] = tuple(replace(c, crossover=math.inf) for c in derivation.crossovers[key])
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}),
+                                 allow_nan=False))
+    entry = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == key)
+    assert {c["crossover"] for c in entry["crossovers"]} == {"inf"}
+    assert load_rules(data).crossovers == derivation.crossovers
