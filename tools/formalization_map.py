@@ -355,7 +355,7 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (ones that may share a mean are read coherent, derived: `primitives.position_reduce.PositionReduce.init_parity`) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "rare threshold straddles": (

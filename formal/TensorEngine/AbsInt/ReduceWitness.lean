@@ -88,7 +88,7 @@ theorem absint_reduce_witness (asm : String → Prop) (S : String → ℝ → Me
     exact fun _ _ => rfl
   · obtain rfl : k = 0 := by simpa using hk
     refine ⟨_, positionReduce_kindSound reduceConsts, _, _, _, _, _, Mlp2.width 1, Mlp2.width (-1), rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun _ N _ _ i p q hpq => by
+      rfl, rfl, rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun _ N _ _ i p q hpq => by
         have h := (hrow N).2.1 p q hpq
         simp only [one_mul] at h
         exact h, fun N hN _ => ?_⟩

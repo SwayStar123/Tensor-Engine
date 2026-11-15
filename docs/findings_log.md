@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A position mean of a non-odd map of the data is coherent
+
+`PositionReduce` read every growing position sum CLT (`INDEPENDENT_POSITIONS`), so the mean over T positions of
+relu(x) derived T^-½ against an executed Θ(1) (−0.01). E[y_t y_s] ≥ E[y]² for t ≠ s, so positions sharing a nonzero
+mean are coherent; a parameter is one draw every position shares, so only a flip of sign-symmetric data can zero that
+mean (`provenance.position_mean_sources`, reading #242's data parity). `init_parity` records the sum
+(`provenance.record_sum`, shared with `FeatureReduce`) and the rule reads `init_coherent`. relu / abs / gelu now
+execute at the read 0, tanh stays −½. Attend, pool and the delta rule read their values' common part through
+`value_independence` and `across` (2026-11-07), unchanged; spatial pools, scans and short convolutions sum fixed
+counts. Derivation golden unchanged. `tests/test_position_reduce.py`.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
@@ -955,7 +966,7 @@ o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score
 - pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
   −0.04 ± 0.01 along the block, was read −½; own values −0.51).
 - position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but
-  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail).
+  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail; derived 2026-11-15).
 
 ## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
 

@@ -254,9 +254,9 @@ def test_position_reduce_supplied_shape_cannot_override_recorded_physical_axes()
 POSITION_MEAN_SIZES, POSITION_MEAN_SEEDS = 0.1, 10
 
 
-def _position_mean(fn: str):
-    """The executed slope along seq (T = 64..1024, Gaussian dense inputs) of the mean over the positions of
-    ``fn`` of the input, against the derivation's."""
+def _position_mean(fn: str, origin: str = "data"):
+    """The executed slope along seq (T = 64..1024, Gaussian dense inputs of ``origin``) of the mean over the positions
+    of ``fn`` of the input, against the derivation's."""
     import numpy as np
     import torch
     from tensor_engine import ADAM, derive_for, parameterize
@@ -265,8 +265,8 @@ def _position_mean(fn: str):
     from .slope_checks import slope_check
 
     graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
-    graph.loss(graph.position_reduce(graph.act(graph.input("x", graph.dim("feats"), encoding="dense"), fn, "y"),
-                                     "mean", keepdim=True))
+    x = graph.input("x", graph.dim("feats"), encoding="dense", origin=origin)
+    graph.loss(graph.position_reduce(graph.act(x, fn, "y"), "mean", keepdim=True))
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
     ratios = (1, 4, 16)
@@ -284,12 +284,24 @@ def test_a_position_mean_of_an_odd_function_of_the_data_averages_down():
     assert off([_position_mean("tanh")], POSITION_MEAN_SIZES) == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): INDEPENDENT_POSITIONS reads "
-    "the positions as orthogonal, but relu(x) >= 0 has a structural nonzero mean, so its mean over T positions is "
-    "Theta(1) (executed slope -0.01), not the engine's T^-1/2; a data-only lineage is a stated property of the data law "
-    "(INDEPENDENT_DATA); the position rule does not read the data parity (`InitProvenance.data_parity`) that decides "
-    "a feature sum's shared mean"))
-def test_a_position_mean_of_a_nonnegative_function_of_the_data_keeps_its_mean():
+@pytest.mark.parametrize("fn", ["relu", "abs", "gelu"])
+def test_a_position_mean_of_a_non_odd_function_of_the_data_keeps_its_mean(fn):
+    """A non-odd map of the data has a nonzero mean every position shares: its mean over T positions is Theta(1), read
+    coherent (`provenance.position_mean_sources`)."""
     from tensor_engine.validate import off
-    assert off([_position_mean("relu")], POSITION_MEAN_SIZES) == []
+    assert off([_position_mean(fn)], POSITION_MEAN_SIZES) == []
+
+
+def test_the_position_mean_check_fires_without_the_coherent_reading(monkeypatch):
+    """Negative control: reading relu's positions as zero-mean (orthogonal) gives T^-1/2, which execution refutes."""
+    from tensor_engine import provenance
+    from tensor_engine.validate import fired
+    monkeypatch.setattr(provenance, "position_mean_sources", lambda t, out: [])
+    assert fired([_position_mean("relu")], POSITION_MEAN_SIZES)
+
+
+def test_an_odd_map_of_an_input_not_declared_sign_symmetric_is_read_coherent():
+    """Negative control: a fixed-map input's law is not declared sign-symmetric, so tanh of it is read coherent
+    (Theta(1)); fed sign-symmetric entries, execution averages down, which the check reports."""
+    from tensor_engine.validate import fired
+    assert fired([_position_mean("tanh", origin="fixed_map")], POSITION_MEAN_SIZES)

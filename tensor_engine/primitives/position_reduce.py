@@ -4,6 +4,7 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
+from .. import provenance
 from ..assumptions import Stated
 from ..capture import averaged
 from ..errors import LimitRefusal
@@ -12,7 +13,7 @@ from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
                    same_axes)
-from ..rulelang import Attr, Need, linear_reduction
+from ..rulelang import Attr, Flag, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -23,9 +24,11 @@ Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table
 
 INDEPENDENT_POSITIONS = Stated(
     "position-reduction initialization independence and trained-change coherence",
-    "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
-    "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
-    "coherently aligned across every growing reduced position axis and therefore add with the full reduced count",
+    "positions entering a reduction over a growing count whose entries have mean zero (odd under a flip of a "
+    "sign-symmetric data input, `INDEPENDENT_DATA`) are pairwise orthogonal in uncentered second moment at "
+    "initialization (zero-mean pairwise-uncorrelated fluctuations suffice); entries that may share a nonzero mean are "
+    "read coherent (derived, `PositionReduce.init_parity`); the relevant trained changes are coherently aligned across "
+    "every growing reduced position axis and therefore add with the full reduced count",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
@@ -119,7 +122,8 @@ class PositionReduce(Primitive):
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
 
-    rule_set = linear_reduction("position_reduce", SIZE)      # over the reduced positions
+    # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
+    rule_set = linear_reduction("position_reduce", SIZE, Flag("init_coherent"))
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
@@ -128,7 +132,7 @@ class PositionReduce(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # positions read as orthogonal: covered by INDEPENDENT_POSITIONS
+        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), others coherent
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
@@ -149,6 +153,10 @@ class PositionReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
+        # over a growing count: coherent if the entries may share a nonzero mean (`provenance.position_mean_sources`)
+        if provenance.count_grows(op.attrs["size"]):
+            x = op.inputs[0]
+            provenance.record_sum(op, x, sweep.out, [], provenance.position_mean_sources(x, sweep.out))
         return xs[0]
 
     def odd_slots(self, op):

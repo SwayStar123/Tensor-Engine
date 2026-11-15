@@ -197,14 +197,7 @@ class FeatureReduce(Primitive):
             read = sweep.out.lineage[x.name]
             repeated = sorted({k for dim in over if provenance.grows((dim,))
                                for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
-            even = provenance.mean_sources(x, sweep.out)
-            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-                      f"no flip of {', '.join(even)} makes its entries odd" if even else
-                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, bool(repeated or even),
-                                                                 bool(repeated or even), reason, lineage=True,
-                                                                 operands=(0,)))
+            provenance.record_sum(op, x, sweep.out, repeated, provenance.mean_sources(x, sweep.out))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

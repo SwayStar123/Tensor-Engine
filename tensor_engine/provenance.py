@@ -189,6 +189,26 @@ def mean_sources(t: Tensor, out) -> list[str]:
     return sorted(read if not odd else read - out.inputs)
 
 
+def position_mean_sources(t: Tensor, out) -> list[str]:
+    """The sources ``t``'s entries may share a nonzero mean across positions through (``t`` itself if it reads none:
+    alike at every position): every one it reads unless a flip of a sign-symmetric data input makes them odd
+    (`INDEPENDENT_DATA`); a parameter is one draw every position shares, so its flip leaves that mean in place."""
+    data = {k: v for k, v in out.data_parity[t.name].items() if k in out.inputs}
+    return [] if odd_product(data, {}) else sorted(out.lineage[t.name].keys()) or [t.name]
+
+
+def record_sum(op, x: Tensor, out, repeated: list[str], shared: list[str]) -> None:
+    """Records ``op``'s sum of ``x``'s entries over a growing count (a `Contraction`): coherent (an LLN sum) if they
+    read ``repeated`` at several coordinates or may share a nonzero mean through ``shared``."""
+    odd = ", ".join(k for k in out.data_parity[x.name].odd_keys() if not k.endswith(OWN))
+    reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
+              f"no flip of {', '.join(shared)} makes its entries odd" if shared else
+              f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
+    coherent = bool(repeated or shared)
+    out.contractions.append(Contraction(op.output.name, op.kind, coherent, coherent, reason, lineage=True,
+                                        operands=(0,)))
+
+
 def correlated_along(t: Tensor, axis: int, out) -> bool:
     """Whether ``t``'s entries along feature ``axis`` are correlated at init, so a sum over it is coherent: they read
     one source entry at several coordinates along it, or may share a nonzero mean (`mean_sources`)."""
