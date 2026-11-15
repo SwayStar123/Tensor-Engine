@@ -42,7 +42,8 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
     every kept order, or whose sort was decided by rounding (an order where they tie but differ exactly, above the
     first they differ in)."""
     n = shape[dim]
-    orders = sorted(value.terms, reverse=True)
+    # the decided orders: one at or below the floor is incomplete
+    orders = sorted((e for e in value.terms if value.floor is None or e > value.floor.order), reverse=True)
     keys = [value.terms[e].coef.expand(shape).movedim(dim, -1) for e in orders]
     if not keys:
         keys = [torch.zeros(shape, dtype=torch.float64).movedim(dim, -1)]

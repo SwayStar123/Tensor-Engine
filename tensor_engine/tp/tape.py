@@ -479,7 +479,7 @@ class _Entry:
 def _scale(g: Series) -> float:
     """The scale of a series' leading order (lower ones may be huge): the reference of `Series.flush`; 0 for one with no
     term (an undetermined cotangent: nothing to flush)."""
-    return float(g.terms[g.lead].coef.abs().max()) if g.terms else 0.0
+    return 0.0 if g.lead is None else float(g.terms[g.lead].coef.abs().max())
 
 
 def _linear_vjp(fn, at: torch.Tensor):

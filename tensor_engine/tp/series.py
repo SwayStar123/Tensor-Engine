@@ -41,7 +41,7 @@ import torch
 
 WINDOW = Fraction(1)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
-UNDETERMINED = "no represented order; the orders at or below its floor were pruned (undetermined)"
+UNDETERMINED = "no decided order: none above its floor, below which orders were pruned (undetermined)"
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
 # merges into mixed parity where they differ (conservative: a moment it no longer proves zero is sampled and null-tested,
 # `tape.Tape._split_null`). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses what one
@@ -318,7 +318,9 @@ class Series:
 
     @property
     def lead(self) -> Fraction | None:
-        return max(self.terms) if self.terms else None
+        """The decided leading order: the highest term above the floor (None: exactly zero or `undetermined`)."""
+        above = [e for e in self.terms if self.floor is None or e > self.floor.order]
+        return max(above) if above else None
 
     @property
     def top(self) -> Fraction | None:
@@ -334,13 +336,13 @@ class Series:
 
     @property
     def is_zero(self) -> bool:
-        """No represented order: exactly zero unless `undetermined`."""
-        return not self.terms
+        """No decided order: exactly zero unless `undetermined`."""
+        return self.lead is None
 
     @property
     def undetermined(self) -> bool:
-        """No represented order, but pruned ones below the floor: not a decided zero."""
-        return not self.terms and self.floor is not None
+        """No term above the floor: not a decided zero."""
+        return self.floor is not None and self.lead is None
 
     def coef(self, e) -> torch.Tensor | None:
         t = self.terms.get(Fraction(e))
@@ -393,18 +395,16 @@ class Series:
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}, self.floor).prune()
 
     def floored(self, floor: Floor | None) -> "Series":
-        """Merge ``floor`` into the floor, and the orders at or below it (incomplete) with them."""
+        """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
+        the series is undetermined, when they merge into it."""
         self.floor = merged(self.floor, floor)
-        if self.floor is not None:
-            below = {e: t for e, t in self.terms.items() if e <= self.floor.order}
-            self.floor = merged(self.floor, floor_of(below))
-            self.terms = {e: t for e, t in self.terms.items() if e not in below}
+        if self.undetermined:
+            self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
         return self
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop exactly-zero orders, the orders at or below the floor, and those more than ``window`` below the leading
-        one, the highest of which becomes the floor (and, in an order that is a sum of parts, the parts that are exactly
-        zero)."""
+        """Drop exactly-zero orders (and, in an order that is a sum of parts, the parts that are exactly zero) and those more
+        than ``window`` below the decided lead, into the floor; an undetermined series keeps no term (`floored`)."""
         terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
         for e, t in terms.items():
             if t.comps:
@@ -413,9 +413,11 @@ class Series:
                     terms[e] = Term.of(live, t.origin)
         self.terms = terms
         self.floored(None)
-        if self.terms:
-            top = max(self.terms)
-            self.floored(floor_of({e: t for e, t in self.terms.items() if e < top - window}))
+        lead = self.lead
+        if lead is not None:
+            cut = {e: t for e, t in terms.items() if e < lead - window}
+            self.terms = {e: t for e, t in terms.items() if e not in cut}
+            self.floored(floor_of(cut))
         return self
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":

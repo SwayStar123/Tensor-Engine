@@ -82,9 +82,10 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
     assert plain.value.floor.order == Fraction(-1, 2)     # the third order of the r^-1/6 correction: a second-order expansion's
-    assert plain.value.terms.keys() == {e for e in out.value.terms if e > plain.value.floor.order}
-    for e, term in plain.value.terms.items():
-        torch.testing.assert_close(term.coef, out.value.terms[e].coef, rtol=1e-10, atol=1e-12)
+    decided = {e for e in plain.value.terms if e > plain.value.floor.order}      # below it: incomplete coefficients
+    assert decided == {e for e in out.value.terms if e > plain.value.floor.order}
+    for e in decided:
+        torch.testing.assert_close(plain.value.terms[e].coef, out.value.terms[e].coef, rtol=1e-10, atol=1e-12)
     expected = {e for e in radial.terms if e >= radial.lead - WINDOW}
     represented = {a + b for a in gx.terms for b in x.value.terms}
     assert expected <= represented
