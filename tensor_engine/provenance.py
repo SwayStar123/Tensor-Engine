@@ -1520,9 +1520,10 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2), along each summed axis that grows (each if none does).
 
     Copies nothing separates (`separated`, `read_apart`) have identical gradients: coherent at either scale. Copies
-    random weights separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read out
-    (`read_out`): by Stein's lemma in the separating weights their mean sums over the readouts' fixed outputs (executed
-    in test_copy_sum: untied, after a tanh or norm, and through a tied head). Over a growing count a sum that is
+    random weights or data separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read
+    out (`read_out`): by Stein's lemma in the readouts' random weights their mean sums over their fixed outputs
+    (executed in test_copy_sum: untied, after a tanh or norm, through a tied head; data alone gives none: d f(x d) is
+    even in the data d). Over a growing count a sum that is
     neither is ``refused`` (`solve.derive` raises unless `Assumptions.init_coherent` names it); a broadcast use's
     copies apart in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
@@ -1548,28 +1549,24 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
                 apart = frozenset().union(*(read_apart(graph, op.output, k) for k in axes))
-            differ = source_kind(graph, apart)
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
             paths = [separated(graph, op.output, k) for k in growing]
             verdicts = set().union(*(v for v, _ in paths))
             if not verdicts:
                 continue                # no live path: an identically zero sum
-            if verdicts == {None} and differ is None:
+            if verdicts == {False} and not apart:
                 out.append(CopySum(op.output.name, count, True))
                 continue
             common = op.param is None and _trained_after(graph, op)
-            if WEIGHT not in verdicts | {differ}:   # apart by data only: the data law's (`INDEPENDENT_DATA`)
-                out.append(CopySum(op.output.name, count, False, common))
-                continue
             separators = apart.union(*(s for _, s in paths)) - inputs
             reach = _reach(graph, op.output)
             unread = [y for y in reach & {t.name for t in graph.loss_inputs}
                       if not read_out(graph, graph.tensors[y], reach, separators)]
-            if differ is not None:      # its mean is read, an upper bound (`broadcast_parameter_means`)
+            if apart:                   # its mean is read, an upper bound (`broadcast_parameter_means`)
                 out.append(CopySum(op.output.name, count, False, mean=bool(count.powers and unread)))
                 continue
             refused = None
-            if count.powers and (None in verdicts or unread):
+            if count.powers and (False in verdicts or unread):
                 refused = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean "
                            "zero (every path separated and every loss input they reach read out by a contraction "
                            f"into fixed outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}"
@@ -1659,17 +1656,6 @@ def _summed_count(op) -> Mono:
     return mono_max(counts) if counts else ONE
 
 
-WEIGHT, DATA = "weight", "data"
-
-
-def source_kind(graph: Graph, sources: frozenset[str]) -> str | None:
-    """`WEIGHT` where ``sources`` hold a parameter (its Stein term needs a readout), else `DATA` where they hold a graph
-    input (its moments are the data law's), else None."""
-    if not sources:
-        return None
-    return DATA if sources <= {t.name for t in graph.tensors.values() if t.producer is None} else WEIGHT
-
-
 def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     """The random sources ``t``'s entries along feature ``axis`` read apart: graph inputs and parameters drawn per entry
     (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant init
@@ -1678,7 +1664,7 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     only under `assumptions.EXACT_COPIES`, which `copies.exact_copies` states)."""
     from .copies import exact_axes
     from .primitives import differs_at_init
-    if axis in exact_axes(graph)[t.name]:
+    if axis in exact_axes(graph).get(t.name, ()):       # a graph input's slices: never exact copies
         return frozenset()
     random = {x.name for x in graph.tensors.values() if x.producer is None} | {
         op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
@@ -1686,9 +1672,9 @@ def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
 
 
-def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[str | None], set[str]]:
-    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, the kind of random source an op on it
-    reads along them (`source_kind`; None: none), and those sources: a parameter drawn per entry (`copies.shared`)
+def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
+    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, whether an op on it reads a random
+    source along them, and those sources: a parameter drawn per entry (`copies.shared`)
     or an operand with sources apart along its linked axis (`read_apart`: a graph input's data, a per-copy
     projection's output). A path ends unseparated where the copies reach the loss or an op reads them along no
     output axis (alike: summed, normalised over), and separated at a random source; a stream's last update carries
@@ -1714,7 +1700,7 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[str | None], set[
             continue
         seen.add((x.name, k))
         if x.name in loss:
-            verdicts.add(None)
+            verdicts.add(False)
         if x.name in streams:
             todo.append((streams[x.name], k))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
@@ -1723,13 +1709,13 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[str | None], set[
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
                 if read := frozenset().union(*(sources(op, slot, x, k) for slot in group)):
-                    verdicts.add(source_kind(graph, read))
+                    verdicts.add(True)
                     separators |= read
                     continue
                 outs = [slot[1] for slot in group if slot[0] == "out"]
                 todo += [(op.output, m) for m in outs]
                 if not outs:
-                    verdicts.add(None)
+                    verdicts.add(False)
     return verdicts, separators
 
 
@@ -1757,7 +1743,7 @@ def broadcast_parameter_means(graph: Graph):
             over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
             if op.output.name in unread:
                 statistic = (f"mean loss-gradient contribution {over}, at init too (copies apart in the forward that "
-                             "reach the loss through no readout: their Stein term is common; read at most Theta(1))")
+                             "reach the loss through no readout: their mean is not derived zero; read at most Theta(1))")
             else:
                 statistic = f"training-time mean loss-gradient contribution {over}"
             mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread)

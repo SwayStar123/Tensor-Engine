@@ -342,8 +342,8 @@ ASSUMPTION_DISPOSITIONS = {
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
-                                    "uncorrelated copies; read where a random source separates them (a weight's "
-                                    "only through a readout, `provenance.copy_sums`); identical copies are derived "
+                                    "uncorrelated copies; read where a random weight or data separates them and "
+                                    "a readout reads them (`provenance.copy_sums`); identical copies are derived "
                                     "coherent"),
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "

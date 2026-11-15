@@ -15,7 +15,7 @@ from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
 from tensor_engine.tp.tape import Layout, regroup
-from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _without_pruned, evaluate_resolved,
+from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, _without_pruned, evaluate_resolved,
                                  unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
@@ -48,11 +48,21 @@ def test_standard_graphs_match_the_engine():
             assert all(u.agrees for u in update_structures(g, opt))
 
 
-def test_broadcast_parameter_means_are_per_use_data_statistics():
+def _copy_bias_graph(readout: bool = True):
+    """A bias over data copies (x over copies x features), read out by a random W_out (its copies' gradients mean-zero
+    at init, `provenance.copy_sums`) or not."""
     graph = Graph()
     copies, features = graph.dim("copies", width=1), graph.dim("features")
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out") if readout else output)
+    return graph, output
+
+
+def test_broadcast_parameter_means_are_per_use_data_statistics():
+    unread, output = _copy_bias_graph(readout=False)       # data copies no readout reads: their mean at init too
+    mean = dict(broadcast_parameter_means(unread))[output.name]
+    assert mean.exponent == Mono() and not mean.training_only and "at init too" in mean.statistic
+    graph, output = _copy_bias_graph()
     means = dict(broadcast_parameter_means(graph))
     bias = output.producer
     mean = means[bias.output.name]
@@ -101,33 +111,27 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
 
 
 def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph, output = _copy_bias_graph()
     bias = output.producer
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init).params[bias.param.name].grad
     supplied = ((bias.output.name, BroadcastMean(Mono.of(width=1), "class prior")),)
     kept = derive_for(graph, ADAM, replace(init, broadcast_means=supplied)).params[bias.param.name].grad
     training = derive_for(graph, ADAM, Assumptions()).params[bias.param.name].grad
-    assert default == Mono.of(width="1/2")
-    assert kept == Mono.of(width=2)
-    assert training == Mono.of(width=1)
+    assert default == Mono.of(width="-1/2")
+    assert kept == Mono.of(width=1)
+    assert training == Mono()
 
 
 def test_init_reading_of_a_resolved_training_derivation_matches_init_grads():
     """`damping` re-reads a resolved derivation at init scale: the default mean must drop there too."""
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
+    graph, output = _copy_bias_graph()
     name = output.producer.param.name
     training = derive_for(graph, ADAM)
     reread = evaluate_resolved(graph, training.scales, replace(training.assumptions, gradient_scale=GradientScale.INIT),
                        training.evaluated_factors)
     direct = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
-    assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="1/2")
+    assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="-1/2")
 
 
 def test_unknown_broadcast_mean_use_is_an_error():
@@ -175,15 +179,14 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
-    assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
+    assert not mean.training_only       # the probabilities, no readout: the mean is read at init too
+    assert mean.statistic.startswith("mean loss-gradient contribution over queries at key_shift, at init too")
 
     derivation = derive_for(graph, ADAM)
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
-    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
-        "training-time mean loss-gradient contribution over queries at key_shift is at most O(1); "
-        "this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN
-    )
+    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == f"{mean.statistic} is Theta(1); this loss/data " \
+        "statistic is not forced by graph structure"
 
 
 def _stated_mean(derivation, param, output):
@@ -312,23 +315,15 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
 
 
-def _copy_bias_graph():
-    graph = Graph()
-    copies, features = graph.dim("copies", width=1), graph.dim("features")
-    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
-    graph.loss(output)
-    return graph, output
-
-
 def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
     graph, output = _copy_bias_graph()
     name = output.producer.param.name
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init)
-    assert default.params[name].grad == Mono.of(width="1/2")
+    assert default.params[name].grad == Mono.of(width="-1/2")
     equal = replace(init, broadcast_means=((output.name, BroadcastMean(Mono(), training_only=True)),))
     derivation = derive_for(graph, ADAM, equal)
-    assert derivation.params[name].grad == Mono.of(width=1)
+    assert derivation.params[name].grad == Mono()
     mean = _stated_mean(derivation, name, output.name)
     assert mean.exponent == Mono() and mean.statistic.startswith("training-time mean loss-gradient")
     assert not mean.training_only

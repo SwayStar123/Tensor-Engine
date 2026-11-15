@@ -92,9 +92,9 @@ def _differing_copies(readout: bool) -> Graph:
 
 def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E") -> float:
     """The width slope of the gradient RMS of ``of`` (E: at its output; a broadcast parameter: its own; GraphModel
-    float64; loss |y - t|^2 / 2, t a fixed Gaussian target over y's last dim, alike in every copy, or zero) between
-    ratios 4 and 64, the RMS over four seeds at each; run at the derivation under ``at``, or with ``rules`` and no
-    derivation."""
+    float64; loss |y - t|^2 / 2, t a fixed Gaussian target over y's last dim, alike in every copy, or zero; a dense
+    input "d" standard Gaussian) between ratios 4 and 64, the RMS over four seeds at each; run at the derivation under
+    ``at``, or with ``rules`` and no derivation."""
     d = None if rules is not None else derive_for(graph, SGD, at)
     rules = rules if rules is not None else parameterize(d, SGD)
     base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
@@ -104,7 +104,9 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
         for seed in range(4):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
-            (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True)
+            data = {"d": torch.randn(1, 1, *(base[k.name] * ratio ** int(k.size.get("width")) for k in
+                                             graph.tensors["d"].dims), dtype=torch.float64)} if "d" in graph.tensors else {}
+            (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True, inputs=data)
             t = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype) * target
             ((y - t).pow(2).sum() / 2).backward()
             grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
@@ -195,6 +197,36 @@ def test_a_readout_mixed_with_a_separating_weights_other_use_refuses():
     g.loss(g.act(g.add(*reads, "y"), "tanh"))
     with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
         derive_for(g, SGD)
+
+
+def _data_separated(readout: bool) -> Graph:
+    """tok -> E -> expand into copies -> tanh(x_c d), d a dense graph input over (copies, n), an operand read directly
+    (no op's output: `provenance.read_apart` reads it) -> (``readout``: W_out ->) loss: the copies apart only by data."""
+    g = Graph()
+    n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
+    x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
+    z = g.act(g.mul(x, g.input("d", (copies, n), encoding="dense")), "tanh")
+    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z)
+    return g
+
+
+@pytest.mark.parametrize("readout", [True, False])
+def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed(readout):
+    """Data separates the copies but gives no zero mean: d tanh'(x d) tanh(x d) is even in d. Without a readout the
+    sum is refused (a given coherent reading derives, stated: engine n^1, measured 1.01 with a zero target); a random
+    readout W_out makes each copy's gradient mean-zero, a CLT sum (engine n^0, the coherent reading n^1/2; measured
+    -0.01 with a Gaussian target)."""
+    g, at = _data_separated(readout), Assumptions(gradient_scale="init")
+    if not readout:
+        with pytest.raises(DerivationError, match="x_c: its copies' gradients are neither identical nor of mean zero"):
+            derive_for(g, SGD, at)
+        at = replace(at, init_coherent=(g.tensors["x_c"],))
+    d = derive_for(g, SGD, at)
+    assert ("coherent copies at x_c" in {s.name for s in d.stated}) is not readout
+    assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
+    expected = float(d.grad["E"].get("width"))
+    assert expected == (0 if readout else 1)
+    assert _executed_growth(g, at, target=readout) == pytest.approx(expected, abs=0.1)
 
 
 def test_copies_partly_separated_refuse():
