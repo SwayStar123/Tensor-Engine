@@ -15,7 +15,7 @@ variable {F G K : Type*} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [Norme
   [InnerProductSpace ℝ G] [NormedAddCommGroup K] [InnerProductSpace ℝ K]
 
 /-- The band arithmetic: a forward part P ≤ (ρ + 4√ρ√x + 4x) Δ and a fresh part V within (4√x + 4x) Δ of (1 − q) Δ,
-q ≤ x, put P + V in [1 − (5x + 4√x), 1 + ρ + 4(1 + √ρ)√x + 8x] times Δ (`event_core`'s last step and
+0 ≤ q ≤ x, P, Δ ≥ 0, put P + V in [1 − (5x + 4√x), 1 + ρ + 4(1 + √ρ)√x + 8x] times Δ (`event_core`'s last step and
 `band_arith`'s). -/
 theorem event_band {ρ x q Δ P V : ℝ} (hq0 : 0 ≤ q) (hqx : q ≤ x) (hΔ : 0 ≤ Δ)
     (hP0 : 0 ≤ P) (hP : P ≤ (ρ + 4 * √ρ * √x + 4 * x) * Δ) (hV : |V - (1 - q) * Δ| ≤ (4 * √x + 4 * x) * Δ) :

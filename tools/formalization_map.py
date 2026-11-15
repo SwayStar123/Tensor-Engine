@@ -328,7 +328,8 @@ ASSUMPTION_DISPOSITIONS = {
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term for an uncorrelated cotangent is layer_norm_backward_lower_init",
     "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
         "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean "
-        "bounds each ordered vector within one pass at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no "
+        "bounds each vector of a program whose forward uses of W0 precede its transposed ones (never across steps, nor "
+        "with a tied embedding or checkpointing) at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no "
         "realistic width, which does not discharge it"),
     "summed backward noncancellation": ("conditional modelling assumption, not proved — a stored gradient's sum of "
         "W0^T g vectors over batch, positions, shared and depth-tied uses does not cancel at leading order; stated "

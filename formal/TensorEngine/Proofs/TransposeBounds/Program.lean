@@ -2,8 +2,10 @@
    ordered rectangular source (the top-left m × d block of an N × N Gaussian matrix, run through `Ops.linearT`) has
    (1 − ε) ρQ ≤ R ≤ (1 + ρ + ε) ρQ, R = ‖y‖²/d, ρQ = ‖δ‖²/d, ρ = m/d. Route: the executed answers have the law of
    the resampled ones (`ansR_law`), the two Gram events per source (`table_tail`), `band_resampled`, a union bound.
-   `Ordered` spans all K instructions: one training step already leaves it (the next forward use follows the
-   transposed ones). The hypotheses need d_w > 64 ln 9 (1 + ρ_w) cap / ε²: cap counts every use, batch × seq too. -/
+   `Ordered` spans all K instructions: the next step's forward use of W0 + ΔW follows the transposed ones, and within
+   one pass a matrix used transposed in the forward pass (a tied embedding read as Wᵀ e_i, then W h) or recomputed
+   after its transposed use (checkpointing) is already out of order. For Wc nonempty, d_w > 0 and δ ≤ 1 the
+   hypotheses need d_w ≥ 64 ln 9 (1 + ρ_w) cap / ε²: cap counts every use, batch × seq too. -/
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.TransposeBounds.ProgramBound
 import TensorEngine.Proofs.Programs.General.X.MlpNet
@@ -299,8 +301,9 @@ def witTr : ℕ → Bool := fun t => decide (t = 1 ∨ t = 4 ∨ t = 5)
 
 /-- `event_program` instantiated (all hypotheses discharged): M = 2 matrices, matrix 1 uncertified and used transposed
     before forward, certified source 0 the top-left m × 2^19 block of a 2^20 square, any m ≤ 2^19 (ρ_w = m / 2^19 up to
-    1: rectangular at m = 2^15, ρ_w = 1/16; the 1 + ρ side at m = 2^19), with two forward then two transposed uses
-    among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m), cap = 2, u = 7, ε = 1/10, δ = 1/2. -/
+    1: rectangular at m = 2^15, ρ_w = 1/16; at m = 2^19 the band reaches 2.1 ρQ), with two forward then two transposed
+    uses among K = 6 instructions (inputs with moment feedback, zero beyond d resp. m), cap = 2, u = 20, ε = 1/10,
+    δ = 10⁻⁶. -/
 theorem event_program_witness (m : ℕ) (hm : m ≤ 2 ^ 19) :
     matsLaw 2 (2 ^ 20) {W | ∃ w ∈ ({0} : Finset (Fin 2)), ∃ k < 6, witMat k = w ∧ witTr k = true ∧
       ¬ ((1 - (1 / 10 : ℝ)) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ))
@@ -309,7 +312,7 @@ theorem event_program_witness (m : ℕ) (hm : m ≤ 2 ^ 19) :
         (∑ j, Ops.linearT (1 / √((2 ^ 19 : ℕ) : ℝ)) (topBlk m (2 ^ 19) (blk W w))
               (topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k)) j ^ 2) / (2 ^ 19 : ℕ)
           ≤ (1 + (m : ℝ) / (2 ^ 19 : ℕ) + 1 / 10) * ((∑ i, topV m (xin (witX m) (gvarsT witMat witTr (witX m) (2 ^ 20) 6 W) k) i ^ 2) / (2 ^ 19 : ℕ)))}
-      ≤ ENNReal.ofReal (1 / 2) := by
+      ≤ ENNReal.ofReal (1 / 1000000) := by
   have h := event_program (M := 2) (N := 2 ^ 20) (K := 6) witMat witTr (witX m) (measWitX m)
     {0} (fun _ => m) (fun _ => 2 ^ 19) (fun _ _ => ⟨hm.trans (by norm_num), by norm_num⟩)
     (fun w hw s t hs ht hms hmt hts htt => by
@@ -342,24 +345,24 @@ theorem event_program_witness (m : ℕ) (hm : m ≤ 2 ^ 19) :
       rcases h45 with rfl | rfl <;> simp [xin, witX, hi'])
     2 (fun w hw => by
       rw [Finset.mem_singleton.1 hw]
-      decide) (u := 7) (ε := 1 / 10) (δ := 1 / 2)
+      decide) (u := 20) (ε := 1 / 10) (δ := 1 / 1000000)
     (by norm_num) (by norm_num) (by norm_num) ?_ ?_
   · exact h
-  · have : (324 : ℝ) / 1000 ≤ 1 / 2 := by norm_num
-    have he : (1000 : ℝ) ≤ Real.exp 7 := by
+  · have he : (324000000 : ℝ) ≤ Real.exp 20 := by
       have h1 := Real.exp_one_gt_d9
-      have h4 : Real.exp 7 = Real.exp 1 ^ 7 := by
+      have h4 : Real.exp 20 = Real.exp 1 ^ 20 := by
         rw [← Real.exp_nat_mul]
         norm_num
-      have h27 : (2.7 : ℝ) ^ 7 ≤ Real.exp 1 ^ 7 := pow_le_pow_left₀ (by norm_num) (by linarith) 7
+      have h27 : (2.7 : ℝ) ^ 20 ≤ Real.exp 1 ^ 20 := pow_le_pow_left₀ (by norm_num) (by linarith) 20
       rw [h4]
       norm_num at h27
       linarith
     rw [Real.exp_neg, card_singleton]
-    rw [← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 7)]
-    nlinarith
+    rw [← div_eq_mul_inv, div_le_iff₀ (Real.exp_pos 20)]
+    norm_num
+    linarith
   · intro w _
-    show (7 : ℝ) / ((2 ^ 19 : ℕ) : ℝ) ≤ (1 / 10) ^ 2 / (64 * (1 + (m : ℝ) / ((2 ^ 19 : ℕ) : ℝ)))
+    show (20 : ℝ) / ((2 ^ 19 : ℕ) : ℝ) ≤ (1 / 10) ^ 2 / (64 * (1 + (m : ℝ) / ((2 ^ 19 : ℕ) : ℝ)))
     have hm' : (m : ℝ) ≤ 524288 := by
       have h := hm
       norm_num at h
