@@ -1,0 +1,1087 @@
+**proved — the target holds under your assumed companion theorem.** Every fixed pseudo-Lipschitz average, every scalar moment, and every requested executed–frozen discrepancy converges completely. **No additional rank hypothesis is needed.**
+
+The useful step is a general upgrade from convergence in probability to complete convergence for a fixed finite JointPL computation driven by Gaussian matrices. It uses deterministic stability around a typical set of matrix draws, followed by concentration of the distance to that set.
+
+I give an explicit \(C_\varepsilon/n^2\) bound below. A standard Gaussian isoperimetric inequality also gives an eventual stretched-exponential bound. There is one quantitative qualification: **the stability constants and rate exponent are explicit, but the starting width depends on the qualitative convergence-in-probability assumption.** The proof does not supply a numerical value for that starting width without quantitative information from the companion theorem.
+
+This establishes the two quoted conclusions of TP III Theorem E.15 / TP IV Theorem 7.4 for the JointPL setting in your attachment. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+---
+
+## 1. Precise assumptions and constants
+
+Everything below concerns a fixed finite program:
+
+- The number of matrices and instructions, all nonlinearities, their PL constants and degrees, and the coefficients \(\sigma_k\) are independent of \(n\).
+- All randomness is the stated collection of independent standard Gaussian matrix entries.
+- Nonlinearities are globally JointPL in the sense specified in the question.
+- The limit and the convergence-in-probability conclusions are those supplied by your companion theorem.
+
+In particular, I use the following result exactly as an assumption, without re-proving it:
+
+> For every JointPL program with no rank hypothesis, every PL average of every degree and every moment converges in probability to its limit, and every empirical moment \((1/n)\sum_i\|P_i\|^q\) is bounded in probability.
+
+I also use your supplied Gaussian operator-norm bound and your implication from complete convergence to almost-sure convergence under every coupling of widths.
+
+### Constants for a fixed observable
+
+Let \(T_n\) be a scalar moment or a PL empirical average whose limit is \(t\). Append the average as one final scalar instruction if necessary.
+
+Let \(J\ge 1\) be the resulting total number of matrix and scalar instructions. Absorb each \(\sigma_k\) into its input map. Choose an integer \(p\ge 0\) dominating the PL exponents of every map, including the terminal test.
+
+Choose \(H\ge1\) so that every such scalar-valued map \(h\) satisfies
+
+\[
+|h(0)|\le H,
+\qquad
+|h(u)-h(v)|
+\le H(1+\|u\|_\infty+\|v\|_\infty)^p\|u-v\|_\infty.
+\tag{1}
+\]
+
+Increasing the exponent to \(p\) preserves the original PL inequality.
+
+Define recursively
+
+\[
+C_0=1,\qquad D_0=2,
+\]
+
+\[
+C_{j+1}
+=
+C_j+9H(3+C_j)^pC_j+2^{p+1}H,
+\qquad
+D_{j+1}=(p+1)D_j.
+\tag{2}
+\]
+
+Set
+
+\[
+\boxed{
+C=C_J,\qquad D=D_J=2(p+1)^J,\qquad
+\delta=\frac1{4D}.
+}
+\tag{3}
+\]
+
+These constants depend only on the augmented program and the chosen PL bounds.
+
+**proved — quantitative conclusion.** There exists \(N_\varepsilon\) such that
+
+\[
+\mathbb P(|T_n-t|\ge\varepsilon)
+\le
+4^{4D}\bigl((4D)!\bigr)^2\,n^{-2}
+\qquad(n\ge N_\varepsilon).
+\tag{4}
+\]
+
+Consequently, for every \(n\ge1\),
+
+\[
+\boxed{
+\mathbb P(|T_n-t|\ge\varepsilon)
+\le \frac{A_\varepsilon}{n^2},
+\quad
+A_\varepsilon
+=
+\max\left\{
+N_\varepsilon^2,\,
+4^{4D}\bigl((4D)!\bigr)^2
+\right\}.
+}
+\tag{5}
+\]
+
+The proof and the precise definition of \(N_\varepsilon\) follow.
+
+---
+
+## 2. Deterministic stability of a finite JointPL execution
+
+**proved — stability lemma.**
+
+For two collections of matrices \(W=(W_a)_{a=1}^M\) and \(V=(V_a)_{a=1}^M\), use the Euclidean distance
+
+\[
+d(W,V)
+=
+\left(\sum_{a=1}^M\|W_a-V_a\|_F^2\right)^{1/2}.
+\]
+
+Suppose that, for some \(R\),
+
+\[
+1\le R\le\sqrt n,
+\qquad d(W,V)\le R,
+\tag{6}
+\]
+
+and that the **reference execution at \(W\)** satisfies
+
+\[
+\max_a\|W_a/\sqrt n\|_{\rm op}\le8,
+\tag{7}
+\]
+
+\[
+|g_i^k(W)|\le R
+\quad\text{for every vector coordinate},
+\qquad
+|m_b(W)|\le R
+\quad\text{for every scalar moment}.
+\tag{8}
+\]
+
+Then
+
+\[
+\boxed{
+|T_n(V)-T_n(W)|
+\le \frac{CR^D}{\sqrt n}.
+}
+\tag{9}
+\]
+
+No bounds on the intermediate values of the perturbed execution at \(V\) are assumed.
+
+### Proof
+
+Here \(\|\cdot\|_2\) on a width-\(n\) vector denotes the **unnormalized** Euclidean norm.
+
+After instruction \(j\), define the aggregate error
+
+\[
+E_j
+=
+\sum_{\substack{\text{vector outputs }g^a\\\text{created by }j}}
+\|g^a(V)-g^a(W)\|_2
++
+\sqrt n
+\sum_{\substack{\text{scalar outputs }m_b\\\text{created by }j}}
+|m_b(V)-m_b(W)|.
+\tag{10}
+\]
+
+We prove
+
+\[
+E_j\le C_jR^{D_j}.
+\tag{11}
+\]
+
+Initially \(E_0=0\), so the bound holds.
+
+#### Joint argument differences
+
+Consider the next input or moment map. Write \(u_i^W,u_i^V\) for its joint arguments at row \(i\), including all scalar and row arguments that it uses.
+
+Let
+
+\[
+a_i=\|u_i^V-u_i^W\|_\infty.
+\]
+
+The pointwise bound by the sum of coordinate differences, followed by Minkowski’s inequality, gives
+
+\[
+\begin{aligned}
+\|(a_i)_{i=1}^n\|_2
+&\le
+\sqrt n\sum_b|m_b(V)-m_b(W)|
++\sum_a\|g^a(V)-g^a(W)\|_2\\
+&\le E_j.
+\end{aligned}
+\tag{12}
+\]
+
+Also,
+
+\[
+\|u_i^W\|_\infty\le R,
+\qquad
+\|u_i^V\|_\infty\le R+E_j.
+\]
+
+Thus, by (1),
+
+\[
+\boxed{
+\|(h(u_i^V)-h(u_i^W))_i\|_2
+\le H(1+2R+E_j)^p E_j.
+}
+\tag{13}
+\]
+
+This estimate permits the perturbed coordinates to grow. Their growth is controlled through \(E_j\), without requiring them to remain inside the reference bounds.
+
+#### Scalar instruction
+
+For
+
+\[
+m_{\rm new}=\frac1n\sum_i h(u_i),
+\]
+
+Cauchy–Schwarz and (13) yield
+
+\[
+\sqrt n\,|m_{\rm new}(V)-m_{\rm new}(W)|
+\le H(1+2R+E_j)^pE_j.
+\tag{14}
+\]
+
+#### Matrix instruction
+
+First, PL growth at the reference execution gives
+
+\[
+\begin{aligned}
+\frac{\|x(W)\|_2}{\sqrt n}
+&\le H+H(1+R)^pR\\
+&\le 2^{p+1}H R^{p+1}.
+\end{aligned}
+\tag{15}
+\]
+
+Next,
+
+\[
+\|V_a/\sqrt n\|_{\rm op}
+\le
+\|W_a/\sqrt n\|_{\rm op}
++\frac{\|V_a-W_a\|_F}{\sqrt n}
+\le9.
+\tag{16}
+\]
+
+For an untransposed instruction,
+
+\[
+g(V)-g(W)
+=
+\frac{V_a}{\sqrt n}\bigl(x(V)-x(W)\bigr)
++
+\frac{V_a-W_a}{\sqrt n}x(W).
+\]
+
+Therefore,
+
+\[
+\boxed{
+\|g(V)-g(W)\|_2
+\le
+9H(1+2R+E_j)^pE_j
++
+2^{p+1}H R^{p+2}.
+}
+\tag{17}
+\]
+
+The same calculation holds for a transposed instruction because transposition preserves both the operator and Frobenius norms.
+
+#### Closing the induction
+
+Both kinds of instruction satisfy
+
+\[
+E_{j+1}
+\le
+E_j+9H(1+2R+E_j)^pE_j
++2^{p+1}H R^{p+2}.
+\tag{18}
+\]
+
+If \(E_j\le C_jR^{D_j}\), then, since \(R\ge1\) and \(D_j\ge2\),
+
+\[
+1+2R+E_j\le(3+C_j)R^{D_j}.
+\]
+
+Moreover,
+
+\[
+(p+1)D_j\ge D_j,
+\qquad
+(p+1)D_j\ge p+2.
+\]
+
+Substitution into (18) gives exactly
+
+\[
+E_{j+1}\le C_{j+1}R^{D_{j+1}}
+\]
+
+with the recurrence (2). This proves (11). The terminal scalar’s contribution to \(E_J\) proves (9). \(\square\)
+
+### The scale used below
+
+With \(R=n^\delta\), equation (3) gives \(R^D=n^{1/4}\). Hence
+
+\[
+\boxed{
+|T_n(V)-T_n(W)|\le Cn^{-1/4}
+\quad\text{whenever }d(W,V)\le n^\delta
+}
+\tag{19}
+\]
+
+and the reference execution satisfies (7)–(8).
+
+---
+
+## 3. A typical set and its growing neighborhood
+
+**proved — separation of the deviation event from a typical set.**
+
+Let
+
+\[
+q=8D,
+\qquad
+U_{q,n}
+=
+\frac1n\sum_i\|P_i\|_\infty^q,
+\qquad
+S_n=\max_b|m_b|.
+\]
+
+The moments here include the appended terminal observable when applicable.
+
+For fixed \(\varepsilon>0\), define
+
+\[
+\mathcal G_n=
+\left\{
+\begin{array}{l}
+\max_a\|W_a/\sqrt n\|_{\rm op}\le8,\\[2pt]
+U_{q,n}\le n,\\[2pt]
+S_n\le n^\delta,\\[2pt]
+|T_n-t|\le\varepsilon/4.
+\end{array}
+\right\}.
+\tag{20}
+\]
+
+On \(U_{q,n}\le n\),
+
+\[
+\max_i\|P_i\|_\infty^q
+\le nU_{q,n}\le n^2.
+\]
+
+Because \(2/q=\delta\),
+
+\[
+\max_i\|P_i\|_\infty\le n^\delta.
+\tag{21}
+\]
+
+Thus every point of \(\mathcal G_n\) satisfies the reference hypotheses of the stability lemma with \(R=n^\delta\).
+
+The companion theorem gives
+
+\[
+U_{q,n}=O_{\mathbb P}(1),\qquad
+S_n=O_{\mathbb P}(1),\qquad
+T_n\longrightarrow t\quad\text{in probability}.
+\]
+
+Tightness implies
+
+\[
+\mathbb P(U_{q,n}>n)\to0,
+\qquad
+\mathbb P(S_n>n^\delta)\to0.
+\]
+
+For example, if \(U_{q,n}\) is tight, first choose a fixed threshold \(B\) with small upper-tail probability, then use \(n\ge B\).
+
+Together with the supplied operator-norm estimate, this proves
+
+\[
+\mathbb P(\mathcal G_n)\longrightarrow1.
+\tag{22}
+\]
+
+Every finite-width execution map is continuous: JointPL maps are continuous, and matrix multiplication and finite averaging are continuous. Therefore \(\mathcal G_n\) is closed.
+
+Choose \(N_{\rm typ}(\varepsilon)\ge1\) such that
+
+\[
+\mathbb P(\mathcal G_n)\ge\frac12
+\qquad(n\ge N_{\rm typ}(\varepsilon)),
+\]
+
+and set
+
+\[
+\boxed{
+N_\varepsilon
+=
+\max\left\{
+N_{\rm typ}(\varepsilon),
+\left\lceil(4C/\varepsilon)^4\right\rceil
+\right\}.
+}
+\tag{23}
+\]
+
+For \(n\ge N_\varepsilon\), if
+
+\[
+\operatorname{dist}(V,\mathcal G_n)\le n^\delta,
+\]
+
+a nearest reference point \(W\in\mathcal G_n\) exists, because \(\mathcal G_n\) is nonempty and closed in finite-dimensional Euclidean space. Equation (19) gives
+
+\[
+|T_n(V)-t|
+\le |T_n(V)-T_n(W)|+|T_n(W)-t|
+\le\varepsilon/2.
+\]
+
+Consequently,
+
+\[
+\boxed{
+\{|T_n-t|\ge\varepsilon\}
+\subseteq
+\{\operatorname{dist}(W,\mathcal G_n)>n^\delta\}.
+}
+\tag{24}
+\]
+
+This is the essential upgrade mechanism. **The eventual tail estimate will not contain the unquantified probability \(\mathbb P(\mathcal G_n^c)\).** The actual computation is controlled throughout the growing neighborhood of \(\mathcal G_n\).
+
+---
+
+## 4. A Gaussian distance-moment lemma, with proof
+
+For complete convergence, full Gaussian isoperimetry is unnecessary. The following elementary Gaussian rotation argument suffices.
+
+### 4.1 Gaussian variance inequality
+
+**proved.** If \(G\sim N(0,I_d)\) and \(f:\mathbb R^d\to\mathbb R\) is globally Lipschitz, then
+
+\[
+\boxed{
+\operatorname{Var}(f(G))
+\le\frac{\pi^2}{8}\mathbb E\|\nabla f(G)\|_2^2
+\le2\mathbb E\|\nabla f(G)\|_2^2.
+}
+\tag{25}
+\]
+
+The gradient is the almost-everywhere gradient. This is a nonoptimal Gaussian Poincaré inequality; the constant \(\pi^2/8\) is a standard form, although the optimal constant is \(1\). [annals.math.princeton.edu](https://annals.math.princeton.edu/wp-content/uploads/annals-v162-n2-p03.pdf?utm_source=chatgpt.com)
+
+#### Proof
+
+Let \(G,G'\) be independent standard Gaussian vectors. For \(0\le s\le\pi/2\), put
+
+\[
+G_s=G\cos s+G'\sin s,
+\qquad
+H_s=-G\sin s+G'\cos s.
+\]
+
+For each fixed \(s\), orthogonal invariance shows that \(G_s,H_s\) are independent standard Gaussian vectors.
+
+The path \(s\mapsto f(G_s)\) is absolutely continuous. Rademacher’s theorem says that \(f\) is differentiable outside a Lebesgue-null set. Since each \(G_s\) has a density, Tonelli’s theorem implies that, almost surely, the path encounters that exceptional set for a set of \(s\)-values of measure zero.
+
+The chain rule and the fundamental theorem of calculus therefore give
+
+\[
+f(G')-f(G)
+=
+\int_0^{\pi/2}
+\langle\nabla f(G_s),H_s\rangle\,ds
+\quad\text{almost surely}.
+\]
+
+Cauchy–Schwarz yields
+
+\[
+(f(G')-f(G))^2
+\le
+\frac\pi2
+\int_0^{\pi/2}
+\langle\nabla f(G_s),H_s\rangle^2\,ds.
+\]
+
+Independence of \(G_s,H_s\), together with the standard Gaussian second-moment identity, gives
+
+\[
+\mathbb E\langle\nabla f(G_s),H_s\rangle^2
+=
+\mathbb E\|\nabla f(G)\|_2^2.
+\]
+
+Hence
+
+\[
+\mathbb E(f(G')-f(G))^2
+\le
+\frac{\pi^2}{4}\mathbb E\|\nabla f(G)\|_2^2.
+\]
+
+Finally,
+
+\[
+\operatorname{Var}(f(G))
+=
+\frac12\mathbb E(f(G')-f(G))^2.
+\]
+
+This proves the first inequality in (25); \(\pi<4\) gives the second. All integrals are finite because a Lipschitz function has at most linear growth and its almost-everywhere gradient is bounded. \(\square\)
+
+### 4.2 Moments of the distance to a set of probability at least one half
+
+**proved.** Let \(A\subseteq\mathbb R^d\) be nonempty and closed, with
+
+\[
+\gamma_d(A)\ge\frac12.
+\]
+
+Write \(d_A(x)=\operatorname{dist}(x,A)\). For every integer \(k\ge1\),
+
+\[
+\boxed{
+\mathbb E\,d_A(G)^{2k}\le4^k(k!)^2.
+}
+\tag{26}
+\]
+
+Thus, for every \(r>0\),
+
+\[
+\boxed{
+\mathbb P(d_A(G)>r)
+\le4^k(k!)^2r^{-2k}.
+}
+\tag{27}
+\]
+
+#### Proof
+
+For a truncation level \(R>0\), define
+
+\[
+h_R(x)=\min(d_A(x),R)^k.
+\]
+
+This is bounded and globally Lipschitz.
+
+At every point of differentiability,
+
+\[
+\|\nabla h_R(x)\|_2
+\le k\min(d_A(x),R)^{k-1}.
+\tag{28}
+\]
+
+To verify this without differentiating the distance function, write
+
+\[
+a=\min(d_A(x),R),\qquad b=\min(d_A(y),R).
+\]
+
+Distance to a nonempty set and truncation are \(1\)-Lipschitz, so \(|a-b|\le\|x-y\|_2\). The elementary power inequality gives
+
+\[
+|a^k-b^k|
+\le k\max(a,b)^{k-1}|a-b|
+\le k(a+\|x-y\|_2)^{k-1}\|x-y\|_2.
+\]
+
+Taking directional difference quotients proves (28). For \(k=1\), the bound is simply \(1\).
+
+Because \(h_R=0\) on \(A\), Cauchy–Schwarz gives
+
+\[
+(\mathbb Eh_R)^2
+=
+\bigl(\mathbb E[h_R1_{A^c}]\bigr)^2
+\le \mathbb P(A^c)\mathbb Eh_R^2
+\le\frac12\mathbb Eh_R^2.
+\]
+
+Therefore
+
+\[
+\frac12\mathbb Eh_R^2\le\operatorname{Var}(h_R).
+\]
+
+Apply (25) and (28):
+
+\[
+\mathbb E\min(d_A(G),R)^{2k}
+\le
+4k^2\,
+\mathbb E\min(d_A(G),R)^{2k-2}.
+\tag{29}
+\]
+
+Induction from the zeroth moment \(1\) yields
+
+\[
+\mathbb E\min(d_A(G),R)^{2k}
+\le4^k(k!)^2.
+\]
+
+Monotone convergence as \(R\to\infty\) proves (26), and Markov’s inequality proves (27). \(\square\)
+
+The constants are independent of the Gaussian dimension \(d\).
+
+---
+
+## 5. Complete convergence and the stronger tail bound
+
+### 5.1 Complete convergence
+
+**proved.** The collection of all matrix entries is a standard Gaussian vector in \(\mathbb R^{Mn^2}\), and its Euclidean distance is precisely the tuple Frobenius distance used above.
+
+Apply (27) to \(A=\mathcal G_n\), with
+
+\[
+k=4D,\qquad r=n^\delta.
+\]
+
+Since
+
+\[
+2k\delta
+=
+2(4D)\frac1{4D}
+=2,
+\]
+
+equation (24) gives
+
+\[
+\mathbb P(|T_n-t|\ge\varepsilon)
+\le4^{4D}\bigl((4D)!\bigr)^2n^{-2}
+\qquad(n\ge N_\varepsilon).
+\]
+
+This proves (4). For \(n<N_\varepsilon\), use the trivial bound \(1\le N_\varepsilon^2/n^2\), proving (5).
+
+It follows that
+
+\[
+\sum_{n=1}^\infty
+\mathbb P(|T_n-t|\ge\varepsilon)<\infty.
+\]
+
+This proves complete convergence for every fixed terminal PL average and every scalar moment.
+
+By your supplied coupling result, the convergence is almost sure under **every coupling of the widths**, including the independent product coupling.
+
+### 5.2 Stronger bound from Gaussian isoperimetry
+
+**proved.** The same proof gives
+
+\[
+\boxed{
+\mathbb P(|T_n-t|\ge\varepsilon)
+\le
+\frac12\exp\!\left(-\frac12n^{1/(2D)}\right),
+\qquad n\ge N_\varepsilon.
+}
+\tag{30}
+\]
+
+Indeed, the Gaussian isoperimetric inequality states that a Borel set \(A\) of Gaussian probability at least \(1/2\) satisfies
+
+\[
+\mathbb P(\operatorname{dist}(G,A)>r)\le1-\Phi(r).
+\]
+
+This is the neighborhood formulation of the inequality. [perso.math.univ-toulouse.fr](https://perso.math.univ-toulouse.fr/ledoux/files/2024/01/Gaussian-isoperimetry.pdf?utm_source=chatgpt.com)
+
+For \(r\ge0\),
+
+\[
+\begin{aligned}
+1-\Phi(r)
+&=
+e^{-r^2/2}\int_0^\infty e^{-rs}\varphi(s)\,ds\\
+&\le\frac12e^{-r^2/2}.
+\end{aligned}
+\]
+
+Use \(r=n^\delta\), equation (24), and \(2\delta=1/(2D)\).
+
+The explicit exponent is therefore
+
+\[
+\boxed{
+\frac1{2D}=\frac1{4(p+1)^J}.
+}
+\tag{31}
+\]
+
+For the requested complete-convergence theorem, Sections 4–5.1 already suffice; importing Gaussian isoperimetry is optional.
+
+---
+
+## 6. The executed–frozen higher-moment lemma
+
+**proved.** For every positive integer \(r\) and every \(\varepsilon>0\),
+
+\[
+\boxed{
+\sum_n
+\mathbb P\!\left(
+\frac1n\sum_i\|P_i-F_i\|_\infty^{2r}\ge\varepsilon
+\right)<\infty.
+}
+\tag{32}
+\]
+
+The important point is to verify a **diagonal joint limit**, since equality of the two marginal limits alone would not establish this.
+
+### 6.1 The doubled computation is JointPL
+
+Construct a combined program by retaining the original scalar instructions and replacing every matrix instruction with two adjacent instructions:
+
+1. its executed version;
+2. its frozen version, using the same matrix and orientation.
+
+The executed instructions use only the executed history. The frozen instructions use only the frozen history and the constants \(m^*\).
+
+Its finite-width outputs are exactly the prescribed same-matrix coupling \((P,F)\).
+
+Freezing parameters preserves the PL property. If \(\phi(m;u)\) has degree \(p_\phi\) and constant \(L_\phi\), then
+
+\[
+u\mapsto\phi(m^*;u)
+\]
+
+has degree \(p_\phi\) and constant at most
+
+\[
+\boxed{
+L_{\phi,F}
+=
+L_\phi(1+2\|m^*\|_\infty)^{p_\phi}.
+}
+\tag{33}
+\]
+
+This follows from
+
+\[
+1+\|(m^*,u)\|_\infty+\|(m^*,v)\|_\infty
+\le
+(1+2\|m^*\|_\infty)
+(1+\|u\|_\infty+\|v\|_\infty).
+\]
+
+### 6.2 Its limit is \((Z,Z)\)
+
+Proceed inductively through the paired instructions.
+
+Assume all preceding executed and frozen limiting coordinates agree almost surely, and the retained executed marginal agrees with the original Yang recursion. The scalar limits are then the original \(m^*\). Thus the next paired limiting inputs satisfy
+
+\[
+X^{P_k}=X^{F_k}\quad\text{almost surely}.
+\tag{34}
+\]
+
+They belong to the same matrix-orientation class. The covariance rule gives
+
+\[
+\mathbb E
+\left[
+(\widehat Z^{P_k}-\widehat Z^{F_k})^2
+\right]
+=
+\mathbb E
+\left[
+(X^{P_k}-X^{F_k})^2
+\right]
+=0.
+\tag{35}
+\]
+
+Hence their Gaussian parts agree almost surely.
+
+Their correction terms belong to the same span of preceding opposite-class inputs. Adjacency matters here: the only instruction inserted between the pair is \(P_k\), which has the **same** class, so it does not enlarge the opposite-class span.
+
+For each generator \(X^t\) of that common span,
+
+\[
+\begin{aligned}
+\mathbb E
+\left[X^t(\dot Z^{P_k}-\dot Z^{F_k})\right]
+&=
+\mathbb E
+\left[\widehat Z^t(X^{P_k}-X^{F_k})\right]\\
+&=0.
+\end{aligned}
+\tag{36}
+\]
+
+Their difference belongs to the span and is orthogonal to every generator. Writing that difference as a linear combination of the generators shows that its squared \(L^2\) norm is zero. Therefore
+
+\[
+\dot Z^{P_k}=\dot Z^{F_k}\quad\text{almost surely}.
+\]
+
+Together with (35),
+
+\[
+Z^{P_k}=Z^{F_k}\quad\text{almost surely}.
+\tag{37}
+\]
+
+The extra frozen queries preserve the original marginal recursion: preceding frozen inputs duplicate existing limiting inputs, so the correction spans do not enlarge; Gaussian covariances on the retained original indices are unchanged; uniqueness in the span fixes the same correction. This closes the induction.
+
+No inverse Gram matrix or rank-continuity assertion was used.
+
+### 6.3 Apply the complete-convergence theorem
+
+For \(s\ge1\), define
+
+\[
+f_s(u,v)=\|u-v\|_\infty^s.
+\]
+
+This is PL of degree \(s-1\), with constant
+
+\[
+\boxed{L_s=s\,2^s.}
+\tag{38}
+\]
+
+Indeed, with \(a=\|u-v\|_\infty\) and \(a'=\|u'-v'\|_\infty\),
+
+\[
+|a-a'|\le2\|(u,v)-(u',v')\|_\infty,
+\]
+
+and
+
+\[
+|a^s-(a')^s|
+\le s\max(a,a')^{s-1}|a-a'|.
+\]
+
+Append \(f_{2r}\) as the terminal average of the doubled program. Its limiting expectation is
+
+\[
+\mathbb E f_{2r}(Z,Z)=0.
+\]
+
+The theorem of Sections 1–5 applies, proving (32), with constants obtained by using the doubled program in (1)–(5).
+
+The doubled program’s rank instability is harmless because the complete-convergence theorem just proved has no rank hypothesis.
+
+For any positive real power \(s\), choose an integer \(r\) with \(2r\ge s\). The normalized power-mean inequality gives
+
+\[
+\frac1n\sum_i\|P_i-F_i\|_\infty^s
+\le
+\left(
+\frac1n\sum_i\|P_i-F_i\|_\infty^{2r}
+\right)^{s/(2r)}.
+\]
+
+Thus complete convergence to zero also holds for every real \(s>0\).
+
+---
+
+## 7. Complete convergence of executed empirical moments
+
+**proved.** For every real \(q>0\),
+
+\[
+\boxed{
+U_{q,n}:=\frac1n\sum_i\|P_i\|_\infty^q
+\longrightarrow
+\mu_q:=\mathbb E\|Z\|_\infty^q
+\quad\text{completely}.
+}
+\tag{39}
+\]
+
+### Orders \(q\ge1\)
+
+The map
+
+\[
+u\mapsto\|u\|_\infty^q
+\]
+
+is PL of degree \(q-1\) and constant \(q\). This follows from the reverse triangle inequality and
+
+\[
+|a^q-b^q|\le q\max(a,b)^{q-1}|a-b|.
+\]
+
+Apply the main theorem.
+
+In particular,
+
+\[
+\boxed{
+\sum_n\mathbb P(U_{q,n}\ge\mu_q+1)<\infty.
+}
+\tag{40}
+\]
+
+These are the requested complete-convergence bounds on executed moments.
+
+### Orders \(0<q<1\)
+
+The unsmoothed power need not be Lipschitz at the origin. For \(\eta>0\), use
+
+\[
+f_\eta(u)=(\|u\|_\infty+\eta)^q.
+\]
+
+It is globally Lipschitz, with constant \(q\eta^{q-1}\), and subadditivity of the \(q\)-th power gives
+
+\[
+0\le f_\eta(u)-\|u\|_\infty^q\le\eta^q.
+\tag{41}
+\]
+
+Given \(\varepsilon>0\), choose \(\eta=(\varepsilon/4)^{1/q}\). Both the empirical average and the limiting expectation change by at most \(\varepsilon/4\). Therefore
+
+\[
+\{|U_{q,n}-\mu_q|\ge\varepsilon\}
+\subseteq
+\left\{
+\left|
+\frac1n\sum_i f_\eta(P_i)-\mathbb Ef_\eta(Z)
+\right|\ge\varepsilon/2
+\right\}.
+\]
+
+Complete convergence of the Lipschitz test proves (39).
+
+### How this closes the original frozen-copy route
+
+**proved.** If \(\psi\) has PL degree \(a\ge0\) and constant \(L\), then Cauchy–Schwarz gives
+
+\[
+\begin{aligned}
+\left|
+\frac1n\sum_i\bigl(\psi(P_i)-\psi(F_i)\bigr)
+\right|
+&\le
+L
+\left[
+\frac1n\sum_i
+(1+\|P_i\|_\infty+\|F_i\|_\infty)^{2a}
+\right]^{1/2}\\
+&\qquad\cdot
+\left[
+\frac1n\sum_i\|P_i-F_i\|_\infty^2
+\right]^{1/2}.
+\end{aligned}
+\tag{42}
+\]
+
+For \(a>0\), put \(s=2a\). The first squared factor is bounded by
+
+\[
+3^{\max(s-1,0)}(1+U_{s,n}^P+U_{s,n}^F).
+\]
+
+Outside events whose probabilities are summable, it is therefore at most
+
+\[
+B=3^{\max(s-1,0)}(3+2\mu_s).
+\]
+
+For \(a=0\), take \(B=1\). If \(L>0\), a deviation in (42) of at least \(\varepsilon\) is contained in the union of those moment-bound failures and
+
+\[
+\left\{
+\frac1n\sum_i\|P_i-F_i\|_\infty^2
+\ge\frac{\varepsilon^2}{L^2B}
+\right\}.
+\]
+
+Every term is summable. If \(L=0\), the difference is identically zero.
+
+Combining this with your supplied frozen-program theorem recovers complete convergence for \(\psi(P)\).
+
+---
+
+## 8. Quantitative meaning and formalization dependencies
+
+### What is explicit
+
+**proved.** The deterministic constants, the neighborhood radius, and the eventual probability bounds are explicit:
+
+\[
+D=2(p+1)^J,\qquad
+R_n=n^{1/(4D)},
+\]
+
+\[
+|T_n(V)-T_n(W)|\le Cn^{-1/4},
+\]
+
+\[
+\mathbb P(|T_n-t|\ge\varepsilon)
+\le4^{4D}\bigl((4D)!\bigr)^2n^{-2}
+\quad(n\ge N_\varepsilon).
+\]
+
+The remaining index \(N_{\rm typ}(\varepsilon)\) comes from qualitative probability convergence and tightness.
+
+To parameterize it explicitly, suppose the companion result supplies \(B_q,B_m\ge1\) and indices satisfying, for all sufficiently large \(n\),
+
+\[
+\mathbb P(U_{q,n}>B_q)\le\tfrac18,
+\qquad
+\mathbb P(S_n>B_m)\le\tfrac18,
+\]
+
+\[
+\mathbb P(|T_n-t|>\varepsilon/4)\le\tfrac18,
+\qquad
+\mathbb P(\max_a\|W_a/\sqrt n\|_{\rm op}>8)\le\tfrac18.
+\]
+
+Call their respective starting indices \(N_q,N_m,N_T,N_{\rm op}\). Then one may take
+
+\[
+\boxed{
+N_{\rm typ}(\varepsilon)
+=
+\max\left\{
+N_q,N_m,N_T,N_{\rm op},
+\lceil B_q\rceil,
+\lceil B_m^{4D}\rceil
+\right\}.
+}
+\tag{43}
+\]
+
+The union bound proves that this choice makes \(\mathbb P(\mathcal G_n)\ge1/2\).
+
+Thus the proof is quantitatively explicit **in terms of moduli for the supplied qualitative inputs**. It does not silently turn those inputs into numerically effective moduli.
+
+### Formalization boundary
+
+The new argument can be organized into five lemmas:
+
+| Lemma | Main ingredients |
+|---|---|
+| Deterministic execution stability | Finite induction, Minkowski, Cauchy–Schwarz, operator/Frobenius inequalities |
+| Gaussian rotation variance bound | Gaussian orthogonal invariance, Rademacher, absolute-continuity FTC, Tonelli |
+| Gaussian distance even-moment bound | Distance is \(1\)-Lipschitz, power inequality, variance bound, monotone convergence |
+| Probability-to-complete upgrade | Tightness, closed-set distance, Markov, summability of \(n^{-2}\) |
+| Diagonal frozen-pair limit | Covariance of a difference, uniqueness of an element in a span from its inner products |
+
+These are mathematical proof dependencies, not claims that corresponding declarations already exist in Mathlib. The proof above has not been machine-checked.
+
+**proved — no rated rank condition is required for the stated target.** The nonsummable zero-pivot witness is compatible with this result: exact nonzero-pivot events may occur frequently while every fixed positive deviation of a PL observable has summable probability. The argument controls the latter directly, without requiring those exact-rank events to disappear.

@@ -1,0 +1,1502 @@
+# P72: the PL result, with the almost-sure quantifiers made precise
+
+**Proved.** Under the standard Gaussian initialization specified below, targets 1 and 2 hold. In fact, their tail bounds can be strengthened to **every fixed polynomial order**:
+
+\[
+\boxed{
+\forall s\in\mathbb N_{\ge1},\ \forall\varepsilon>0,\qquad
+\mathbb P\!\left(
+\left|A_{\boldsymbol n}-\mathbb E\psi(Z_{\boldsymbol n})\right|
+\ge\varepsilon
+\right)
+\le C_{\varepsilon,s}N^{-s}.
+}
+\tag{1}
+\]
+
+For programs with transposes, the constant is uniform on each compact ratio box. For programs without transposes, it is uniform over **all** width profiles, and the limiting expectation does not depend on the ratios.
+
+**Proved.** The moment-feedback companion also admits a quantitative upgrade along convergent positive ratios:
+
+\[
+\boxed{
+\mathbb P(|A_m-a_*|\ge\varepsilon)
+\le C_{\varepsilon,s}N_m^{-s}+q_m
+}
+\tag{2}
+\]
+
+once the deterministic ratio error is sufficiently small. Here \(q_m\) is the probability that one of the required zero-pivot identities fails. Thus summability of \(q_m\), together with a summable width schedule, gives complete convergence.
+
+There are two necessary qualifications:
+
+- **Proved counterexample:** \(N(m)\to\infty\) alone does not imply almost-sure convergence under arbitrary coupling—even for a forward-only linear program and distinct profiles.
+- **Proved counterexample:** for NETSOR\({}^{\top+}\), externally supplied scalars that converge merely almost surely need not converge completely. Their initialization requires its own complete-convergence assumption if complete convergence is the conclusion.
+
+The theorem below concerns the **PL class requested in the targets**. TP I’s Theorem F.4 allows a larger class of controlled nonlinearities; its footnote removes convergent finite nonzero ratio assumptions. TP III’s variable-dimension setup imposes positive finite limiting ratios. The proof here establishes the requested PL specialization and quantitative extensions, rather than silently identifying PL with the full controlled class. [arxiv.org](https://arxiv.org/pdf/1910.12478?utm_source=chatgpt.com)
+
+Every constant below is specified by finite formulas in the program data and the constants of the estimates you asked me to take as given. In particular, the balanced-width proof does **not** leave an unspecified “sufficiently large \(N\)” threshold.
+
+---
+
+## 1. Precise hypotheses and conclusions
+
+### Definition 1 — Initialization and notation
+
+Use a fixed finite program, a finite set \(\mathcal C\) of dimension classes, and
+
+\[
+N=\min_{c\in\mathcal C}n_c.
+\]
+
+Within each class, the initial vector rows have the form
+
+\[
+h_i^{\mathrm{init},c}=\mu_c+B_c\xi_i^c,
+\qquad
+\xi_i^c\stackrel{\mathrm{iid}}{\sim}N(0,I),
+\]
+
+with fixed \(\mu_c,B_c\). These Gaussian seeds and the distinct raw Gaussian matrices are mutually independent. Degenerate Gaussian inputs and deterministic constants are allowed.
+
+All coefficients and nonlinearities are fixed independently of the widths. Matrix normalization is exactly that in the question, including the unchanged original-source normalization when a matrix is transposed.
+
+All nonlinearities and tests are PL of finite degree. We may increase each PL degree to its ceiling, so below the degrees are nonnegative integers.
+
+For a test in class \(c\), write
+
+\[
+A_{\boldsymbol n}
+=
+\frac1{n_c}\sum_{i=1}^{n_c}
+\psi(h_i^1,\ldots,h_i^k),
+\qquad
+f(r)=\mathbb E\psi(Z_r).
+\]
+
+For balanced profiles, normalize
+
+\[
+r_c=\frac{n_c}{N},
+\qquad
+1\le r_c\le R.
+\]
+
+A ratio box \([a,b]^{\mathcal C}\) is covered by taking \(R=b/a\).
+
+### Theorem 1 — Moment-free programs
+
+**Proved.**
+
+1. With transposes, for each \(R<\infty\), \(\varepsilon>0\), and integer \(s\ge1\), there is an explicitly specified constant \(C_{\varepsilon,R,s}\) such that
+   \[
+   \mathbb P(|A_{\boldsymbol n}-f(\boldsymbol n)|\ge\varepsilon)
+   \le C_{\varepsilon,R,s}N^{-s}
+   \]
+   whenever \(N\le n_c\le RN\).
+
+2. Without transposes, there is an explicitly specified \(C_{\varepsilon,s}\), independent of every width ratio, such that
+   \[
+   \mathbb P(|A_{\boldsymbol n}-f|\ge\varepsilon)
+   \le C_{\varepsilon,s}N^{-s}
+   \]
+   at every positive integer profile.
+
+3. Consequently, along any deterministic profile sequence satisfying
+   \[
+   \sum_mN(m)^{-s}<\infty
+   \tag{3}
+   \]
+   for some integer \(s\ge1\), the corresponding conclusion is complete convergence, hence almost-sure convergence under every coupling across \(m\).
+
+In particular, \(N(m)\ge m\) and \(s=2\) suffice. For transposes without a ratio limit, the conclusion is the tracking statement
+
+\[
+A_{\boldsymbol n(m)}-f(\boldsymbol n(m))\longrightarrow0.
+\]
+
+When the ratios converge, law stability gives convergence to the corresponding fixed expectation.
+
+The proofs use two different mechanisms. The forward-only result uses exact Gaussian resampling. Uniformity across possible rank changes in a compact ratio box uses concentration around the finite-width mean.
+
+---
+
+## 2. An explicit iid estimate
+
+### Lemma 2 — `iid_average_tail_even`
+
+**Proved.** Let \(Y_1,\ldots,Y_n\) be iid real random variables with \(\mathbb E|Y_1|^{2s}<\infty\), where \(s\ge1\) is an integer. Then
+
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_{i=1}^nY_i-\mathbb EY_1\right|\ge t
+\right)
+\le
+\Lambda_s\,t^{-2s}\mathbb E|Y_1|^{2s}\,n^{-s},
+\qquad
+\Lambda_s=(4s)^{2s}.
+\tag{4}
+\]
+
+**Proof.** Put \(X_i=Y_i-\mathbb EY_i\) and expand \(\mathbb E(\sum_iX_i)^{2s}\). A term containing a sample index exactly once has expectation zero. Every remaining term uses at most \(s\) distinct sample indices.
+
+There are at most \((2s)^{2s}\) partitions of the \(2s\) positions and at most \(n^s\) assignments of indices for each surviving partition. Hölder’s inequality bounds each expectation in absolute value by \(\mathbb E|X_1|^{2s}\). Also,
+
+\[
+\mathbb E|X_1|^{2s}
+\le 2^{2s}\mathbb E|Y_1|^{2s}.
+\]
+
+Divide by \(n^{2s}\) and apply Markov’s inequality. ∎
+
+### Lemma 3 — Explicit Gaussian witness moments
+
+**Proved.** For \(D\) independent standard Gaussians, let
+
+\[
+T=1+\sum_{\ell=1}^D|\xi_\ell|.
+\]
+
+For every positive even integer \(u\),
+
+\[
+\mathbb ET^u
+\le
+\mu_u
+:=
+(D+1)^{u-1}\bigl(1+D(u-1)!!\bigr).
+\tag{5}
+\]
+
+This follows from
+
+\[
+\left(\sum_{\ell=0}^Da_\ell\right)^u
+\le(D+1)^{u-1}\sum_{\ell=0}^Da_\ell^u,
+\]
+
+with \(a_0=1\), and the Gaussian even-moment identity.
+
+Thus, if \(|w(\xi)|\le A_wT^Q\), with \(Q\) a positive even integer, then
+
+\[
+\mathbb E|w(\xi)|^{2s}
+\le A_w^{2s}\mu_{2sQ}.
+\tag{6}
+\]
+
+These elementary estimates will supply all concentration estimates in the resampling proof.
+
+---
+
+## 3. A quantitative finite-recursion lemma
+
+This lemma makes the feedback argument precise without assuming moment bounds for the empirical feedback program.
+
+### Lemma 4 — PL closure bounds
+
+**Proved.** If \(f\) is PL with degree \(p_f\) and constant \(L_f\), put
+
+\[
+B_f=|f(0)|+L_f.
+\]
+
+Then
+
+\[
+|f(z)|\le B_f(1+\|z\|_\infty)^{p_f+1}.
+\tag{7}
+\]
+
+If \(f,g\) have these data, their product is PL with degree \(p_f+p_g+1\) and constant
+
+\[
+L_{fg}=B_fL_g+B_gL_f.
+\tag{8}
+\]
+
+If a vector map \(F\) has coordinatewise degree at most \(p_F\), common PL constant \(L_F\), and growth bound
+
+\[
+\|F(z)\|_\infty
+\le B_F(1+\|z\|_\infty)^{p_F+1},
+\]
+
+then \(f\circ F\) is PL with degree
+
+\[
+(p_F+1)p_f+p_F
+\]
+
+and constant
+
+\[
+L_{f\circ F}
+=
+L_fL_F(1+2B_F)^{p_f}.
+\tag{9}
+\]
+
+**Proof.** Equation (7) is the PL inequality with one argument zero. For products, subtract and add \(f(z)g(z')\), then use (7). For composition, use
+
+\[
+1+\|F(z)\|_\infty+\|F(z')\|_\infty
+\le
+(1+2B_F)
+(1+\|z\|_\infty+\|z'\|_\infty)^{p_F+1}.
+\]
+
+Substitution into the two PL inequalities gives (9). ∎
+
+### Lemma 5 — `finite_resampling_stability`
+
+**Proved.** Consider a finite coefficient recursion
+
+\[
+\theta_j
+=
+H_j\!\left(
+r,\theta_{<j},
+\frac1{n_{c_j}}\sum_i f_j(\eta_i^{c_j};\theta_{<j})
+\right),
+\qquad j=1,\ldots,J,
+\tag{10}
+\]
+
+where:
+
+- each \(\eta_i^c\) is a finite-dimensional iid standard Gaussian row;
+- each \(f_j\) is jointly PL;
+- vector-valued \(f_j,H_j\) are allowed;
+- the deterministic reference recursion replaces each empirical average by its expectation;
+- \(H_j\) is \(K_j\)-Lipschitz throughout a sup-norm ball of radius \(a_j>0\) around its reference arguments.
+
+A final output has the form
+
+\[
+A=\frac1{n_c}\sum_i f_{\mathrm{out}}(\eta_i^c;\theta).
+\]
+
+The recursion need only agree with the actual program on a specified event \(R_{\mathrm{good}}\).
+
+Here is an explicit stability constant.
+
+Let \(T_*=\|\theta_*\|_\infty\). Pad the Gaussian row dimensions to a common finite \(D\). Choose a positive even integer \(Q\) at least one larger than every PL degree of the row functions in (10) and of \(f_{\mathrm{out}}\). Put
+
+\[
+B=1+\mu_Q.
+\]
+
+For a row function with PL data \(p_j,L_j\), define
+
+\[
+b_j=L_j[2(1+T_*)]^{p_j}B.
+\tag{11}
+\]
+
+For vector-valued functions, take the maximum of the componentwise bounds. Define \(b_{\mathrm{out}}\) similarly, and set
+
+\[
+C_0=1,
+\]
+
+\[
+D_j=1+(1+b_j)C_{j-1},
+\qquad
+C_j=\max\{C_{j-1},K_jD_j\}.
+\tag{12}
+\]
+
+Finally put
+
+\[
+u_0=
+\min\left\{
+\frac1{C_J},
+\min_j\frac{a_j}{D_j}
+\right\},
+\qquad
+C_{\mathrm{out}}=1+b_{\mathrm{out}}C_J.
+\tag{13}
+\]
+
+Let \(\Omega_t\), \(0<t\le1\), be the event that:
+
+1. every class satisfies \(\operatorname{avg}_cT^Q\le B\);
+2. every reference empirical witness
+   \[
+   f_j(\eta_i;\theta_{*<j})
+   \]
+   differs from its expectation by at most \(t\);
+3. the reference output average differs from its expectation by at most \(t\).
+
+Write \(\delta=\|r-r_*\|_\infty\). If
+
+\[
+\delta+t\le u_0,
+\]
+
+then on \(R_{\mathrm{good}}\cap\Omega_t\),
+
+\[
+\|\theta-\theta_*\|_\infty
+\le C_J(\delta+t),
+\qquad
+|A-a_*|
+\le C_{\mathrm{out}}(\delta+t).
+\tag{14}
+\]
+
+**Proof.** When \(\|\theta-\theta_*\|_\infty\le1\), joint PL gives
+
+\[
+|f_j(z;\theta)-f_j(z;\theta_*)|
+\le
+L_j[2(1+T_*)]^{p_j}
+(1+\|z\|_\infty)^{p_j}
+\|\theta-\theta_*\|_\infty.
+\]
+
+Consequently, on \(\Omega_t\),
+
+\[
+\left|
+\operatorname{avg}f_j(\eta;\theta)
+-\mathbb Ef_j(\eta;\theta_*)
+\right|
+\le t+b_j\|\theta-\theta_*\|_\infty.
+\tag{15}
+\]
+
+Suppose the preceding coefficient error is at most \(C_{j-1}(\delta+t)\). The argument vector of \(H_j\) then differs from its reference by at most
+
+\[
+D_j(\delta+t).
+\]
+
+By (13), this is inside the prescribed Lipschitz neighborhood. Applying \(H_j\) proves the \(C_j\) bound. Since \(C_j\le C_J\), the radius-one condition remains valid. This closes the induction. Equation (15) applied to the output gives the second conclusion. ∎
+
+### Explicit probability constant for Lemma 5
+
+**Proved.** Let \(\mathcal F\) contain every scalar reference witness in (10), including the output. By (7), one may use
+
+\[
+A_f=(|f(0)|+L_f)(1+T_*)^{p_f+1}
+\]
+
+in the bound \(|f(\eta;\theta_*)|\le A_fT^Q\).
+
+Lemma 2 and a union bound give
+
+\[
+\mathbb P(\Omega_t^c)
+\le
+B_{s,t}N^{-s},
+\tag{16}
+\]
+
+where
+
+\[
+\boxed{
+B_{s,t}
+=
+\Lambda_s\mu_{2sQ}
+\left(
+|\mathcal C|
++t^{-2s}\sum_{f\in\mathcal F}A_f^{2s}
+\right).
+}
+\tag{17}
+\]
+
+There is no assumption that different witnesses are independent. Only each reference witness’s rows must be iid.
+
+For a requested error \(\varepsilon\), set
+
+\[
+\boxed{
+t_\varepsilon
+=
+\min\left\{
+1,\frac{u_0}{2},
+\frac{\varepsilon}{4C_{\mathrm{out}}}
+\right\}.
+}
+\tag{18}
+\]
+
+Whenever \(\delta\le t_\varepsilon\), equations (14)–(18) imply
+
+\[
+\mathbb P(|A-a_*|\ge\varepsilon)
+\le
+B_{s,t_\varepsilon}N^{-s}
++\mathbb P(R_{\mathrm{good}}^c).
+\tag{19}
+\]
+
+### Explicit local algebra bounds
+
+**Proved.** The local constants needed below can be generated from the following finite list of operations.
+
+| Operation | Neighborhood | Valid Lipschitz bound in the sup norm |
+|---|---|---|
+| Fixed linear combination \(\sum_i a_ix_i\) | Any | \(\sum_i|a_i|\) |
+| Product \(xy\), centered at \((x_*,y_*)\) | Radius \(1\) | \(|x_*|+|y_*|+2\) |
+| PL scalar map \(F\), centered at \(z_*\) | Radius \(1\) | \(L_F(3+2\|z_*\|_\infty)^{p_F}\) |
+| \(k\times k\) symmetric matrix inverse, \(Q_*\succeq\lambda I\) | Entrywise radius \(\min(1,\lambda/(2k))\) | \(4k/\lambda^2\) |
+| \(\sqrt v\), with \(v_*>0\) | Radius \(\min(1,v_*/2)\) | \(1/\sqrt{v_*}\) |
+
+For the inverse bound, every matrix in the neighborhood has inverse operator norm at most \(2/\lambda\), and
+
+\[
+Q^{-1}-P^{-1}=Q^{-1}(P-Q)P^{-1},
+\qquad
+\|P-Q\|_{\mathrm{op}}\le k\|P-Q\|_{\max}.
+\]
+
+For square roots, use
+
+\[
+|\sqrt u-\sqrt v|
+=\frac{|u-v|}{\sqrt u+\sqrt v}.
+\]
+
+A fully specified positive lower bound for a positive definite Gram matrix is
+
+\[
+\lambda
+=
+\frac{\det Q_*}{(\operatorname{tr}Q_*)^{k-1}}.
+\tag{20}
+\]
+
+Indeed, the smallest eigenvalue equals the determinant divided by the product of the other eigenvalues, and that product is at most \((\operatorname{tr}Q_*)^{k-1}\).
+
+Thus the constants in Lemma 5 can be obtained by a finite symbolic calculation.
+
+---
+
+## 4. Exact Gaussian resampling
+
+### Lemma 6 — `adaptive_two_sided_gaussian_resample`
+
+**Proved.** Consider one current orientation of a matrix,
+
+\[
+A\in\mathbb R^{m\times n},
+\qquad
+A_{ij}\sim N(0,1/d_w),
+\]
+
+where \(d_w\) is the original source dimension.
+
+Let previous same-orientation inputs and outputs be
+
+\[
+U\in\mathbb R^{n\times r},
+\qquad
+G=AU\in\mathbb R^{m\times r},
+\]
+
+and previous opposite-orientation inputs and outputs be
+
+\[
+V\in\mathbb R^{m\times q},
+\qquad
+H=A^\top V\in\mathbb R^{n\times q}.
+\]
+
+For the moment, use full-rank basis columns. Define
+
+\[
+\Gamma_U=\frac{U^\top U}{n},
+\qquad
+\Gamma_V=\frac{V^\top V}{m},
+\]
+
+\[
+\alpha=\Gamma_U^{-1}\frac{U^\top x}{n},
+\qquad
+x_\perp=x-U\alpha,
+\]
+
+\[
+\beta=
+\frac nm\Gamma_V^{-1}\frac{H^\top x_\perp}{n},
+\qquad
+\tau^2=\frac n{d_w}\frac{\|x_\perp\|^2}{n}.
+\]
+
+For a fresh \(\xi\sim N(0,I_m)\), put
+
+\[
+\gamma=\Gamma_V^{-1}\frac{V^\top\xi}{m}.
+\]
+
+Then the exact conditional update is
+
+\[
+\boxed{
+Ax=G\alpha+V\beta+\tau\xi-\tau V\gamma.
+}
+\tag{21}
+\]
+
+Empty bases mean zero sums.
+
+**Proof.** The observed constraints are \(AU=G\) and \(A^\top V=H\). Their consistency gives \(V^\top G=H^\top U\).
+
+The minimum-Frobenius-norm solution to these constraints is
+
+\[
+M=GU^+ +(V^+)^\top H^\top P_U^\perp.
+\]
+
+It satisfies both constraints. The homogeneous constraint space is
+
+\[
+\{B:BU=0,\ B^\top V=0\}
+=
+\{P_V^\perp BP_U^\perp:B\}.
+\]
+
+The two terms defining \(M\) are orthogonal to this homogeneous space. Orthogonal decomposition of the isotropic Gaussian matrix therefore gives the conditional law
+
+\[
+A
+\stackrel d=
+M+d_w^{-1/2}P_V^\perp\widetilde W P_U^\perp,
+\]
+
+with fresh standard Gaussian \(\widetilde W\).
+
+Applying this expression to \(x\), and using
+
+\[
+\widetilde W x_\perp
+\stackrel d=\|x_\perp\|\xi,
+\qquad
+P_V^\perp\xi=\xi-V\gamma,
+\]
+
+proves (21).
+
+For adaptive queries, proceed in program order. Each query input is measurable with respect to the preceding history. Conditional on that history, the remaining randomness in each matrix is its projected Gaussian residual. A new observation updates only the queried matrix’s residual. Induction gives the same formula for arbitrary reuse and ordering. ∎
+
+**Proved.** A globally defined exact construction uses all-column Moore–Penrose inverses, or a measurable empirical basis selection. A fixed positive-limit basis is used only on events where it spans the empirical history.
+
+**Proved.** Equation (21) implies that every row can be represented, on such a fixed-basis branch, as
+
+\[
+h_i^k=F_k(\eta_i^{c(k)};\theta),
+\tag{22}
+\]
+
+where \(\eta_i^c\) contains the initial Gaussian seeds and one fresh Gaussian coordinate for each resampling step targeting class \(c\). The global coefficient list \(\theta\) contains regression coefficients, noise coefficients, feedback scalars, and dimension ratios.
+
+The row functions are jointly PL by Lemma 4. Their coefficient updates are built from empirical PL witnesses, arithmetic, Gram inverses, and square roots. These are precisely the operations covered by Lemma 5.
+
+---
+
+## 5. Forward-only programs: uniformity over all profiles
+
+### Lemma 7 — `forward_zero_pivot_identity`
+
+**Proved.** In a moment-free forward-only PL program, every finite-width row history lies in the affine support of its stipulated limiting Gaussian history. Consequently, every zero limiting input pivot gives an exact finite-width identity.
+
+**Proof.** Induct over G-variable lines.
+
+The assertion holds for the initial Gaussian rows. Consider a new query
+
+\[
+g^k=\frac1{\sqrt{n_{\mathrm{source}}}}Wx^k.
+\]
+
+Choose the earlier inputs to \(W\) retained by positive limiting Gram–Schmidt pivots. Denote their limiting variables by \(X_B\), and set
+
+\[
+Q=\mathbb E[X_BX_B^\top],
+\qquad
+b=\mathbb E[X_BX^k],
+\qquad
+a=Q^{-1}b,
+\]
+
+\[
+v=\mathbb E[(X^k)^2]-b^\top Q^{-1}b.
+\]
+
+If \(v>0\), the new limiting Gaussian coordinate has a positive conditional variance. Its extended support is the old support times \(\mathbb R\). Every finite new coordinate therefore belongs to that support.
+
+If \(v=0\), then
+
+\[
+X^k=a^\top X_B
+\quad\text{almost surely}.
+\tag{23}
+\]
+
+All these inputs are continuous functions of the same earlier source-class Gaussian history. A continuous function which vanishes almost surely under a Gaussian measure vanishes everywhere on its support: otherwise a relatively open neighborhood where it is nonzero would have positive measure.
+
+The induction hypothesis therefore turns (23) into the coordinatewise finite-width identity
+
+\[
+x_i^k=a^\top x_{B,i}
+\quad\text{for every }i.
+\]
+
+Multiplication by the same matrix gives
+
+\[
+g^k=a^\top G_B
+\tag{24}
+\]
+
+exactly. This is the graph defining the extended limiting Gaussian support. ∎
+
+### Proof of Theorem 1(2)
+
+**Proved.** Without transposes, the opposite-orientation basis in (21) is empty, and the normalization gives \(n/d_w=1\). Thus
+
+\[
+g=G\alpha+\tau\xi,
+\]
+
+with
+
+\[
+\alpha=\Gamma_U^{-1}\langle U,x\rangle_n,
+\qquad
+\tau^2=\langle x,x\rangle_n
+-\langle U,x\rangle_n^\top
+\Gamma_U^{-1}\langle U,x\rangle_n.
+\tag{25}
+\]
+
+No width ratio appears.
+
+Choose bases using the fixed limiting Gram matrices. Positive limiting basis Grams have fixed positive eigenvalue bounds. Positive residual variances have fixed positive square-root neighborhoods. Zero pivots are handled by the exact identities of Lemma 7.
+
+Apply Lemma 5 to this finite coefficient recursion. There are no varying ratio parameters, so \(\delta=0\). There is no rank-failure probability: zero pivots are exact, while positivity of the selected empirical basis follows on the witness event from the inverse-neighborhood condition.
+
+Therefore
+
+\[
+\mathbb P(|A_{\boldsymbol n}-f|\ge\varepsilon)
+\le B_{s,t_\varepsilon}N^{-s}.
+\tag{26}
+\]
+
+Equations (5), (11)–(13), (17), (18), and the local algebra table specify the constant. All reference laws, witnesses, Gram matrices, and coefficients are independent of the width ratios. Hence the same constant works over every profile. ∎
+
+This argument establishes the PL case. Its support step explicitly uses continuity, so it should not be presented as a proof for arbitrary measurable controlled nonlinearities.
+
+---
+
+## 6. Balanced widths with transposes
+
+The preceding inverse-based proof need not be uniform across rank changes. We therefore use a different argument.
+
+### 6.1 Concentration around the finite-width expectation
+
+### Lemma 8 — Gaussian operator event
+
+**Proved.** For an \(m\times n\) standard Gaussian matrix with \(m/n\le R\), define
+
+\[
+K_R=\sqrt{8((R+1)\log9+1)}.
+\]
+
+Then
+
+\[
+\mathbb P\!\left(\|W/\sqrt n\|_{\mathrm{op}}>K_R\right)
+\le2e^{-n}.
+\tag{27}
+\]
+
+**Proof.** A \(1/4\)-net of the unit sphere in dimension \(d\) has at most \(9^d\) points, by the disjoint-ball volume argument. Two such nets give
+
+\[
+\|W\|_{\mathrm{op}}
+\le2\max_{u,v\text{ in the nets}}|u^\top Wv|.
+\]
+
+Each \(u^\top Wv\) is standard normal. The Gaussian Chernoff bound and a union bound yield
+
+\[
+2\,9^{m+n}e^{-K_R^2n/8}\le2e^{-n}.
+\]
+∎
+
+### Lemma 9 — Localization and its Lipschitz constant
+
+**Proved.** For \(B\ge1\), modify the program by:
+
+- clipping every history coordinate to \([-B,B]\) before each activation and the final test;
+- projecting every normalized matrix \(W/\sqrt{n_{\mathrm{source}}}\) onto the spectral-norm ball of radius \(K_R\), using Frobenius-metric projection;
+- using that same projected matrix at every occurrence, including transpose occurrences.
+
+Call the resulting output \(\widetilde A_{\boldsymbol n,B}\).
+
+The original and modified programs agree on
+
+\[
+G_B=
+\{\text{all original G-coordinates have absolute value at most }B\}
+\cap
+\{\text{all normalized matrix operator norms are at most }K_R\}.
+\tag{28}
+\]
+
+This follows by induction through the program.
+
+Here is an explicit Lipschitz recursion. Use normalized class norms
+
+\[
+\|v\|_{c,2}=\left(\frac1{n_c}\sum_i v_i^2\right)^{1/2}.
+\]
+
+For an initial coordinate \(g_i^k=\mu_k+b_k\cdot\xi_i\), set
+
+\[
+d_k=0,\qquad H_k=\|b_k\|_2.
+\]
+
+For a matrix line with input \(\sigma_k\phi_k\), define
+
+\[
+\ell_k=|\sigma_k|L_k3^{p_k},
+\qquad
+a_k=|\sigma_k|\bigl(|\phi_k(0)|+2^{p_k}L_k\bigr),
+\]
+
+\[
+d_k=
+\max\left\{
+p_k+\max_{j\in\mathrm{hist}(k)}d_j,\ p_k+1
+\right\},
+\]
+
+\[
+H_k=
+\sqrt R\left(
+K_R\ell_k\sum_{j\in\mathrm{hist}(k)}H_j+a_k
+\right).
+\tag{29}
+\]
+
+Then, as a function of the full standard Gaussian primitive vector \(z\),
+
+\[
+\|\widetilde g^k(z)-\widetilde g^k(z')\|_{c(k),2}
+\le H_kB^{d_k}N^{-1/2}\|z-z'\|_2.
+\tag{30}
+\]
+
+**Proof.** On the clipped cube,
+
+\[
+|\sigma_k\phi_k(u)-\sigma_k\phi_k(v)|
+\le\ell_kB^{p_k}\|u-v\|_\infty,
+\]
+
+and
+
+\[
+|\sigma_k\phi_k(u)|\le a_kB^{p_k+1}.
+\]
+
+The projected matrices have operator norm at most \(K_R\), and Frobenius-metric projection onto a closed convex set is nonexpansive. Conversion between normalized input and output norms costs at most \(\sqrt R\).
+
+Splitting a matrix-product difference into the input difference and the matrix difference gives (29)–(30), for both orientations. ∎
+
+For the final test, set
+
+\[
+d=p_\psi+\max_{j\in\mathrm{test}}d_j,
+\qquad
+C_0=L_\psi3^{p_\psi}\sum_{j\in\mathrm{test}}H_j.
+\]
+
+Then
+
+\[
+\operatorname{Lip}(\widetilde A_{\boldsymbol n,B})
+\le C_0B^dN^{-1/2}.
+\tag{31}
+\]
+
+### Lemma 10 — Gaussian high-moment Poincaré bound
+
+**Proved.** If \(F\) is \(L\)-Lipschitz on a finite-dimensional standard Gaussian space, then
+
+\[
+\mathbb E|F-\mathbb EF|^{2k}
+\le 2^{k-1}(k!)^2L^{2k}.
+\tag{32}
+\]
+
+**Proof.** Gaussian Poincaré gives \(\operatorname{Var}(F)\le L^2\). Writing \(Y=F-\mathbb EF\), apply Poincaré to \(|Y|^k\):
+
+\[
+\operatorname{Var}(|Y|^k)
+\le k^2L^2\mathbb E|Y|^{2k-2}.
+\]
+
+Cauchy–Schwarz gives
+
+\[
+(\mathbb E|Y|^k)^2
+\le \mathbb E|Y|^{2k-2}\,\mathbb EY^2.
+\]
+
+Hence
+
+\[
+\mathbb E|Y|^{2k}
+\le(k^2+1)L^2\mathbb E|Y|^{2k-2}.
+\]
+
+Iterate and use \(j^2+1\le2j^2\).
+
+For completeness, Gaussian Poincaré follows from the Ornstein–Uhlenbeck semigroup
+
+\[
+P_tf(x)=\mathbb E f(e^{-t}x+\sqrt{1-e^{-2t}}G).
+\]
+
+Gaussian integration by parts yields
+
+\[
+\operatorname{Var}(f(G))
+=
+2\int_0^\infty\mathbb E\|\nabla P_tf(G)\|^2\,dt
+\le
+2\int_0^\infty e^{-2t}\,dt\,
+\mathbb E\|\nabla f(G)\|^2.
+\]
+
+Smooth approximation and truncation extend the identity and inequality to the functions used above. ∎
+
+### Proposition 11 — `balanced_pl_concentration`
+
+**Proved.** For each integer \(s\ge1\), define
+
+\[
+\eta=\frac1{4(d+1)},
+\qquad
+B=N^\eta,
+\qquad
+q=\left\lceil\frac{2s+1}{\eta}\right\rceil.
+\]
+
+Let \(J_W\) be the number of distinct raw matrices. Using the admitted moment constants, put
+
+\[
+D_s=
+R\sum_{\text{G-vars }k}M(k,q)
++
+2J_W(2s/e)^{2s}.
+\tag{33}
+\]
+
+Then
+
+\[
+\mathbb P(G_B^c)\le D_sN^{-2s},
+\qquad
+\operatorname{Lip}(\widetilde A)\le C_0N^{-1/4}.
+\tag{34}
+\]
+
+The first inequality follows from
+
+\[
+\mathbb P(\max_i|h_i^k|>B)
+\le B^{-q}\mathbb E\sum_i|h_i^k|^q
+\le RN M(k,q)B^{-q}
+\]
+
+and (27). The exponential term is bounded using
+
+\[
+\sup_{x>0}x^{2s}e^{-x}=(2s/e)^{2s}.
+\]
+
+Define
+
+\[
+D_\psi=|\psi(0)|+2^{p_\psi}L_\psi,
+\]
+
+\[
+V=
+2D_\psi^2
+\left(
+1+\sum_{j\in\mathrm{test}}M(j,2p_\psi+2)
+\right).
+\tag{35}
+\]
+
+Then \(\mathbb EA^2\le V\), and
+\(|\widetilde A|\le D_\psi B^{p_\psi+1}\). Since
+\(\eta(p_\psi+1)\le1/4\),
+
+\[
+|\mathbb EA-\mathbb E\widetilde A|
+\le E_sN^{-s},
+\qquad
+E_s=\sqrt{VD_s}+D_\psi D_s.
+\tag{36}
+\]
+
+Consequently, for every \(u>0\),
+
+\[
+\boxed{
+\mathbb P(|A-\mathbb EA|\ge u)
+\le K_{u,s}N^{-s},
+}
+\tag{37}
+\]
+
+where one valid explicit constant is
+
+\[
+\boxed{
+K_{u,s}
+=
+D_s
++
+2^{2s-1}((2s)!)^2(2C_0/u)^{4s}
++
+\max\{1,2E_s/u\}.
+}
+\tag{38}
+\]
+
+**Proof.** Equation (36) follows by Cauchy–Schwarz on \(G_B^c\) for \(A\), and the deterministic bound for \(\widetilde A\).
+
+When \(E_sN^{-s}\le u/2\), equality on \(G_B\) reduces the tail to the modified program’s centered tail at \(u/2\), plus \(\mathbb P(G_B^c)\). Apply (32) with \(k=2s\). At the remaining widths, the last term of (38), multiplied by \(N^{-s}\), is at least one. ∎
+
+No Gram inverse or positive-pivot lower bound occurs in this proposition.
+
+---
+
+### 6.2 An explicit uniform bias threshold
+
+Concentration around \(\mathbb EA_{\boldsymbol n}\) is not enough by itself. We next control
+
+\[
+\mathbb EA_{\boldsymbol n}-f(\boldsymbol n)
+\]
+
+with an explicit threshold.
+
+### Lemma 12 — Quantitative transport consequence of the admitted estimates
+
+**Proved from the admitted clipping and pad/crop estimates.** On a fixed balanced box, write their constants as
+
+\[
+A_{\mathrm{clip}},\quad B_K,\quad D_K,\quad c_K>0.
+\]
+
+Then, for clipping level \(K\ge1\),
+
+\[
+\boxed{
+|\mathbb EA_{\boldsymbol n}-\mathbb EA_{\boldsymbol n'}|
+\le
+\frac{2A_{\mathrm{clip}}}{K}
++B_K\sqrt\Delta
++D_Ke^{-c_KN_{\mathrm{pair}}},
+}
+\tag{39}
+\]
+
+where
+
+\[
+N_{\mathrm{pair}}
+=\min\{\text{all widths in the two profiles}\},
+\qquad
+\Delta=
+\frac{\|\boldsymbol n-\boldsymbol n'\|_\infty}
+{N_{\mathrm{pair}}}.
+\]
+
+**Proof.** Use the two admitted \(L^1\) clipping errors and the admitted pad/crop estimate on the operator event.
+
+For the complementary event, apply
+
+\[
+\mathbb E\bigl[|A^K-A^{K\prime}|1_{G^c}\bigr]
+\le
+\bigl(2\mathbb E|A^K|^2+2\mathbb E|A^{K\prime}|^2\bigr)^{1/2}
+\mathbb P(G^c)^{1/2}.
+\]
+
+For fixed \(K\), the clipped programs are fixed PL programs, so the admitted moments bound the first factor uniformly. Lemma 8 bounds the second exponentially. This gives (39). ∎
+
+**Proved.** Taking profiles \(\lfloor mr\rfloor,\lfloor mr'\rfloor\), with \(\min r=\min r'=1\), and passing to the admitted \(L^1\) limits gives
+
+\[
+\boxed{
+|f(r)-f(r')|
+\le
+\frac{2A_{\mathrm{clip}}}{K}
++B_K\sqrt{\|r-r'\|_\infty}.
+}
+\tag{40}
+\]
+
+Thus an unspecified continuity modulus is unnecessary.
+
+### Lemma 13 — `square_block_expansion`
+
+**Proved.** Fix positive integers \(q_c\), and consider widths \(n_c=q_c\ell\). Split each class into \(q_c\) blocks of length \(\ell\), and every matrix into \(\ell\times\ell\) blocks.
+
+An original forward multiplication becomes
+
+\[
+g_a=\frac1{\sqrt{q_{\mathrm{source}}}}
+\sum_b A_{ab}x_b,
+\]
+
+where \(A_{ab}\) has entries \(N(0,1/\ell)\). Transposed uses reuse the same block matrices with their transposes and the same original-source factor.
+
+This is an exact finite square program. Fixed linear combinations can be composed into subsequent activations and tests.
+
+Use the square test
+
+\[
+\Psi_q=\frac1{q_c}\sum_{a=1}^{q_c}
+\psi(g_a^1,\ldots,g_a^k).
+\]
+
+Its empirical average is exactly \(A_{q\ell}\). The admitted square theorem supplies a constant \(C_q(t)\) such that
+
+\[
+\boxed{
+\mathbb P(|A_{q\ell}-f(q)|\ge t)
+\le C_q(t)\ell^{-2}.
+}
+\tag{41}
+\]
+
+The square-program limiting constant equals \(f(q)\) by uniqueness of the in-probability limit, using the admitted ratio theorem.
+
+Since \(\mathbb EA_{q\ell}^2\le V\), and \(|f(q)|\le\sqrt V\),
+
+\[
+\boxed{
+|\mathbb EA_{q\ell}-f(q)|
+\le t+\frac{2\sqrt{VC_q(t)}}{\ell}.
+}
+\tag{42}
+\]
+
+The last inequality splits according to \(|A_{q\ell}-f(q)|<t\) and applies Cauchy–Schwarz on its complement. ∎
+
+### Proposition 14 — `uniform_profile_mean_bias`
+
+**Proved.** Fix \(\varepsilon>0\) and put \(t=\varepsilon/16\). Use transport constants on the enlarged ratio box \(2R\). Choose
+
+\[
+K=\max\{1,2A_{\mathrm{clip}}/t\},
+\]
+
+\[
+\delta=
+\min\left\{
+\frac12,\left(\frac{t}{1+B_K}\right)^2
+\right\},
+\qquad
+d_0=\lceil4/\delta\rceil.
+\tag{43}
+\]
+
+Define the finite grid
+
+\[
+\mathcal Q=
+\left\{
+q\in\{d_0,\ldots,\lfloor d_0R\rfloor\}^{\mathcal C}:
+\min_cq_c=d_0
+\right\},
+\]
+
+\[
+C_*=\max_{q\in\mathcal Q}C_q(t).
+\]
+
+Let \(N_\varepsilon\) be the ceiling of
+
+\[
+\boxed{
+\max\left\{
+1,\,
+2d_0,\,
+\frac{4d_0R}{\delta},\,
+d_0\left(1+\frac{2\sqrt{VC_*}}t\right),\,
+\frac2{c_K}\log\max\{1,D_K/t\}
+\right\}.
+}
+\tag{44}
+\]
+
+Then, for every balanced profile with \(N\ge N_\varepsilon\),
+
+\[
+|\mathbb EA_{\boldsymbol n}-f(\boldsymbol n)|
+\le7t<\varepsilon/2.
+\tag{45}
+\]
+
+**Proof.** Put
+
+\[
+r_c=n_c/N,\qquad
+q_c=\lfloor d_0r_c\rfloor,\qquad
+\ell=\lfloor N/d_0\rfloor,\qquad
+n_c'=q_c\ell.
+\]
+
+Then \(q\in\mathcal Q\), and
+
+\[
+\min_cn_c'\ge N/2,
+\]
+
+\[
+\|\boldsymbol n-\boldsymbol n'\|_\infty
+\le N/d_0+d_0R
+\le\delta N/2.
+\]
+
+Therefore the pairwise relative error in (39) is at most \(\delta\). Also,
+
+\[
+\|r-q/d_0\|_\infty\le1/d_0\le\delta.
+\]
+
+The finite-profile transport error is at most \(3t\), by (39), (43), and (44). The commensurate mean error is at most \(2t\), by (42). The limiting-law difference is at most \(2t\), by (40). Adding these three bounds proves (45). ∎
+
+### Completion of Theorem 1(1)
+
+**Proved.** Combining (37) and (45), one valid constant in (1) is
+
+\[
+\boxed{
+C_{\varepsilon,R,s}
+=
+K_{\varepsilon/2,s}+N_\varepsilon^s.
+}
+\tag{46}
+\]
+
+For \(N\ge N_\varepsilon\), use concentration around the finite-width mean. For smaller \(N\), the second term gives a bound at least one.
+
+This proves the requested \(N^{-2}\) bound and every fixed higher polynomial order, uniformly across rank changes inside the balanced box. ∎
+
+---
+
+## 7. Moment feedback under summable pivot failures
+
+### Theorem 15 — `feedback_complete_convergence`
+
+**Proved.** Consider the jointly PL moment-feedback program in the question, along a sequence with convergent positive dimension ratios.
+
+For each matrix and each orientation, select earlier input columns by the ordered positive-pivot procedure in the limiting law. Let \(R_m\) be the event that, for at least one current input whose limiting residual pivot is zero, its empirical residual relative to the selected preceding basis is nonzero. Write
+
+\[
+q_m=\mathbb P(R_m).
+\]
+
+Suppose
+
+\[
+\sum_mq_m<\infty.
+\tag{47}
+\]
+
+Let \(r_m\) collect the finitely many dimension ratios appearing in (21), and let \(r_*\) be its limit. For each empirical moment scalar or fixed PL class test, equations (17)–(18) specify \(C_{\varepsilon,s}\) and \(t_\varepsilon>0\) such that
+
+\[
+\boxed{
+\mathbb P(|A_m-a_*|\ge\varepsilon)
+\le
+C_{\varepsilon,s}N_m^{-s}+q_m
+}
+\tag{48}
+\]
+
+whenever
+
+\[
+\|r_m-r_*\|_\infty\le t_\varepsilon.
+\tag{49}
+\]
+
+Consequently, if \(\sum_mN_m^{-s}<\infty\), these empirical moments and averages converge completely.
+
+**Proof.**
+
+First construct the exact process globally using all-column Gaussian conditioning. On \(R_m^c\), use the fixed selected limiting bases.
+
+Positive limiting basis Grams are positive definite. Lemma 5’s witness control places their empirical Grams inside the inverse neighborhoods in the local algebra table, so they remain invertible.
+
+Every zero limiting pivot is exactly zero empirically on \(R_m^c\). Thus every omitted input belongs to the span of the selected empirical basis. These bases therefore encode all previous constraints in both orientations.
+
+For a positive residual pivot, the noise coefficient \(\tau\) is controlled by the positive square-root bound. For a zero residual pivot,
+
+\[
+x_\perp=0
+\]
+
+exactly on \(R_m^c\), so \(\tau=0\) exactly. No Lipschitz assertion about square root at zero is used.
+
+Equation (21) now supplies the local finite coefficient recursion of Lemma 5. Empirical feedback adds scalar updates of the form
+
+\[
+\theta_{\mathrm{new}}
+=
+\frac1{n_c}\sum_i
+\chi(F_1(\eta_i;\theta),\ldots,F_k(\eta_i;\theta);\theta),
+\]
+
+whose witnesses are jointly PL by Lemma 4.
+
+The deterministic reference law is identified inductively over program prefixes. At each step, the finite recursion proves convergence in probability to its reference empirical expectations. The admitted companion theorem gives convergence in probability to the stipulated expectations. Uniqueness of deterministic in-probability limits identifies the two. Applying this to bounded-Lipschitz tests identifies the joint previous-history law before the next query, and hence its Gram matrices and pivots.
+
+This identification is performed prefix by prefix; the full reference law is not assumed equal to \(Z_\rho\) in advance.
+
+Apply (19), with \(R_{\mathrm{good}}=R_m^c\). This gives (48). Condition (49) fails only finitely often. Summing (48), then using (47), proves complete convergence. ∎
+
+**Proved.** No unconditional feedback-program moment estimate is needed in this argument. The concentration estimates concern reference functions of iid Gaussian rows. The empirical program is compared with them on the controlled witness and rank events.
+
+Here “moments converge” means **empirical moment variables**. The bound \(C N_m^{-s}+q_m\) does not, by itself, prove convergence of their expectations or convergence in \(L^r\); those conclusions require appropriate uniform integrability.
+
+**Proved.** A version uniform over a moving ratio set follows from the same argument if the selected-basis eigenvalue bounds, positive residual bounds, coefficient bounds, and witness PL bounds admit uniform certified constants on that set. The moment-free compact-box result in Section 6 does not need these additional nondegeneracy bounds.
+
+### External scalar inputs
+
+**Proved.** If external scalar inputs \(\Theta_m\) are independent of the primitive Gaussian initialization and converge to deterministic \(\Theta_*\), include their discrepancy among the local parameter errors. The bound becomes
+
+\[
+\mathbb P(|A_m-a_*|\ge\varepsilon)
+\le
+C_{\varepsilon,s}N_m^{-s}
++q_m
++\mathbb P(\|\Theta_m-\Theta_*\|_\infty>t_\varepsilon),
+\tag{50}
+\]
+
+once the deterministic ratio condition holds, with the constants computed for the extended parameter list.
+
+Thus complete convergence of the external scalars suffices for complete convergence of the program. Merely almost-sure convergence of those scalars still suffices for the corresponding almost-sure conclusion: the external error is eventually small almost surely, and the witness and rank failures occur only finitely often.
+
+### Counterexample 16 — Almost-sure scalar initialization need not be complete
+
+**Proved.** Let \(T\) be a positive integer with
+
+\[
+\mathbb P(T=k)=\frac1{k(k+1)}.
+\]
+
+Then \(T<\infty\) almost surely and
+
+\[
+\mathbb P(T\ge m)=\frac1m.
+\]
+
+Set
+
+\[
+\Theta_m=1_{\{T\ge m\}},
+\qquad
+x_i^{(m)}=\Theta_m,
+\qquad
+A_m=\frac1m\sum_i x_i^{(m)}=\Theta_m.
+\]
+
+The scalar-to-vector map is jointly PL. There are no matrix pivots. All moments are bounded, and \(\Theta_m\to0\) almost surely. Nevertheless,
+
+\[
+\sum_m\mathbb P(|A_m|\ge1/2)
+=
+\sum_m\frac1m
+=
+\infty.
+\]
+
+Hence complete convergence fails despite vacuous summable pivot conditions.
+
+If instead the \(\Theta_m\) are independent Bernoulli\((1/m)\), the same program converges in probability and every finite \(L^r\), but fails to converge almost surely by the second Borel–Cantelli lemma. ∎
+
+---
+
+## 8. The correct almost-sure formulations
+
+### Proposition 17 — Universal-coupling sequence formulation
+
+**Proved.** If the relevant tail estimate is summable along the chosen profile sequence, then the conclusion holds almost surely under every cross-profile coupling.
+
+Indeed, for each rational \(\varepsilon>0\), the first Borel–Cantelli lemma gives only finitely many deviations. Intersect these countably many probability-one events.
+
+Under product coupling of the experiments, almost-sure convergence is equivalent to complete convergence, by the two Borel–Cantelli lemmas.
+
+Repetition is not inherently fatal. Repeating each profile twice can preserve summability. What fails is an assertion allowing arbitrary fresh repetitions or arbitrary slow minimum-width growth without accounting for their probabilities.
+
+### Counterexample 18 — Distinct profiles with \(N(m)\to\infty\)
+
+**Proved.** For \(m\ge3\), set
+
+\[
+n_{\mathrm{out}}(m)=\lfloor\log m\rfloor,
+\qquad
+n_{\mathrm{in}}(m)=m.
+\]
+
+Independently for each \(m\), sample a standard Gaussian matrix \(W^{(m)}\) and run the forward-only program
+
+\[
+g^{(m)}=\frac1{\sqrt m}W^{(m)}\mathbf1.
+\]
+
+For \(\psi(x)=x\),
+
+\[
+A_m
+=
+\frac1{\lfloor\log m\rfloor}\sum_i g_i^{(m)}
+\sim
+N\!\left(0,\frac1{\lfloor\log m\rfloor}\right).
+\tag{51}
+\]
+
+The limiting expectation is zero. Every profile is distinct and \(N(m)\to\infty\).
+
+For a standard Gaussian \(G\) and \(t\ge1\), integration over \([t,t+1/t]\) gives
+
+\[
+\mathbb P(|G|\ge t)
+\ge
+\frac{2e^{-3/2}}{\sqrt{2\pi}}
+\frac{e^{-t^2/2}}t.
+\tag{52}
+\]
+
+Take \(t=\sqrt{\lfloor\log m\rfloor}\). Then
+
+\[
+\mathbb P(|A_m|\ge1)
+\ge
+\frac{2e^{-3/2}}{\sqrt{2\pi}}
+\frac{m^{-1/2}}{\sqrt{\log m}}.
+\]
+
+This series diverges. Independence and Borel–Cantelli II imply
+
+\[
+|A_m|\ge1
+\quad\text{infinitely often almost surely}.
+\]
+
+Therefore a universal-coupling a.s. theorem based only on \(N(m)\to\infty\) is false, even without transposes or repeated profiles. ∎
+
+### Proposition 19 — Balanced profiles, one experiment per profile
+
+**Proved.** Suppose one random experiment is assigned to each integer profile with \(N\le n_c\le RN\), under any joint coupling. Then almost surely,
+
+\[
+A_{\boldsymbol n}-f(\boldsymbol n)\longrightarrow0
+\]
+
+over all such profiles as \(N\to\infty\).
+
+If \(d=|\mathcal C|\), the number of profiles with minimum \(N=j\) is at most
+
+\[
+d(R+1)^{d-1}j^{d-1}.
+\]
+
+Choose \(s>d\) in (1), sum over all profiles, and apply Borel–Cantelli for rational thresholds.
+
+This formulation assigns one random output to each profile. Arbitrarily many fresh experiments at the same profile are a different index set.
+
+### Proposition 20 — Full no-ratio convergence under a suitable coupling
+
+**Proved.** For the forward-only program, there exists a coupling of the correct finite-profile laws under which
+
+\[
+A_{\boldsymbol n}\longrightarrow f
+\quad\text{almost surely as }\min_cn_c\to\infty
+\]
+
+over the entire profile lattice.
+
+**Proof.** In the exact forward resampling construction, use the same infinite iid Gaussian innovation rows \(\eta_i^c\) for every profile.
+
+Every profile retains its correct finite-width marginal law. For each of the finitely many reference witnesses, Lemma 2 with \(s=2\), summed over sample lengths, gives almost-sure convergence of its empirical averages.
+
+On a single probability-one event, all required witness tolerances therefore hold for every sample length above some random threshold. The ratio-independent deterministic comparison in Section 5 then holds simultaneously for every profile whose minimum exceeds that threshold. ∎
+
+This provides a precise “only the minimum dimension must diverge” a.s. formulation. Its coupling must be stated; almost-sure convergence cannot be transferred between couplings merely because the finite-profile laws agree.
+
+### Counterexample 21 — Why transposes need a balance restriction here
+
+**Proved.** Let \(W\) have shape \(N^2\times N\), and use the prescribed transpose normalization:
+
+\[
+g=\frac1{\sqrt N}W^\top\mathbf1_{N^2}.
+\]
+
+Its \(N\) coordinates are iid \(N(0,N)\). For the linear test,
+
+\[
+A_N=\frac1N\sum_{i=1}^Ng_i\sim N(0,1)
+\]
+
+at every \(N\), while \(\mathbb E\psi(Z_{\boldsymbol n})=0\).
+
+Thus the tracking error does not even converge in probability. An unrestricted-ratio analogue of target 1 is false with this transpose normalization. ∎
+
+---
+
+## 9. Formalization boundary
+
+**Proved result to formalize.** The requested conclusions reduce to the following named components:
+
+1. `iid_average_tail_even`, with the explicit constant \((4s)^{2s}\).
+2. `adaptive_two_sided_gaussian_resample`, implemented globally with measurable singular-case handling.
+3. `finite_resampling_stability`, with a finite witness list and certified local algebra neighborhoods.
+4. `forward_zero_pivot_identity`, yielding ratio-free bounds without rank-failure terms.
+5. `balanced_pl_concentration`, which avoids inverse-Gram estimates.
+6. `square_block_expansion` and `uniform_profile_mean_bias`, yielding an explicit uniform onset for the moving-law bound.
+7. Summability and Borel–Cantelli, with the experiment’s index set and coupling stated explicitly.
+
+The resulting mathematical conclusions are:
+
+\[
+\boxed{
+\begin{aligned}
+&\text{Balanced, moment-free, transposes:}
+&&\mathbb P(|A_{\boldsymbol n}-f(\boldsymbol n)|\ge\varepsilon)
+\le C_{\varepsilon,R,s}N^{-s};\\[2mm]
+&\text{Forward-only, moment-free, all profiles:}
+&&\mathbb P(|A_{\boldsymbol n}-f|\ge\varepsilon)
+\le C_{\varepsilon,s}N^{-s};\\[2mm]
+&\text{Jointly PL feedback, convergent positive ratios:}
+&&\mathbb P(|A_m-a_*|\ge\varepsilon)
+\le C_{\varepsilon,s}N_m^{-s}+q_m,
+\end{aligned}
+}
+\]
+
+with the external-input term from (50) when applicable.
+
+These are mathematical proofs using the admitted results in your note; they are not a claim that a Lean implementation has already been checked.

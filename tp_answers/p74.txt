@@ -1,0 +1,2100 @@
+**Proved, assuming the companion results you listed: the rank-free rate holds when the initial scalars satisfy the same coupling-free rate.** The executed program’s zero-limit pivots do not need to be inverted.
+
+There is one qualification: if the initialization assumption uses only TP IVb’s original almost-sure definition on a particular coupling, your stronger coupling-free conclusion is false. I give an explicit counterexample below, together with the correct almost-sure and complete-convergence statements.
+
+The useful reduction is to an **integrated, moment-free program**. Prove the quantitative coupling for that program, then compare it with the executed program using matrix operator norms. This is the organization used in TP IVb §4.8; Remark 4.8.4 specifically identifies operator-norm preservation as the way around conditioning in the larger program language. [arxiv.org](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+The complete 17-page proof includes all constants, the outer-average moment argument, the coupling construction, and proposed Lean lemma boundaries.
+
+:chatgpt-content-reference{index="4"}
+
+LaTeX source: P74_rank_free_rate_proof.tex[P74_rank_free_rate_proof.tex](sandbox:/workspace/scratch/2db58740691e/output/pdf/P74_rank_free_rate_proof.tex)
+
+Everything labelled **proved** below is a mathematical result relative to your supplied premises. This is not a claim of Lean kernel verification.
+
+## 1. Proved — precise result
+
+Write
+\[
+X_n=\widetilde O_{\mathrm{cc}}(n^a)
+\]
+when
+\[
+\sum_{n=1}^{\infty}
+\Pr\!\left\{|X_n|\ge \delta n^{a+\varepsilon}\right\}<\infty
+\qquad
+\text{for every }\varepsilon,\delta>0.
+\]
+
+Assume:
+
+- The program is finite, with instructions and nonlinearities independent of \(n\).
+- The Gaussian initialization and matrix normalization are those in your setting.
+- Each nonlinearity is jointly PL, with specified constant \(L_j\) and a nonnegative integer exponent \(p_j\). A noninteger exponent can be rounded up.
+- The initial scalars satisfy
+  \[
+  I_n:=\max_a|c^0_{a,n}|
+  =\widetilde O_{\mathrm{cc}}(n^{-1/2}).
+  \]
+- The qualitative complete-convergence master theorem, exact resampling, moment-free rank stability, and operator-norm estimate are taken as given.
+
+Then every scalar satisfies
+\[
+\boxed{
+c_n-\mathring c
+=\widetilde O_{\mathrm{cc}}(n^{-1/2}).
+}
+\]
+
+For the vector statement, let \(\mathbf x_n\) collect all \(m\) program vectors. There is a coupling to an array \(\mathbf U_n\) whose \(n\) rows are iid with the **joint law of all the vector kets**, such that
+\[
+\boxed{
+\left(
+\frac1n\sum_{\alpha=1}^n
+\sum_{j=1}^m
+|x^j_{n,\alpha}-U^j_{n,\alpha}|^2
+\right)^{1/2}
+=\widetilde O_{\mathrm{cc}}(n^{-1/2}).
+}
+\]
+
+Equivalently, the normalized squared error is
+\[
+\widetilde O_{\mathrm{cc}}(n^{-1}).
+\]
+
+The iid comparison array is coupled to the execution; it is not required to be independent of the matrices. This is the normalized-\(L^2\) vector approximation corresponding to the paper’s notion of a vanishing vector. [arxiv.org](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+No rank hypothesis is imposed on the executed program.
+
+## 2. Proved — construct an integrated moment-free program
+
+Use the same initial matrices and vectors as the original program.
+
+Replace every scalar parameter in a vector instruction by its deterministic ket limit. Replace
+\[
+y_\alpha
+=
+\frac1{n^r}
+\sum_{\beta_1,\ldots,\beta_r}
+\psi\!\left(
+\mathbf x_\alpha;
+\mathbf x_{\beta_1};\ldots;\mathbf x_{\beta_r};
+\mathbf c
+\right)
+\]
+by the coordinatewise instruction
+\[
+\bar y_\alpha=F(\bar{\mathbf x}_\alpha),
+\]
+where
+\[
+F(u)
+=
+\mathbb E\,
+\psi\!\left(
+u;X^{(1)};\ldots;X^{(r)};
+\mathring{\mathbf c}
+\right),
+\]
+and the \(X^{(i)}\) are independent copies of the appropriate joint ket tuple.
+
+Call this program \(\bar\pi\). Empirical averages may be recorded as readouts, but their values are never fed into later instructions. Thus \(\bar\pi\) is moment-free.
+
+### Integration preserves the PL exponent
+
+Suppose \(\psi\) has PL constant \(L\) and exponent \(p\). Then \(F\) has the same exponent, with the explicit admissible constant
+\[
+\boxed{
+\bar L
+=
+L\,\mathbb E
+\left(
+1+2\sum_{i=1}^r\|X^{(i)}\|
++2\|\mathring{\mathbf c}\|
+\right)^p.
+}
+\]
+
+Indeed, evaluate \(F(u)-F(v)\) using the same independent copies on both sides. The PL weight is bounded by
+\[
+(1+\|u\|+\|v\|)^p
+\left(
+1+2\sum_i\|X^{(i)}\|
++2\|\mathring{\mathbf c}\|
+\right)^p.
+\]
+Integrating proves the assertion.
+
+All required moments are finite. PL functions have polynomial growth; integration preserves finite moments by Jensen; and a matrix ket is a Gaussian plus a finite deterministic linear combination of previous kets.
+
+### The integrated program has the same kets
+
+The induction must preserve the **whole latent ket history**, including the Gaussian hat variables.
+
+At an outer instruction, the integrated expression is exactly the original ket definition. At a matrix instruction, the shared latent history gives identical Gaussian covariance data and identical correction right-hand sides, including expressions such as
+\[
+\mathbb E[\widehat Z^{W^\top y}X].
+\]
+Use the same conditional Gaussian extension in both constructions.
+
+The correction element is unique in its prescribed \(L^2\) span: the difference of two solutions belongs to that span and is orthogonal to every spanning vector, hence has zero \(L^2\) norm. This remains true when coefficient representations are nonunique.
+
+Therefore the original and integrated programs have identical joint ket laws.
+
+## 3. Proved — the three quantitative probability lemmas
+
+These supply the summable tails that the Chebyshev theorem alone does not provide.
+
+### 3.1 Centered iid averages
+
+For iid copies \(T_1,\ldots,T_n\) of \(T\), and integer \(p\ge1\),
+\[
+\boxed{
+\mathbb E\left|
+\frac1n\sum_{\alpha=1}^n(T_\alpha-\mathbb ET)
+\right|^{2p}
+\le
+(2p)^{2p}
+\mathbb E|T-\mathbb ET|^{2p}\,n^{-p}.
+}
+\tag{1}
+\]
+
+**Proof.** Expand the even power. Any term containing a sample index exactly once vanishes by independence and centering. Every surviving term uses at most \(p\) distinct indices.
+
+There are at most \((2p)^{2p}\) equality patterns and at most \(n^p\) assignments of labels per pattern. Hölder bounds each absolute product expectation by \(\mathbb E|T-\mathbb ET|^{2p}\). Divide by \(n^{2p}\). ∎
+
+### 3.2 Anchored outer averages, including repeated indices
+
+Let \(U_1,\ldots,U_n\) be iid, and define
+\[
+m(u)=\mathbb E\,h(u;U^{(1)},\ldots,U^{(r)}),
+\]
+\[
+R_\alpha
+=
+n^{-r}
+\sum_{\beta_1,\ldots,\beta_r}
+h(U_\alpha;U_{\beta_1},\ldots,U_{\beta_r})
+-m(U_\alpha).
+\]
+
+Let \(H_{2p}\) be the maximum of
+\[
+\mathbb E|h(U_0;\ldots;U_r)|^{2p}
+\]
+over all equality patterns among the \(r+1\) arguments: positions in the same block receive the same random variable, and distinct blocks receive independent copies.
+
+For \(r\ge1\),
+\[
+\boxed{
+\mathbb E\left(\frac1n\sum_\alpha R_\alpha^2\right)^p
+\le
+V_{r,p}H_{2p}\,n^{-p},
+}
+\tag{2}
+\]
+where
+\[
+\boxed{
+V_{r,p}
+=
+2^{4p-1}
+\left[
+(2pr)^{2pr}
++
+\left(\frac{r(r+1)}2\right)^{2p}
+\right].
+}
+\]
+
+For \(r=0\), the residual is identically zero.
+
+**Proof.** Convexity and exchangeability reduce the left side to \(\mathbb E|R_1|^{2p}\).
+
+Separate the summation tuples into:
+
+- Good tuples: all indices are distinct and different from the anchor \(1\).
+- Bad tuples: an internal collision or an index equal to \(1\).
+
+The number of bad tuples is at most
+\[
+b_r n^{r-1},
+\qquad b_r=\frac{r(r+1)}2.
+\]
+Centering a kernel costs at most
+\[
+\mathbb E|h-m(U_1)|^{2p}\le 2^{2p}H_{2p}.
+\]
+The bad-tuples contribution therefore has \(2p\)-moment at most
+\[
+2^{2p}H_{2p}b_r^{2p}n^{-2p}.
+\]
+
+For the good-tuples contribution, expand its \(2p\)-th power. Form a graph whose vertices are the \(2p\) tuples, joining tuples that share a sample index.
+
+If a tuple is isolated, condition on the anchor and all variables used by the other tuples. Its centered factor has conditional expectation zero, so that product vanishes.
+
+A surviving graph has no isolated vertices and therefore at most \(p\) components. A component of \(k\) tuples uses at most
+\[
+rk-(k-1)
+\]
+distinct sample indices: add tuples along a spanning tree, with each new tuple sharing at least one previous index. Thus a surviving product uses at most
+\[
+2pr-p
+\]
+distinct indices.
+
+There are at most \((2pr)^{2pr}\) equality patterns and at most \(n^{2pr-p}\) labelings per pattern. Hölder bounds each product expectation by \(2^{2p}H_{2p}\). Divide by \(n^{2pr}\), then combine the good and bad contributions using
+\[
+|a+b|^{2p}\le2^{2p-1}(|a|^{2p}+|b|^{2p}).
+\]
+This gives (2). ∎
+
+The collision moments are explicitly bounded by polynomial growth. If
+\[
+|h(u_0;\ldots;u_r)|
+\le A\left(1+\sum_{j=0}^r\|u_j\|\right)^D,
+\]
+then
+\[
+\boxed{
+H_q
+\le
+A^q(r+2)^{Dq-1}
+\left(1+(r+1)\mathbb E\|U\|^{Dq}\right).
+}
+\tag{3}
+\]
+This follows from the finite-sum power inequality and holds even with repeated arguments.
+
+### 3.3 A finite-rank Gaussian projection
+
+Let \(P\) be a past-measurable orthogonal projection of rank at most \(M\), and let \(z\sim N(0,I_n)\) be independent of that past. Then
+\[
+\boxed{
+\mathbb E\!\left[
+\|Pz\|_{2,n}^{2p}\mid\text{past}
+\right]
+\le
+M^p(2p-1)!!\,n^{-p}.
+}
+\tag{4}
+\]
+
+**Proof.** Conditional orthogonal invariance reduces the unnormalized squared norm to
+\[
+\sum_{j=1}^{d}Z_j^2,\qquad d\le M.
+\]
+For \(d>0\),
+\[
+\mathbb E\left(\sum_{j=1}^{d}Z_j^2\right)^p
+\le d^{p-1}\sum_{j=1}^{d}\mathbb E|Z_j|^{2p}
+=d^p(2p-1)!!.
+\]
+Rank zero is immediate. Divide by \(n^p\). ∎
+
+Every bound of the form
+\[
+\mathbb EX_n^{2p}\le C_p n^{-p}
+\]
+gives
+\[
+\Pr\{X_n>n^{-1/2+\eta}\}
+\le C_p n^{-2p\eta}.
+\]
+The explicit choice
+\[
+p=\left\lfloor\frac1{2\eta}\right\rfloor+1
+\]
+makes this summable.
+
+## 4. Proved — quantitative coupling for the moment-free program
+
+Choose a deterministic independent basis of inputs in each matrix-orientation class of \(\bar\pi\). Exact moment-free rank stability makes each discarded input an exact deterministic linear combination of preceding retained inputs.
+
+Only retained, positive-limit-pivot uses require Gaussian conditioning.
+
+### 4.1 Conditional matrix formula
+
+For a retained line \(g=Wx\), let:
+
+- \(X\) contain preceding retained inputs to \(W\), with \(G=WX\).
+- \(Y\) contain preceding retained inputs to \(W^\top\), with \(H=W^\top Y\).
+
+Set
+\[
+K_X=X^\top X/n,\qquad K_Y=Y^\top Y/n,
+\]
+\[
+v=X^\top x/n,\qquad w=H^\top x/n,\qquad C=H^\top X/n,
+\]
+\[
+a=K_X^{-1}v,\qquad
+b=K_Y^{-1}(w-Ca),
+\]
+\[
+\sigma^2=\langle x,x\rangle_n-v^\top a.
+\]
+
+On the retained-Gram invertibility event, the supplied exact resampling gives
+\[
+\boxed{
+g=Ga+Yb+\sigma z-\sigma P_Yz.
+}
+\tag{5}
+\]
+Here \(z\) is fresh standard Gaussian, and \(P_Y\) is the orthogonal projection onto \(\operatorname{col}(Y)\). Define that projection globally using \(YY^+\); the ordinary inverse expression applies on the good event.
+
+Replace empirical moments by ket expectations to obtain deterministic \(a_0,b_0,\sigma_0\). For a retained line, \(\sigma_0>0\). Define the new iid comparison vector by
+\[
+\boxed{
+g^*=G^*a_0+Y^*b_0+\sigma_0z.
+}
+\tag{6}
+\]
+
+Because the coefficients are deterministic and \(z\) is fresh, the enlarged comparison trace still has iid rows.
+
+### 4.2 An explicit perturbation bound
+
+Suppose:
+
+- Column counts are at most \(M\ge1\).
+- All relevant prior actual, comparison, and limiting \(L^2\) norms, and \(\|z\|_{2,n}\), are at most \(R\ge1\).
+- Empirical and limiting Gram inverse norms are at most \(\kappa\ge1\).
+- \(\sigma_0\ge s>0\).
+- Previous vector coupling errors are at most \(e\).
+- Required iid empirical pair-moment errors are at most \(\tau\).
+
+Put
+\[
+T=MR^2,
+\]
+\[
+A=\sqrt M(\kappa T+2\kappa^2T^2),
+\]
+\[
+B=
+\sqrt M R(2\kappa^2T+6\kappa^3T^2)
++\frac{4R\kappa^2T^2}{s},
+\]
+\[
+\boxed{
+K_{\rm mat}=A+M(2R+1)B+R.
+}
+\]
+
+Then
+\[
+\boxed{
+\|g-g^*\|_{2,n}
+\le
+K_{\rm mat}
+\bigl(e+\tau+\|P_Yz\|_{2,n}\bigr).
+}
+\tag{7}
+\]
+
+**Proof.** Each raw empirical inner product differs from its limiting value by at most
+\[
+\Delta=2Re+\tau.
+\]
+Consequently every raw matrix or vector perturbation has norm at most
+\[
+d=M\Delta,
+\]
+while its magnitude is at most \(T\).
+
+The inverse identity gives
+\[
+\|K^{-1}-K_0^{-1}\|
+\le\kappa^2\|K-K_0\|.
+\]
+Hence
+\[
+\|a\|\le\kappa T,\qquad
+\|a-a_0\|\le2\kappa^2Td,
+\]
+\[
+\|b\|\le2\kappa^2T^2,\qquad
+\|b-b_0\|\le6\kappa^3T^2d.
+\]
+
+For example, writing \(q=w-Ca\),
+\[
+\|q-q_0\|
+\le
+\|w-w_0\|+\|C-C_0\|\|a\|+\|C_0\|\|a-a_0\|
+\le4\kappa^2T^2d,
+\]
+and another inverse perturbation gives the displayed bound for \(b\).
+
+Similarly,
+\[
+|\sigma^2-\sigma_0^2|\le4\kappa^2T^2d.
+\]
+Since \(\sigma_0\ge s\),
+\[
+|\sigma-\sigma_0|
+=
+\frac{|\sigma^2-\sigma_0^2|}{\sigma+\sigma_0}
+\le\frac{4\kappa^2T^2d}{s}.
+\]
+No empirical lower bound on \(\sigma\) is needed.
+
+Subtract (6) from (5), use \(\sigma\le R\), and bound the normalized operator norms of the prior-column matrices by \(\sqrt M R\). This gives
+\[
+\|g-g^*\|_{2,n}\le Ae+Bd+R\|P_Yz\|_{2,n}.
+\]
+Substitute \(d=M(2Re+\tau)\) to obtain (7). ∎
+
+### 4.3 Zero-pivot uses
+
+For a discarded shadow input, exact rank stability gives
+\[
+\bar x=Xa_0
+\]
+at every width. Therefore
+\[
+g=Ga_0
+\]
+exactly, and
+\[
+\boxed{
+\|g-g^*\|_{2,n}
+\le\|a_0\|_1
+\max_i\|G_i-G_i^*\|_{2,n}.
+}
+\tag{8}
+\]
+
+There is no inverse or square-root estimate at a zero pivot.
+
+### 4.4 Qualitative convergence supplies the fixed envelopes
+
+For any \(\eta>0\), choose an even integer
+\[
+q=2\lceil1/\eta\rceil.
+\]
+By the assumed complete-convergence theorem, outside events of summable probability,
+\[
+\frac1n\sum_\alpha|x_\alpha|^q
+\le\mathbb E|X|^q+1.
+\]
+Thus
+\[
+\max_\alpha|x_\alpha|
+\le
+n^{1/q}(\mathbb E|X|^q+1)^{1/q}
+\le Rn^\eta.
+\]
+
+The same argument supplies fixed normalized \(L^2\) bounds. Complete convergence of the finitely many retained Gram entries supplies fixed inverse bounds.
+
+More explicitly, let \(\gamma>0\) be the minimum of \(1\) and all retained limit-Gram least eigenvalues. On entrywise Gram error at most \(\gamma/(2M)\), the operator error is at most \(\gamma/2\), so
+\[
+\|K_n^{-1}\|\le2/\gamma.
+\]
+Take \(\kappa=\max(1,2/\gamma)\). Define \(s\) as the minimum of \(1\) and the positive shadow residual norms.
+
+These positive constants exist automatically for the fixed finite shadow program. They are not assumptions about the original program.
+
+On the coordinate envelope, a PL instruction with \(d\) scalar arguments has error multiplier at most
+\[
+\boxed{
+k(L,p,d,R)n^{p\eta},
+\qquad
+k(L,p,d,R)=L\sqrt d(1+2\sqrt d\,R)^p.
+}
+\tag{9}
+\]
+This follows by squaring the PL inequality, averaging over all indices, and using Jensen for averaged output indices.
+
+### 4.5 Identifying the iid row law
+
+There is no need to redo a large hat/dot calculation for (6).
+
+Inductively, the candidate row law is independent of \(n\). The preceding bounds show that its coupled trace and the actual shadow trace differ by \(o_{\Pr}(1)\) in normalized \(L^2\).
+
+Their empirical averages of
+\[
+\cos(t^\top u),\qquad \sin(t^\top u),\qquad t\in\mathbb Q^m,
+\]
+therefore have the same limits.
+
+The qualitative companion theorem identifies the actual trace’s limits with the stipulated ket expectations. The iid law of large numbers identifies the candidate limits with candidate expectations. Uniqueness of deterministic probability limits, continuity of characteristic functions, and uniqueness of characteristic functions identify the joint laws.
+
+This uses the qualitative theorem to identify the limit; the quantitative estimate comes from (1), (4), (7), (8), and (9).
+
+## 5. Proved — transfer the rate to the executed program
+
+First attach the shadow/iid coupling to the original execution **without conditioning the Gaussian simulation on the original trace**.
+
+At fixed \(n\), disintegrate the shadow/iid coupling conditional on the shadow trace. Apply that conditional kernel to the actual joint law of
+\[
+(W,\text{original trace},\text{shadow trace}).
+\]
+This preserves the actual shared matrices and both execution marginals.
+
+On \(\|W\|_{\rm op}\le8\),
+\[
+\boxed{
+\|Wx-W\bar x\|_{2,n}\le8\|x-\bar x\|_{2,n},
+}
+\tag{10}
+\]
+regardless of dependence.
+
+For an outer instruction, first compare the original empirical evaluation with the shadow empirical evaluation, using fixed-limit scalar parameters. Apply the PL inequality.
+
+Then decompose the shadow’s empirical-minus-integrated error as
+\[
+\begin{aligned}
+\operatorname{Outer}(\bar x)-F(\bar x)
+={}&[\operatorname{Outer}(\bar x)-\operatorname{Outer}(U)]\\
+&+[\operatorname{Outer}(U)-F(U)]\\
+&+[F(U)-F(\bar x)].
+\end{aligned}
+\tag{11}
+\]
+
+The first and third terms follow from PL stability and the shadow/iid coupling. The middle term is exactly the anchored iid outer-average residual from (2).
+
+For an Avg instruction,
+\[
+\begin{aligned}
+|c-\mathring c|
+\le{}&
+\|x-\bar x\|_{2,n}
++\|\bar x-U\|_{2,n}\\
+&+\left|\frac1n\sum_\alpha U_\alpha-\mathbb EU\right|.
+\end{aligned}
+\tag{12}
+\]
+
+Equations (10)–(12) close a finite induction.
+
+### Explicit exponent and coefficient bookkeeping
+
+Let
+\[
+P=\sum_jp_j,\qquad D_s=1+P,\qquad
+\boxed{D=1+2P}.
+\]
+
+Let \(S\) be the number of shadow vector instructions, and \(N\) the number of original noninitial instructions.
+
+Take
+\[
+K_s=\max\left(
+1,\ K_{\rm mat},\
+\max_{\rm discarded}\|a_0\|_1,\
+\max_j k(\bar L_j,p_j,d_{0,j},R)
+\right),
+\]
+and set
+\[
+C_s=(3K_s)^S.
+\]
+
+Outside the specified bad events,
+\[
+\max_v\|\bar x^v-U^v\|_{2,n}
+\le C_s n^{-1/2+D_s\eta}.
+\]
+
+For the original program, let
+\[
+k_{\psi,j}=k(L_j,p_j,d_j,R),
+\qquad
+k_{F,j}=k(\bar L_j,p_j,d_{0,j},R),
+\]
+\[
+K_o=\max\left(8,1,\max_j(k_{\psi,j}+k_{F,j}+1)\right),
+\]
+\[
+C_o=C_s(5K_o)^N,\qquad
+C_\pi=2\sqrt M\,C_o.
+\]
+
+The factor \(3\) bounds a matrix step’s previous error plus its two primitive residuals. The factor \(5\) bounds the executed-to-shadow recursion, including the fixed shadow error and primitive outer or mean residual.
+
+Consequently,
+\[
+\boxed{
+\mathcal E_n
+:=
+\max\left(
+\max_a|c_{a,n}-\mathring c_a|,
+\|\mathbf x_n-\mathbf U_n\|_{2,n}
+\right)
+\le
+C_\pi n^{-1/2+D\eta}
+}
+\tag{13}
+\]
+on the good events.
+
+## 6. Proved — the resulting summable tail bound
+
+Let \(b_n(\eta)\) be the probability that any of the fixed moment, scalar-boundedness, or retained-shadow-Gram envelopes fails. The assumed qualitative complete-convergence theorem gives
+\[
+\sum_n b_n(\eta)<\infty.
+\]
+
+Let \(\mathcal T\) be the finite set of coordinate and pair-product tests needed in the proof, and \(J\) the number of retained shadow matrix instructions. Define
+\[
+\begin{aligned}
+\mathcal C_p={}&
+\sum_{f\in\mathcal T}
+(2p)^{2p}\mathbb E|f(U)-\mathbb Ef(U)|^{2p}\\
+&+J M^p(2p-1)!!\\
+&+\sum_{j:r_j>0}V_{r_j,p}H_{j,2p}.
+\end{aligned}
+\]
+
+With \(m_W\) initial matrices and \(\rho=81e^{-8}\),
+\[
+\boxed{
+\begin{aligned}
+\Pr\{\mathcal E_n>C_\pi n^{-1/2+D\eta}\}
+\le{}&
+b_n(\eta)
++m_W\rho^n
++\mathcal C_p n^{-2p\eta}\\
+&+\Pr\{I_n>n^{-1/2+\eta}\}.
+\end{aligned}
+}
+\tag{14}
+\]
+
+Every constant in the deterministic recursion and primitive probability bounds is explicit. **The qualitative premise supplies summability of \(b_n\), but does not supply a numerical bound on its sum or a numerical tail modulus.** The proof does not claim either.
+
+Given \(0<\varepsilon\le1/4\), choose
+\[
+\eta=\frac{\varepsilon}{2D},
+\qquad
+p=\left\lfloor\frac1{2\eta}\right\rfloor+1.
+\]
+Then \(D\eta=\varepsilon/2\) and \(2p\eta>1\).
+
+For any \(\delta>0\), when
+\[
+n\ge
+\left\lceil
+\max\left(
+1,\left(\frac{2C_\pi}{\delta}\right)^{2/\varepsilon}
+\right)
+\right\rceil,
+\]
+we have
+\[
+C_\pi n^{-1/2+D\eta}
+\le\frac{\delta}{2}n^{-1/2+\varepsilon}.
+\]
+
+Thus the requested threshold event is contained in the event bounded by (14). All four terms on its right are summable. This proves the scalar and vector theorems.
+
+Borel–Cantelli gives the almost-sure little-o formulation under every coupling of the scalar marginals.
+
+## 7. Proved — a direct bound on the rank-unstable pivots
+
+The proof also yields a useful corollary addressing the phenomenon in your question.
+
+Suppose an original input \(x\) has zero limit pivot against earlier inputs \(x^i\) in its matrix-orientation class. Choose a deterministic relation
+\[
+X=\sum_i a_iX^i
+\]
+using a retained shadow basis.
+
+Moment-free rank stability gives
+\[
+\bar x=\sum_i a_i\bar x^i
+\]
+exactly at every width.
+
+If \(r_n\) is the original empirical pivot—the distance to the empirical span—then
+\[
+\begin{aligned}
+r_n
+&\le\left\|x-\sum_i a_ix^i\right\|_{2,n}\\
+&\le
+\|x-\bar x\|_{2,n}
++\sum_i|a_i|\|x^i-\bar x^i\|_{2,n}.
+\end{aligned}
+\]
+
+Therefore
+\[
+\boxed{
+r_n=\widetilde O_{\mathrm{cc}}(n^{-1/2}),
+}
+\]
+whether \(r_n\) is zero or positive. On the same good events, the explicit bound is
+\[
+r_n\le
+(1+\|a\|_1)C_o n^{-1/2+D\eta}.
+\]
+
+The matrix image of that residual has norm at most \(8r_n\) on the operator-norm event.
+
+This is why a positive empirical pivot with zero limit does not force an \(n^{-1/4}\) fluctuation. The proof controls the residual vector directly.
+
+## 8. Proved — the initialization qualification and the strongest replacement
+
+### Almost-sure initialization alone does not imply complete convergence
+
+Take one common
+\[
+U\sim\operatorname{Unif}(0,1)
+\]
+for all widths and define
+\[
+c_n^0=\mathbf1_{\{U\le1/n\}}.
+\]
+
+Almost surely \(U>0\), so \(c_n^0\) is eventually zero. It satisfies the paper’s almost-sure rate, indeed every negative-power almost-sure rate.
+
+Now use the valid program
+\[
+x_\alpha=c_n^0,\qquad
+c_n=\frac1n\sum_\alpha x_\alpha=c_n^0.
+\]
+The nonlinearity is globally Lipschitz, with \(L=1,p=0\), and the limit is zero.
+
+For \(0<\varepsilon<1/2\), eventually
+\[
+\Pr\{|c_n|\ge\delta n^{-1/2+\varepsilon}\}
+=\frac1n.
+\]
+The sum diverges.
+
+Thus:
+
+- Almost-sure initialization gives the almost-sure rate on that coupling.
+- Complete-rate initialization gives the coupling-free complete rate.
+- The complete-rate input condition is necessary for a statement covering every scalar of every program, because the copy program transmits an input unchanged.
+
+For the almost-sure version, the shadow comparison already holds almost surely. A pathwise forward induction transfers it: if
+\[
+\|x-\bar x\|_{2,n}=\widetilde O_{\rm as}(n^{-1/2}),
+\]
+then
+\[
+\max_\alpha|x_\alpha-\bar x_\alpha|
+\le\sqrt n\,\|x-\bar x\|_{2,n}
+=\widetilde O_{\rm as}(1).
+\]
+Shadow maxima are also subpolynomial. Hence all PL multipliers are subpolynomial, and the finite induction using (10)–(12) preserves the rate. This argument does not assume complete convergence of the original trace.
+
+### The proposed uniform moment route is stronger than the target
+
+Use the deterministic input and copy program
+\[
+c_n=\frac{\log(n+1)}{\sqrt n}.
+\]
+
+For every \(\varepsilon,\delta>0\), its threshold probabilities are eventually zero, so it satisfies the coupling-free rate. However,
+\[
+\mathbb E|\sqrt n\,c_n|^{2p}
+=\log^{2p}(n+1)\longrightarrow\infty.
+\]
+
+Even deleting summable-probability events cannot fix this. If \(\sum_n\Pr(B_n)<\infty\), then
+\[
+\mathbb E\!\left[
+|\sqrt n\,c_n|^{2p}\mathbf1_{B_n^c}
+\right]
+=
+\log^{2p}(n+1)(1-\Pr(B_n))
+\longrightarrow\infty.
+\]
+
+So a proof under your initialization hypothesis should budget arbitrarily small powers \(n^\eta\), as above, rather than assert uniform root-\(n\) moments.
+
+### The exponent \(1/2\) is optimal
+
+For the simple program
+\[
+c_n=\frac1n\sum_\alpha z_\alpha,
+\qquad z_\alpha\stackrel{\rm iid}{\sim}N(0,1),
+\]
+we have \(\sqrt n\,c_n\sim N(0,1)\). A proposed improvement to
+\(\widetilde O_{\mathrm{cc}}(n^{-1/2-a})\), \(a>0\), would require summability of
+\[
+\Pr\{|N(0,1)|\ge\delta n^{-a/2}\},
+\]
+which tends to \(1\).
+
+## 9. Proved — the formalization dependency you need
+
+The missing quantitative development can be organized as:
+
+1. `iid_mean_even_moment`
+2. `anchored_vstat_even_moment`
+3. `gaussian_projection_even_moment`
+4. `stable_gaussian_matmul_error`
+5. `moment_free_joint_coupling`
+6. `integrated_program_rate_transfer`
+7. `nexort_complete_rootn_rate`
+
+The complete note separates the PL-integration, envelope, zero-pivot, and coupling-gluing lemmas as well.
+
+**A quantitative inverse estimate for the rank-unstable executed program is unnecessary.** Exact rank stability is used only in the integrated moment-free program; the executed program is handled by normalized-\(L^2\) comparison.
+
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\allowdisplaybreaks[2]
+\numberwithin{equation}{section}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prob}{\mathbb P}
+\newcommand{\R}{\mathbb R}
+\newcommand{\N}{\mathbb N}
+\newcommand{\normn}[1]{\left\|#1\right\|_{2,n}}
+\newcommand{\ipn}[2]{\left\langle #1,#2\right\rangle_n}
+\newcommand{\ccrate}{\widetilde O_{\rm cc}}
+\newcommand{\asrate}{\widetilde O_{\rm as}}
+\newcommand{\NE}{\mathrm{NE}{\otimes}\mathrm{OR}^{\top}}
+\newcommand{\NET}{{\mathrm{NETSOR}^{\top}}}
+\newcommand{\Id}{\mathrm{Id}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\good}{\mathsf H}
+\title{\textbf{Rank-free root-\(n\) rates for nonlinear outer tensor programs}\\[4pt]
+\large P74: a complete-convergence proof with explicit local constants}
+\author{}
+\date{13 November 2026}
+\begin{document}
+\maketitle
+\vspace{-10mm}
+
+\textbf{Result status: proved, conditional on the facts explicitly supplied in P74.}
+For a fixed finite Gaussian \(\NE\) program with jointly pseudo-Lipschitz
+nonlinearities, the requested scalar rate and joint normalized-\(L^2\)
+vector rate hold without a rank hypothesis, provided the initial scalars
+satisfy the same complete-convergence rate. The proof never inverts a
+rank-unstable pivot of the executed program.
+
+If initialization is assumed only in TP IVb's almost-sure sense on one
+cross-width coupling, the complete-convergence conclusion is false.
+Section~\ref{sec:qualification} gives the counterexample and the exact
+replacement. The almost-sure rate itself remains valid. The proposed
+uniform root-\(n\) moment condition is also stronger than the hypotheses
+and need not hold.
+
+All mathematical results below are marked \emph{proved}; there are no
+heuristic or numerical steps. This status refers to the mathematical
+argument relative to the stated premises, not to a Lean kernel check.
+
+\tableofcontents
+
+\section{Statement and premises}
+\label{sec:statement}
+
+Widths are integers \(n\geq1\). A program is finite and independent of
+\(n\). Its functions, arities, constants, and instruction order are fixed.
+Distinct initial matrices are independent, with entries \(N(0,1/n)\).
+Initial vector coordinates are iid \(N(0,1)\), independently across
+initial vectors and independently of the matrices. Initial scalars
+may depend on these Gaussian data; no independence of initial scalars is
+needed.
+
+For each scalar-valued outer kernel \(\psi_j\), choose specified
+\(L_j\geq0\) and an integer \(p_j\geq0\) such that
+\begin{equation}
+ |\psi_j(u)-\psi_j(v)|
+ \leq L_j(1+\|u\|+\|v\|)^{p_j}\|u-v\|.
+ \label{eq:pl}
+\end{equation}
+A noninteger nonnegative exponent can be rounded up. Coordinatewise
+nonlinearities are outer instructions of order zero. Kernels may ignore
+arguments. Constants can be represented by constant nonlinearities.
+There is no division by an empirical moment unless the resulting
+instruction satisfies the displayed joint PL condition globally.
+
+For a vector and for a trace of \(m\) vectors, respectively, set
+\[
+ \normn{x}^2=\frac1n\sum_{\alpha=1}^n x_\alpha^2,\qquad
+ \normn{\mathbf x}^2=\frac1n\sum_{\alpha=1}^n\sum_{j=1}^m(x^j_\alpha)^2.
+\]
+Finite-dimensional matrix coefficient norms are Euclidean operator
+norms. Inner products with subscript \(n\) include \(1/n\).
+
+\begin{definition}[Complete rate]
+For a nonnegative random quantity \(X_n\), write \(X_n=\ccrate(n^a)\) if
+\[
+ \sum_{n=1}^{\infty}
+ \Prob\{X_n\geq\delta n^{a+\varepsilon}\}<\infty
+ \quad\text{for every }\varepsilon,\delta>0.
+ \tag{CR}
+\]
+Only one-width marginals enter this definition. For scalar errors, apply
+it to absolute values.
+\end{definition}
+
+\textbf{Supplied proved premises.} These are used as assumptions and are
+not rederived.
+\begin{enumerate}[label=G\arabic*.,leftmargin=12mm]
+\item The rank-free qualitative \(\NE\) master theorem, including complete
+convergence for every fixed PL test and every finite order, with the
+corresponding qualitative convergence hypothesis on initialization.
+Thus finitely many appended polynomial-moment readouts converge
+completely to their finite ket expectations.
+\item The stated nonasymptotic \(\NET^+\) Chebyshev estimate under its
+positive-pivot and regularity conditions. It is available but not needed
+below: Chebyshev alone is insufficient for (CR).
+\item Moment-free programs are exactly rank stable: a zero limit input
+pivot gives an exact deterministic linear relation at every width.
+\item Exact adaptive Gaussian resampling, including the conditional
+formula with both matrix orientations; the stipulated shared-matrix
+comparison; and, for each normalized initial matrix \(W\),
+\[
+ \Prob\{\|W\|_{\op}>8\}\leq\rho^n,\qquad \rho=81e^{-8}<1.
+\]
+\end{enumerate}
+The rank-unstable examples in P74 are compatible with the conclusion;
+they are not additional hypotheses.
+
+\begin{theorem}[Proved: rank-free complete rate]
+\label{thm:main}
+Assume G1--G4 and the setup above. Let
+\[
+ I_n=\max_{\text{initial scalars }a}|c^0_{a,n}|,
+ \qquad I_n=\ccrate(n^{-1/2}),
+ \tag{Init}
+\]
+with maximum zero if there are no initial scalars. Initial ket scalars
+are zero, as in Setup 2.6.3. Every generated scalar satisfies
+\[
+ c_n-\mathring c=\ccrate(n^{-1/2}).
+ \tag{S}
+\]
+There exist couplings, for each \(n\), of the actual complete trace
+\(\mathbf x_n\) and \(n\) iid rows \(U_{n,1},\ldots,U_{n,n}\) with
+the joint law of all its vector kets such that
+\[
+ \normn{\mathbf x_n-\mathbf U_n}=\ccrate(n^{-1/2}).
+ \tag{V}
+\]
+Equivalently, the normalized squared trace error is
+\(\ccrate(n^{-1})\). The iid rows need not be independent of the
+program's matrices. No hypothesis is imposed on any executed-program
+pivot.
+\end{theorem}
+
+An explicit tail bound, including the precise contribution of G1, is
+given in Section~\ref{sec:tail}. It has a summable exceptional-event term
+whose numerical sum is not supplied by the qualitative premise.
+
+\section{Three elementary high-moment bounds}
+
+\begin{lemma}[Proved: centered iid means]
+\label{lem:mean}
+Let \(T_1,\ldots,T_n\) be iid copies of a real \(T\) with
+\(\E|T|^{2p}<\infty\), where \(p\geq1\) is an integer. Then
+\begin{equation}
+ \E\left|\frac1n\sum_{\alpha=1}^n(T_\alpha-\E T)\right|^{2p}
+ \leq A_p(T)n^{-p},\qquad
+ A_p(T)=(2p)^{2p}\E|T-\E T|^{2p}.
+ \label{eq:mean}
+\end{equation}
+\end{lemma}
+\begin{proof}
+Expand the even power. Independence and centering kill every term with
+a sample index occurring exactly once. Every surviving term uses at most
+\(p\) indices. There are at most \((2p)^{2p}\) equality patterns of the
+\(2p\) positions and at most \(n^p\) assignments of labels per pattern.
+Holder's inequality bounds each absolute product expectation by
+\(\E|T-\E T|^{2p}\). Divide by \(n^{2p}\). The argument remains valid
+when \(n<p\).
+\end{proof}
+
+\begin{lemma}[Proved: anchored outer averages, including collisions]
+\label{lem:vstat}
+Let \(U_1,\ldots,U_n\) be iid with law \(\mu\) in a fixed Euclidean
+space. Let \(r\geq1\) and
+\[
+ h(u_0;u_1,\ldots,u_r)\in\R,\qquad
+ m(u)=\int h(u;v_1,\ldots,v_r)\,d\mu^{\otimes r}(v).
+\]
+For every partition \(\pi\) of \(\{0,\ldots,r\}\), draw one independent
+\(\mu\)-variable per block and identify positions within each block.
+Write the resulting variables \(U_0^\pi,\ldots,U_r^\pi\). Suppose
+\[
+ H_{2p}=\max_{\pi}
+ \E|h(U_0^\pi;U_1^\pi,\ldots,U_r^\pi)|^{2p}<\infty.
+\]
+Define
+\[
+ R_\alpha=\frac1{n^r}\sum_{\beta_1,\ldots,\beta_r=1}^n
+ h(U_\alpha;U_{\beta_1},\ldots,U_{\beta_r})-m(U_\alpha).
+\]
+Then
+\begin{equation}
+ \E\normn{R}^{2p}\leq V_{r,p}H_{2p}n^{-p},\qquad
+ V_{r,p}=2^{4p-1}
+ \left((2pr)^{2pr}+\left(\frac{r(r+1)}2\right)^{2p}\right).
+ \label{eq:vstat}
+\end{equation}
+For \(r=0\), the residual is identically zero.
+\end{lemma}
+\begin{proof}
+Put \(q=2p\). Convexity and exchangeability give
+\(\E\normn{R}^{2p}\leq\E|R_1|^q\).
+Let \(D\subset[n]^r\) be the tuples with distinct entries, all different
+from \(1\), and put
+\[
+ \xi_\beta=h(U_1;U_{\beta_1},\ldots,U_{\beta_r})-m(U_1),
+ \quad R_1=S+B,
+\]
+where \(S=n^{-r}\sum_{\beta\in D}\xi_\beta\), and \(B\) contains
+the other tuples. Jensen gives \(\E|m(U_1)|^q\leq H_q\), hence for
+every tuple, including a collision tuple,
+\begin{equation}
+ \E|\xi_\beta|^q\leq2^qH_q. \label{aux:1}
+\end{equation}
+A union bound on internal equalities and equalities to \(1\) gives
+\[
+ \#([n]^r\setminus D)\leq b_r n^{r-1},\qquad
+ b_r=r+\binom r2=\frac{r(r+1)}2.
+\]
+The finite-sum power inequality therefore gives
+\begin{equation}
+ \E|B|^q\leq2^qH_q b_r^q n^{-q}. \label{aux:2}
+\end{equation}
+Expand \(S^q\). Associate to each list of \(q\) good tuples the graph
+whose vertices are the tuples and whose edges indicate shared sample
+indices. If a vertex is isolated, condition on \(U_1\) and all variables
+used by the other tuples. Its centered factor has conditional mean zero,
+so that product expectation vanishes.
+
+A graph with no isolated vertices has at most \(p\) components.
+A component of \(k\) tuples uses at most \(rk-(k-1)\) distinct indices:
+add tuples in a rooted spanning-tree order; each tuple after the first
+shares at least one already present index. A surviving list therefore
+uses at most \(rq-q+p=rq-p\) indices. There are at most
+\((rq)^{rq}\) equality patterns of the \(rq\) positions and at most
+\(n^{rq-p}\) labelings per pattern. Holder and \eqref{aux:1} give
+\begin{equation}
+ \E|S|^q\leq2^qH_q(rq)^{rq}n^{-p}. \label{aux:3}
+\end{equation}
+Use \(|S+B|^q\leq2^{q-1}(|S|^q+|B|^q)\) and
+\(n^{-q}\leq n^{-p}\) in \eqref{aux:2}--\eqref{aux:3}. This is \eqref{eq:vstat}.
+\end{proof}
+
+\begin{lemma}[Proved: explicit collision-moment bound]
+\label{lem:envelope}
+If, for an integer \(D\geq1\),
+\[
+ |h(u_0;\ldots;u_r)|\leq
+ A\left(1+\sum_{j=0}^r\|u_j\|\right)^D,
+\]
+then for every integer \(q\geq1\)
+\begin{equation}
+ H_q\leq A^q(r+2)^{Dq-1}
+ \left(1+(r+1)\E\|U\|^{Dq}\right).
+ \label{eq:collision}
+\end{equation}
+\end{lemma}
+\begin{proof}
+Apply \((\sum_{i=1}^k a_i)^s\leq k^{s-1}\sum_i a_i^s\)
+with \(k=r+2\), \(s=Dq\), and entries
+\(1,\|u_0\|,\ldots,\|u_r\|\). Every position has marginal law \(\mu\),
+also under a collision pattern. Independence is unnecessary here.
+\end{proof}
+
+\begin{lemma}[Proved: Gaussian finite-rank projection]
+\label{lem:projection}
+Let \(P\) be a past-measurable orthogonal projection of rank at most
+\(M\geq1\), and let \(z\sim N(0,\Id_n)\) be independent of that past.
+Then
+\begin{equation}
+ \E[\normn{Pz}^{2p}\mid\text{past}]
+ \leq Q_{M,p}n^{-p},\qquad Q_{M,p}=M^p(2p-1)!!.
+ \label{eq:projection}
+\end{equation}
+\end{lemma}
+\begin{proof}
+Condition on the past. Orthogonal invariance of a standard Gaussian
+reduces \(\|Pz\|_2^2\) to \(\sum_{j=1}^d Z_j^2\), where
+\(d=\rank P\leq M\). Rank zero is immediate. Otherwise
+\[
+ \E\left(\sum_{j=1}^d Z_j^2\right)^p
+ \leq d^{p-1}\sum_{j=1}^d\E|Z_j|^{2p}
+ =d^p(2p-1)!!.
+\]
+Divide by \(n^p\). The Gaussian moment identity follows from the
+one-dimensional integration-by-parts recurrence
+\(\E Z^{2p}=(2p-1)\E Z^{2p-2}\).
+\end{proof}
+
+\begin{corollary}[Proved: summable primitive tails]
+\label{cor:primitive}
+If \(\E X_n^{2p}\leq C_p n^{-p}\), Markov gives
+\begin{equation}
+ \Prob\{X_n>n^{-1/2+\eta}\}\leq C_p n^{-2p\eta}.
+ \label{aux:4}
+\end{equation}
+For every \(\eta>0\), the explicit choice
+\begin{equation}
+ p=\left\lfloor\frac1{2\eta}\right\rfloor+1 \label{aux:5}
+\end{equation}
+makes this summable, because \(2p\eta>1\).
+\end{corollary}
+
+\section{Integration and elementary stability}
+\label{sec:integration}
+
+\begin{lemma}[Proved: integration preserves the PL exponent]
+\label{lem:integrate}
+Suppose \(\psi(u;v_1,\ldots,v_r;c)\) satisfies \eqref{eq:pl} with
+exponent \(p\). Let \(V_1,\ldots,V_r\) be independent copies of a
+finite-moment \(V\), and fix \(c_*\). Then
+\[
+ F(u)=\E\psi(u;V_1,\ldots,V_r;c_*)
+\]
+is PL with exponent \(p\) and the explicit constant
+\begin{equation}
+ \bar L=L\,\E\left(1+2\sum_{j=1}^r\|V_j\|+2\|c_*\|\right)^p.
+ \label{eq:integratedL}
+\end{equation}
+All values are integrable when \(V\) has moment \(p+1\).
+\end{lemma}
+\begin{proof}
+PL implies the polynomial growth bound
+\begin{equation}
+ |\psi(w)|\leq(|\psi(0)|+L)(1+\|w\|)^{p+1},
+ \label{eq:growth}
+\end{equation}
+which proves integrability. In the difference \(F(u)-F(u')\), use the
+same \(V_j\)'s on both sides. The PL weight is at most
+\[
+ (1+\|u\|+\|u'\|)^p
+ \left(1+2\sum_j\|V_j\|+2\|c_*\|\right)^p.
+\]
+Integrate.
+\end{proof}
+
+\begin{lemma}[Proved: PL stability on a coordinate envelope]
+\label{lem:pltransfer}
+Let a PL map have exponent \(p\), constant \(L\), and \(d\) scalar
+arguments. Suppose all arguments in two executions have magnitude
+at most \(Rn^\eta\), where \(R\geq1\), and each argument's normalized
+\(L^2\) discrepancy is at most \(e\). View scalar parameters as
+constant across their coordinate indices. Coordinatewise evaluation,
+or outer evaluation followed by averaging some indices, has
+normalized \(L^2\) discrepancy at most
+\begin{equation}
+ k(L,p,d,R)n^{p\eta}e,\qquad
+ k(L,p,d,R)=L\sqrt d(1+2\sqrt d\,R)^p.
+ \label{eq:PLtransfer}
+\end{equation}
+The discrepancy is zero for a map with no varying arguments.
+\end{lemma}
+\begin{proof}
+At each full index tuple, both argument vectors have norm at most
+\(\sqrt d Rn^\eta\). Hence
+\[
+ |\psi(a)-\psi(b)|^2\leq
+ L^2(1+2\sqrt d R)^{2p}n^{2p\eta}\|a-b\|^2.
+\]
+Average over all indices. Each of the \(d\) components contributes at
+most \(e^2\). Repeated use is counted as another component. Jensen
+shows that averaging output indices cannot increase normalized \(L^2\)
+norm. Take square roots.
+\end{proof}
+
+\begin{lemma}[Proved: shared-matrix stability]
+\label{lem:optransfer}
+On \(\|W\|_{\op}\leq8\),
+\begin{equation}
+ \normn{Wx-Wy}\leq8\normn{x-y},\qquad
+ \normn{W^\top x-W^\top y}\leq8\normn{x-y},
+ \label{aux:6}
+\end{equation}
+regardless of dependence between \(W,x,y\).
+Also \(|\operatorname{Avg}(x-y)|\leq\normn{x-y}\).
+\end{lemma}
+\begin{proof}
+These are the operator-norm definition and Cauchy--Schwarz.
+\end{proof}
+
+\subsection{The integrated program}
+Construct \(\bar\pi\) using the same initial matrices and vectors as
+\(\pi\). Replace every scalar parameter in a vector instruction by its
+deterministic ket limit. Replace every outer instruction by
+\begin{equation}
+ \bar y_\alpha=F_j(\bar{\mathbf x}_\alpha),\qquad
+ F_j(u)=\E\psi_j(u;X^{(1)},\ldots,X^{(r)};\mathring{\mathbf c}),
+ \label{eq:shadow}
+\end{equation}
+where the \(X^{(j)}\)'s are independent copies of the appropriate prior
+joint ket tuple. An Avg readout may be recorded, but its empirical
+value is never fed into a later shadow instruction. The shadow is
+therefore a moment-free \(\NET\) program with deterministic PL maps.
+
+\begin{lemma}[Proved: matching ket laws and finite moments]
+\label{lem:ketmatch}
+The original and integrated programs have the same joint vector ket
+law and the same scalar ket limits. All kets have all finite moments.
+\end{lemma}
+\begin{proof}
+Use structural induction on the entire latent ket history: maintain
+identical vector-ket functions and identical Gaussian hat variables,
+not merely equality of vector marginal laws. Initial kets coincide.
+For Avg, equal prior ket functions give the same expectation. For an
+outer line, its ket is exactly \eqref{eq:shadow}, by definition.
+
+For MatMul, the common latent history gives identical Gaussian
+covariance data, including the joint law of the old hats, and identical
+correction right sides such as \(\E[\widehat Z^{W^\top y}X]\).
+Use the same conditional Gaussian extension of the old hats in both
+constructions, and hence the same new hat. The correction is unique as an
+element of the specified finite-dimensional \(L^2\) span: the
+difference of two solutions belongs to that span and is orthogonal
+to every spanning vector, hence is zero in \(L^2\). Singular
+coefficient representations do not affect uniqueness. The same
+Gaussian and correction elements can thus be used in both programs.
+
+For moments, use \eqref{eq:growth} and Jensen at integrated lines.
+A matrix ket is a Gaussian plus a finite deterministic linear
+combination of prior kets. Induction proves every finite moment.
+No empirical inverse appears in this argument.
+\end{proof}
+
+\section{Quantitative coupling for the moment-free program}
+\label{sec:shadowcouple}
+
+Choose a deterministic independent basis of input kets separately in
+each pair (matrix, orientation), scanning uses in program order.
+G3 makes every discarded input an exact deterministic linear
+combination of preceding retained inputs at every width.
+
+\subsection{The resampling formula}
+For a retained line \(g=Wx\), let \(X\) contain preceding retained
+inputs to \(W\), with \(G=WX\). Let \(Y\) contain preceding retained
+inputs to \(W^\top\), with \(H=W^\top Y\). Define
+\begin{align*}
+ K_X&=X^\top X/n,& K_Y&=Y^\top Y/n,\\
+ v&=X^\top x/n,& w&=H^\top x/n,& C&=H^\top X/n,\\
+ a&=K_X^{-1}v,& b&=K_Y^{-1}(w-Ca),&
+ \sigma^2&=\ipn{x}{x}-v^\top a.
+\end{align*}
+Empty-column terms are zero. On invertibility of the nonempty Grams,
+G4 gives the conditional simulation
+\begin{equation}
+ g=Ga+Yb+\sigma z-\sigma P_Yz,\qquad
+ P_Y=Y(Y^\top Y)^{-1}Y^\top,
+ \label{eq:resample}
+\end{equation}
+where \(z\) is a fresh standard Gaussian vector. Globally define
+\(P_Y\) as the orthogonal projection onto \(\operatorname{col}(Y)\),
+equivalently \(YY^+\); the displayed inverse formula holds on the
+invertibility event. Outside that event use the exact conditional law
+with pseudoinverses. Thus the projection random variable is defined
+at every width, while inverse estimates are restricted to the good event.
+
+Perform this simulation for the shadow alone. At each step draw a new
+\(z\), independently of the full simulation history, and apply the
+conditional kernel of the shadow trace. Iterating the kernels gives
+the correct shadow-trace law. This does not condition on original
+scalar moments.
+
+Write subscript \(0\) for coefficient formulas with empirical inner
+products replaced by ket expectations. A retained line has
+\(\sigma_0>0\). Given prior iid comparison vectors, define
+\begin{equation}
+ g^*=G^*a_0+Y^*b_0+\sigma_0 z.
+ \label{eq:idealnew}
+\end{equation}
+Rows of the enlarged comparison trace are iid.
+
+\begin{lemma}[Proved: explicit matrix-step perturbation]
+\label{lem:matrix}
+Assume:
+\begin{enumerate}[label=(\roman*),leftmargin=9mm]
+\item column counts are at most \(M\geq1\);
+\item every input or previously produced actual, comparison, and
+limiting normalized \(L^2\) norm appearing in the formulas, and
+\(\normn z\), is at most \(R\geq1\);
+\item empirical and limiting inverse Gram norms are at most
+\(\kappa\geq1\);
+\item \(\sigma_0\geq s>0\);
+\item all prior vector coupling errors are at most \(e\);
+\item all required iid empirical pair-moment errors are at most \(\tau\).
+\end{enumerate}
+Set
+\begin{align}
+ T&=MR^2,&
+ A&=\sqrt M(\kappa T+2\kappa^2T^2),\nonumber\\
+ B&=\sqrt M R(2\kappa^2T+6\kappa^3T^2)+4R\kappa^2T^2/s,\nonumber\\
+ K_{\rm mat}&=A+M(2R+1)B+R.
+ \label{eq:Kmat}
+\end{align}
+Then
+\begin{equation}
+ \normn{g-g^*}\leq
+ K_{\rm mat}(e+\tau+\normn{P_Yz}).
+ \label{eq:matrixerror}
+\end{equation}
+\end{lemma}
+\begin{proof}
+For prior vectors \(u,v\),
+\[
+ |\ipn{u}{v}-\E[UV]|
+ \leq\normn{u-u^*}\normn v+
+ \normn{u^*}\normn{v-v^*}+\tau\leq2Re+\tau.
+\]
+Put \(\Delta=2Re+\tau\), \(d=M\Delta\). Every raw Gram,
+cross-moment matrix, or moment-vector perturbation is at most \(d\)
+in operator or Euclidean norm, and its magnitude is at most \(T\).
+The scalar \(\ipn{x}{x}\) obeys the same bounds.
+
+The inverse identity gives
+\[
+ \|K^{-1}-K_0^{-1}\|\leq\kappa^2\|K-K_0\|.
+\]
+Consequently
+\begin{align}
+ \|a\|&\leq\kappa T,&
+ \|a-a_0\|&\leq2\kappa^2Td,\label{eq:ab1}\\
+ \|b\|&\leq2\kappa^2T^2,&
+ \|b-b_0\|&\leq6\kappa^3T^2d.\label{eq:ab2}
+\end{align}
+To verify the second line, put \(q=w-Ca\). Then
+\[
+ \|q\|\leq2\kappa T^2,\qquad
+ \|q-q_0\|\leq(1+\kappa T+2\kappa^2T^2)d
+             \leq4\kappa^2T^2d.
+\]
+Apply the inverse identity once more. The same expansion gives
+\begin{equation}
+ |\sigma^2-\sigma_0^2|\leq4\kappa^2T^2d,\qquad
+ |\sigma-\sigma_0|\leq4\kappa^2T^2d/s. \label{aux:7}
+\end{equation}
+Here \(|\sqrt u-\sqrt v|=|u-v|/(\sqrt u+\sqrt v)\), with
+\(\sqrt v=\sigma_0\geq s\); no empirical lower bound on \(\sigma\)
+is needed. Projection contraction gives \(\sigma\leq R\).
+
+Subtract \eqref{eq:idealnew} from \eqref{eq:resample}. Normalized
+operator norms of the matrices of prior columns and of their errors
+are at most \(\sqrt M R\) and \(\sqrt M e\).
+Using \eqref{eq:ab1}--\eqref{eq:ab2} and \eqref{aux:7},
+\[
+ \normn{g-g^*}\leq Ae+Bd+R\normn{P_Yz}.
+\]
+Substitute \(d=M(2Re+\tau)\) and bound each coefficient by
+\(K_{\rm mat}\).
+\end{proof}
+
+\begin{lemma}[Proved: the zero-pivot branch]
+\label{lem:zeropivot}
+For a discarded shadow input, write its exact relation \(x=Xa_0\).
+Then \(g=Ga_0\) exactly. With \(g^*=G^*a_0\),
+\begin{equation}
+ \normn{g-g^*}\leq\|a_0\|_1e. \label{aux:8}
+\end{equation}
+If there are no preceding inputs and the limit input is zero, both
+vectors are exactly zero.
+\end{lemma}
+\begin{proof}
+Use G3, linearity, and the triangle inequality. Neither a zero
+empirical pivot nor a square root at zero is inverted or differentiated.
+\end{proof}
+
+\subsection{Identification of the comparison law}
+\begin{lemma}[Proved: identification without a new hat/dot calculation]
+\label{lem:identify}
+The iid comparison rows above have the shadow's exact joint ket law.
+\end{lemma}
+\begin{proof}
+Induct on instructions. Initial vectors and coordinate maps are immediate.
+At MatMul, assume the previous comparison trace has the correct joint
+law. The new candidate row is the deterministic combination
+\eqref{eq:idealnew} with an independent Gaussian, or \eqref{aux:8}, and has all
+moments.
+
+G1 supplies summable failures of fixed \(L^2\) bounds and positive
+Gram-inverse bounds for retained shadow bases. Applying G1 to a
+sufficiently high even coordinate moment also supplies summable
+failures of \(Rn^\eta\) coordinate maxima. For prior iid rows, use
+Lemma~\ref{lem:mean}. Projection and iid pair errors have summable
+\(n^{-1/2+\eta}\) tails by Section 2. The matrix, zero-pivot, and PL
+lemmas therefore yield, inductively, an error
+\(C n^{-1/2+D'\eta}\) with finite \(D'\). Choose
+\(\eta<1/(4D')\). The actual and candidate traces differ in normalized
+\(L^2\) by a quantity tending to zero in probability.
+
+For rational \(t\) in the joint trace dimension,
+\(\cos(t^\top u)\) and \(\sin(t^\top u)\) are bounded Lipschitz.
+Their empirical averages on the coupled traces differ by at most
+\(\|t\|\) times the joint normalized \(L^2\) error. G1 identifies the
+actual limit with the stipulated ket expectation. The iid law of large
+numbers identifies the candidate limit with the candidate expectation.
+Uniqueness of deterministic limits in probability gives equality of
+these expectations. Continuity extends equality of characteristic
+functions from rational to all real \(t\), and uniqueness of
+characteristic functions gives equality of laws. This closes the
+induction.
+
+Only qualitative G1 is used to identify the limit. The rate comes
+from the explicit perturbation and primitive moment estimates.
+Section~\ref{sec:bookkeeping} gives a single finite recursion for all
+constants used here.
+\end{proof}
+
+\subsection{Attaching the original execution}
+\begin{lemma}[Proved: gluing preserves the shared matrices]
+\label{lem:glue}
+The shadow/iid coupling can be attached to the actual joint law of
+initial data, original trace, and shadow trace without changing that
+joint law.
+\end{lemma}
+\begin{proof}
+At fixed \(n\) all traces are finite-dimensional Euclidean random
+variables. Let \(K_n(\bar t,dU)\) be a regular conditional law of
+the comparison array given the shadow trace in the coupling above.
+Extend the actual law of \((W,T,\bar T)\) by
+\(K_n(\bar T,dU)\). Integrating the kernel returns the actual law.
+The \((\bar T,U)\) marginal is the constructed coupling because
+its shadow marginal agrees. This is gluing on standard Borel spaces.
+
+The kernel may include the fresh Gaussian simulation variables.
+Their marginal and conditional identities within the shadow simulation
+are preserved. They are not asserted to be independent of the
+original matrices or trace.
+\end{proof}
+
+\section{Explicit good events and a finite exponent budget}
+\label{sec:bookkeeping}
+
+We give constants for a single final coupling. This also specifies the
+quantitative induction used in Lemma~\ref{lem:identify}.
+
+\subsection{Fixed program constants}
+
+Let \(m\) be the number of vector variables and put \(M=\max(1,m)\).
+Let \(S\) be the number of noninitial vector instructions in the shadow
+and \(N\) the number of noninitial instructions in the original,
+including Avg. Put
+\begin{equation}
+ P=\sum_{\text{original outer instructions }j}p_j,\qquad D=1+2P.
+ \label{aux:9}
+\end{equation}
+There is one integrated coordinate instruction per outer instruction,
+with the same exponent \(p_j\).
+
+Let \(\gamma\) be the minimum of \(1\) and the least eigenvalues of
+all nonempty retained \emph{limit} Gram matrices used in the shadow.
+If there are none, set \(\gamma=1\). Let \(s\) be the minimum of \(1\)
+and all positive shadow residual norms \(\sigma_0\), with \(s=1\) if
+there are none. Set
+\begin{equation}
+ \kappa=\max(1,2/\gamma). \label{aux:10}
+\end{equation}
+These constants are positive because the program is finite and the
+retained bases are independent. They are properties of the
+deterministic integrated program, not assumptions about executed pivots.
+
+Fix \(\eta>0\) and choose the even integer
+\begin{equation}
+ q=2\left\lceil1/\eta\right\rceil
+ \quad\text{so that }q\geq2\text{ and }1/q\leq\eta.
+ \label{aux:11}
+\end{equation}
+For every vector-ket component in the original or shadow trace, and
+for a standard Gaussian innovation, put \(m_{v,k}=\E|Z_v|^k\).
+A usable explicit envelope is
+\begin{equation}
+ R=2+\sum_v(1+m_{v,2}+m_{v,q})
+      +\sum_{\text{scalars }a}(1+|\mathring c_a|).
+ \label{eq:R}
+\end{equation}
+Including duplicate components in these finite sums is harmless.
+
+Compute \(K_{\rm mat}\) from \eqref{eq:Kmat}. For every integrated
+coordinate map, compute \(\bar L_j\) by \eqref{eq:integratedL} and set
+\begin{equation}
+ k_{F,j}=k(\bar L_j,p_j,d_{0,j},R), \label{aux:12}
+\end{equation}
+where \(d_{0,j}\) is its number of coordinate arguments.
+For an original outer map let \(d_j\) be its total number of scalar
+components, including all outer slots and scalar parameters, and put
+\begin{equation}
+ k_{\psi,j}=k(L_j,p_j,d_j,R). \label{aux:13}
+\end{equation}
+Set
+\begin{align}
+ K_s&=\max\left(1,K_{\rm mat},
+     \max_{\text{discarded uses}}\|a_0\|_1,\max_j k_{F,j}\right),\nonumber\\
+ C_s&=(3K_s)^S,\qquad D_s=1+P,\nonumber\\
+ K_o&=\max\left(8,1,\max_j(k_{\psi,j}+k_{F,j}+1)\right),\nonumber\\
+ C_o&=C_s(5K_o)^N,\qquad C_\pi=2\sqrt M\,C_o.
+ \label{eq:constants}
+\end{align}
+Omit maxima over empty sets. These finite constants are explicitly
+defined functions of the PL data, deterministic ket moments, retained
+limit Grams, and positive residual norms.
+
+\subsection{The qualitative good event}
+
+Define \(\good_n(\eta)\) by the following finite conditions:
+\begin{enumerate}[label=(\alph*),leftmargin=9mm]
+\item for every actual original vector, actual shadow vector, iid
+comparison component, and fresh innovation,
+\[
+ \frac1n\sum_\alpha |v_\alpha|^k\leq m_{v,k}+1
+ \qquad (k=2,q);
+\]
+\item every original scalar, including initial scalars, satisfies
+\(|c_{a,n}-\mathring c_a|\leq1\);
+\item every entry of every retained empirical shadow Gram differs
+from its limit by at most \(\gamma/(2M)\).
+\end{enumerate}
+For iid components and innovations, condition (a) uses their actual
+marginal moments. Put
+\begin{equation}
+ b_n(\eta)=\Prob\{\good_n(\eta)^c\}. \label{aux:14}
+\end{equation}
+
+\begin{lemma}[Proved: summable envelope failures]
+\label{lem:good}
+Under G1 and (Init),
+\begin{equation}
+ \sum_n b_n(\eta)<\infty. \label{aux:15}
+\end{equation}
+On \(\good_n(\eta)\), the required normalized \(L^2\) norms are at
+most \(R\), coordinate magnitudes are at most \(Rn^\eta\), scalar
+parameters and their limits are at most \(R\), and retained inverse
+Gram norms are at most \(\kappa\).
+\end{lemma}
+\begin{proof}
+The functions \(u\mapsto|u|^q\), \(u\mapsto u^2\), and
+\((u,v)\mapsto uv\) are PL for fixed integer \(q\). Append their
+Avg readouts. G1 makes the failures in (a)--(c) summable for actual
+traces; (Init) implies the required qualitative complete convergence
+of initial scalars. The iid quantities obey the same conclusion by
+Lemma~\ref{lem:mean}, using \(p=2\) at a fixed threshold.
+There are finitely many conditions, so their union is summable.
+
+The moment bounds imply
+\[
+ \max_\alpha|v_\alpha|
+ \leq n^{1/q}(m_{v,q}+1)^{1/q}\leq Rn^\eta,\qquad
+ \normn v\leq(m_{v,2}+1)^{1/2}\leq R.
+\]
+For a Gram with at most \(M\) rows and columns, (c) bounds its operator
+perturbation by \(\gamma/2\). The quadratic-form characterization of
+the least eigenvalue gives an empirical lower bound \(\gamma/2\).
+Thus its inverse norm is at most \(2/\gamma\leq\kappa\).
+The limiting norms and inverses obey the same bounds by construction.
+\end{proof}
+
+The quantity \(b_n\) is an explicit event probability, but G1 supplies
+no numerical decay rate for it. Neither a numerical bound on
+\(\sum_n b_n\) nor a numerical modulus for its tail is claimed.
+This is the only nonquantitative probability contribution below.
+
+\subsection{The primitive rate event}
+
+Let \(\mathcal T\) contain the coordinate and pair-product functions
+on a complete iid ket row \(U\) needed for shadow Gram, cross-moment,
+and Avg calculations. Taking all coordinate functions and all ordered
+pair products is a valid finite choice.
+
+For every original outer instruction \(j\) of positive order \(r_j\),
+use its fixed-limit scalar parameters and the relevant projections
+of \(U\) to form the kernel \(h_j\) of Lemma~\ref{lem:vstat}.
+Let \(H_{j,2p}\) be its collision-moment bound.
+
+Put \(h_n=n^{-1/2+\eta}\). The primitive good event requires:
+\begin{itemize}[leftmargin=7mm]
+\item every centered iid empirical mean for \(f\in\mathcal T\) has
+absolute value at most \(h_n\);
+\item every iid outer residual has normalized \(L^2\) norm at most \(h_n\);
+\item every \(\normn{P_Yz}\) in a retained shadow MatMul is at most \(h_n\).
+\end{itemize}
+If \(J\) is the number of retained shadow MatMul instructions, define
+\begin{equation}
+\begin{split}
+ \mathcal C_p={}&
+ \sum_{f\in\mathcal T}(2p)^{2p}\E|f(U)-\E f(U)|^{2p}
+ +J M^p(2p-1)!!\\
+ &+\sum_{j:r_j>0}V_{r_j,p}H_{j,2p}.
+\end{split}
+ \label{eq:Cp}
+\end{equation}
+The high-moment lemmas and a union bound give
+\begin{equation}
+ \Prob\{\text{primitive good event fails}\}
+ \leq\mathcal C_p n^{-2p\eta}.
+ \label{eq:primitiveunion}
+\end{equation}
+Independence between the different errors is not needed.
+
+\begin{proposition}[Proved: explicit shadow error on the good events]
+\label{prop:shadow}
+On \(\good_n(\eta)\) and the primitive good event,
+\begin{equation}
+ \max_v\normn{\bar x^v-U^v}
+ \leq C_s n^{-1/2+D_s\eta}. \label{aux:16}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Initialize a running bound with coefficient \(C=1\) and exponent
+\(D'=1\); the exact zero initial error is below
+\(C n^{-1/2+D'\eta}\).
+At a coordinate instruction, Lemma~\ref{lem:pltransfer} multiplies
+the bound by at most \(K_s n^{p_j\eta}\).
+At a retained MatMul, Lemma~\ref{lem:matrix} gives
+\[
+ K_s(e+2h_n)\leq3K_s Cn^{-1/2+D'\eta},
+\]
+since \(C,D'\geq1\).
+At a discarded MatMul, \eqref{aux:8} multiplies it by at most \(K_s\).
+It is therefore safe at every line to multiply \(C\) by \(3K_s\),
+adding \(p_j\) to \(D'\) only at a coordinate line. After \(S\)
+instructions this is \eqref{aux:16}.
+\end{proof}
+
+\section{Transfer to the original rank-unstable program}
+\label{sec:transfer}
+
+Use Lemma~\ref{lem:glue}, so the original and shadow executions share
+their actual matrices. Assume all good events above, all matrix
+operator norms at most \(8\), and \(I_n\leq h_n\). Write
+\[
+ E_s=C_s n^{-1/2+D_s\eta}.
+\]
+
+\begin{lemma}[Proved: empirical outer residual on the shadow]
+\label{lem:shadowouter}
+For an original outer instruction \(j\), its shadow empirical
+evaluation with fixed-limit scalar parameters differs from its
+integrated evaluation by at most
+\begin{equation}
+ (k_{\psi,j}+k_{F,j})n^{p_j\eta}E_s+h_n \label{aux:17}
+\end{equation}
+in normalized \(L^2\).
+\end{lemma}
+\begin{proof}
+Insert the iid row array:
+\begin{align*}
+ \text{outer}(\bar x)-F_j(\bar x)
+ ={}&[\text{outer}(\bar x)-\text{outer}(U)]\\
+ &+[\text{outer}(U)-F_j(U)]
+ +[F_j(U)-F_j(\bar x)].
+\end{align*}
+The first and last terms follow from PL stability and \eqref{aux:16}.
+The middle term is the primitive iid outer residual. In order zero,
+the middle term is exactly zero.
+\end{proof}
+
+\begin{proposition}[Proved: executed-to-shadow transfer]
+\label{prop:transfer}
+Let \(E_j\) be the maximum, through original instruction \(j\), of
+vector errors \(\normn{x^v-\bar x^v}\) and scalar errors
+\(|c_a-\mathring c_a|\), including initial scalars. After all
+\(N\) instructions,
+\begin{equation}
+ E_N\leq C_o n^{-1/2+D\eta}.
+ \label{eq:originalerror}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Initially \(E_0\leq h_n\leq E_s\).
+At an outer line, compare original inputs and scalars with shadow
+inputs and fixed scalar limits. PL stability and \eqref{aux:17} give
+\begin{equation}
+ \normn{y-\bar y}
+ \leq k_{\psi,j}n^{p_j\eta}E_{j-1}
+ +(k_{\psi,j}+k_{F,j})n^{p_j\eta}E_s+h_n. \label{aux:18}
+\end{equation}
+At MatMul, shared-matrix stability gives \(8E_{j-1}\).
+At Avg, insert the shadow and iid means:
+\begin{equation}
+ |c-\mathring c|\leq E_{j-1}+E_s+h_n. \label{aux:19}
+\end{equation}
+Every line, assigning \(p_j=0\) to MatMul and Avg, thus obeys the
+safe running recursion
+\begin{equation}
+ E_j\leq K_o n^{p_j\eta}(E_{j-1}+2E_s+2h_n). \label{aux:20}
+\end{equation}
+The right side also dominates the old running maximum.
+
+Start the coefficient at \(C_s\) and exponent at \(D_s\).
+Both are at least \(1\) and only increase. Therefore \eqref{aux:20} is bounded
+by five times \(K_o\) times the previous coefficient, with additional
+exponent \(p_j\eta\). After \(N\) lines the bound is
+\[
+ C_s(5K_o)^N n^{-1/2+(D_s+P)\eta}
+ =C_o n^{-1/2+D\eta}.
+\]
+\end{proof}
+
+Combine \eqref{eq:originalerror} with \eqref{aux:16} and sum squared vector
+errors. On the same events,
+\begin{equation}
+ \max\left\{\max_a|c_{a,n}-\mathring c_a|,
+             \normn{\mathbf x_n-\mathbf U_n}\right\}
+ \leq C_\pi n^{-1/2+D\eta}.
+ \label{eq:totalerror}
+\end{equation}
+The original program's Gram matrices and pivots never enter.
+
+\begin{corollary}[Proved: size of a rank-unstable empirical pivot]
+\label{cor:zeropivotrate}
+Let an original MatMul input \(x\) have zero limit pivot against its
+earlier same-matrix, same-orientation inputs. Its empirical residual
+norm \(r_n\), whether zero or positive, satisfies
+\[
+ r_n=\ccrate(n^{-1/2}).
+\]
+For a deterministic limit relation \(X=\sum_i a_iX^i\), chosen using a
+retained shadow basis, the same good events give the explicit bound
+\[
+ r_n\leq(1+\|a\|_1)C_o n^{-1/2+D\eta}.
+\]
+\end{corollary}
+\begin{proof}
+G3 applied to the integrated program gives the exact relation
+\(\bar x=\sum_i a_i\bar x^i\) at every width. Orthogonal projection
+minimizes distance to the empirical span, so
+\[
+ r_n\leq\normn{x-\sum_i a_i x^i}
+ \leq\normn{x-\bar x}+\sum_i|a_i|\normn{x^i-\bar x^i}.
+\]
+Use Proposition~\ref{prop:transfer} and the summability argument in
+Section~\ref{sec:tail}. The same matrix applied to this residual has
+norm at most \(8r_n\) on the supplied operator-norm event.
+\end{proof}
+
+\section{Explicit tail bound and proof of the main theorem}
+\label{sec:tail}
+
+\begin{theorem}[Proved: tail bound modulo specified summable events]
+\label{thm:tail}
+Let \(m_W\) be the number of independent initial matrices, and put
+\[
+ \mathcal E_n=
+ \max\left\{\max_a|c_{a,n}-\mathring c_a|,
+                 \normn{\mathbf x_n-\mathbf U_n}\right\}.
+\]
+For every \(\eta>0\), integer \(p\geq1\), and \(n\geq1\),
+\begin{equation}
+\begin{split}
+ \Prob\{\mathcal E_n>C_\pi n^{-1/2+D\eta}\}
+ \leq{}& b_n(\eta)+m_W\rho^n+\mathcal C_p n^{-2p\eta}\\
+       &+\Prob\{I_n>n^{-1/2+\eta}\}.
+\end{split}
+ \label{eq:finaltail}
+\end{equation}
+Constants and events are exactly \eqref{eq:R}--\eqref{eq:Cp};
+in particular \(D=1+2\sum_jp_j\).
+\end{theorem}
+\begin{proof}
+On the intersection of the qualitative, primitive, operator-norm,
+and initialization good events, \eqref{eq:totalerror} holds.
+Apply the union bound, G4, and \eqref{eq:primitiveunion}.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+It suffices to treat \(0<\varepsilon\leq1/4\); for larger exponents
+increase the threshold. Set
+\begin{equation}
+ \eta=\frac{\varepsilon}{2D},\qquad
+ p=\left\lfloor\frac1{2\eta}\right\rfloor+1. \label{aux:21}
+\end{equation}
+Thus \(D\eta=\varepsilon/2\) and \(2p\eta>1\).
+For a prescribed \(\delta>0\), put
+\begin{equation}
+ N_\delta=\left\lceil
+   \max\left(1,\left(\frac{2C_\pi}{\delta}\right)^{2/\varepsilon}\right)
+          \right\rceil. \label{aux:22}
+\end{equation}
+For \(n\geq N_\delta\),
+\[
+ C_\pi n^{-1/2+D\eta}\leq
+ \frac{\delta}{2}n^{-1/2+\varepsilon}.
+\]
+An error at least \(\delta n^{-1/2+\varepsilon}\) is therefore
+contained in the event in \eqref{eq:finaltail}. The right side is
+summable by Lemma~\ref{lem:good}, \(\rho<1\), \(2p\eta>1\), and
+(Init). The finite set of smaller widths contributes a finite sum.
+This proves both assertions.
+
+For squared norm, substitute \(\delta'=\sqrt\delta\) and
+\(\varepsilon'=\varepsilon/2\) in the norm statement.
+\end{proof}
+
+\begin{corollary}[Proved: every-coupling almost-sure conclusion]
+Complete rate implies the almost-sure little-o formulation under every
+cross-width coupling of the output marginals. On the product coupling,
+the two formulations are equivalent.
+\end{corollary}
+\begin{proof}
+For each positive rational \(\varepsilon\), use Borel--Cantelli at
+threshold \(n^{-1/2+\varepsilon/2}\). Eventually the error is smaller;
+its ratio to \(n^{-1/2+\varepsilon}\) then tends to zero. A countable
+intersection and monotonicity give every real positive exponent.
+No cross-width independence is used.
+
+Conversely, on the product coupling the events for a fixed
+\(\varepsilon,\delta\) are independent. If their probabilities had
+infinite sum, the second Borel--Cantelli lemma would force infinitely
+many occurrences, contradicting almost-sure little-o.
+\end{proof}
+
+\section{Qualifications, counterexample, and sharpness}
+\label{sec:qualification}
+
+\begin{proposition}[Proved: almost-sure input is insufficient for a complete rate]
+Replacing (Init) by the original almost-sure definition on one specified
+coupling makes the complete-rate conclusion false, even without matrices.
+\end{proposition}
+\begin{proof}
+Take one common \(U\sim\operatorname{Unif}(0,1)\) for all widths and set
+\[
+ c_n^0=\mathbf1_{\{U\leq1/n\}}.
+\]
+Almost surely \(U>0\), so \(c_n^0=0\) for all sufficiently large \(n\).
+It satisfies \(\asrate(n^{-1/2})\), indeed every negative-power
+almost-sure rate.
+
+Use the order-zero instruction and Avg
+\[
+ x_\alpha=\psi(c_n^0)=c_n^0,\qquad
+ c_n=\operatorname{Avg}(x)=c_n^0.
+\]
+The kernel is globally Lipschitz with \(L=1,p=0\), and the scalar
+limit is zero. For \(0<\varepsilon<1/2\) and fixed \(\delta>0\),
+the threshold \(\delta n^{-1/2+\varepsilon}\) is eventually between
+zero and one. Hence
+\[
+ \Prob\{|c_n|\geq\delta n^{-1/2+\varepsilon}\}=1/n
+\]
+eventually. The sum diverges.
+\end{proof}
+
+\begin{theorem}[Proved: the almost-sure replacement]
+If initial scalars satisfy only the pathwise
+\(\asrate(n^{-1/2})\) hypothesis on a specified coupling, all original
+scalars satisfy that almost-sure rate on the same coupling.
+The joint normalized-\(L^2\) vector coupling also exists.
+\end{theorem}
+\begin{proof}
+The shadow has no random scalar parameters, so its complete comparison
+theorem implies the almost-sure assertion under every coupling of its
+Gaussian marginals. Iid outer residuals and matrix operator-norm bounds
+hold almost surely by the preceding moments and Borel--Cantelli.
+Attach comparison arrays using the conditional kernels of
+Lemma~\ref{lem:glue}, separately at each width. This preserves the
+specified original cross-width coupling.
+
+Run the original-to-shadow induction pathwise. If a previous vector
+error is \(\asrate(n^{-1/2})\), then
+\[
+ \max_\alpha|x_\alpha-\bar x_\alpha|
+ \leq\sqrt n\,\normn{x-\bar x}=\asrate(1).
+\]
+Shadow coordinate maxima are \(\asrate(1)\): the iid comparison has
+all moments, and its coupling error obeys the same inequality.
+Consequently original coordinate maxima are also \(\asrate(1)\).
+Initial scalar errors have the required pathwise rate.
+
+Finite products of subpolynomial quantities remain subpolynomial;
+split any positive exponent allowance among the factors. Thus every
+fixed PL weight is \(\asrate(1)\), and multiplying it by a previous
+\(\asrate(n^{-1/2})\) error preserves that rate. The decompositions
+in \eqref{aux:17}--\eqref{aux:19} close the finite induction. MatMul uses \eqref{aux:6}; Avg
+adds an iid mean fluctuation. No complete convergence of the original
+trace is asserted or needed in this pathwise proof.
+\end{proof}
+
+The exact uniform replacement is therefore: almost-sure initialization
+gives the almost-sure rate; complete-rate initialization gives the
+complete rate. The latter input condition is necessary for a theorem
+covering every scalar of every program, since the copy program passes
+any input through unchanged.
+
+\begin{proposition}[Proved: the suggested uniform moment route is too strong]
+The hypotheses of Theorem~\ref{thm:main} do not imply
+\(\sup_n\E|\sqrt n(c_n-\mathring c)|^{2p}<\infty\), even after
+discarding events of summable probability.
+\end{proposition}
+\begin{proof}
+Use the deterministic initial scalar and copy program
+\[
+ c_n^0=c_n=\frac{\log(n+1)}{\sqrt n}.
+\]
+For every \(\varepsilon,\delta>0\),
+\(\log(n+1)<\delta n^\varepsilon\) eventually. Threshold probabilities
+are thus eventually zero, proving the complete rate. But
+\[
+ \E|\sqrt n\,c_n|^{2p}=\log^{2p}(n+1)\longrightarrow\infty.
+\]
+If \(\sum_n\Prob(B_n)<\infty\), then \(\Prob(B_n)\to0\), and
+\[
+ \E[|\sqrt n\,c_n|^{2p}\mathbf1_{B_n^c}]
+ =\log^{2p}(n+1)(1-\Prob(B_n))\longrightarrow\infty.
+\]
+Deletion of such events cannot repair the uniform moment claim.
+\end{proof}
+
+\begin{proposition}[Proved: exponent \(1/2\) is optimal]
+No strictly better power can replace \(n^{-1/2}\) uniformly in this class.
+\end{proposition}
+\begin{proof}
+Let \(c_n=n^{-1}\sum_\alpha z_\alpha\) for one initial standard Gaussian
+vector. Then \(\sqrt n\,c_n\sim N(0,1)\) at every width. For \(a>0\),
+testing the proposed rate \(\ccrate(n^{-1/2-a})\) with exponent
+allowance \(a/2\) gives
+\[
+ \Prob\{|c_n|\geq\delta n^{-1/2-a/2}\}
+ =\Prob\{|N(0,1)|\geq\delta n^{-a/2}\}\longrightarrow1.
+\]
+These probabilities cannot be summable or even tend to zero.
+\end{proof}
+
+\section{Moment constants and formalization dependencies}
+\label{sec:lean}
+
+\subsection{Explicit upper bounds for all finite moments}
+
+\begin{proposition}[Proved: reduction to Gaussian moments]
+The joint ket vector admits a representation \(U=F(G)\) with
+\(G\sim N(0,\Id_d)\), finite \(d\), and recursively specified
+\(B\geq1\) and integer \(K\geq1\) such that
+\begin{equation}
+ \|F(g)\|\leq B(1+\|g\|)^K. \label{aux:23}
+\end{equation}
+For every integer \(\ell\geq1\),
+\begin{equation}
+ \E\|U\|^{2\ell}\leq
+ B^{2\ell}2^{2\ell K-1}
+ \left[1+d^{\ell K}(2\ell K-1)!!\right].
+ \label{eq:Gaussianbound}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Take one standard Gaussian coordinate for each initial coordinate and
+retained innovation in the iid row recursion. Coordinate projections
+have envelope \(1+\|g\|\), and deterministic linear combinations
+add absolute-coefficient-weighted constants.
+
+If inputs have bounds \(B_i(1+\|g\|)^{K_i}\), a PL map of growth
+constant \(A=|F(0)|+\bar L\) and exponent \(p\) has usable bounds
+\[
+ B_{\rm new}=\max\left(1,A(1+\sum_iB_i)^{p+1}\right),\qquad
+ K_{\rm new}=(p+1)\max(1,\max_iK_i).
+\]
+For a linear-plus-Gaussian MatMul comparison, sum the
+absolute-coefficient-weighted prior \(B_i\)'s and \(|\sigma_0|\),
+increase to \(1\) if needed, and take the maximum prior exponent and
+\(1\). For the full joint vector, add component constants and take
+the maximum exponent. This proves \eqref{aux:23}.
+
+The finite-sum power inequality and Gaussian even moments give
+\[
+ \E\|G\|^{2a}
+ =\E\left(\sum_{i=1}^dG_i^2\right)^a
+ \leq d^a(2a-1)!!.
+\]
+Apply \((1+t)^{2\ell K}\leq
+2^{2\ell K-1}(1+t^{2\ell K})\) to obtain
+\eqref{eq:Gaussianbound}.
+\end{proof}
+
+For an outer kernel with fixed scalar parameters \(\mathring c\),
+put \(\beta_j=\max(1,\sqrt{d_j})\). This bounds the operator norm
+of every coordinate selection map, including repetitions. Usable
+constants for Lemma~\ref{lem:envelope} are
+\begin{equation}
+ \begin{split}
+ D_h&=p_j+1,\\
+ A_h&=(|\psi_j(0)|+L_j)
+       \bigl(\beta_j(1+\|\mathring c\|)\bigr)^{p_j+1}.
+ \end{split}\label{aux:24}
+\end{equation}
+The selected argument in each slot has norm at most
+\(\beta_j\|U\|\). Equations \eqref{eq:collision},
+\eqref{eq:Gaussianbound}, and \eqref{aux:24} bound \(H_{j,2p}\).
+For \(f\in\mathcal T\), \(|f(U)|\leq(1+\|U\|)^2\), and
+\begin{equation}
+ \E|f(U)-\E f(U)|^{2p}
+ \leq2^{2p}\E(1+\|U\|)^{4p}. \label{aux:25}
+\end{equation}
+Thus the primitive constant \(\mathcal C_p\) is explicit in finite
+deterministic program data. Positive Gram eigenvalues and residual
+norms remain the stated real parameters. Deciding exact rank for
+arbitrary PL functions is not claimed to be an executable algorithm.
+
+\subsection{Suggested Lean lemma boundaries}
+
+These are specifications of dependencies, not purported existing
+Mathlib declarations.
+\begin{enumerate}[leftmargin=9mm]
+\item \texttt{iid\_mean\_even\_moment}: Lemma~\ref{lem:mean};
+finite equality patterns, independence, centering, Holder.
+\item \texttt{anchored\_vstat\_even\_moment}:
+Lemma~\ref{lem:vstat}; collisions, intersection graphs,
+conditional centering, Jensen.
+\item \texttt{gaussian\_projection\_even\_moment}:
+Lemma~\ref{lem:projection}; orthogonal invariance and Gaussian moments.
+\item \texttt{integrated\_kernel\_pl}:
+Lemma~\ref{lem:integrate}; integration and polynomial integrability.
+\item \texttt{pl\_normalized\_l2\_transfer}:
+Lemma~\ref{lem:pltransfer}; finite averages and Jensen.
+\item \texttt{stable\_gaussian\_matmul\_error}:
+Lemma~\ref{lem:matrix}; inverse identity, operator norms, and the
+explicit square-root inequality.
+\item \texttt{zero\_pivot\_exact\_transfer}:
+Lemma~\ref{lem:zeropivot}, using the supplied rank-stability theorem.
+\item \texttt{moment\_envelope\_complete}:
+Lemma~\ref{lem:good}; append fixed PL moments to G1 and use finite unions.
+\item \texttt{moment\_free\_joint\_coupling}:
+conditional-kernel recursion, Lemma~\ref{lem:identify}, and
+Proposition~\ref{prop:shadow}.
+\item \texttt{coupling\_glue\_over\_shadow}:
+Lemma~\ref{lem:glue}, preserving the actual matrix marginal.
+\item \texttt{integrated\_program\_rate\_transfer}:
+Proposition~\ref{prop:transfer} and recursion \eqref{eq:constants}.
+\item \texttt{nexort\_complete\_rootn\_rate}:
+Theorem~\ref{thm:tail}, choices \eqref{aux:21}--\eqref{aux:22}, and summability of
+\(n^{-2p\eta}\).
+\end{enumerate}
+
+The quantitative development needed is the moment-free joint iid-row
+coupling and the anchored outer-average lemma. An inverse-pivot estimate
+for rank-unstable executed \(\NET^+\) programs is not required here.
+
+\section*{Source and scope}
+\addcontentsline{toc}{section}{Source and scope}
+The target and the scalar/vector distinction are from Greg Yang and
+Etai Littwin, \emph{Tensor Programs IVb: Adaptive Optimization in the
+Infinite-Width Limit}, arXiv:2308.01814v2, Theorem 2.6.10,
+Remark 2.6.11, and Definition 4.3.5. The integrated-program
+organization is in Section 4.8, Definition 4.8.1 and Lemma 4.8.2:
+\url{https://arxiv.org/abs/2308.01814}.
+
+The explicit quantitative bounds and complete-convergence formulation
+above are derived relative to P74's supplied proved premises.
+No non-Gaussian extension, infinite program, width-dependent kernel
+family, uniform root-\(n\) moment theorem, or Lean kernel verification
+is asserted.
+\end{document}

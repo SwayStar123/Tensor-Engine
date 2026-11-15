@@ -1,0 +1,1915 @@
+# Complete proofs of Theorems A and B
+
+**Theorem A is valid for fixed Borel polynomially bounded programs and tests, including arbitrary transpose reuse. Theorem B is valid without transpose reuse for controlled nonlinearities and controlled tests of the G-variables. Both admit explicit \(C_{\psi,\varepsilon}/n^2\) bounds.**
+
+The essential induction invariant is **absolute continuity of each finite-width row, restricted to a high-probability structural event, with respect to its limiting row law**. Exact zero-innovation relations follow from this invariant. They need not hold outside that event.
+
+I give the complete argument below, including the structural event, the coefficient perturbations, the error split, and both terminating constant recursions. I also give a counterexample showing that arbitrary transposes cannot simply be added to Theorem B, even when the controlled test has a finite limiting expectation.
+
+**Status convention.** Every theorem, lemma, and corollary below is **proved**, relative to the exact Gaussian conditioning/resampling identity supplied in the question. No heuristic or numerical claims are used. These are mathematical proofs intended for formalization, not claims of completed Lean verification.
+
+The qualitative scopes agree with TP III’s polynomial master theorem and TP I’s controlled, no-transpose master theorem. The explicit probability bounds below are derived here. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+---
+
+## 1. Precise statements and conventions
+
+Write \(A=W/\sqrt n\), so the entries of \(A\) are independent \(N(0,1/n)\). Absorb each fixed \(\sigma_k\) into its input map.
+
+All programs, nonlinearities, scalar coefficients, and test functions are fixed independently of \(n\). There are no empirical scalar instructions.
+
+A polynomial bound means
+\[
+|f(u)|\le A_f(1+\|u\|)^{p_f},
+\qquad A_f>0,\quad p_f\ge0.
+\]
+We can increase \(p_f\) to an integer.
+
+For Theorem B, use the intended locally bounded, subquadratic-exponential class:
+\[
+|f(u)|\le A_f e^{B_f\|u\|^\beta},
+\qquad
+A_f>0,\quad B_f\ge0,\quad 0<\beta<2.
+\tag{1.1}
+\]
+The issue with allowing negative powers of the bare norm in the literal definition is addressed in §9.
+
+### Theorem A — **proved**
+
+Suppose every program nonlinearity is Borel and polynomially bounded. Allow arbitrary reuse of each matrix in either orientation.
+
+For every fixed Borel polynomially bounded test \(f\) of a finite collection of program variables and every \(\varepsilon>0\),
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_{i=1}^n f(h_i)-\mathbb Ef(Z^h)\right|
+\ge\varepsilon
+\right)
+\le \frac{\mathsf C(f,\varepsilon)}{n^2},
+\qquad n\ge1,
+\tag{1.2}
+\]
+where \(\mathsf C(f,\varepsilon)<\infty\) is defined by the recursion in §5.
+
+The limiting law is precisely the covariance-plus-Stein-correction law in the question. The expectation in (1.2) is finite.
+
+Consequently, the empirical averages converge almost surely **under every coupling of the widths**.
+
+### Theorem B — **proved**
+
+Suppose each matrix is used in at most one orientation, and every input map is a Borel controlled function of the preceding G-variables, in the sense of (1.1).
+
+For every fixed Borel controlled test \(f\) of the G-variables, (1.2) holds with the recursion in §6. The limiting G-vector is jointly Gaussian, possibly singular.
+
+No continuity assumption is required in either theorem.
+
+---
+
+## 2. Scalar innovation law and exact finite-width conditioning
+
+The same notation will be used throughout the proof.
+
+At the next instruction, write \(g=Ax\), exchanging the roles of \(A\) and \(A^\top\) if necessary.
+
+Choose deterministic bases by scanning the earlier inputs in chronological order and retaining an input exactly when its scalar limit is outside the \(L^2\)-span of previously retained inputs.
+
+Let:
+
+- \(X\in\mathbb R^{n\times r}\) contain the retained earlier inputs for \(A\);
+- \(Y=AX\) contain their outputs;
+- \(U\in\mathbb R^{n\times s}\) contain the retained earlier inputs for \(A^\top\);
+- \(V=A^\top U\) contain their outputs.
+
+The bases are selected using the **population** laws, not empirical rank.
+
+All row functions \(X(u),Y(u),U(u),V(u),x(u)\) are fixed Borel functions of the preceding full G-row \(u\). In the polynomial setting, they are polynomially bounded.
+
+Define the seed statistics
+\[
+\begin{aligned}
+C_n&=\frac1nX^\top X,
+&
+D_n&=\frac1nU^\top U,
+\\
+b_n&=\frac1nX^\top x,
+&
+t_n&=\frac1n x^\top x,
+\\
+w_n&=\frac1nV^\top x,
+&
+J_n&=\frac1nV^\top X.
+\end{aligned}
+\tag{2.1}
+\]
+A star denotes the corresponding expectation under the scalar prefix law:
+\[
+C_*=\mathbb E[XX^\top],\qquad
+b_*=\mathbb E[Xx],
+\]
+and similarly for the other blocks.
+
+Every nonempty population basis Gram matrix is positive definite. Empty blocks, products, and sums have their zero-dimensional meanings.
+
+Set
+\[
+c_*=C_*^{-1}b_*,
+\qquad
+R=x-c_*^\top X,
+\qquad
+q_*=\mathbb ER^2=t_*-b_*^\top c_*,
+\tag{2.2}
+\]
+and
+\[
+d_*=D_*^{-1}(w_*-J_*c_*)
+     =D_*^{-1}\mathbb E[VR].
+\tag{2.3}
+\]
+
+### Lemma 2.1: scalar innovation representation — **proved**
+
+The scalar law prescribed in the question satisfies
+\[
+Z^{\mathrm{new}}
+=
+c_*^\top Y+d_*^\top U+\sqrt{q_*}\,N,
+\tag{2.4}
+\]
+where \(N\sim N(0,1)\) is independent of all preceding scalar variables.
+
+If \(q_*=0\), then \(d_*=0\) and
+\[
+Z^{\mathrm{new}}=c_*^\top Y
+\quad\text{almost surely}.
+\tag{2.5}
+\]
+
+#### Proof
+
+First, the Stein correction system is consistent. If a linear combination of opposite inputs vanishes in \(L^2\),
+\[
+a^\top U=0,
+\]
+then the corresponding combination of Gaussian parts has variance
+\[
+\operatorname{Var}(a^\top\widehat V)
+=\mathbb E(a^\top U)^2=0.
+\]
+Thus
+\[
+a^\top\mathbb E[\widehat Vx]=0.
+\]
+The right-hand side of the correction equations therefore annihilates the Gram kernel. Solving on a retained basis gives a unique element of the \(L^2\)-span.
+
+We need the following extended identity:
+\[
+\mathbb E[U_t\dot Y_j]
+=
+\mathbb E[\widehat V_tX_j]
+\tag{2.6}
+\]
+for an earlier same-class output \(Y_j\) and any opposite input \(U_t\) available before the current instruction, including an input occurring after \(Y_j\).
+
+If \(U_t\) occurs before \(Y_j\), this is the defining correction equation.
+
+Otherwise, regress \(\widehat V_t\) on the opposite-class Gaussian variables available before \(Y_j\). The regression coefficients are the \(L^2\)-projection coefficients of \(U_t\) on the corresponding inputs, because the Gaussian covariance is the input Gram matrix. The Gaussian residual is independent of all Gaussian variables generating the prefix before \(Y_j\), hence independent of \(X_j\). Also, \(\dot Y_j\) belongs to that earlier opposite-input span. These two facts extend the defining identity to (2.6).
+
+Now regress the new Gaussian part on the earlier same-class Gaussian parts:
+\[
+\widehat Z^{\mathrm{new}}
+=
+c_*^\top\widehat Y+\sqrt{q_*}\,N.
+\tag{2.7}
+\]
+The residual is independent of the preceding Gaussian family and therefore of the preceding scalar variables.
+
+Each \(\dot V_t\) belongs to the span of earlier same-class inputs. Since \(R\) is orthogonal to that span,
+\[
+\mathbb E[\dot V_tR]=0,
+\qquad
+\mathbb E[V_tR]=\mathbb E[\widehat V_tR].
+\tag{2.8}
+\]
+Using (2.6), the candidate correction
+\[
+c_*^\top\dot Y+d_*^\top U
+\]
+satisfies
+\[
+\begin{aligned}
+\mathbb E\!\left[U_t
+  (c_*^\top\dot Y+d_*^\top U)\right]
+&=\mathbb E[\widehat V_t\,c_*^\top X]
+  +\mathbb E[V_tR]
+\\
+&=\mathbb E[\widehat V_tx].
+\end{aligned}
+\]
+Uniqueness of the correction proves (2.4).
+
+If \(q_*=0\), then \(R=0\) almost surely, so \(d_*=0\). ∎
+
+### Exact conditional law — **given identity, in regression form**
+
+On the event that the retained finite-width bases span all earlier queries and their Gram matrices are invertible, the supplied resampling identity gives
+\[
+g\mid\mathcal F_m
+\ \overset d=\ 
+Yc_n+Ud_n+s_n(I-P_U)e,
+\qquad e\sim N(0,I_n),
+\tag{2.9}
+\]
+where \(e\) is independent of the preceding transcript \(\mathcal F_m\), and
+\[
+\begin{aligned}
+c_n&=C_n^{-1}b_n,
+\\
+q_n=s_n^2&=t_n-b_n^\top c_n,
+\\
+d_n&=D_n^{-1}(w_n-J_nc_n),
+\\
+P_U&=U(U^\top U)^{-1}U^\top.
+\end{aligned}
+\tag{2.10}
+\]
+
+This is the supplied identity, not an additional convergence assumption. In particular,
+\[
+q_n=\frac1n\|x-Xc_n\|^2\ge0.
+\]
+
+Outside the invertibility event, analysis parameters can be defined by setting a singular inverse to zero. Only their values on the structural event are used.
+
+---
+
+## 3. Explicit perturbation and leverage constants
+
+### Lemma 3.1: regression perturbations — **proved**
+
+Choose
+\[
+H=\max\!\left\{
+1,\|C_*^{-1}\|,\|D_*^{-1}\|,
+\|J_*\|,\|b_*\|,\|w_*\|,|t_*|
+\right\},
+\tag{3.1}
+\]
+omitting empty blocks.
+
+Suppose every seed block in (2.1) differs from its limit by at most \(\delta\), in operator norm for matrices, Euclidean norm for vectors, and absolute value for scalars. Assume
+\[
+\delta\le \min\{1,(2H)^{-1}\}.
+\]
+Then
+\[
+\|C_n^{-1}\|,\|D_n^{-1}\|\le2H,
+\tag{3.2}
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+\|c_n-c_*\|&\le4H^3\delta,\\
+|q_n-q_*|&\le9H^4\delta,\\
+\|d_n-d_*\|&\le22H^5\delta.
+\end{aligned}}
+\tag{3.3}
+\]
+
+#### Proof
+
+The population Gram eigenvalues are at least \(1/H\). Operator error at most \(1/(2H)\) gives
+\[
+\lambda_{\min}(C_n),\lambda_{\min}(D_n)\ge\frac1{2H}.
+\]
+This proves (3.2).
+
+The inverse identity gives
+\[
+\|C_n^{-1}-C_*^{-1}\|
+\le \|C_n^{-1}\|\,\|C_n-C_*\|\,\|C_*^{-1}\|
+\le2H^2\delta,
+\tag{3.4}
+\]
+and likewise for \(D\).
+
+Since \(\|b_n\|\le2H\),
+\[
+\|c_n\|\le4H^2,
+\qquad
+\|c_*\|\le H^2.
+\tag{3.5}
+\]
+Therefore
+\[
+\begin{aligned}
+\|c_n-c_*\|
+&\le
+\|C_n^{-1}\|\|b_n-b_*\|
++\|C_n^{-1}-C_*^{-1}\|\|b_*\|
+\\
+&\le2H\delta+2H^3\delta
+\le4H^3\delta.
+\end{aligned}
+\]
+
+For the variance,
+\[
+\begin{aligned}
+|q_n-q_*|
+&\le |t_n-t_*|
++\|b_n-b_*\|\|c_n\|
++\|b_*\|\|c_n-c_*\|
+\\
+&\le \delta+4H^2\delta+4H^4\delta
+\le9H^4\delta.
+\end{aligned}
+\tag{3.6}
+\]
+
+Put
+\[
+z_n=w_n-J_nc_n,\qquad z_*=w_*-J_*c_*.
+\]
+The same expansion gives
+\[
+\|z_n-z_*\|
+\le\delta+4H^2\delta+4H^4\delta
+\le9H^4\delta.
+\tag{3.7}
+\]
+Also
+\[
+\|z_*\|\le H+H^3\le2H^3.
+\]
+Consequently,
+\[
+\begin{aligned}
+\|d_n-d_*\|
+&\le
+\|D_n^{-1}\|\|z_n-z_*\|
++\|D_n^{-1}-D_*^{-1}\|\|z_*\|
+\\
+&\le18H^5\delta+4H^5\delta
+=22H^5\delta.
+\end{aligned}
+\]
+This proves all constants. ∎
+
+Suppose now \(q_*>0\), and write \(s_*=\sqrt{q_*}\). Define
+\[
+\boxed{
+L_\theta=26H^5+\frac{9H^4}{s_*}
+}
+\tag{3.8}
+\]
+and
+\[
+\boxed{
+\delta_0=
+\min\left\{
+1,\frac1{2H},\frac{q_*}{18H^4},\frac1{26H^5}
+\right\}.
+}
+\tag{3.9}
+\]
+If \(\delta\le\delta_0\), then
+\[
+q_n\in[q_*/2,3q_*/2],
+\tag{3.10}
+\]
+\[
+\|(c_n,d_n)-(c_*,d_*)\|\le1,
+\tag{3.11}
+\]
+and
+\[
+\boxed{
+\|(c_n,d_n)-(c_*,d_*)\|+|s_n-s_*|
+\le L_\theta\delta.
+}
+\tag{3.12}
+\]
+Indeed,
+\[
+|s_n-s_*|
+=\frac{|q_n-q_*|}{s_n+s_*}
+\le\frac{9H^4}{s_*}\delta,
+\]
+while \(4H^3+22H^5\le26H^5\).
+
+### Lemma 3.2: all-row leverage bound — **proved**
+
+Suppose
+\[
+\|D_n^{-1}\|\le2H,
+\qquad
+\frac1n\sum_i\|U_i\|^4\le M_U.
+\]
+Set
+\[
+J_0=2H\sqrt{M_U}.
+\tag{3.13}
+\]
+Then
+\[
+(P_U)_{ii}\le\frac{J_0}{\sqrt n}
+\quad\text{for every }i.
+\tag{3.14}
+\]
+
+#### Proof
+
+Since
+\[
+(P_U)_{ii}
+=\frac1nU_i^\top D_n^{-1}U_i
+\le\frac{2H}{n}\|U_i\|^2
+\]
+and
+\[
+\|U_i\|^4\le \sum_j\|U_j\|^4\le nM_U,
+\]
+we obtain (3.14). ∎
+
+Thus, with
+\[
+\boxed{
+N_{\mathrm{str}}=\max\{1,\lceil4J_0^2\rceil\},
+}
+\tag{3.15}
+\]
+all leverages are at most \(1/2\) for \(n\ge N_{\mathrm{str}}\).
+
+If the opposite basis is empty, take \(P_U=0\), \(J_0=0\), and \(N_{\mathrm{str}}=1\).
+
+---
+
+## 4. The two analytic lemmas, including their constants
+
+### Lemma 4.1: measurable Gaussian row concentration — **proved**
+
+Let \(T\sim N(0,R)\), where
+\[
+R_{ii}=1,\qquad R\preceq2I_n.
+\]
+Let \(f_i:\mathbb R\to\mathbb R\) be Borel and suppose
+\[
+\frac1n\sum_i\mathbb E|f_i(N)|^{12}\le M,
+\qquad N\sim N(0,1).
+\tag{4.1}
+\]
+For \(\eta>0\), define
+\[
+N_G(M,\eta)
+=
+\max\left\{1,
+\left\lceil(2M/\eta)^{4/11}\right\rceil
+\right\}
+\tag{4.2}
+\]
+and
+\[
+\boxed{
+\mathcal G(M,\eta)
+=
+N_G(M,\eta)^2+M+
+2\left(\frac{64}{\eta^2}\right)^4.
+}
+\tag{4.3}
+\]
+Then
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_i
+  \bigl(f_i(T_i)-\mathbb Ef_i(N)\bigr)\right|
+\ge\eta
+\right)
+\le\frac{\mathcal G(M,\eta)}{n^2}.
+\tag{4.4}
+\]
+
+#### Proof of the Gaussian product inequality used here
+
+For nonnegative Borel \(h_i\),
+\[
+\mathbb E\prod_i h_i(T_i)
+\le
+\prod_i\bigl(\mathbb Eh_i(N)^2\bigr)^{1/2}.
+\tag{4.5}
+\]
+
+First suppose the functions are smooth, bounded, and bounded away from zero. Put
+\[
+u_i(t,x)
+=
+\left(\mathbb E h_i(x+\sqrt{1-t}\,N)^2\right)^{1/2},
+\qquad
+F(t)=\mathbb E\prod_i u_i(t,\sqrt t\,T_i).
+\]
+The heat equation gives
+\[
+\partial_tu_i
+=-\frac12u_i''-\frac12\frac{(u_i')^2}{u_i}.
+\]
+Differentiating the Gaussian expectation and writing \(a_i=u_i'/u_i\),
+\[
+F'(t)
+=
+\frac12\mathbb E\left[
+\left(\prod_i u_i\right)a^\top(R-2I)a
+\right]\le0.
+\]
+At \(t=0\), \(F\) is the right-hand side of (4.5); at \(t=1\), it is the left-hand side.
+
+The calculation also holds for singular \(R\), by representing \(T=R^{1/2}\xi\) and using Gaussian integration by parts in \(\xi\).
+
+Bounded Borel functions follow from uniformly bounded smooth approximation in one-dimensional Gaussian \(L^2\). Product expectations converge by telescoping the product difference and using the standard-normal marginals. Truncation and monotone convergence give the nonnegative unbounded case.
+
+#### Proof of the concentration bound
+
+Set \(B=n^{1/4}\), and clip \(f_i(T_i)\) to \([-B,B]\), obtaining \(V_i\). Then
+\[
+\mathbb P(\exists i:V_i\ne f_i(T_i))
+\le B^{-12}\sum_i\mathbb E|f_i(T_i)|^{12}
+\le Mn^{-2}.
+\tag{4.6}
+\]
+The average change of expectations is at most
+\[
+\frac1n\sum_i
+  \mathbb E\bigl[|f_i(N)|1_{\{|f_i(N)|>B\}}\bigr]
+\le MB^{-11}
+=Mn^{-11/4}.
+\tag{4.7}
+\]
+This is at most \(\eta/2\) when \(n\ge N_G(M,\eta)\).
+
+For a variable \(V\in[-B,B]\), exponential tilting gives
+\[
+\mathbb Ee^{t(V-\mathbb EV)}
+\le e^{t^2B^2/2}.
+\]
+Indeed, the second derivative of its log moment-generating function is a tilted variance, bounded by \(B^2\).
+
+Applying (4.5) to the exponentials,
+\[
+\mathbb E\exp\!\left(
+\lambda n^{-1}\sum_i(V_i-\mathbb EV_i)
+\right)
+\le e^{\lambda^2B^2/n}.
+\]
+Exponential Markov optimization therefore yields
+\[
+\mathbb P\!\left(
+\left|n^{-1}\sum_i(V_i-\mathbb EV_i)\right|
+\ge\eta/2
+\right)
+\le2e^{-\eta^2\sqrt n/16}.
+\tag{4.8}
+\]
+For \(a>0\), the maximum of \(y^4e^{-ay}\) is \((4/(ae))^4\). Hence
+\[
+2e^{-\eta^2\sqrt n/16}
+\le
+\frac{2(64/\eta^2)^4}{n^2}.
+\]
+Combining (4.6)–(4.8) proves the claim for \(n\ge N_G\). For smaller \(n\), \(N_G^2/n^2\ge1\). ∎
+
+### Corollary 4.2: projected innovations satisfy the row lemma — **proved**
+
+If \(P\) is an orthogonal projection and \(1-P_{ii}\ge1/2\), define
+\[
+D_{\mathrm{diag}}=\operatorname{diag}(1-P_{ii}).
+\]
+The coordinatewise standardized vector \(D_{\mathrm{diag}}^{-1/2}(I-P)e\) has covariance
+\[
+R=D_{\mathrm{diag}}^{-1/2}(I-P)D_{\mathrm{diag}}^{-1/2},
+\]
+with \(R_{ii}=1\) and \(R\preceq2I\).
+
+This follows from \(0\preceq I-P\preceq I\) and \(D_{\mathrm{diag}}\succeq I/2\). ∎
+
+### Lemma 4.3: polynomial Gaussian smoothing — **proved**
+
+Suppose
+\[
+|f(u,y)|\le A(1+\|u\|+|y|)^p,
+\qquad
+\|v(u)\|\le V(1+\|u\|)^d,
+\tag{4.9}
+\]
+where \(p\ge0\) and \(d\ge1\) are integers. Define
+\[
+K_f(a,s;u)=\mathbb E_N f(u,a^\top v(u)+sN).
+\tag{4.10}
+\]
+Fix
+\[
+\|a\|\le B,\qquad s\in[s_0,S],\qquad s_0>0.
+\]
+Put
+\[
+R_0=1+BV+S,\qquad m_j=\mathbb E(1+|N|)^j.
+\]
+Then valid envelopes are
+\[
+\boxed{
+H_f(u)
+=A^{12}R_0^{12p}m_{12p}(1+\|u\|)^{12dp}
+}
+\tag{4.11}
+\]
+and
+\[
+\boxed{
+L_f(u)
+=\frac{AR_0^p}{s_0}(V+1)m_{p+2}
+ (1+\|u\|)^{d(p+1)}.
+}
+\tag{4.12}
+\]
+They satisfy
+\[
+\mathbb E|f(u,a^\top v(u)+sN)|^{12}\le H_f(u),
+\tag{4.13}
+\]
+and
+\[
+|K_f(a,s;u)-K_f(a',s';u)|
+\le L_f(u)(\|a-a'\|+|s-s'|).
+\tag{4.14}
+\]
+Moreover \(K_f(a,s;\cdot)\) is Borel polynomially bounded.
+
+#### Proof
+
+With \(T=1+\|u\|\),
+\[
+1+\|u\|+|a^\top v(u)+sN|
+\le R_0T^d(1+|N|).
+\]
+This gives (4.11) and
+\[
+|K_f(a,s;u)|\le AR_0^pm_pT^{dp}.
+\tag{4.15}
+\]
+
+Differentiating the Gaussian density, rather than \(f\), gives
+\[
+\nabla_aK_f
+=\frac{v(u)}s\,
+  \mathbb E[f(u,a^\top v(u)+sN)N],
+\tag{4.16}
+\]
+\[
+\partial_sK_f
+=\frac1s\,
+  \mathbb E[f(u,a^\top v(u)+sN)(N^2-1)].
+\tag{4.17}
+\]
+The derivative norms are bounded by (4.12). For example,
+\[
+|N|(1+|N|)^p\le(1+|N|)^{p+1},
+\]
+and
+\[
+|N^2-1|(1+|N|)^p\le(1+|N|)^{p+2}.
+\]
+For fixed \(u\), Gaussian tails dominate the derivative densities uniformly over the parameter box, justifying differentiation under the integral. Integrate the derivative bound along the line segment between the two parameter pairs.
+
+Borel measurability follows from measurability of parameterized integrals.
+
+Finally, every \(m_j\) is explicit:
+\[
+m_j
+=\sum_{\ell=0}^j
+\binom j\ell
+\frac{2^{\ell/2}\Gamma((\ell+1)/2)}{\sqrt\pi}.
+\tag{4.18}
+\]
+∎
+
+---
+
+# 5. Theorem A: full simultaneous induction
+
+Write
+\[
+u_i^{(m)}=(g_i^1,\ldots,g_i^m),
+\qquad
+\mu_m=\mathcal L(Z^1,\ldots,Z^m),
+\]
+and
+\[
+P_{m,n}f=\frac1n\sum_i f(u_i^{(m)}).
+\]
+
+## 5.1. Induction invariant — **proved by the induction below**
+
+For each prefix length \(m\), construct:
+
+1. an event \(\Omega_{m,n}\), measurable with respect to the executed prefix;
+2. a finite structural constant \(\mathsf A_m\);
+3. for every admissible \(f\) and \(\varepsilon>0\), a finite constant
+   \(\mathsf C_m(f,\varepsilon)\);
+
+such that
+\[
+\mathbb P(\Omega_{m,n}^c)\le\frac{\mathsf A_m}{n^2},
+\tag{5.1}
+\]
+\[
+\boxed{
+\mu_m(B)=0
+\ \Longrightarrow\
+\mathbb P\bigl(\Omega_{m,n}\cap\{u_i^{(m)}\in B\}\bigr)=0
+}
+\tag{5.2}
+\]
+for each fixed Borel set \(B\) and each row \(i\), and
+\[
+\mathbb P\bigl(|P_{m,n}f-\mu_mf|\ge\varepsilon\bigr)
+\le\frac{\mathsf C_m(f,\varepsilon)}{n^2}.
+\tag{5.3}
+\]
+
+Equation (5.2) is restricted absolute continuity. It is **not** a claim that one realization avoids every null set simultaneously.
+
+For the empty prefix, take
+\[
+\Omega_{0,n}=\Omega,\qquad
+\mathsf A_0=0,\qquad
+\mathsf C_0=0.
+\tag{5.4}
+\]
+
+If an initial iid Gaussian row block is supplied directly, possibly with singular covariance, take \(\Omega_{0,n}=\Omega\), \(\mathsf A_0=0\), and
+\[
+\mathsf C_0(f,\varepsilon)
+=\frac{64\,\mathbb E|f(Z^0)|^4}{\varepsilon^4}.
+\tag{5.5}
+\]
+To verify this constant, expand the fourth moment of the centered iid average. Only the patterns \(4\) and \(2+2\) survive; centering costs at most a factor \(16\), and the resulting constant is at most \(48\), hence at most \(64\).
+
+## 5.2. Population moments — **proved**
+
+Every scalar variable in the polynomial program has moments of every finite order.
+
+Indeed, polynomially bounded functions preserve the property of having all finite moments. Formula (2.4) then preserves it at the next G-instruction.
+
+An explicit moment majorant is also available. Suppose
+\[
+\|v_m(u)\|\le V_m(1+\|u\|)^{d_m},
+\qquad d_m\ge1,
+\]
+and the new scalar law is
+\[
+Z^{m+1}=a_*^\top v_m(Z^{\le m})+s_*N.
+\]
+Define
+\[
+R_m=1+\|a_*\|V_m+s_*.
+\]
+Then
+\[
+1+\|(u,Z^{m+1})\|
+\le R_m(1+\|u\|)^{d_m}(1+|N|).
+\]
+Thus, starting from \(\mathcal M_0(r)=1\) for the empty prefix,
+\[
+\boxed{
+\mathcal M_{m+1}(r)
+=R_m^r m_r\,\mathcal M_m(d_mr)
+}
+\tag{5.6}
+\]
+bounds \(\mathbb E(1+\|Z^{\le m+1}\|)^r\).
+
+This gives explicit finite upper bounds for every envelope expectation used below.
+
+## 5.3. Exact zero relations and the zero-innovation branch — **proved**
+
+Every omitted earlier input has a fixed population linear relation to its retained basis. Its residual is a Borel function of the prefix that vanishes \(\mu_m\)-almost surely.
+
+By (5.2), that residual vanishes at each finite-width row on \(\Omega_{m,n}\), almost surely. Taking a finite union over rows and omitted inputs preserves probability zero.
+
+Let \(\mathcal N_{m,n}\) be the event that any of these required relations fails. Then
+\[
+\mathbb P(\Omega_{m,n}\cap\mathcal N_{m,n})=0.
+\tag{5.7}
+\]
+
+If \(q_*=0\), include the current residual \(x-Xc_*\) in this list. Since
+\[
+\mathbb E(x-c_*^\top X)^2=0,
+\]
+we obtain
+\[
+x=Xc_*,
+\qquad
+g=Yc_*
+\quad\text{on }\Omega_{m,n}\setminus\mathcal N_{m,n},
+\tag{5.8}
+\]
+almost surely.
+
+Define
+\[
+f_{\mathrm{lin}}(u)=f(u,Y(u)c_*).
+\]
+Because \(Y(u)\) selects earlier G-coordinates, this is a fixed linear substitution and preserves polynomial boundedness.
+
+Set
+\[
+\boxed{
+\begin{aligned}
+\Omega_{m+1,n}
+&=\Omega_{m,n}\setminus\mathcal N_{m,n},\\
+\mathsf A_{m+1}&=\mathsf A_m,\\
+\mathsf C_{m+1}(f,\varepsilon)
+&=\mathsf A_m+\mathsf C_m(f_{\mathrm{lin}},\varepsilon).
+\end{aligned}}
+\tag{5.9}
+\]
+The empirical estimate follows from (5.8). Restricted absolute continuity propagates by pushing forward (5.2) under
+\[
+u\longmapsto(u,Y(u)c_*).
+\]
+
+**The exact vanishing in this branch comes from (5.2). Applying the empirical estimate at tolerance \(0\), or at a width-dependent tolerance \(1/n\), would not justify it.**
+
+## 5.4. Positive innovation: the seed list
+
+Assume \(q_*>0\).
+
+The complete list of scalar seed tests is
+\[
+\begin{aligned}
+\mathscr Q_m={}&
+\{X_aX_b:1\le a,b\le r\}
+\cup\{U_aU_b:1\le a,b\le s\}\\
+&\cup\{X_ax:1\le a\le r\}
+\cup\{x^2\}\\
+&\cup\{V_bx:1\le b\le s\}
+\cup\{V_bX_a:1\le b\le s,\ 1\le a\le r\}.
+\end{aligned}
+\tag{5.10}
+\]
+These produce exactly the six blocks in (2.1).
+
+Let \(K+1\) bound every block dimension. Entry errors at most \(\delta/(K+1)\) imply block errors at most \(\delta\): for an \(a\times b\) block,
+\[
+\|E\|_{\mathrm{op}}\le\|E\|_F
+\le\sqrt{ab}\max_{j,\ell}|E_{j\ell}|.
+\]
+
+Define
+\[
+S_{m,n}(\delta)
+=
+\bigcap_{h\in\mathscr Q_m}
+\left\{
+|P_{m,n}h-\mu_mh|\le\frac{\delta}{K+1}
+\right\}
+\tag{5.11}
+\]
+and the explicit prefix constant
+\[
+\boxed{
+\mathsf B_m(\delta)
+=
+\sum_{h\in\mathscr Q_m}
+\mathsf C_m\!\left(h,\frac{\delta}{K+1}\right).
+}
+\tag{5.12}
+\]
+Then
+\[
+\mathbb P(S_{m,n}(\delta)^c)
+\le\frac{\mathsf B_m(\delta)}{n^2}.
+\tag{5.13}
+\]
+
+Every test in (5.10) is polynomially bounded. For example, if
+\[
+|X_a(u)|\le A_a(1+\|u\|)^{p_a},
+\]
+then \(X_aX_b\) has constant \(A_aA_b\) and exponent \(p_a+p_b\); \(V_bX_a\) has constant \(A_a\) and exponent \(p_a+1\).
+
+## 5.5. The structural event and its failure constant — **proved**
+
+Use \(H,\delta_0,L_\theta\) from §3. Put
+\[
+P_4(u)=\|U(u)\|^4,
+\qquad
+M_U=\mu_mP_4+1,
+\tag{5.14}
+\]
+\[
+J_0=2H\sqrt{M_U},
+\qquad
+N_{\mathrm{str}}=\max\{1,\lceil4J_0^2\rceil\}.
+\tag{5.15}
+\]
+For an empty opposite basis, set \(P_4=0\), \(J_0=0\), \(N_{\mathrm{str}}=1\), and omit the \(P_4\) failure term.
+
+Define
+\[
+\boxed{
+\begin{aligned}
+\Omega_{m+1,n}
+={}&
+\Omega_{m,n}
+\cap\mathcal N_{m,n}^{\,c}
+\cap S_{m,n}(\delta_0)\\
+&\cap\{P_{m,n}P_4\le M_U\}
+\cap\{n\ge N_{\mathrm{str}}\}.
+\end{aligned}}
+\tag{5.16}
+\]
+
+Its components give exactly the requested structural controls:
+\[
+\lambda_{\min}(C_n),\lambda_{\min}(D_n)\ge\frac1{2H},
+\tag{5.17}
+\]
+\[
+\frac1n\sum_i\|U_i\|^4\le M_U,
+\tag{5.18}
+\]
+\[
+|s_n^2-s_*^2|\le s_*^2/2,
+\tag{5.19}
+\]
+\[
+\|(c_n,d_n)-(c_*,d_*)\|\le1,
+\tag{5.20}
+\]
+\[
+(P_U)_{ii}\le1/2\quad\text{for every }i,
+\tag{5.21}
+\]
+together with the exact dependent-input relations encoded by
+\(\mathcal N_{m,n}^c\).
+
+The inequalities (5.17), (5.19), and (5.20) can be included redundantly in the event definition: they follow deterministically from the seed bounds. They incur no additional probability term.
+
+A valid structural recursion is
+\[
+\boxed{
+\mathsf A_{m+1}
+=
+\mathsf A_m
++\mathsf B_m(\delta_0)
++\mathsf C_m(P_4,1)
++N_{\mathrm{str}}^2.
+}
+\tag{5.22}
+\]
+The null-relation term costs zero by (5.7). The fourth-moment event is controlled by the prefix test \(P_4\) at tolerance \(1\). The deterministic small-width exception costs at most \(N_{\mathrm{str}}^2/n^2\).
+
+Thus every nonzero probability contribution comes from a shorter-prefix empirical estimate or the explicit small-width term.
+
+## 5.6. Restricted absolute continuity propagates — **proved**
+
+The limiting conditional law is
+\[
+Z^{m+1}\mid Z^{\le m}=u
+\sim
+N\bigl(c_*^\top Y(u)+d_*^\top U(u),q_*\bigr),
+\tag{5.23}
+\]
+with \(q_*>0\).
+
+Let \(B\subseteq\mathbb R^{m+1}\) be a fixed \(\mu_{m+1}\)-null Borel set. By Fubini and the strictly positive Gaussian density in (5.23), its section
+\[
+B_u=\{y:(u,y)\in B\}
+\]
+is Lebesgue-null outside a \(\mu_m\)-null set of prefixes.
+
+The exceptional prefixes have zero probability on \(\Omega_{m,n}\) by (5.2). On \(\Omega_{m+1,n}\), the actual conditional variance of row \(i\) is
+\[
+q_n(1-(P_U)_{ii})
+\ge q_*/4>0.
+\]
+Its conditional Gaussian distribution therefore assigns zero mass to every remaining null section \(B_{u_i}\). Integrating over the prefix proves (5.2) at \(m+1\).
+
+This argument directly accommodates a singular prefix law. Equivalently, retaining exactly the positive-innovation G-variables gives a core law equivalent to Lebesgue measure; the omitted G-variables are fixed linear combinations on the structural events.
+
+## 5.7. Test-specific event, error split, and full constant — **proved**
+
+Fix a polynomially bounded Borel test \(f(u,y)\) and \(\varepsilon>0\). Set
+\[
+\eta=\varepsilon/4.
+\tag{5.24}
+\]
+Let
+\[
+v(u)=(Y(u),U(u)),
+\qquad
+a_n=(c_n,d_n),
+\qquad
+a_*=(c_*,d_*).
+\]
+For example, polynomial witnesses for \(v\) are
+\[
+d=\max\{1,p_{U_1},\ldots,p_{U_s}\},
+\qquad
+V=1+\sum_{j=1}^s A_{U_j}.
+\tag{5.25}
+\]
+
+Use the smoothing box
+\[
+B=\|a_*\|+1,\qquad
+s_0=s_*/2,\qquad
+S=2s_*.
+\tag{5.26}
+\]
+Take \(H_f,L_f\) from (4.11)–(4.12), and define
+\[
+\bar H=\mu_mH_f+1,
+\qquad
+\bar L=\mu_mL_f+1,
+\qquad
+F_*(u)=K_f(a_*,s_*;u).
+\tag{5.27}
+\]
+These expectations are finite by (5.6).
+
+Set
+\[
+\boxed{
+\delta_f=
+\min\left\{\delta_0,\frac{\eta}{2L_\theta\bar L}\right\},
+}
+\tag{5.28}
+\]
+\[
+\boxed{
+N_f=
+\max\left\{
+N_{\mathrm{str}},
+\left\lceil
+\left(\frac{2SJ_0\bar L}{\eta}\right)^2
+\right\rceil
+\right\}.
+}
+\tag{5.29}
+\]
+
+The test-specific old-history event is
+\[
+\boxed{
+\begin{aligned}
+E_{m+1,n}(f,\varepsilon)
+={}&\Omega_{m,n}
+\cap\mathcal N_{m,n}^{\,c}
+\cap S_{m,n}(\delta_f)
+\cap\{n\ge N_f\}\\
+&\cap\{P_{m,n}P_4\le M_U\}\\
+&\cap\{P_{m,n}H_f\le\bar H\}
+\cap\{P_{m,n}L_f\le\bar L\}.
+\end{aligned}}
+\tag{5.30}
+\]
+Its failure probability satisfies
+\[
+\boxed{
+\begin{aligned}
+\mathbb P(E_{m+1,n}^c)
+\le\frac1{n^2}\Big[
+&\mathsf A_m+\mathsf B_m(\delta_f)
++\mathsf C_m(P_4,1)\\
+&+\mathsf C_m(H_f,1)+\mathsf C_m(L_f,1)
++N_f^2
+\Big].
+\end{aligned}}
+\tag{5.31}
+\]
+
+Now put
+\[
+\ell_i=(P_U)_{ii},
+\qquad
+s_{n,i}=s_n\sqrt{1-\ell_i}.
+\]
+On \(E_{m+1,n}\),
+\[
+s_{n,i}\in[s_*/2,2s_*],
+\tag{5.32}
+\]
+and, because \(1-\sqrt{1-\ell}\le\ell\),
+\[
+\begin{aligned}
+\|a_n-a_*\|+|s_{n,i}-s_*|
+&\le L_\theta\delta_f+\frac{SJ_0}{\sqrt n}\\
+&\le\frac{\eta}{\bar L}.
+\end{aligned}
+\tag{5.33}
+\]
+The smoothing lemma therefore gives
+\[
+\frac1n\sum_i
+|K_f(a_n,s_{n,i};u_i)-F_*(u_i)|
+\le\eta.
+\tag{5.34}
+\]
+
+Conditionally on the prefix, the standardized innovations have covariance \(R\) satisfying the hypotheses of Lemma 4.1. Their row tests have average twelfth moment at most
+\[
+\frac1n\sum_iH_f(u_i)\le\bar H.
+\]
+Hence, on \(E_{m+1,n}\), the conditional fluctuation has tail bound
+\[
+\frac{\mathcal G(\bar H,\eta)}{n^2}.
+\tag{5.35}
+\]
+
+The exact error split is
+\[
+\begin{aligned}
+P_{m+1,n}f-\mu_{m+1}f
+={}&
+\underbrace{
+P_{m+1,n}f
+-\frac1n\sum_iK_f(a_n,s_{n,i};u_i)
+}_{\text{conditional fluctuation}}
+\\
+&+
+\underbrace{
+\frac1n\sum_i
+[K_f(a_n,s_{n,i};u_i)-F_*(u_i)]
+}_{\text{parameter and projection error}}
+\\
+&+
+\underbrace{
+[P_{m,n}F_*-\mu_mF_*]
+}_{\text{prefix empirical error}}.
+\end{aligned}
+\tag{5.36}
+\]
+The identity
+\[
+\mu_mF_*=\mu_{m+1}f
+\]
+is (2.4).
+
+Outside the events charged in (5.31), a conditional fluctuation of size at least \(\eta\), and a prefix error of size at least \(\eta\), the total error is less than \(3\eta<\varepsilon\).
+
+Thus the required complete recursion is
+\[
+\boxed{
+\begin{aligned}
+\mathsf C_{m+1}(f,\varepsilon)
+={}&
+\mathsf A_m+\mathsf B_m(\delta_f)
++\mathsf C_m(P_4,1)\\
+&+\mathsf C_m(L_f,1)
++\mathsf C_m(H_f,1)
++\mathsf C_m(F_*,\eta)\\
+&+N_f^2+\mathcal G(\bar H,\eta).
+\end{aligned}}
+\tag{5.37}
+\]
+
+Every recursive call on the right has prefix length \(m\), strictly below \(m+1\). All its test functions are polynomially bounded Borel functions. This proves well-foundedness and closes the simultaneous induction.
+
+The argument never compares \(f(u_i,\cdot)\) with \(f(u_*,\cdot)\) by continuity in \(u\). It smooths only the new Gaussian coordinate and treats \(F_*\) as another measurable prefix test.
+
+## 5.8. Completion of Theorem A — **proved**
+
+For tests including H-variables, substitute their fixed coordinatewise definitions. Polynomially bounded maps are closed under finite composition, so the resulting test of the G-prefix is admissible.
+
+For each \(\varepsilon>0\),
+\[
+\sum_{n=1}^\infty
+\mathbb P(|P_nf-\mathbb Ef(Z)|\ge\varepsilon)
+\le
+\mathsf C(f,\varepsilon)\sum_{n=1}^\infty n^{-2}<\infty.
+\]
+First Borel–Cantelli, followed by the countable choices \(\varepsilon=1/j\), proves almost-sure convergence. No independence across widths is required.
+
+A specified countable family of tests can be handled on one probability-one event. A simultaneous assertion over all Borel tests is not claimed. ∎
+
+---
+
+# 6. Theorem B: complete controlled-growth proof
+
+The structural argument remains valid, but its analytic closure must be checked separately. This section supplies those checks and the full constant recursion.
+
+## 6.1. Controlled closure and Gaussian integrability — **proved**
+
+Finite sums, products, powers, and fixed linear substitutions preserve the controlled class.
+
+For example, if
+\[
+|f(u)|\le A_fe^{B_f\|u\|^{\beta_f}},
+\qquad
+|g(u)|\le A_ge^{B_g\|u\|^{\beta_g}},
+\]
+take \(\beta=\max(\beta_f,\beta_g)<2\). Since
+\[
+r^{\beta_j}\le1+r^\beta,
+\]
+we obtain
+\[
+|f(u)g(u)|
+\le
+A_fA_ge^{B_f+B_g}
+e^{(B_f+B_g)\|u\|^\beta}.
+\tag{6.1}
+\]
+
+For \(a\ge0\) and \(0<\beta<2\), define
+\[
+Y_\beta(a)
+=
+\left(1-\frac\beta2\right)
+a(2a\beta)^{\beta/(2-\beta)},
+\qquad Y_\beta(0)=0.
+\tag{6.2}
+\]
+Maximizing \(at^\beta-t^2/4\) gives
+\[
+at^\beta\le t^2/4+Y_\beta(a).
+\tag{6.3}
+\]
+Therefore, with
+\[
+M_j(a,\beta)=\mathbb E[|N|^j e^{a|N|^\beta}],
+\]
+\[
+\boxed{
+M_j(a,\beta)
+\le
+e^{Y_\beta(a)}
+2^{(j+1)/2}
+\frac{2^{j/2}\Gamma((j+1)/2)}{\sqrt\pi}.
+}
+\tag{6.4}
+\]
+The factor \(2^{(j+1)/2}\) comes from changing the remaining Gaussian density to variance \(2\).
+
+For a centered \(m\)-dimensional Gaussian \(G\) with covariance \(\Sigma\), let \(\tau=\|\Sigma\|_{\mathrm{op}}\). Then
+\[
+\boxed{
+\mathbb E e^{a\|G\|^\beta}
+\le
+2^{m/2}
+e^{Y_\beta(a\tau^{\beta/2})}.
+}
+\tag{6.5}
+\]
+Indeed, write \(G=\Sigma^{1/2}\xi\), apply (6.3) to \(\|\xi\|\), and use
+\[
+\mathbb Ee^{\|\xi\|^2/4}=2^{m/2}.
+\]
+
+Thus every finite power of a controlled function is integrable under a finite-dimensional Gaussian law, including a singular Gaussian law.
+
+Without opposite-orientation uses, the correction is absent. Formula (2.4) becomes
+\[
+Z^{m+1}=c_*^\top Y+s_*N.
+\tag{6.6}
+\]
+Since \(Y\) selects earlier G-variables, induction proves that the entire limiting G-prefix is jointly Gaussian.
+
+## 6.2. The exact statistics involving controlled H-variables
+
+At a new instruction, let \(X\) contain the retained earlier inputs for that matrix, and let \(x\) be the current input.
+
+The statistics required are exactly
+\[
+\boxed{
+C_n=\frac1nX^\top X,\qquad
+b_n=\frac1nX^\top x,\qquad
+t_n=\frac1n x^\top x.
+}
+\tag{6.7}
+\]
+Their scalar entry tests are
+\[
+\boxed{
+X_a(u)X_b(u),\qquad
+X_a(u)x(u),\qquad
+x(u)^2.
+}
+\tag{6.8}
+\]
+
+The columns of \(X\) are H-variables. They need not be Gaussian. What matters is that each is a controlled Borel function of the **G-prefix**. By (6.1), every test in (6.8) is controlled.
+
+This is the required closure for the Gram and cross-Gram estimates.
+
+## 6.3. Controlled smoothing and its twelfth-moment envelope — **proved**
+
+Let
+\[
+|f(u,y)|\le A e^{B_f\|(u,y)\|^\beta},
+\qquad0<\beta<2.
+\]
+In the no-transpose case, the row feature \(v(u)=Y(u)\) is a coordinate selection:
+\[
+\|v(u)\|\le\|u\|.
+\]
+
+Fix
+\[
+\|a\|\le B,\qquad s\in[s_0,S],\qquad s_0>0.
+\]
+Define
+\[
+c_\beta=2^{\max(\beta-1,0)},
+\]
+\[
+D_f=B_fc_\beta(1+B)^\beta,
+\qquad
+E_f=B_fc_\beta S^\beta.
+\tag{6.9}
+\]
+Then
+\[
+\|(u,a^\top v(u)+sN)\|
+\le(1+B)\|u\|+S|N|.
+\]
+Using \((x+y)^\beta\le c_\beta(x^\beta+y^\beta)\), we obtain the requested envelope:
+\[
+\boxed{
+\mathbb E
+e^{B_f(\|u\|+|a^\top v(u)|+s|N|)^\beta}
+\le
+e^{D_f\|u\|^\beta}M_0(E_f,\beta).
+}
+\tag{6.10}
+\]
+
+In particular,
+\[
+\boxed{
+H_f(u)
+=
+A^{12}e^{12D_f\|u\|^\beta}
+M_0(12E_f,\beta)
+}
+\tag{6.11}
+\]
+satisfies
+\[
+\mathbb E|f(u,a^\top v(u)+sN)|^{12}
+\le H_f(u).
+\tag{6.12}
+\]
+
+The density derivative formulas (4.16)–(4.17) still apply. They give
+\[
+\boxed{
+L_f(u)
+=
+\frac A{s_0}e^{D_f\|u\|^\beta}
+\left[
+\|u\|M_1(E_f,\beta)
++M_0(E_f,\beta)+M_2(E_f,\beta)
+\right]
+}
+\tag{6.13}
+\]
+and
+\[
+|K_f(a,s;u)-K_f(a',s';u)|
+\le L_f(u)(\|a-a'\|+|s-s'|).
+\tag{6.14}
+\]
+
+Both envelopes are controlled. For \(L_f\), one explicit absorption is
+\[
+1+r\le2e^{r^\beta/\beta},
+\qquad r\ge0.
+\tag{6.15}
+\]
+Also,
+\[
+|K_f(a,s;u)|
+\le A e^{D_f\|u\|^\beta}M_0(E_f,\beta),
+\tag{6.16}
+\]
+so the smoothed prefix test is controlled.
+
+Differentiation is justified because a subquadratic exponential times a polynomial is integrable against a Gaussian density, uniformly over the parameter box for each fixed \(u\).
+
+All constants in (6.11)–(6.13) have the explicit bounds (6.4). Their expectations under the Gaussian prefix have the explicit bound (6.5). For example,
+\[
+\mathbb EH_f(G)
+\le
+A^{12}M_0(12E_f,\beta)
+2^{m/2}
+e^{Y_\beta(12D_f\tau^{\beta/2})}.
+\tag{6.17}
+\]
+
+## 6.4. Structural recursion for Theorem B — **proved**
+
+Use separate symbols \(\mathsf A_m^B,\mathsf C_m^B,\Omega_{m,n}^B\) for the controlled induction.
+
+The restricted absolute-continuity invariant is exactly (5.2). The base is (5.4), or (5.5) for a directly supplied Gaussian block; its fourth moment is finite by §6.1.
+
+Let
+\[
+\mathscr Q_m^B
+=
+\{X_aX_b\}_{a,b}
+\cup\{X_ax\}_a
+\cup\{x^2\},
+\tag{6.18}
+\]
+and define
+\[
+\mathsf B_m^B(\delta)
+=
+\sum_{h\in\mathscr Q_m^B}
+\mathsf C_m^B\!\left(h,\frac{\delta}{K+1}\right).
+\tag{6.19}
+\]
+
+For \(q_*>0\), choose
+\[
+H=\max\{1,\|C_*^{-1}\|,\|b_*\|,|t_*|\}.
+\]
+The derivations in §3 give
+\[
+\|c_n-c_*\|\le4H^3\delta,
+\qquad
+|q_n-q_*|\le9H^4\delta.
+\]
+Define
+\[
+\boxed{
+L_B=4H^3+\frac{9H^4}{s_*},
+}
+\tag{6.20}
+\]
+\[
+\boxed{
+\delta_0^B=
+\min\left\{
+1,\frac1{2H},\frac{q_*}{18H^4},\frac1{4H^3}
+\right\}.
+}
+\tag{6.21}
+\]
+At this tolerance,
+\[
+\lambda_{\min}(C_n)\ge\frac1{2H},
+\quad
+|q_n-q_*|\le q_*/2,
+\quad
+\|c_n-c_*\|\le1.
+\tag{6.22}
+\]
+
+Define
+\[
+\Omega_{m+1,n}^B
+=
+\Omega_{m,n}^B
+\cap(\mathcal N_{m,n}^B)^c
+\cap S_{m,n}^B(\delta_0^B).
+\tag{6.23}
+\]
+There is no opposite-basis projection and therefore no fourth-moment leverage event or large-width cutoff.
+
+The structural constant is
+\[
+\boxed{
+\mathsf A_{m+1}^B
+=
+\mathsf A_m^B+\mathsf B_m^B(\delta_0^B).
+}
+\tag{6.24}
+\]
+
+The conditional law is
+\[
+g_i=c_n^\top Y_i+s_nN_i,
+\tag{6.25}
+\]
+with conditionally independent standard normals \(N_i\). Its variance is positive on (6.23). The same section/Fubini argument as §5.6 proves restricted absolute continuity at the next prefix.
+
+For \(q_*=0\), the exact null-relation argument gives
+\[
+g=Yc_*
+\]
+on the inherited event. A fixed linear substitution preserves controlled growth:
+\[
+|f(u,Y(u)c_*)|
+\le
+A e^{B_f(1+\|c_*\|)^\beta\|u\|^\beta}.
+\]
+Thus the zero branch is
+\[
+\boxed{
+\mathsf A_{m+1}^B=\mathsf A_m^B,
+\qquad
+\mathsf C_{m+1}^B(f,\varepsilon)
+=
+\mathsf A_m^B+
+\mathsf C_m^B(f_{\mathrm{lin}},\varepsilon).
+}
+\tag{6.26}
+\]
+
+## 6.5. Full empirical recursion for Theorem B — **proved**
+
+Assume \(q_*>0\). Set
+\[
+\eta=\varepsilon/4,
+\qquad
+B=\|c_*\|+1,
+\qquad
+s_0=s_*/2,
+\qquad
+S=2s_*.
+\]
+Use the controlled envelopes (6.11) and (6.13), and define
+\[
+\bar H=\mu_mH_f+1,\qquad
+\bar L=\mu_mL_f+1,
+\qquad
+F_*(u)=K_f(c_*,s_*;u).
+\tag{6.27}
+\]
+Take
+\[
+\boxed{
+\delta_f^B
+=
+\min\left\{
+\delta_0^B,\frac{\eta}{L_B\bar L}
+\right\}.
+}
+\tag{6.28}
+\]
+
+The test-specific prefix event is
+\[
+\begin{aligned}
+E_{m+1,n}^B
+={}&
+\Omega_{m,n}^B
+\cap(\mathcal N_{m,n}^B)^c
+\cap S_{m,n}^B(\delta_f^B)\\
+&\cap\{P_{m,n}H_f\le\bar H\}
+\cap\{P_{m,n}L_f\le\bar L\}.
+\end{aligned}
+\tag{6.29}
+\]
+Its complement has probability at most
+\[
+\frac{
+\mathsf A_m^B+\mathsf B_m^B(\delta_f^B)
++\mathsf C_m^B(H_f,1)+\mathsf C_m^B(L_f,1)
+}{n^2}.
+\tag{6.30}
+\]
+
+On this event,
+\[
+\frac1n\sum_i
+|K_f(c_n,s_n;u_i)-F_*(u_i)|
+\le
+\bar L L_B\delta_f^B\le\eta.
+\tag{6.31}
+\]
+
+The conditional row tests satisfy the exact twelfth-moment hypothesis
+\[
+\frac1n\sum_i
+\mathbb E\!\left[
+|f(u_i,c_n^\top Y_i+s_nN)|^{12}
+\mid\mathcal F_m
+\right]
+\le\bar H.
+\tag{6.32}
+\]
+Lemma 4.1 applies with \(R=I_n\), giving a conditional fluctuation bound
+\[
+\mathcal G(\bar H,\eta)/n^2.
+\]
+
+The three-term error split is
+\[
+\begin{aligned}
+P_{m+1,n}f-\mu_{m+1}f
+={}&
+\left[
+P_{m+1,n}f-\frac1n\sum_iK_f(c_n,s_n;u_i)
+\right]\\
+&+
+\frac1n\sum_i
+[K_f(c_n,s_n;u_i)-F_*(u_i)]\\
+&+
+[P_{m,n}F_*-\mu_mF_*].
+\end{aligned}
+\tag{6.33}
+\]
+The middle term is at most \(\eta\). The first and last terms each exceed \(\eta\) only with their stated \(n^{-2}\) probabilities.
+
+Consequently,
+\[
+\boxed{
+\begin{aligned}
+\mathsf C_{m+1}^B(f,\varepsilon)
+={}&
+\mathsf A_m^B+\mathsf B_m^B(\delta_f^B)\\
+&+\mathsf C_m^B(H_f,1)
++\mathsf C_m^B(L_f,1)\\
+&+\mathsf C_m^B(F_*,\eta)
++\mathcal G(\bar H,\eta).
+\end{aligned}}
+\tag{6.34}
+\]
+
+All recursive arguments are controlled functions of a strictly shorter G-prefix. This completes the induction. Summability and first Borel–Cantelli prove almost-sure convergence under every coupling of widths.
+
+**Only conditional moments on the structural event were used.** No unconditional high-moment bound for the finite-width controlled program is assumed; such a bound can fail for Gaussian scale mixtures. ∎
+
+---
+
+# 7. Controlled tests with arbitrary transposes: a finite-expectation counterexample
+
+### Proposition 7.1 — **proved**
+
+Even when all program nonlinearities are polynomial, a controlled test with a finite limiting expectation need not satisfy complete convergence or almost-sure convergence under every width coupling.
+
+#### Program and scalar law
+
+Let \(z_i\) be iid \(N(0,1)\), generated by a fresh matrix on the constant input if desired. Independently, let \(A\) have iid \(N(0,1/n)\) entries. Execute
+\[
+x_i=z_i^2,\qquad
+h=Ax,\qquad
+u=A^\top h.
+\tag{7.1}
+\]
+All program nonlinearities are polynomial.
+
+The scalar rule gives
+\[
+U=Z^2+\sqrt3\,N,
+\tag{7.2}
+\]
+with independent standard normals \(Z,N\). Indeed, \(\mathbb EZ^4=3\), and the transpose correction has coefficient \(3/3=1\) along \(Z^2\).
+
+Take the controlled test
+\[
+f(u)=e^{2u/5}.
+\]
+Its limiting expectation is finite:
+\[
+L=\mathbb Ee^{2U/5}
+=\sqrt5\,e^{6/25}.
+\tag{7.3}
+\]
+Set \(T=L+1\).
+
+#### An explicit lower bound on the bad-event probability
+
+Let \(I\) maximize \(x_i\), with deterministic tie breaking, and let \(a_i\) denote column \(i\) of \(A\). Conditional on \(x\) and \(a_I\),
+\[
+u_I=\|a_I\|^2x_I+
+a_I^\top\sum_{j\ne I}a_jx_j.
+\tag{7.4}
+\]
+The second term is centered Gaussian, hence nonnegative with probability at least \(1/2\).
+
+Because \(I\) depends only on \(x\), independently of \(A\),
+\[
+\mathbb E\|a_I\|^2=1,\qquad
+\operatorname{Var}(\|a_I\|^2)=2/n.
+\]
+For \(n\ge64\), Chebyshev gives
+\[
+\mathbb P(\|a_I\|^2\ge3/4\mid x)
+\ge1-\frac{32}{n}\ge\frac12.
+\]
+Therefore
+\[
+\mathbb P(u_I\ge3x_I/4\mid x)\ge\frac14.
+\tag{7.5}
+\]
+
+Put
+\[
+t_n=\frac{10}{3}\log(nT).
+\tag{7.6}
+\]
+If \(\max_i x_i\ge t_n\) and the event in (7.5) occurs, then
+\[
+\frac1n\sum_i e^{2u_i/5}
+\ge\frac1n e^{(2/5)(3/4)t_n}
+=T.
+\tag{7.7}
+\]
+
+For \(t\ge1\), integrating the Gaussian density over
+\([\sqrt t,\sqrt t+1/\sqrt t]\) and its reflection gives
+\[
+\mathbb P(Z^2\ge t)
+\ge c_0t^{-1/2}e^{-t/2},
+\qquad
+c_0=\sqrt{2/\pi}\,e^{-3/2}.
+\tag{7.8}
+\]
+Let \(p_n=\mathbb P(Z^2\ge t_n)\). The upper bound
+\[
+p_n\le2e^{-t_n/2}
+\]
+implies \(np_n\le1\) for \(n\ge64\). Inclusion-exclusion gives
+\[
+\mathbb P(\max_i x_i\ge t_n)\ge np_n/2.
+\]
+Combining this with (7.5)–(7.8),
+\[
+\boxed{
+\mathbb P\!\left(
+\left|\frac1n\sum_i e^{2u_i/5}-L\right|\ge1
+\right)
+\ge
+D\,
+\frac{n^{-2/3}}{\sqrt{\log(nT)}},
+\qquad n\ge64,
+}
+\tag{7.9}
+\]
+where
+\[
+\boxed{
+D=\frac{c_0}{8T^{5/3}\sqrt{10/3}}>0.
+}
+\tag{7.10}
+\]
+
+This is not \(O(n^{-2})\). Its sum diverges: explicitly,
+\[
+\sqrt{\log(nT)}
+\le
+\left(\sqrt{\log T}+\sqrt{3/e}\right)n^{1/6},
+\]
+where the second constant follows by maximizing
+\(\sqrt{\log n}\,n^{-1/6}\). Thus (7.9) is bounded below by a positive constant times \(n^{-5/6}\).
+
+Choose the entire programs independently at different widths. The bad events are then independent, and second Borel–Cantelli makes them occur infinitely often almost surely.
+
+This proves the claimed failure despite the finite expectation (7.3). ∎
+
+---
+
+## 8. A precise true extension for controlled tests with transposes
+
+### Proposition 8.1: fourth-moment row-envelope extension — **proved**
+
+Start with a polynomial program covered by Theorem A, with its supplied resampling representation
+\[
+G_i=F(\widehat\theta_n,e_i),
+\]
+where the \(e_i\) are iid standard Gaussian rows.
+
+Suppose a deterministic parameter set \(\mathcal U\) contains \(\theta_*\), and
+\[
+\mathbb P(\widehat\theta_n\notin\mathcal U
+\text{ or the structural event fails})
+\le C_{\mathcal U}/n^2.
+\tag{8.1}
+\]
+Suppose a Borel test \(\psi\) has a uniform envelope
+\[
+|\psi(F(\theta,e))|\le H(e)
+\quad(\theta\in\mathcal U),
+\qquad
+M_4=\mathbb EH(N)^4<\infty.
+\tag{8.2}
+\]
+Then the conclusion of Theorem A holds for \(\psi\), whether or not it is polynomially bounded.
+
+One explicit constant is
+\[
+\boxed{
+C_{\mathcal U}
++\mathsf C(\psi_T,\varepsilon/4)
++64M_4(4/\varepsilon)^4,
+}
+\tag{8.3}
+\]
+where
+\[
+T=\max\{1,(4M_4/\varepsilon)^{1/3}\},
+\qquad
+\psi_T=\operatorname{clip}_{[-T,T]}\psi.
+\]
+
+#### Proof
+
+The clipped test is bounded Borel, so Theorem A applies.
+
+Set
+\[
+Y(e)=H(e)1_{\{H(e)>T\}}.
+\]
+Then
+\[
+\mathbb EY\le M_4/T^3\le\varepsilon/4.
+\]
+On the good parameter event, the finite-sample clipping error is bounded by \(n^{-1}\sum_iY(e_i)\), and the limiting clipping error by \(\mathbb EY\).
+
+The iid fourth-moment bound gives
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_iY(e_i)-\mathbb EY\right|
+\ge\varepsilon/4
+\right)
+\le
+\frac{64M_4(4/\varepsilon)^4}{n^2}.
+\]
+Combine the parameter failure, clipped-test failure, and tail failure. No independence between \(\widehat\theta_n\) and the rows is required. ∎
+
+This is a sufficient extension with an explicit hypothesis. Proposition 7.1 shows that merely assuming a finite target expectation cannot replace that hypothesis.
+
+---
+
+## 9. Scope and formalization points
+
+### 9.1. Arbitrary discontinuities and atoms — **proved**
+
+No condition of the form
+\[
+\mathbb P(Z\in\operatorname{Disc}(f))=0
+\]
+is needed in Theorem A or Theorem B.
+
+Positive innovations are handled by Gaussian density smoothing. Zero innovations are handled by exact relations on the structural event. Borel functions of G-variables may produce H-variables with atoms or nonlinear support constraints; their tests are handled by substitution into the G-prefix.
+
+Global finite-width null-set avoidance would be false. For example,
+\[
+g=A\mathbf1,\qquad
+h=B1_{\{g>0\}}
+\]
+has a nondegenerate Gaussian scalar limit for \(h\), but \(h=0\) on the event that every coordinate of \(g\) is nonpositive, whose probability is \(2^{-n}\). This is why the restricted invariant (5.2) is necessary.
+
+### 9.2. Controlled tests of H-variables — **proved limitation**
+
+Theorem B concerns controlled tests of the G-variables.
+
+Polynomially bounded tests of finitely many controlled H-maps are covered because their pullbacks to the G-prefix are controlled. An arbitrary controlled test of H-variables need not have a controlled or integrable pullback: with
+\[
+G\sim N(0,1),\qquad H=e^G,\qquad \psi(h)=e^h,
+\]
+both individual maps are controlled in their own arguments, but
+\[
+\mathbb E\psi(H)=\mathbb Ee^{e^G}=\infty.
+\]
+
+### 9.3. The literal negative-exponent convention — **proved limitation**
+
+If the definition
+\[
+|f(u)|\le e^{C\|u\|^{2-\epsilon}+c}
+\]
+is interpreted as allowing \(\epsilon>2\) without any local boundedness requirement, that literal version is false already for one Gaussian coordinate.
+
+Define
+\[
+f(0)=0,\qquad f(x)=e^{1/|x|}\quad(x\ne0).
+\]
+It satisfies the negative-power envelope away from zero, but
+\[
+\mathbb Ef(N)=\infty.
+\]
+Indeed, the Gaussian density is bounded below on \((0,1)\), and
+\[
+e^{1/x}\ge\frac1{2x^2}.
+\]
+Thus the intended formal definition should use \(0<2-\epsilon<2\), or otherwise impose a locally bounded subquadratic envelope such as (1.1).
+
+### 9.4. What the Lean induction must carry
+
+The mathematical dependencies are:
+
+| Obligation | Explicit result above |
+|---|---|
+| Scalar Stein law equals the innovation law | Lemma 2.1 |
+| Finite-width conditional Gaussian law | Supplied resampling identity, (2.9) |
+| Regression perturbations | \(4H^3,\ 9H^4,\ 22H^5\), equations (3.3) |
+| Projection diagonal control | Lemma 3.2 |
+| Arbitrary Borel Gaussian row concentration | \(\mathcal G\), equation (4.3) |
+| Polynomial smoothing and twelfth moments | Equations (4.11)–(4.14) |
+| Restricted row absolute continuity | Equation (5.2), propagated in §5.6 |
+| Exact zero-innovation branch | Equation (5.9) |
+| Structural failure recursion | Equation (5.22) |
+| Full polynomial empirical recursion | Equation (5.37) |
+| Controlled Gram-statistic closure | Equations (6.7)–(6.8) |
+| Controlled smoothing and twelfth moments | Equations (6.10)–(6.14) |
+| Full controlled empirical recursion | Equations (6.26), (6.34) |
+| Almost-sure conclusion under any width coupling | Summability and first Borel–Cantelli |
+
+All constants are specified by finite arithmetic, finite population Gram inverses, deterministic Gaussian integrals, and preceding recursion values. They are explicit without being uniformly bounded in terms of growth exponents alone: positive population Gram eigenvalues can be arbitrarily small.
+
+**R1 is closed by (5.16), (5.22), (5.30)–(5.37), together with the exact zero branch (5.9). R2 is closed by the controlled statistics, envelopes, and complete induction in §6.**

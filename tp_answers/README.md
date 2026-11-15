@@ -1,0 +1,1 @@
+Refereed gpt-6-pro answers P67-P76 (Tensor Programs master theorem gaps) and their referee reports, for the task 136 Lean lead. Private: never merged into master or the release tree. Answers are unverified until their referee report (verify/) says so.

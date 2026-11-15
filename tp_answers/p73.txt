@@ -1,0 +1,2332 @@
+**Proved: target 1 holds. Target 2 is false under the stated initial-scalar hypothesis.** In fact, the original almost-sure hypothesis gives almost-sure convergence on the chosen probability space. For complete convergence, the sharp replacement is to require **complete convergence of the initial scalars**.
+
+The missing matrix-reuse step can be proved without a rank assumption. The additional ingredient is a Gaussian moment argument using normalized Schatten norms of the program’s Jacobians. This supplies high-moment bounds for the **executed program**, so the comparison with the frozen program is no longer circular.
+
+The complete proof, including recursive constants and the finite-dimensional matrix inequalities, is available here:
+
+- :chatgpt-content-reference{index="2"}[P73_complete_proof.html](sandbox:/workspace/scratch/48ab63d12c50/output/P73_complete_proof.html)
+- :chatgpt-content-reference{index="3"}[P73_complete_proof.tex](sandbox:/workspace/scratch/48ab63d12c50/output/P73_complete_proof.tex)
+
+These are mathematical proofs relative to your supplied companion results, not Lean-checked code. The PDF renderer’s process-permission request was automatically rejected, so I have supplied HTML and LaTeX.
+
+All mathematical claims below are **proved**; there are no heuristic or numerical steps.
+
+## 1. Corrected master theorem — **proved**
+
+Assume one **fixed finite program**. Its number of instructions, outer orders, functions, and PL constants are independent of \(n\). At each width, all primitive Gaussian vector coordinates and primitive Gaussian matrix entries are jointly independent. Reuse and transposition refer to the same primitive matrix.
+
+Write each matrix as
+\[
+A=\frac{B}{\sqrt n},\qquad B_{ij}\overset{\mathrm{iid}}{\sim}N(0,1).
+\]
+No independence across widths is required.
+
+Let \(\theta_n\in\mathbb R^d\) be the initial scalar vector. It may depend on the Gaussian arrays, including arrays at other widths. For any fixed collection of vector registers, let
+\[
+R_i^{(n)}\in\mathbb R^K,\qquad
+\mu_n=\frac1n\sum_{i=1}^n\delta_{R_i^{(n)}},
+\]
+and let \(\nu\) be their joint ket law.
+
+Then:
+
+| Initial scalar hypothesis | Conclusion |
+|---|---|
+| \(\theta_n\to0\) in probability | \(W_q(\mu_n,\nu)\to0\) in probability for every finite \(q\ge1\); all scalars and all fixed PL empirical tests converge in probability |
+| \(\theta_n\to0\) almost surely | The same conclusions hold almost surely on that probability space |
+| \(\theta_n\to0\) completely | The same conclusions hold completely, for each \(q\) and each fixed PL test |
+
+Here complete convergence means
+\[
+\sum_{n=1}^{\infty}\mathbb P(|X_n-x|>\varepsilon)<\infty
+\quad\text{for every }\varepsilon>0.
+\]
+
+Consequently, complete convergence gives almost-sure convergence under **every coupling of the full one-width laws**.
+
+For a theorem covering all programs, complete convergence of the initial scalars is both necessary and sufficient. Necessity already follows from a two-instruction program.
+
+### Counterexample to target 2 as written — **proved**
+
+Take \(U\sim\operatorname{Unif}(0,1)\), independently of the Gaussian arrays, and set
+\[
+c_n^0=\mathbf1_{\{U\le 1/(n+1)\}}.
+\]
+For every \(U>0\), this is eventually zero, so
+\[
+c_n^0\longrightarrow0\qquad\text{almost surely}.
+\]
+
+Use
+\[
+y_i=\psi(R_i;c_n^0),\qquad \psi(u;c)=c,
+\qquad
+d_n=\frac1n\sum_i y_i.
+\]
+The kernel is PL with \(L=1,p=0\), and \(r=0\) is allowed. Exactly,
+\[
+y_i=d_n=c_n^0.
+\]
+Their ket limits are zero, but
+\[
+\mathbb P(|d_n|>1/2)=\frac1{n+1},
+\qquad
+\sum_n\mathbb P(|d_n|>1/2)=\infty.
+\]
+
+The PL row test \(\Phi(R_i,y_i)=y_i\) has the same failure. The example also works at any prescribed outer order by making \(\psi\) ignore all row arguments.
+
+This establishes necessity of complete initial-scalar convergence for a universal complete-convergence theorem.
+
+It also distinguishes two assertions:
+
+- Almost-sure output convergence in every coupling **satisfying the almost-sure input hypothesis**.
+- Almost-sure output convergence under **every arbitrary coupling of the marginal laws**.
+
+The first can hold without complete convergence. In this example the shared-\(U\) coupling satisfies the input hypothesis; the independent Bernoulli coupling with the same marginals does not.
+
+---
+
+## 2. The all-order outer law — **proved**
+
+Define
+\[
+m_s(\mu)=\left(\int\|x\|^s\,\mu(dx)\right)^{1/s},
+\]
+and
+\[
+F_{\mu,c}(u)
+=
+\int\psi(u,z_1,\ldots,z_r;c)\,
+\mu(dz_1)\cdots\mu(dz_r).
+\]
+
+For an empirical measure \(\mu_n=n^{-1}\sum_i\delta_{R_i}\),
+\[
+\boxed{
+n^{-r}\sum_{\beta_1,\ldots,\beta_r}
+\psi(R_i,R_{\beta_1},\ldots,R_{\beta_r};c)
+=
+F_{\mu_n,c}(R_i).
+}
+\]
+
+This identity is exact. It includes repeated indices and all diagonals. No independence between the rows is needed.
+
+### 2.1 Growth and regularity of the integrated kernel — **proved**
+
+Suppose
+\[
+|\psi(v)-\psi(w)|
+\le L(1+\|v\|+\|w\|)^p\|v-w\|,
+\qquad p\ge0.
+\]
+Set \(C_\psi=|\psi(0)|+L\). Comparing with zero gives
+\[
+|\psi(v)|\le C_\psi(1+\|v\|)^{p+1}.
+\]
+
+For \(q\ge1\), put \(s=q(p+1)\). Jensen over the inner variables and Minkowski give
+\[
+\boxed{
+\|F_{\mu,c}\|_{L^q(\mu)}
+\le
+C_\psi[1+(r+1)m_s(\mu)+\|c\|]^{p+1}.
+}
+\tag{1}
+\]
+
+Also \(f=F_{\nu,d}\) is PL of the same exponent \(p\), with
+\[
+\boxed{
+L_f=L[1+2r\,m_{\max(1,p)}(\nu)+2\|d\|]^p.
+}
+\tag{2}
+\]
+
+Indeed, with \(B=1+\|u\|+\|u'\|\ge1\),
+\[
+|f(u)-f(u')|
+\le
+L\|u-u'\|
+\mathbb E\left(B+2\sum_{j=1}^r\|Z_j\|+2\|d\|\right)^p.
+\]
+Use \(B+H\le B(1+H)\), then Minkowski for \(p\ge1\), concavity for \(0<p<1\), and the immediate bound for \(p=0\).
+
+Thus the integrated program has admissible PL nonlinearities.
+
+### 2.2 Quantitative outer-law estimate — **proved**
+
+For \(q\ge1\) and \(s=q(p+1)\),
+\[
+\boxed{
+\begin{aligned}
+\|F_{\mu,c}-F_{\nu,d}\|_{L^q(\mu)}
+&\le
+L[1+(r+2)m_s(\mu)+r\,m_s(\nu)+\|c\|+\|d\|]^p\\
+&\qquad{}\times
+[rW_s(\mu,\nu)+\|c-d\|].
+\end{aligned}
+}
+\tag{3}
+\]
+
+**Proof.** Choose any coupling \(\pi\) of \(\mu,\nu\). Let \((Z_j,Z'_j)\) be independent copies from \(\pi\), and let \(U\sim\mu\) be independent of them. Put
+\[
+\begin{aligned}
+A_*&=
+1+2\|U\|+\sum_{j=1}^r(\|Z_j\|+\|Z'_j\|)
++\|c\|+\|d\|,\\
+D_*&=\sum_{j=1}^r\|Z_j-Z'_j\|+\|c-d\|.
+\end{aligned}
+\]
+Jensen and the PL inequality bound the left side of (3) by
+\[
+L\|A_*^pD_*\|_{L^q}.
+\]
+Hölder gives
+\[
+\|A_*^pD_*\|_{L^q}
+\le
+\|A_*\|_{L^s}^{p}\|D_*\|_{L^s}.
+\]
+Minkowski gives the displayed constants. Taking the infimum over couplings proves (3). An optimal coupling is unnecessary. \(\square\)
+
+There is also a genuinely uniform statement over the outer argument:
+\[
+\boxed{
+\begin{aligned}
+\sup_u
+\frac{|F_{\mu,c}(u)-F_{\nu,d}(u)|}{(1+\|u\|)^p}
+&\le
+L[2+r(m_{p+1}(\mu)+m_{p+1}(\nu))+\|c\|+\|d\|]^p\\
+&\qquad{}\times
+[rW_{p+1}(\mu,\nu)+\|c-d\|].
+\end{aligned}
+}
+\tag{4}
+\]
+For its proof, hold \(U=u\) fixed in the preceding argument and use
+\[
+1+2\|u\|+H\le(1+\|u\|)(2+H).
+\]
+
+The polynomial weight in (4) is appropriate for arbitrary PL kernels; an unweighted supremum over all \(u\) generally need not be finite.
+
+### 2.3 Stability between matching row arrays — **proved**
+
+For arrays \(X_i,Y_i\), define
+\[
+D_s(X,Y)=
+\left(\frac1n\sum_i\|X_i-Y_i\|^s\right)^{1/s},
+\]
+with empirical laws \(\mu,\nu\). The same argument, now coupling the outer row as well, gives
+\[
+\boxed{
+\begin{aligned}
+&\left(\frac1n\sum_i
+|F_{\mu,c}(X_i)-F_{\nu,d}(Y_i)|^q\right)^{1/q}\\
+&\quad\le
+L[1+(r+1)(m_s(\mu)+m_s(\nu))+\|c\|+\|d\|]^p\\
+&\qquad{}\times
+[(r+1)D_s(X,Y)+\|c-d\|],
+\qquad s=q(p+1).
+\end{aligned}
+}
+\tag{5}
+\]
+
+These estimates resolve arbitrary outer order and arbitrary PL degree once the empirical moments are controlled.
+
+### 2.4 PL-test convergence implies Wasserstein convergence, including complete convergence — **proved**
+
+This implication needs a finite-test argument; an uncountable intersection of convergence statements would not suffice.
+
+Fix \(s\ge1\), \(t>s\), \(R>0\), and \(N\ge1\). Put \(h=2R/N\). Clip coordinates to \([-R,R]\) using \(T_R\), and use the grid
+\[
+\mathcal G=\{-R,-R+h,\ldots,R\}^K.
+\]
+Define tensor-product hat functions
+\[
+\phi_z(x)=
+\prod_{\ell=1}^K
+\max\{0,1-|x_\ell-z_\ell|/h\},
+\qquad
+a_z(\mu)=\int\phi_z(T_Rx)\,\mu(dx).
+\]
+Each \(\phi_z\circ T_R\) is bounded Lipschitz, with constant at most \(\sqrt K/h\).
+
+Writing \(M_t(\mu)=\int\|x\|^t\,d\mu\), one has
+\[
+\begin{aligned}
+W_s(\mu,\nu)^s
+\le 3^{s-1}\Bigg\{&
+2^{s-1}\left[
+R^{s-t}(M_t(\mu)+M_t(\nu))
++2(\sqrt K h)^s
+\right]\\
+&+\frac{(2\sqrt K R)^s}{2}
+\sum_{z\in\mathcal G}|a_z(\mu)-a_z(\nu)|
+\Bigg\}.
+\end{aligned}
+\tag{6}
+\]
+
+**Proof.** Randomly round \(T_Rx\) to a grid point using the weights \(\phi_z\). The clipping cost is bounded by
+\[
+\|x-T_Rx\|^s
+\le R^{s-t}\|x\|^t,
+\]
+and the rounding distance is at most \(\sqrt K h\). Couple the two grid laws by matching common mass. Their unmatched mass is
+\[
+\frac12\sum_z|a_z(\mu)-a_z(\nu)|,
+\]
+and the grid diameter is \(2\sqrt K R\). Glue these couplings and use
+\[
+(a+b+c)^s\le3^{s-1}(a^s+b^s+c^s).
+\]
+This proves (6). \(\square\)
+
+For explicit thresholds, put \(A_s=6^{s-1}\), choose
+\[
+R\ge
+\max\left\{
+1,\left[\frac{3A_s(2M_t(\nu)+1)}{\varepsilon^s}\right]^{1/(t-s)}
+\right\},
+\]
+\[
+N\ge\max\{1,2R\sqrt K(6A_s)^{1/s}/\varepsilon\},
+\quad J=(N+1)^K,
+\]
+and
+\[
+\tau=\frac{2\varepsilon^s}
+{3^s(2\sqrt K R)^sJ}.
+\]
+Then
+\[
+\begin{aligned}
+\{W_s(\mu_n,\nu)>\varepsilon\}
+\subseteq{}&
+\{M_t(\mu_n)>M_t(\nu)+1\}\\
+&\cup
+\bigcup_{z\in\mathcal G}
+\{|a_z(\mu_n)-a_z(\nu)|>\tau\}.
+\end{aligned}
+\tag{7}
+\]
+
+Every event on the right concerns a fixed PL test. A finite union bound proves the probability and complete-convergence versions. A countable collection of tolerances and integer orders proves the almost-sure version.
+
+Therefore your supplied frozen-program theorem gives precisely the Wasserstein convergence needed in (3).
+
+---
+
+## 3. The missing executed-program moment bound — **proved**
+
+This is the part that makes the entire argument work.
+
+Mean-square closeness by itself is insufficient. For example,
+\[
+z_n=n^{1/4}e_1
+\]
+satisfies
+\[
+\|z_n\|_{2,n}^2=n^{-1/2}\to0,
+\qquad
+\frac1n\sum_i z_{n,i}^4=1.
+\]
+So one cannot transfer every PL test from frozen to executed rows using only \(L^2\) closeness.
+
+We instead prove high-moment bounds directly for the executed Gaussian program.
+
+### 3.1 Scalar broadcasting and Gaussian Jacobians — **proved**
+
+Temporarily fix deterministic initial scalar parameters
+\[
+\theta\in[-B,B]^d.
+\]
+
+Represent every scalar register \(c\) by the vector \(c\mathbf1\). Then Avg is the linear map
+\[
+P_n=\frac{\mathbf1\mathbf1^\top}{n},
+\qquad \|P_n\|_{\mathrm{op}}=1.
+\]
+When extending an outer kernel to these broadcast columns, read scalar arguments at the outer coordinate. This agrees with the original program on constant columns.
+
+Collect all independent standard Gaussian entries into one finite vector \(G\). For a vector register \(v\), write
+\[
+J_v=\frac{\partial v}{\partial G}\in\mathbb R^{n\times D_n}.
+\]
+
+Use the normalized Schatten norm
+\[
+\|J\|_{S_q,n}
+=
+\left(\frac1n\operatorname{tr}(JJ^\top)^{q/2}\right)^{1/q}.
+\]
+
+For \(q\ge2\), the required finite-dimensional inequalities are
+\[
+\|HJ\|_{S_q,n}
+\le
+\|H\|_{S_{2q},n}\|J\|_{S_{2q},n},
+\tag{8}
+\]
+\[
+\|HJ\|_{S_q,n}
+\le\|H\|_{\mathrm{op}}\|J\|_{S_q,n},
+\tag{9}
+\]
+\[
+\frac1n\sum_i\|J_{i,\cdot}\|_2^q
+\le \|J\|_{S_q,n}^q,
+\tag{10}
+\]
+and
+\[
+\|J\|_{\mathrm{op}}\le n^{1/q}\|J\|_{S_q,n}.
+\tag{11}
+\]
+
+The \(n\)-normalizations in (8) cancel exactly. For (10), diagonalize
+\(JJ^\top=Q\operatorname{diag}(\lambda_j)Q^\top\) and use Jensen:
+\[
+\left(\sum_jQ_{ij}^2\lambda_j\right)^{q/2}
+\le
+\sum_jQ_{ij}^2\lambda_j^{q/2}.
+\]
+Sum over \(i\).
+
+The attached proof gives the finite-dimensional Schatten Hölder and triangle proofs as well.
+
+### 3.2 Gaussian rotation inequality — **proved**
+
+For a smooth \(f\) with polynomially bounded value and gradient, let
+\[
+\kappa_q=(\mathbb E|Z|^q)^{1/q},
+\qquad Z\sim N(0,1).
+\]
+Then
+\[
+\boxed{
+\|f(G)-\mathbb Ef(G)\|_{L^q}
+\le
+\frac\pi2\kappa_q
+\big\|\|\nabla f(G)\|_2\big\|_{L^q}.
+}
+\tag{12}
+\]
+
+**Proof.** Introduce an independent \(G'\), and set
+\[
+G_t=G\cos t+G'\sin t,\qquad
+H_t=-G\sin t+G'\cos t.
+\]
+For each \(t\), \(G_t,H_t\) are independent standard Gaussian vectors. Conditional Jensen, the fundamental theorem of calculus, and Minkowski give
+\[
+\begin{aligned}
+\|f(G)-\mathbb Ef(G)\|_q
+&\le\|f(G)-f(G')\|_q\\
+&\le\int_0^{\pi/2}
+\|\nabla f(G_t)\cdot H_t\|_q\,dt\\
+&=\frac\pi2\kappa_q
+\big\|\|\nabla f(G)\|_2\big\|_q.
+\end{aligned}
+\]
+Only one derivative is used. \(\square\)
+
+### 3.3 Explicit Gaussian operator-norm moments — **proved**
+
+Set
+\[
+\rho=81e^{-8},\qquad a_0=-\log\rho=8-\log81,
+\]
+and
+\[
+\boxed{
+\mathcal A_q=
+\left[
+8^q+\kappa_{2q}^{q}
+\left(\frac{q}{e a_0}\right)^{q/2}
+\right]^{1/q}.
+}
+\tag{13}
+\]
+Then
+\[
+\big\|\|A\|_{\mathrm{op}}\big\|_{L^q}\le\mathcal A_q.
+\]
+
+Indeed, your supplied event gives \(\|A\|_{\mathrm{op}}\le8\) except with probability \(\rho^n\), while
+\[
+\mathbb E\|A\|_F^{2q}
+=
+n^q\mathbb E\left(\frac1{n^2}\sum_{ij}|B_{ij}|^2\right)^q
+\le n^q\kappa_{2q}^{2q}.
+\]
+Cauchy–Schwarz on the bad event gives
+\[
+\kappa_{2q}^q n^{q/2}e^{-a_0n/2}
+\le
+\kappa_{2q}^q
+\left(\frac{q}{e a_0}\right)^{q/2}.
+\]
+
+### 3.4 Explicit simultaneous recursion — **proved**
+
+Round each PL exponent up to an integer \(p\), retaining its PL constant \(L\). Define
+\[
+a_\psi=|\psi(0)|+2^{p+1}L,
+\qquad
+b_\psi=3^pL.
+\]
+
+For every register \(v\) and even integer \(q\ge2\), construct constants
+\[
+M_v(q)\ge
+\left(\mathbb E\frac1n\sum_i|v_i|^q\right)^{1/q},
+\]
+and, for smooth approximations,
+\[
+D_v(q)\ge
+\left(\mathbb E\|J_v\|_{S_q,n}^q\right)^{1/q}.
+\]
+
+The following recursions are valid uniformly in \(n\) and \(\theta\in[-B,B]^d\).
+
+**Initial registers:**
+\[
+\begin{array}{c|cc}
+& M_v(q)&D_v(q)\\ \hline
+\text{standard Gaussian vector}&\kappa_q&1\\
+\text{initial scalar broadcast}&B&0
+\end{array}
+\]
+
+**Avg:**
+\[
+M_{P_nx}(q)=M_x(q),\qquad
+D_{P_nx}(q)=D_x(q).
+\]
+
+**OuterNonlin**, with predecessor columns \(v^1,\ldots,v^K\):
+\[
+\boxed{
+M_y(q)=
+a_\psi
+\left[
+1+(r+1)\sum_{a=1}^K M_{v^a}(q(p+1))
+\right]^{p+1},
+}
+\tag{14}
+\]
+\[
+\boxed{
+D_y(q)=
+(r+1)b_\psi
+\left[
+1+(r+1)\sum_{a=1}^K M_{v^a}(2pq)
+\right]^p
+\sum_{a=1}^K D_{v^a}(2q).
+}
+\tag{15}
+\]
+For \(p=0\), the bracket in (15) is defined as \(1\); no \(M_v(0)\) is needed.
+
+**MatMul**, in either orientation:
+\[
+\boxed{
+D_g(q)=\mathcal A_{2q}D_x(2q)+M_x(q),
+}
+\tag{16}
+\]
+\[
+\boxed{
+M_g(q)=\mathcal A_2M_x(2)+\frac\pi2\kappa_qD_g(q).
+}
+\tag{17}
+\]
+
+This is an induction over program instructions, simultaneously for all even \(q\). It is not an induction on increasing moment order. Every right-hand side uses earlier registers; at a MatMul, \(D_g\) is established before \(M_g\).
+
+#### Proof of the outer recursion
+
+For smooth kernels with
+\[
+|\psi(u)|\le a_\psi(1+\|u\|)^{p+1},
+\qquad
+\|\nabla\psi(u)\|\le b_\psi(1+\|u\|)^p,
+\]
+finite Jensen and Minkowski give (14).
+
+For the derivative with respect to one predecessor column, write
+\[
+T_a=\frac{\partial y}{\partial v^a}
+=\operatorname{diag}(d^a)+\sum_{\ell=1}^r B^{a,\ell},
+\]
+where
+\[
+d_i^a=\operatorname{avg}_{\beta_1,\ldots,\beta_r}\partial_{0,a}\psi,
+\]
+and
+\[
+B^{a,\ell}_{ij}
+=\frac1n
+\operatorname{avg}_{\beta_b:\,b\ne\ell}
+\partial_{\ell,a}\psi\big|_{\beta_\ell=j}.
+\]
+This formula includes every diagonal collision.
+
+Every partial derivative is bounded by
+\[
+H(i_0,\ldots,i_r)
+=
+b_\psi
+\left(1+\sum_{a=1}^K\sum_{j=0}^r|v^a_{i_j}|\right)^p.
+\]
+For \(t\ge2\),
+\[
+\|\operatorname{diag}(d^a)\|_{S_t,n}
+\le(\operatorname{avg}H^t)^{1/t},
+\]
+and
+\[
+\|B^{a,\ell}\|_{S_t,n}
+\le\|B^{a,\ell}\|_F
+\le(\operatorname{avg}H^2)^{1/2}
+\le(\operatorname{avg}H^t)^{1/t}.
+\]
+Thus
+\[
+\|T_a\|_{S_t,n}
+\le(r+1)(\operatorname{avg}H^t)^{1/t}.
+\]
+Apply this with \(t=2q\), followed by
+\[
+J_y=\sum_aT_aJ_{v^a},
+\]
+Schatten Hölder, probability-space Hölder, and Minkowski. This gives (15).
+
+#### Proof of the MatMul recursion
+
+For \(g=Ax\),
+\[
+J_g=AJ_x+C_x,
+\]
+where the direct-source map on the primitive \(B\)-coordinates is
+\[
+C_x:\Delta B\longmapsto \frac{\Delta B\,x}{\sqrt n}.
+\]
+For the transpose instruction it is
+\[
+C_x:\Delta B\longmapsto \frac{\Delta B^\top x}{\sqrt n}.
+\]
+In both cases,
+\[
+\boxed{
+C_xC_x^\top=\|x\|_{2,n}^2I_n,
+\qquad
+\|C_x\|_{S_q,n}=\|x\|_{2,n}.
+}
+\tag{18}
+\]
+
+If \(x\) already depends on the same matrix, that dependence is in \(J_x\). The product rule remains exact. No independence between its terms is needed.
+
+Equations (9), (13), (18), and Hölder give (16).
+
+To obtain value moments, use simultaneous permutation symmetry of all vector coordinates and matrix rows and columns. For fixed \(\theta\), every program instruction is equivariant, so
+\[
+\mathbb Eg_i=m
+\]
+is independent of \(i\). Therefore
+\[
+|m|
+\le\mathbb E\|g\|_{2,n}
+\le\mathbb E[\|A\|_{\mathrm{op}}\|x\|_{2,n}]
+\le\mathcal A_2M_x(2).
+\]
+Apply (12) to each \(g_i\), average, and use (10):
+\[
+\left(\mathbb E\frac1n\sum_i|g_i-m|^q\right)^{1/q}
+\le\frac\pi2\kappa_qD_g(q).
+\]
+Minkowski proves (17).
+
+This completes the noncircular moment induction.
+
+### 3.5 Nonsmooth PL kernels — **proved**
+
+Mollify every kernel with a smooth probability density supported in a ball of radius \(\varepsilon\le1\). The original PL inequality gives
+\[
+|\psi_\varepsilon(u)|
+\le
+a_\psi(1+\|u\|)^{p+1},
+\]
+and, by applying the PL inequality to directional difference quotients inside the convolution,
+\[
+\|\nabla\psi_\varepsilon(u)\|
+\le L(3+2\|u\|)^p
+\le b_\psi(1+\|u\|)^p.
+\]
+The constants are independent of \(\varepsilon\).
+
+For fixed \(n,\theta,G\), the finite smoothed program converges to the original program. Fatou transfers all value-moment bounds.
+
+This avoids applying a derivative chain rule to the original nonsmooth kernel on a possibly degenerate input distribution.
+
+### 3.6 Concentration of empirical even moments — **proved**
+
+For even \(\ell,q\ge2\), define
+\[
+F_{v,\ell,n}(\theta)=\frac1n\sum_i v_i(\theta)^\ell.
+\]
+Then
+\[
+\boxed{
+\|F_{v,\ell,n}(\theta)-\mathbb EF_{v,\ell,n}(\theta)\|_{L^q}
+\le C_{v,\ell,q}n^{-1/4},
+}
+\tag{19}
+\]
+where
+\[
+\boxed{
+C_{v,\ell,q}
+=
+\frac\pi2\kappa_q\,\ell\,D_v(2q)
+M_v(2q(\ell-1))^{\ell-1}.
+}
+\tag{20}
+\]
+
+Indeed,
+\[
+\begin{aligned}
+\|\nabla_G F_{v,\ell,n}\|_2
+&=\frac{\ell}{n}\|J_v^\top v^{\ell-1}\|_2\\
+&\le
+\ell n^{-1/4}
+\|J_v\|_{S_4,n}
+\|v\|_{2(\ell-1),n}^{\ell-1}.
+\end{aligned}
+\]
+Use \(2q\ge4\), Schatten monotonicity, Hölder, the moment recursions, and (12).
+
+For nonsmooth kernels, the uniform \(2\ell\)-moment bound gives uniform integrability of the smoothed empirical moments. Their expectations converge, and Fatou transfers (19).
+
+In particular,
+\[
+\mathbb P\bigl(
+|F_{v,\ell,n}(\theta)-\mathbb EF_{v,\ell,n}(\theta)|>u
+\bigr)
+\le
+C_{v,\ell,q}^qu^{-q}n^{-q/4}.
+\tag{21}
+\]
+
+---
+
+## 4. Uniformity over random initial scalars — **proved**
+
+Pointwise bounds for deterministic \(\theta\) would not justify substituting a \(\theta_n\) selected using the Gaussian arrays. We need a uniform event.
+
+Fix \(B\ge1\), and let \(E_n\) be the event on which:
+
+- Every matrix has operator norm at most \(8\).
+- Every initial Gaussian vector \(\xi\) has \(\|\xi\|_{2,n}\le2\).
+
+If there are \(N_W\) matrices and \(N_0\) initial vector columns,
+\[
+\boxed{
+\mathbb P(E_n^c)
+\le
+N_W\rho^n+N_0e^{-c_0n},
+\qquad
+c_0=1-\tfrac12\log2.
+}
+\tag{22}
+\]
+For the vector term, use
+\[
+\mathbb E e^{\|\xi\|_2^2/4}=2^{n/2}
+\]
+and Markov at \(\|\xi\|_2^2>4n\).
+
+### 4.1 Explicit coarse parameter bounds — **proved**
+
+On \(E_n\), construct global constants \(V,K\ge1\), \(a,b\ge0\) such that all registers produced so far satisfy
+\[
+\sup_{\theta\in[-B,B]^d}\|v_n(\theta)\|_\infty\le Vn^a,
+\]
+\[
+\|v_n(\theta)-v_n(\theta')\|_\infty
+\le Kn^b\|\theta-\theta'\|.
+\tag{23}
+\]
+
+Start with
+\[
+V=\max\{2,B,1\},\quad a=\tfrac12,\quad K=1,\quad b=0.
+\]
+
+Avg leaves the constants unchanged. MatMul replaces them by
+\[
+(V,a,K,b)\mapsto(8V,a+\tfrac12,8K,b+\tfrac12).
+\]
+
+For an outer instruction reading \(k\) previous broadcast/vector registers, use the old constants on the right and set
+\[
+\begin{aligned}
+V'&=\max\{V,(|\psi(0)|+L)[1+(r+1)kV]^{p+1}\},\\
+a'&=(p+1)a,\\
+K'&=\max\{K,L[1+2(r+1)kV]^p(r+1)kK\},\\
+b'&=b+ap.
+\end{aligned}
+\tag{24}
+\]
+These follow immediately from polynomial growth, the PL difference inequality, and
+\[
+\|Az\|_\infty\le8\sqrt n\,\|z\|_\infty.
+\]
+
+The exponents may be large; they are finite and independent of \(n\).
+
+For a fixed even \(\ell\), put
+\[
+\Lambda=\ell V^{\ell-1}K,\qquad
+H=(\ell-1)a+b,\qquad
+\lambda=\max(1,\Lambda).
+\]
+Then on \(E_n\),
+\[
+|F_{v,\ell,n}(\theta)-F_{v,\ell,n}(\theta')|
+\le \Lambda n^H\|\theta-\theta'\|.
+\tag{25}
+\]
+
+### 4.2 Uniform complete moment bound — **proved**
+
+For \(d\ge1\), choose a grid of coordinate mesh at most
+\[
+\frac1{\sqrt d\,\lambda n^{H+1}}.
+\]
+It has at most
+\[
+G n^D
+\quad\text{points},\qquad
+D=d(H+1),\qquad
+G=(2+2B\sqrt d\,\lambda)^d.
+\]
+The off-grid interpolation cost in (25) is at most \(1/n\).
+
+Choose
+\[
+q=4\lceil D+3\rceil.
+\]
+At each grid point,
+\[
+\mathbb EF_{v,\ell,n}(\theta)\le M_v(\ell)^\ell,
+\]
+and (21) at \(u=1\) applies. A union bound gives
+\[
+\boxed{
+\begin{aligned}
+&\mathbb P\left\{
+\sup_{\theta\in[-B,B]^d}F_{v,\ell,n}(\theta)
+>M_v(\ell)^\ell+2
+\right\}\\
+&\qquad\le
+N_W\rho^n+N_0e^{-c_0n}
++G C_{v,\ell,q}^{q}n^{-3}.
+\end{aligned}
+}
+\tag{26}
+\]
+For \(d=0\), use the singleton grid, \(G=1,D=0,q=12\).
+
+The supremum is measurable because the finite-width program is continuous in \(\theta\), so its supremum on the compact cube equals its supremum on a countable dense subset.
+
+This proves an actual-program high-moment bound on a **summably good event**, uniformly over all bounded initial scalar choices.
+
+Now substitute arbitrary random \(\theta_n\). The failure event is contained in the union of the event in (26) and
+\[
+\{\theta_n\notin[-B,B]^d\}.
+\]
+
+Therefore:
+
+- Probability convergence of \(\theta_n\) gives bounded actual empirical moments in probability.
+- Almost-sure convergence gives eventual actual moment bounds almost surely.
+- Complete convergence gives actual moment bounds outside summably unlikely events.
+
+No conditioning on \(\theta_n\), and no independence of \(\theta_n\) from the Gaussian arrays, is used.
+
+---
+
+## 5. Executed versus frozen comparison — **proved**
+
+We can now use the mean-square comparison without a missing moment hypothesis.
+
+For matching arrays and \(2\le q<h\), Hölder interpolation gives
+\[
+D_q(X,Y)
+\le
+D_2(X,Y)^\alpha
+[m_h(\mu_X)+m_h(\mu_Y)]^{1-\alpha},
+\]
+where
+\[
+\alpha=
+\frac{1/q-1/h}{1/2-1/h}.
+\tag{27}
+\]
+For \(q\le2\), \(D_q\le D_2\).
+
+Thus mean-square closeness plus the moment bounds just proved implies closeness in every fixed empirical \(L^q\), in each of the three convergence modes.
+
+Couple the executed program and its integrated frozen program using the same initial Gaussian vectors and matrices. The frozen program has the prescribed kets and PL nonlinearities, so your supplied companion theorem applies.
+
+Induct over instructions.
+
+### Initial vectors and scalars
+
+The Gaussian vectors agree exactly. The initial scalar convergence is the hypothesis.
+
+### Avg
+
+If \(c_n=n^{-1}\sum_i x_i\), then
+\[
+|c_n-\mathring c|
+\le
+\|x-\bar x\|_{2,n}
++
+\left|
+\frac1n\sum_i\bar x_i-\mathbb E|x\rangle
+\right|.
+\]
+The first term vanishes by induction; the second converges completely by the frozen-program theorem.
+
+### OuterNonlin
+
+Let \(\mu_n,\bar\mu_n\) be the actual and frozen preceding row laws. Insert
+\[
+z_i=F_{\bar\mu_n,\mathring c}(\bar R_i)
+\]
+between
+\[
+y_i=F_{\mu_n,c_n}(R_i)
+\quad\text{and}\quad
+\bar y_i=F_{\nu,\mathring c}(\bar R_i).
+\]
+
+The matching-array bound (5), moment control, and interpolation imply
+\[
+\|y-z\|_{q,n}\to0
+\]
+in the chosen mode.
+
+The outer-law bound (3), applied to the frozen rows, implies
+\[
+\|z-\bar y\|_{q,n}\to0
+\]
+completely.
+
+Hence the new vector is close in every fixed empirical \(L^q\).
+
+### MatMul, including reuse and transposes
+
+Exactly,
+\[
+\|Ax-A\bar x\|_{2,n}
+\le
+\|A\|_{\mathrm{op}}\|x-\bar x\|_{2,n}.
+\]
+The multiplier is at most \(8\) outside summably unlikely events. The same holds for \(A^\top\).
+
+This propagates \(L^2\) closeness. The independently established moment bounds and (27) then recover every higher empirical \(L^q\).
+
+There is no independence assumption between \(A\) and its input.
+
+### Final tests and row laws
+
+The empirical matching coupling gives
+\[
+W_q(\mu_n,\bar\mu_n)\le D_q(R,\bar R).
+\]
+The triangle inequality and frozen Wasserstein convergence therefore give
+\[
+W_q(\mu_n,\nu)\to0.
+\]
+
+For a PL test \(\Phi\) of exponent \(p\), a coupling estimate gives
+\[
+\left|\int\Phi\,d\mu_n-\int\Phi\,d\nu\right|
+\le
+L_\Phi
+[1+m_{p+1}(\mu_n)+m_{p+1}(\nu)]^p
+W_{p+1}(\mu_n,\nu).
+\tag{28}
+\]
+The right side vanishes in the chosen mode.
+
+In the complete-convergence case, every bounded factor is bounded by a deterministic constant outside summably unlikely events. Thus the proof uses only finite unions of summable bad events. It never multiplies a completely vanishing error by a factor that is merely tight.
+
+This completes the master theorem.
+
+---
+
+## 6. The transpose ket is well-defined without rank assumptions — **proved**
+
+There is also no hidden invertibility requirement in your dot-ket definition.
+
+Let \(Y_1,\ldots,Y_m\) be earlier inputs to the opposite orientation, and let
+\[
+H_j=\widehat Z^{A^\top Y_j},\qquad
+G_{ij}=\mathbb E[Y_iY_j],\qquad
+b_i=\mathbb E[H_iX].
+\]
+The hat covariance rule gives
+\[
+\mathbb E[H_iH_j]=G_{ij}.
+\]
+
+If \(a\in\ker G\), then
+\[
+\mathbb E\left(\sum_i a_iH_i\right)^2=a^\top Ga=0.
+\]
+Hence
+\[
+a^\top b
+=\mathbb E\left[\left(\sum_i a_iH_i\right)X\right]=0.
+\]
+Thus \(b\perp\ker G\), so \(b\in\operatorname{range}G\). Choose any solution \(G\lambda=b\), and define
+\[
+D=\sum_j\lambda_jY_j.
+\]
+
+If \(\lambda'\) is another solution,
+\[
+\mathbb E\left(\sum_j(\lambda_j-\lambda_j')Y_j\right)^2=0.
+\]
+Therefore \(D\) is unique as an \(L^2\) random variable, even though its coefficients need not be unique.
+
+All ket moments follow inductively: PL functions have polynomial growth, hats are Gaussian, and each dot is a fixed finite linear combination of earlier kets.
+
+---
+
+## 7. What this supplies for Lean
+
+The proof can be divided into the following dependencies:
+
+1. **Finite matrix inequalities:** normalized Schatten Hölder, triangle inequality, operator comparison, and the row-gradient trace bound.
+2. **Gaussian rotation inequality:** one derivative, with constant \((\pi/2)\kappa_q\).
+3. **Program moment induction:** the explicit \(M_v(q),D_v(q)\) recursions.
+4. **Even-moment concentration and mollification.**
+5. **Uniform parameter moment bounds:** the explicit polynomial grid and summable tail in (26).
+6. **Deterministic outer estimates and finite-test Wasserstein convergence.**
+7. **Instruction induction comparing executed and frozen programs.**
+
+Only positive even integer orders are needed in the Gaussian moment development; larger even orders dominate all finite real orders later. Outer sums should be represented as integrals against products of the uniform probability measure on \(\mathrm{Fin}\,n\), retaining repeated indices.
+
+The auxiliary \(n^{-1/4}\) bound is concentration around a **finite-width expectation**. It does not assert a rate from that expectation to the ket limit, so this proof does not assume or prove the separate \(\widetilde O(n^{-1/2})\) master-theorem rate.
+
+For context, TP IVb’s §4.9.1 discusses the slow-initial-scalar step through a uniform-local-Lipschitz argument and explicitly defers its full details. The uniform moment argument above supplies a different route for the Gaussian qualitative theorem. [arxiv.org](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+
+
+
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=23mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{microtype,booktabs,enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Gaussian nonlinear outer tensor programs}
+\fancyhead[R]{\small P73}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+\setlength{\emergencystretch}{3em}
+\allowdisplaybreaks[2]
+\newcommand{\E}{\mathbb E}
+\renewcommand{\P}{\mathbb P}
+\newcommand{\R}{\mathbb R}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\ket}[1]{\lvert#1\rangle}
+\newcommand{\cc}{\xrightarrow{\mathrm{c.c.}}}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\title{Gaussian nonlinear outer tensor programs\\
+\large All orders, all pseudo-Lipschitz degrees, and the sharp convergence hypotheses}
+\author{}
+\date{13 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+\textbf{Proved, relative to the companion theorem specified in the question.}
+For every fixed finite Gaussian $\mathrm{NE}\otimes\mathrm{OR}^{\top}$ program, initial scalars converging in probability, almost surely, or completely give the corresponding convergence of every fixed pseudo-Lipschitz empirical test to its ket expectation. There is no rank hypothesis and no bound on the fixed outer orders or polynomial degrees. Almost-sure convergence of the initial scalars alone does not imply complete convergence: a two-instruction counterexample is given. Complete convergence of the initial scalars is necessary and sufficient for a theorem valid for all programs.
+
+The main additional estimate is a uniform empirical-moment bound for the executed program. Its proof uses Gaussian differentiation, normalized Schatten norms, concentration of even empirical moments, and a finite parameter grid. The outer law of large numbers is a deterministic product-coupling estimate. This is a mathematical proof and a formalization specification; it is not a compiled Lean development.
+\end{abstract}
+\tableofcontents
+
+\section{Precise theorem and imported results}\label{sec:theorem}
+
+For a width-$n$ vector and a row array, write
+\[
+ \norm{x}_{q,n}=\left(\frac1n\sum_{i=1}^n|x_i|^q\right)^{1/q},
+ \qquad
+ D_q(R,S)=\left(\frac1n\sum_{i=1}^n\norm{R_i-S_i}^{q}\right)^{1/q}.
+\]
+A real random sequence $X_n$ converges \emph{completely} to $x$ if
+\[
+ \sum_{n=1}^{\infty}\P(|X_n-x|>\varepsilon)<\infty
+ \quad\text{for every }\varepsilon>0.
+\]
+For a nonnegative distance to zero, the same definition applies.
+
+\begin{theorem}[Proved: Gaussian master theorem with sharp scalar hypotheses]\label{thm:main}
+Fix one finite program, independently of $n$. Its vector and scalar counts, matrix count, outer orders, kernels, and kernel constants are fixed. At each width, all primitive standard Gaussian vector coordinates and all primitive standard Gaussian matrix entries are jointly independent. A matrix used in the program is $A=B/\sqrt n$, and reuse or transposition refers to the same primitive block $B$. There is no independence assumption across widths.
+
+Each outer kernel obeys
+\[
+ |\psi(u)-\psi(v)|
+ \le L_\psi(1+\norm{u}+\norm{v})^{p_\psi}\norm{u-v},
+ \quad L_\psi<\infty,\quad 0\le p_\psi<\infty.
+\]
+Let the finite vector of initial scalars be $\theta_n$, with limiting value $0$. It may depend on all the Gaussian variables, including those at other widths. Let $R^{(n)}_i$ be the row of any fixed collection of vector registers, let
+\[
+ \mu_n=\frac1n\sum_{i=1}^n\delta_{R^{(n)}_i},
+\]
+and let $\nu$ be their joint ket law defined in the question.
+
+The following conclusions hold.
+\begin{enumerate}[label=(\roman*)]
+\item If $\theta_n\to0$ in probability, then, for every finite $q\ge1$,
+$W_q(\mu_n,\nu)\to0$ in probability. Every program scalar and every fixed PL empirical test converge in probability to their prescribed limits.
+\item If $\theta_n\to0$ almost surely on the chosen joint probability space, the same conclusions hold almost surely on that space. There is a probability-one event on which convergence of every $W_q$, and consequently of all PL tests, holds.
+\item If $\theta_n\cc0$, the same conclusions hold completely, for each $q$ and each fixed PL test. Consequently they hold almost surely under every cross-width coupling of the full one-width laws.
+\end{enumerate}
+Complete convergence of the initial scalars is necessary for a complete-convergence theorem covering all programs. In particular, the complete-convergence target under merely almost-sure initial-scalar convergence is false.
+\end{theorem}
+
+All tests in this statement are fixed independently of $n$. A real PL exponent may be replaced by its integer ceiling without increasing $L_\psi$. This reduction will be used in recursive moment constants.
+
+\paragraph{Proved results imported exactly as allowed in the question.}
+We use the following two supplied results.
+\begin{enumerate}
+\item The rank-free $\mathrm{NETSOR}^{\top+}$ companion theorem, applied to the \emph{frozen, moment-free} program with deterministic scalar parameters: every fixed PL empirical test of every degree converges completely to the corresponding ket expectation.
+\item For each normalized Gaussian matrix,
+\[
+ \P(\norm{A}_{\mathrm{op}}>8)\le \rho^n,
+ \qquad \rho=81e^{-8}<1.
+\]
+\end{enumerate}
+The first supplied result is not interpreted as a complete-convergence claim for arbitrary external random parameters that only converge almost surely. Such an interpretation would itself be contradicted by the next section. All additional lemmas needed here are proved below.
+
+\section{The complete-convergence counterexample}\label{sec:counterexample}
+
+\begin{proposition}[Proved: an admissible two-instruction counterexample]\label{prop:counterexample}
+Let $U$ be uniform on $(0,1)$ and independent of the Gaussian arrays. Set
+\[
+ \theta_n=\mathbf1_{\{U\le 1/(n+1)\}}.
+\]
+Use the two instructions
+\[
+ y_i=\psi(R_i;\theta_n),\qquad \psi(u;c)=c,
+ \qquad d_n=\frac1n\sum_{i=1}^n y_i.
+\]
+Then the setup's almost-sure initial-scalar assumption holds, but neither $d_n$ nor the PL empirical test $n^{-1}\sum_i y_i$ converges completely to its ket value.
+\end{proposition}
+\begin{proof}
+For every $U>0$, eventually $1/(n+1)<U$, so $\theta_n=0$ eventually. Thus $\theta_n\to0$ almost surely. The kernel has PL constants $L=1,p=0$, since
+$|c-c'|\le\norm{(u,c)-(u',c')}$, and is an allowed $r=0$ instruction. Exactly,
+$y_i=\theta_n$ and $d_n=\theta_n$. Their ket values are zero. But
+\[
+ \P(|d_n|>1/2)=\frac1{n+1},
+ \qquad \sum_n\frac1{n+1}=\infty.
+\]
+The row test $\Phi(R_i,y_i)=y_i$ is Lipschitz and has the same empirical average. For any prescribed outer order $r+1$, use the same kernel ignoring all vector arguments; averaging $n^r$ identical terms gives the identical example.
+\end{proof}
+
+\begin{proposition}[Proved: coupling quantifiers and necessity]\label{prop:couplings}
+For a deterministic limit, complete convergence of a sequence of marginal laws is equivalent to almost-sure convergence under every coupling of those laws. Almost-sure convergence under every coupling \emph{satisfying an almost-sure input hypothesis} is a different statement. Complete convergence of each initial scalar is necessary for a complete-convergence theorem covering all programs.
+\end{proposition}
+\begin{proof}
+Complete convergence implies the first assertion by the first Borel--Cantelli lemma, applied to rational positive error thresholds. Conversely, if a fixed threshold has nonsummable bad-event probabilities, form the product coupling of the one-width laws. The bad events are independent, and the second Borel--Cantelli lemma makes them occur infinitely often almost surely.
+
+In the example above, the shared-$U$ coupling has almost-sure convergence. Independent Bernoulli variables with the same parameters $1/(n+1)$ have the same one-width laws and fail almost-sure convergence. This independent coupling fails the original almost-sure input hypothesis. Finally, the two instructions above can copy any initial scalar to a new output scalar, proving necessity.
+\end{proof}
+
+\section{Ket existence without a rank hypothesis}\label{sec:kets}
+
+\begin{lemma}[Proved: the transpose correction is well-defined]\label{lem:ket-riesz}
+Let $Y_1,\ldots,Y_m$ be earlier inputs to the opposite matrix orientation and
+$H_j=\widehat Z^{A^\top Y_j}$. Let $X$ be the present input ket. Put
+\[
+ G_{ij}=\E[Y_iY_j],\qquad b_i=\E[H_iX].
+\]
+Then $G\lambda=b$ has a solution. The random variable
+$D=\sum_j\lambda_jY_j$ is independent, in $L^2$, of the chosen solution, and is the unique element of $\operatorname{span}\{Y_j\}$ satisfying
+$\E[Y_iD]=b_i$.
+\end{lemma}
+\begin{proof}
+The hat covariance rule gives $\E[H_iH_j]=G_{ij}$. If $a\in\ker G$, then
+\[
+ \E\left(\sum_i a_iH_i\right)^2=a^\top Ga=0.
+\]
+Consequently $\sum_i a_iH_i=0$ almost surely and
+$a^\top b=\E[(\sum_i a_iH_i)X]=0$.
+Thus $b\perp\ker G$, and symmetry of $G$ gives
+$b\in\operatorname{range}G$. A solution exists.
+
+If two coefficient vectors solve the equation, their difference $a$ satisfies
+$Ga=0$, hence $\E(\sum_i a_iY_i)^2=a^\top Ga=0$. The resulting $D$ is therefore unique as an $L^2$ random variable. Conversely any two elements of the span satisfying the moment equations have a difference in the span orthogonal to that span, and hence zero.
+\end{proof}
+
+\begin{corollary}[Proved: all ket moments exist and the frozen kets agree]\label{cor:ket-moments}
+The ket recursion exists at every stage, every ket has moments of every finite order, and the integrated frozen program has the same joint ket law.
+\end{corollary}
+\begin{proof}
+The covariance of the hats for each matrix orientation is a Gram matrix of the corresponding input kets and is positive semidefinite. Standard finite-dimensional Gaussian extension, including singular covariance matrices, constructs the jointly Gaussian hats consistently. Different orientation blocks have zero covariance; the initial Gaussian vector kets are independent of these hats as prescribed.
+
+Inductively, a PL function has polynomial growth, and integrating finitely many independent copies of variables with every moment preserves finiteness of every moment. A new hat is a finite-variance Gaussian and thus has every moment. Lemma~\ref{lem:ket-riesz} expresses each correction as a fixed finite linear combination of earlier kets, so it also has every moment. Averages have finite deterministic expectations. This proves existence and integrability.
+
+Integrating an outer kernel against the law of independent ket copies gives exactly the frozen row function. Applying the same recursion instruction by instruction therefore gives the same kets in both programs. The same-degree PL estimate needed to apply the companion theorem to the frozen program is proved in the outer-law section.
+\end{proof}
+
+
+
+
+\section{Gaussian moment bounds without a rank hypothesis}
+\label{sec:gaussian-moments}
+
+\textbf{Proved.}
+The estimates in this section apply to any fixed finite programme in the
+question, with arbitrary fixed outer orders and with arbitrary reuse and
+transposition of its Gaussian matrices.  They do not use a rank hypothesis or
+a conditional resampling argument.  Initially the scalar inputs are fixed
+deterministic parameters
+\(\theta\in[-B,B]^d\).  All constants below are uniform in this parameter and
+in the width \(n\geq1\).  Uniformization over \(\theta\), which permits random
+and Gaussian-dependent initial scalars, is a separate subsequent step.
+
+Write each primitive matrix as \(A=B/\sqrt n\), with standard Gaussian
+entries in \(B\).  Collect these entries and all primitive Gaussian vector
+coordinates into one standard Gaussian vector \(G\in\R^{N_n}\).
+Within each width these primitive coordinates are independent; repeated
+uses of a matrix refer to the same coordinates of \(G\).  No independence
+between different widths is required.
+
+\subsection{Scalar registers and normalized matrix norms}
+
+We represent a scalar register \(c\) by \(c\mathbf1\in\R^n\).
+An Avg instruction is the linear map
+\[
+ P_n=\frac{\mathbf1\mathbf1^\top}{n}.
+\]
+In an OuterNonlin, scalar arguments are read at the outer coordinate only.
+This defines an extension to nonconstant scalar-register vectors; on the
+subspace of constant vectors it is exactly the original programme.
+Consequently the ordinary chain rule for this extended vector programme
+gives the correct derivatives of the original programme.  Initial scalar
+registers are \(\theta_j\mathbf1\), whose derivatives with respect to \(G\)
+are zero.
+
+For an \(n\)-vector \(v\), a row array \(R\), and a matrix \(J\) with \(n\)
+rows, define
+\[
+ \|v\|_{q,n}=\left(\frac1n\sum_i|v_i|^q\right)^{1/q},
+ \qquad
+ \|J\|_{S_q,n}=
+ \left(\frac1n\operatorname{tr}(JJ^\top)^{q/2}\right)^{1/q}.
+\]
+The second definition uses the \(n\) singular values, including zeros.
+It applies in particular to the rectangular Jacobian
+\(J_v=\partial v/\partial G\in\R^{n\times N_n}\).
+
+\paragraph{\textbf{Proved: finite matrix inequalities.}}
+For the dimensions used here and \(q\geq2\),
+\begin{align}
+ \|J+K\|_{S_q,n}&\leq\|J\|_{S_q,n}+\|K\|_{S_q,n}, \label{eq:gm-triangle}\\
+ \|HJ\|_{S_q,n}&\leq
+       \|H\|_{S_{2q},n}\|J\|_{S_{2q},n}, \label{eq:gm-holder}\\
+ \|HJ\|_{S_q,n}&\leq\|H\|_{\rm op}\|J\|_{S_q,n}, \label{eq:gm-op-product}\\
+ \frac1n\sum_i\|e_i^\top J\|_2^q
+       &\leq\|J\|_{S_q,n}^q, \label{eq:gm-row-trace}\\
+ \|J\|_{\rm op}&\leq n^{1/q}\|J\|_{S_q,n}. \label{eq:gm-op-schatten}
+\end{align}
+Also \(\|J\|_{S_s,n}\leq\|J\|_{S_t,n}\) for \(1\leq s\leq t\).
+
+Here are finite-dimensional proofs of the facts being used.
+The power-mean inequality on the \(n\) singular values proves the last
+monotonicity statement; their maximum proves
+\eqref{eq:gm-op-schatten}.  The min--max characterization of singular
+values gives \(s_j(HJ)\leq\|H\|_{\rm op}s_j(J)\), proving
+\eqref{eq:gm-op-product}.
+For \eqref{eq:gm-row-trace}, diagonalize
+\(JJ^\top=Q\operatorname{diag}(\lambda_j)Q^\top\).
+Since \(\sum_jQ_{ij}^2=1\), convexity of \(u\mapsto u^{q/2}\) gives
+\[
+ \bigl((JJ^\top)_{ii}\bigr)^{q/2}
+ \leq\sum_jQ_{ij}^2\lambda_j^{q/2}.
+\]
+Sum over \(i\).
+
+For completeness, the usual finite-dimensional Schatten inequalities can
+be obtained as follows.  The singular-value decomposition gives
+\[
+ |\operatorname{tr}(C^\top D)|\leq\sum_j s_j(C)s_j(D).
+\]
+Indeed, after applying the two decompositions, the absolute trace is at
+most \(\sum_{ij}a_i b_j T_{ij}\), where \(a,b\) are the decreasing
+singular-value lists and \(T\) has nonnegative entries with every row and
+column sum at most one, by Cauchy--Schwarz.  Writing \(a_i,b_j\) as
+integrals of their level-set indicators bounds each rectangular partial
+sum of \(T\) by the smaller side length, and yields
+\(\sum_{ij}a_i b_jT_{ij}\leq\sum_i a_i b_i\).
+Scalar Hölder and the aligned singular-value decomposition now give the
+duality formula for the unnormalized Schatten \(q\)-norm.  Its triangle
+inequality follows by applying this duality to \(J+K\); normalization by
+\(n^{-1/q}\) gives \eqref{eq:gm-triangle}.
+
+To obtain the product inequality, first take square invertible matrices.
+Exterior powers and operator-norm submultiplicativity give, for every \(k\),
+\[
+ \prod_{j=1}^k s_j(HJ)
+ \leq\prod_{j=1}^k s_j(H)s_j(J).
+\]
+Thus the logarithms on the left are majorized by
+\(\log s_j(H)+\log s_j(J)\); the full sums agree by the determinant
+identity.  Convexity of the exponential consequently gives
+\[
+ \sum_j s_j(HJ)^q
+ \leq\sum_j\bigl(s_j(H)s_j(J)\bigr)^q.
+\]
+One elementary verification of this implication is to use
+\(\sum_j(a_j-t)_+=\max_k(\sum_{j\leq k}a_j-kt)\) for decreasing
+lists, and then integrate this inequality against the nonnegative
+second derivative of the exponential, adding its affine part.
+Scalar Cauchy--Schwarz proves the unnormalized version of
+\eqref{eq:gm-holder}.  Singular matrices follow by invertible
+approximation and continuity of singular values; rectangular matrices
+follow by square zero padding and the same approximation.
+The factors \(n^{-1/q}\) cancel on the two sides, proving
+\eqref{eq:gm-holder} exactly as stated.
+
+\subsection{Two elementary Gaussian estimates}
+
+Let \(Z\sim N(0,1)\), and for \(q\geq1\) define
+\[
+ \kappa_q=(\E|Z|^q)^{1/q}
+ =\left(\frac{2^{q/2}\Gamma((q+1)/2)}{\sqrt\pi}\right)^{1/q}.
+\]
+
+\paragraph{\textbf{Proved: Gaussian rotation inequality.}}
+If \(f:\R^N\to\R\) is smooth and \(f,\nabla f\) have polynomial
+growth, then for standard Gaussian \(G\) and \(q\geq1\),
+\begin{equation}
+ \|f(G)-\E f(G)\|_{L^q}
+ \leq\frac\pi2\,\kappa_q
+       \bigl\|\|\nabla f(G)\|_2\bigr\|_{L^q}.
+ \label{eq:gm-rotation}
+\end{equation}
+To prove this, introduce an independent copy \(G'\) and set
+\[
+ G_t=\cos t\,G+\sin t\,G',\qquad
+ H_t=-\sin t\,G+\cos t\,G',
+ \quad 0\leq t\leq\pi/2.
+ \]
+For each \(t\), \(G_t,H_t\) are independent standard Gaussian vectors.
+Conditional Jensen, the fundamental theorem of calculus, and Minkowski
+give
+\[
+ \|f(G)-\E f(G)\|_{L^q}
+ \leq\int_0^{\pi/2}
+       \|\nabla f(G_t)\cdot H_t\|_{L^q}\,dt.
+\]
+Conditional on \(G_t\), the inner product is a centered Gaussian with
+standard deviation \(\|\nabla f(G_t)\|_2\).  This proves
+\eqref{eq:gm-rotation}.  Polynomial growth justifies all integrations.
+
+\paragraph{\textbf{Proved: uniform operator-norm moments.}}
+Set
+\[
+ \rho=81e^{-8},\qquad a=-\log\rho=8-\log81>0,
+ \qquad
+ A_q=\left[
+ 8^q+\kappa_{2q}^{q}
+       \left(\frac{q}{ae}\right)^{q/2}
+ \right]^{1/q}.
+ \]
+The spectral-tail bound supplied in the question implies
+\begin{equation}
+ \bigl\|\|A\|_{\rm op}\bigr\|_{L^q}\leq A_q
+ \quad(q\geq1).
+ \label{eq:gm-matrix-moment}
+\end{equation}
+In fact, for \(A=B/\sqrt n\), convexity gives
+\[
+ \E\|A\|_F^{2q}
+ =n^q\,\E\left(\frac1{n^2}\sum_{ij}|B_{ij}|^2\right)^q
+ \leq n^q\kappa_{2q}^{2q}.
+ \]
+On \(\{\|A\|_{\rm op}\leq8\}\) the \(q\)-th power is at most \(8^q\).
+On the complement, Cauchy--Schwarz and the supplied probability
+\(\rho^n\) give a bound
+\[
+ \kappa_{2q}^{q}n^{q/2}e^{-an/2}
+ \leq \kappa_{2q}^{q}\left(\frac{q}{ae}\right)^{q/2}.
+\]
+The last inequality follows by maximizing \(x^{q/2}e^{-ax/2}\)
+over \(x>0\).  This proves \eqref{eq:gm-matrix-moment}.
+
+\subsection{Explicit simultaneous moment and derivative recursion}
+
+Replace each PL exponent by its ceiling \(p\in\{0,1,\ldots\}\), retaining
+the same PL constant \(L\).  For that nonlinearity define
+\[
+ a_\psi=|\psi(0)|+2^{p+1}L,\qquad b_\psi=3^pL.
+ \]
+We first prove the estimates for smooth nonlinearities satisfying
+\begin{equation}
+ |\psi(u)|\leq a_\psi(1+\|u\|)^{p+1},
+ \qquad
+ \|\nabla\psi(u)\|_2\leq b_\psi(1+\|u\|)^p.
+ \label{eq:gm-smooth-envelope}
+\end{equation}
+The passage from the original PL functions to these smooth functions,
+with these exact constants, is proved below.
+
+For every register \(v\) and even integer \(q\geq2\), define constants
+\(M_v(q),D_v(q)\) recursively as follows.
+
+\begin{itemize}
+\item An initial standard Gaussian vector has
+\(M_v(q)=\kappa_q\) and \(D_v(q)=1\).
+An initial scalar parameter broadcast to a vector has
+\(M_v(q)=B\) and \(D_v(q)=0\).
+\item If \(v=P_nx\) is Avg followed by broadcast, set
+\(M_v(q)=M_x(q)\) and \(D_v(q)=D_x(q)\).
+\item For an OuterNonlin \(y\), let its predecessor vector registers be
+\(v^1,\ldots,v^K\), including any broadcast scalar registers, and let
+there be \(r\) inner indices.  Set
+\begin{align}
+ M_y(q)&=
+ a_\psi\left[
+ 1+(r+1)\sum_{a=1}^K M_{v^a}\bigl(q(p+1)\bigr)
+ \right]^{p+1}, \label{eq:gm-M-outer}\\
+ D_y(q)&=
+ (r+1)b_\psi\left[
+ 1+(r+1)\sum_{a=1}^K M_{v^a}(2pq)
+ \right]^p
+ \sum_{a=1}^K D_{v^a}(2q). \label{eq:gm-D-outer}
+\end{align}
+When \(p=0\), the bracket to the power \(p\) in
+\eqref{eq:gm-D-outer} is defined to be one and no value \(M_v(0)\)
+is requested.
+\item For \(g=Ax\) or \(g=A^\top x\), first set
+\begin{align}
+ D_g(q)&=A_{2q}D_x(2q)+M_x(q), \label{eq:gm-D-mat}\\
+ M_g(q)&=A_2M_x(2)+\frac\pi2\,\kappa_qD_g(q).
+ \label{eq:gm-M-mat}
+\end{align}
+\end{itemize}
+
+\textbf{Proved.}
+For the smooth programme these explicit constants satisfy
+\begin{equation}
+ \left(\E\frac1n\sum_i|v_i|^q\right)^{1/q}\leq M_v(q),
+ \qquad
+ \left(\E\|J_v\|_{S_q,n}^q\right)^{1/q}\leq D_v(q),
+ \label{eq:gm-main-bounds}
+\end{equation}
+uniformly in \(n,\theta\).  This is simultaneous induction over the
+registers, with all even \(q\) considered at each register.
+Every right-hand side uses only earlier registers; the current
+\(D_g(q)\) is computed before \(M_g(q)\).  There is therefore no
+induction on increasing moment order and no circular moment assumption.
+
+The initial cases follow from Gaussian moments and from the fact that
+the Gaussian Jacobian of an initial vector is an identity block:
+\(J_vJ_v^\top=I_n\).
+For Avg, finite Jensen gives \(\|P_nx\|_{q,n}\leq\|x\|_{q,n}\);
+the derivative bound follows from \(\|P_n\|_{\rm op}=1\).
+
+For the OuterNonlin, finite Jensen and
+\eqref{eq:gm-smooth-envelope} reduce the value bound to the
+\(L^{q(p+1)}\) norm of
+\[
+ 1+\sum_{a=1}^K\sum_{j=0}^r |v^a_{i_j}|
+\]
+on the joint probability space consisting of \(G\) and uniform
+indices \(i_0,\ldots,i_r\).  Minkowski gives precisely
+\eqref{eq:gm-M-outer}.  The indices may coincide; no independence
+of different vector coordinates is invoked.
+
+We give the derivative calculation in detail.  Write
+\[
+ H(i_0,\ldots,i_r)=
+ b_\psi\left(1+\sum_{a=1}^K\sum_{j=0}^r
+                 |v^a_{i_j}|\right)^p.
+\]
+Every partial derivative of the kernel is bounded by \(H\).
+For each predecessor register \(v^a\), its derivative edge
+\(T_a=\partial y/\partial v^a\) is a diagonal matrix plus \(r\)
+dense matrices:
+\[
+ T_a=\operatorname{diag}(d^a)+\sum_{j=1}^r B^{a,j},
+ \quad
+ d^a_i=\mathop{\rm avg}_{i_1,\ldots,i_r}\partial_{0,a}\psi,
+ \quad
+ B^{a,j}_{i\ell}
+ =\frac1n\mathop{\rm avg}_{i_b:\,b\ne j}
+                  \partial_{j,a}\psi\big|_{i_j=\ell}.
+\]
+This formula includes the diagonal collisions \(i=i_j\).
+For \(t\geq2\), Jensen and the Frobenius norm show
+\begin{align*}
+ \|\operatorname{diag}(d^a)\|_{S_t,n}
+   &\leq(\mathop{\rm avg}H^t)^{1/t},\\
+ \|B^{a,j}\|_{S_t,n}
+   &\leq\|B^{a,j}\|_F
+    \leq(\mathop{\rm avg}H^2)^{1/2}
+    \leq(\mathop{\rm avg}H^t)^{1/t}.
+\end{align*}
+Here and below an unqualified average in this calculation includes all
+\(r+1\) indices.  Therefore
+\[
+ \left(\E\|T_a\|_{S_{2q},n}^{2q}\right)^{1/(2q)}
+ \leq(r+1)b_\psi
+ \left[1+(r+1)\sum_bM_{v^b}(2pq)\right]^p.
+\]
+For \(p=0\) use the constant envelope \(H=b_\psi\).
+The chain rule \(J_y=\sum_aT_aJ_{v^a}\), Schatten Hölder,
+ordinary Cauchy--Schwarz, and Minkowski now prove
+\eqref{eq:gm-D-outer}.
+
+For a MatMul using \(B\), the product rule gives
+\[
+ J_g=AJ_x+C_x
+ \quad\hbox{or}\quad
+ J_g=A^\top J_x+C_x.
+\]
+The direct-source map is supported on the primitive \(B\)-coordinates:
+\[
+ C_x:\delta B\longmapsto
+       \frac{\delta B\,x}{\sqrt n}
+ \quad\hbox{or}\quad
+       \frac{\delta B^\top x}{\sqrt n}.
+\]
+In both cases, as a matrix with all \(N_n\) Gaussian input coordinates,
+\begin{equation}
+ C_xC_x^\top=\|x\|_{2,n}^2I_n,\qquad
+ \|C_x\|_{S_q,n}=\|x\|_{2,n}.
+ \label{eq:gm-source-identity}
+\end{equation}
+This identity is an entrywise calculation: distinct output coordinates
+use distinct rows, or distinct columns, of \(\delta B\).
+If \(x\) already depends on the same \(B\), that dependence is already
+included in \(J_x\).  No independence between \(A,J_x,C_x\) is asserted
+or needed.  Hölder, \eqref{eq:gm-matrix-moment}, and normalized
+power-mean give
+\[
+ \bigl\|\|AJ_x\|_{S_q,n}\bigr\|_{L^q}
+ \leq A_{2q}D_x(2q),\qquad
+ \bigl\|\|C_x\|_{S_q,n}\bigr\|_{L^q}\leq M_x(q),
+\]
+proving \eqref{eq:gm-D-mat}.
+
+To bound \(g\) itself, simultaneous coordinate permutation of all
+primitive vectors and conjugation of all primitive matrices preserves
+their joint distribution and commutes with every programme instruction.
+Thus \(\E g_i=m\) is independent of \(i\).  In particular,
+\[
+ |m|\leq\E\|g\|_{2,n}
+ \leq\E\bigl[\|A\|_{\rm op}\|x\|_{2,n}\bigr]
+ \leq A_2M_x(2).
+\]
+Apply \eqref{eq:gm-rotation} to each \(g_i\) and then
+\eqref{eq:gm-row-trace}:
+\[
+ \left(\E\frac1n\sum_i|g_i-m|^q\right)^{1/q}
+ \leq\frac\pi2\,\kappa_q
+       \left(\E\|J_g\|_{S_q,n}^q\right)^{1/q}.
+\]
+Minkowski proves \eqref{eq:gm-M-mat} and completes the induction.
+For any fixed \(n\), the smooth values and their first derivatives have
+polynomial growth in \(G\), by a separate elementary finite programme
+induction from \eqref{eq:gm-smooth-envelope}; this justifies application
+of the Gaussian rotation inequality before uniform bounds are known.
+
+\subsection{Centered moment concentration}
+
+\paragraph{\textbf{Proved: an explicit concentration estimate.}}
+Let \(\ell\geq2\) and \(q\geq2\) be even integers, and put
+\[
+ F_{v,\ell}=\frac1n\sum_i v_i^\ell,\qquad
+ C_{v,\ell,q}=
+ \frac\pi2\,\kappa_q\,\ell\,D_v(2q)
+       M_v\bigl(2q(\ell-1)\bigr)^{\ell-1}.
+\]
+Then, uniformly in \(n,\theta\),
+\begin{equation}
+ \|F_{v,\ell}-\E F_{v,\ell}\|_{L^q}
+ \leq C_{v,\ell,q}n^{-1/4}.
+ \label{eq:gm-concentration}
+\end{equation}
+Indeed,
+\[
+ \|\nabla_G F_{v,\ell}\|_2
+ =\frac{\ell}{n}\|J_v^\top v^{\ell-1}\|_2
+ \leq\ell n^{-1/4}\|J_v\|_{S_4,n}
+                  \|v\|_{2(\ell-1),n}^{\ell-1}.
+\]
+Here \(\|J_v\|_{\rm op}\leq n^{1/4}\|J_v\|_{S_4,n}\)
+is the only dimension-dependent estimate.
+Since \(2q\geq4\), normalized Schatten monotonicity and
+Cauchy--Schwarz bound the \(L^q\) norm of the last product by
+\[
+ D_v(2q)
+ M_v\bigl(2q(\ell-1)\bigr)^{\ell-1}.
+\]
+For its second factor we used finite Jensen in the form
+\[
+ \E\left(\frac1n\sum_i |v_i|^{2(\ell-1)}\right)^q
+ \leq \E\frac1n\sum_i|v_i|^{2q(\ell-1)}.
+\]
+Apply \eqref{eq:gm-rotation} to finish the proof.
+In particular Markov gives the entirely explicit bound
+\[
+ \P\{|F_{v,\ell}-\E F_{v,\ell}|>u\}
+ \leq C_{v,\ell,q}^{\,q}u^{-q}n^{-q/4}
+ \quad(u>0).
+\]
+
+\subsection{Passage from smooth kernels to all PL kernels}
+
+\textbf{Proved.}
+The value-moment bounds in \eqref{eq:gm-main-bounds} and the
+concentration estimate \eqref{eq:gm-concentration}, with exactly the
+constants above, hold for the original, possibly nonsmooth, PL
+nonlinearities.  The derivative constants \(D_v\) are then auxiliary
+bounds for smooth approximations; no chain rule at nonsmooth
+degenerate input points is assumed.
+
+A kernel on a zero-dimensional input space is constant and requires no mollification.
+Choose a nonnegative smooth probability density supported in the unit
+ball in each kernel's fixed-dimensional input space, and convolve
+\(\psi\) at scale \(0<\varepsilon\leq1\).
+For the resulting \(\psi_\varepsilon\), the original PL inequality
+and \(\|u-\varepsilon z\|\leq\|u\|+1\) give
+\[
+ |\psi_\varepsilon(u)|
+ \leq|\psi(0)|+L(2+\|u\|)^{p+1}
+ \leq a_\psi(1+\|u\|)^{p+1}.
+\]
+For a unit direction \(h\), apply the original PL inequality inside
+the convolution to
+\(\psi_\varepsilon(u+th)-\psi_\varepsilon(u)\), divide by
+\(|t|\), and take \(t\to0\).  This gives
+\[
+ |\partial_h\psi_\varepsilon(u)|
+ \leq L(3+2\|u\|)^p
+ \leq b_\psi(1+\|u\|)^p.
+\]
+Taking the supremum over unit \(h\) proves the derivative envelope in
+\eqref{eq:gm-smooth-envelope}, without requiring a weak-derivative
+chain rule for the original kernel.  These constants are independent
+of \(\varepsilon\).
+
+For fixed \(n,\theta,G\), convergence of the mollifications uniformly
+on compact sets and finite induction over instructions imply
+convergence of every smoothed register to the original register.
+Fatou transfers every value-moment bound to the limit.
+For \(F_{v,\ell}^{(\varepsilon)}\), the uniform bound on the
+\(2\ell\)-th row moment implies uniform \(L^2\) boundedness of
+these scalar averages.  They are therefore uniformly integrable, so
+\(\E F_{v,\ell}^{(\varepsilon)}\to\E F_{v,\ell}\).
+Fatou applied to the \(q\)-th powers of the centered differences
+then transfers \eqref{eq:gm-concentration}.
+All bounds remain uniform in \(n,\theta\), because the same recursive
+constants worked before taking the limit.
+
+Finally, moments at arbitrary positive orders follow from an even
+larger order by the power-mean inequality.  Higher moments of an
+empirical moment require no additional hypothesis: for \(s>0\)
+and \(b\geq1\),
+\[
+ \E\left(\frac1n\sum_i|v_i|^s\right)^b
+ \leq \E\frac1n\sum_i|v_i|^{sb},
+\]
+and the right-hand side is bounded by the already established even
+moment bounds.  This finishes the Gaussian moment and concentration
+argument.
+
+
+\section{Uniform empirical moments over initial scalar parameters}
+\label{sec:uniform-moments}
+
+\textbf{Proved.} This section upgrades the preceding fixed-parameter Gaussian
+moment bounds to an event that holds simultaneously for every initial scalar
+parameter in a compact cube.  This uniformity is needed when the initial scalars
+are random, and may depend on the Gaussian matrices and vectors.
+
+Fix $B\geq1$ and let $\Theta=[-B,B]^d$.  Every scalar register is represented by
+its broadcast vector, so that an average instruction has the form
+$x\mapsto E_nx$, where $E_n=\mathbf1\mathbf1^\top/n$.  Initial scalar registers
+are the constant vectors $\theta_j\mathbf1$.  Let $N_W$ be the number of initial
+Gaussian matrices and $N_0$ the number of initial Gaussian vector columns.
+All kernels, their orders, and the number of registers are fixed independently
+of $n$.  Write $v_n(\theta)$ for a vector register evaluated at parameter
+$\theta$, with the same Gaussian seed used for all $\theta$.
+
+For an even integer $\ell\geq2$, put
+\[
+ F_{v,\ell,n}(\theta)=\frac1n\sum_{i=1}^n|v_{n,i}(\theta)|^\ell,
+ \qquad T_{v,\ell}=M_v(\ell)^\ell.
+\]
+We use the constants from the preceding section, which are uniform over
+$\theta\in\Theta$:
+\[
+ \E F_{v,\ell,n}(\theta)\leq T_{v,\ell},
+ \qquad
+ \|F_{v,\ell,n}(\theta)-\E F_{v,\ell,n}(\theta)\|_{L^q}
+ \leq C_{v,\ell,q}n^{-1/4},
+ \tag{UM1}
+\]
+where $q\geq2$ is even and
+\[
+ C_{v,\ell,q}
+ =\frac{\pi}{2}\kappa_q\,\ell\,D_v(2q)
+       M_v\bigl(2q(\ell-1)\bigr)^{\ell-1}.
+ \tag{UM2}
+\]
+Thus only finitely many of the already constructed moment constants are needed
+for each instance of the following argument.
+
+\subsection{A summably good Gaussian event}
+
+\paragraph{\textbf{Proved.} Gaussian event bound.}
+Set
+\[
+ \rho=81e^{-8}<1,
+ \qquad c_0=1-\tfrac12\log2>0,
+\]
+and let $E_n$ be the event on which every initial matrix has operator norm at
+most $8$ and every initial Gaussian vector column $\xi$ has
+$\|\xi\|_{2,n}\leq2$.  Then
+\[
+ \P(E_n^c)\leq N_W\rho^n+N_0e^{-c_0n}.
+ \tag{UM3}
+\]
+The matrix contribution is the operator-norm bound supplied in the problem.
+For a standard Gaussian vector $\xi\in\R^n$, independence and the elementary
+Gaussian integral give
+$\E\exp(\|\xi\|_2^2/4)=2^{n/2}$.  Markov's inequality therefore gives
+\[
+ \P(\|\xi\|_{2,n}>2)
+ =\P(\|\xi\|_2^2>4n)
+ \leq e^{-n}2^{n/2}=e^{-c_0n}.
+\]
+A finite union bound proves (UM3).  Neither this calculation nor any later
+Borel--Cantelli argument assumes independence between different widths.
+
+\subsection{Deterministic polynomial bounds on the parameter dependence}
+
+\paragraph{\textbf{Proved.} Coarse bounds for all registers.}
+There are explicit constants $V\geq1$, $K\geq1$, $a\geq0$, and $b\geq0$ such
+that, on $E_n$, every register $u$ produced so far satisfies, for all
+$\theta,\theta'\in\Theta$,
+\[
+ \|u_n(\theta)\|_\infty\leq Vn^a,
+ \qquad
+ \|u_n(\theta)-u_n(\theta')\|_\infty
+ \leq Kn^b\|\theta-\theta'\|_2.
+ \tag{UM4}
+\]
+One valid global recurrence starts with
+\[
+ V=\max\{2,B,1\},\qquad a=\tfrac12,\qquad K=1,\qquad b=0.
+ \tag{UM5}
+\]
+Indeed, on $E_n$, each initial Gaussian column has sup norm at most
+$\|\xi\|_2\leq2\sqrt n$ and is independent of the parameter.  Each initial
+scalar broadcast has sup norm at most $B$ and parameter-Lipschitz constant at
+most $1$.
+
+An Avg instruction leaves the four constants unchanged.  A MatMul instruction,
+in either orientation, replaces them by
+\[
+ (V,a,K,b)\longmapsto(8V,a+\tfrac12,8K,b+\tfrac12).
+ \tag{UM6}
+\]
+This follows from
+$\|Az\|_\infty\leq\|Az\|_2\leq8\|z\|_2
+\leq8\sqrt n\|z\|_\infty$, applied both to a register and to its parameter
+difference.  The same inequality holds for $A^\top$.
+
+For an OuterNonlin instruction of order $r+1$, let $k$ be the number of earlier
+broadcast/vector registers read by the kernel.  Extra ignored arguments may be
+included in this count.  Suppose its PL bound has constants $L$ and integer
+exponent $p\geq0$.  Using the old values of $V,a,K,b$ on the right, replace them
+by
+\begin{align}
+ V'&=\max\left\{V,
+ (|\psi(0)|+L)\,[1+(r+1)kV]^{p+1}\right\},\nonumber\\
+ a'&=(p+1)a,\nonumber\\
+ K'&=\max\left\{K,
+ L[1+2(r+1)kV]^p(r+1)kK\right\},\nonumber\\
+ b'&=b+ap.
+ \tag{UM7}
+\end{align}
+If the original PL exponent is not an integer, its ceiling is an admissible
+replacement because the base in the PL inequality is at least $1$.
+To verify this, a concatenation $z$ of the $r+1$ argument rows has norm at most
+$(r+1)kVn^a$.  The PL assumption, compared with the origin, implies
+\[
+ |\psi(z)|\leq(|\psi(0)|+L)(1+\|z\|_2)^{p+1}.
+\]
+The corresponding concatenations at two parameters differ by at most
+$(r+1)kKn^b\|\theta-\theta'\|_2$.  Substitution into the PL difference bound
+gives exactly the new bounds in (UM7); averaging over the inner indices cannot
+increase either sup norm.  Since $n\geq1$ and all exponent updates are
+nondecreasing, the bounds for earlier registers remain valid.  This proves
+(UM4) by finite induction.  The case $k=0$ is included: the new output is a
+constant and its parameter difference is zero.
+
+Use the final global constants $V,a,K,b$ for the whole program.  For the fixed
+even $\ell$, define
+\[
+ \Lambda=\ell V^{\ell-1}K,
+ \qquad H=(\ell-1)a+b,
+ \qquad \lambda=\max\{1,\Lambda\}.
+ \tag{UM8}
+\]
+The elementary identity for the difference of two $\ell$th powers gives, on
+$E_n$,
+\[
+ |F_{v,\ell,n}(\theta)-F_{v,\ell,n}(\theta')|
+ \leq\Lambda n^H\|\theta-\theta'\|_2.
+ \tag{UM9}
+\]
+These coarse exponents need not be small.  Their finiteness, together with the
+availability of (UM1) at every even $q$, is what the proof uses.
+
+\subsection{The uniform moment event}
+
+\paragraph{\textbf{Proved.} Uniform parameter moment lemma.}
+For $d\geq1$, define
+\[
+ D=d(H+1),\qquad
+ G=(2+2B\sqrt d\,\lambda)^d,
+ \qquad q=4\lceil D+3\rceil.
+ \tag{UM10}
+\]
+For $d=0$, set $D=0$, $G=1$, and $q=12$.  For every $n\geq1$,
+\[
+ \begin{split}
+ \P\left(\sup_{\theta\in\Theta}F_{v,\ell,n}(\theta)
+                   >T_{v,\ell}+2\right)
+ &\leq N_W\rho^n+N_0e^{-c_0n}
+       +G C_{v,\ell,q}^{\,q}n^{-3}.
+ \end{split}
+ \tag{UM11}
+\]
+In particular, the right side is summable in $n$.
+
+For the proof when $d\geq1$, divide each coordinate interval $[-B,B]$ into
+\[
+ N_n=\left\lceil2B\sqrt d\,\lambda n^{H+1}\right\rceil
+\]
+equal subintervals and let $\Gamma_n$ be the product grid of their endpoints.
+Its coordinate mesh is at most
+$1/(\sqrt d\,\lambda n^{H+1})$.  Every parameter is within Euclidean distance
+$1/(\lambda n^{H+1})$ of a grid point, and
+\[
+ |\Gamma_n|=(N_n+1)^d
+ \leq(2+2B\sqrt d\,\lambda)^d n^{d(H+1)}=Gn^D.
+\]
+For each grid point, (UM1), Markov's inequality, and the expectation bound give
+\[
+ \P\left(F_{v,\ell,n}(\gamma)>T_{v,\ell}+1\right)
+ \leq C_{v,\ell,q}^{\,q}n^{-q/4}.
+\]
+A union bound gives $GC_{v,\ell,q}^{\,q}n^{D-q/4}$, which is at most the last
+term in (UM11) because $q/4\geq D+3$.  On $E_n$, if all grid values are at most
+$T_{v,\ell}+1$, equation (UM9) bounds every intervening value by
+$T_{v,\ell}+1+1/n\leq T_{v,\ell}+2$.  Adding (UM3) proves (UM11).  For $d=0$
+the parameter space is a singleton, and the same argument uses a one-point
+grid.  Each supremum in (UM11) is measurable: the finite-width program is
+continuous in the parameter, and a supremum over the compact cube equals the
+supremum over a fixed countable dense subset.
+
+For completeness, an explicit upper bound on the sum of the failure
+probabilities is
+\[
+ N_W\frac{\rho}{1-\rho}
+ +N_0\frac{e^{-c_0}}{1-e^{-c_0}}
+ +\frac32G C_{v,\ell,q}^{\,q},
+\]
+where $\sum_{n\geq1}n^{-3}\leq1+\int_1^\infty x^{-3}\,dx=3/2$.
+
+\subsection{Random parameters and the three convergence modes}
+
+\textbf{Proved.} Let $\theta_n$ be arbitrary random initial scalar parameters,
+possibly measurable functions of the same Gaussian seed.  No conditional
+Gaussian claim is required.  The deterministic event inclusion behind (UM11)
+gives
+\[
+ \P\left(F_{v,\ell,n}(\theta_n)>T_{v,\ell}+2\right)
+ \leq\P(\theta_n\notin\Theta)
+ +N_W\rho^n+N_0e^{-c_0n}+GC_{v,\ell,q}^{\,q}n^{-3}.
+ \tag{UM12}
+\]
+If $\theta_n\to0$ in probability, the first term tends to zero; hence the
+executed empirical moments are bounded in probability.  If $\theta_n\to0$
+almost surely in a specified coupling, the parameters eventually belong to
+$\Theta$ almost surely.  The first Borel--Cantelli lemma applied to (UM11)
+then shows that the executed empirical moments are eventually bounded by
+$T_{v,\ell}+2$ almost surely in that coupling.  If $\theta_n\to0$ completely,
+the outside-cube probabilities are summable, so (UM12) gives eventual moment
+bounds with summable failure probabilities.  These are bounds on empirical
+moments, not yet convergence of those moments to their ket expectations; the
+later comparison argument supplies convergence.
+
+There are finitely many registers and countably many even orders $\ell$.
+Intersecting their probability-one events gives simultaneous eventual bounds
+of every finite order.  Bounds at other positive orders follow from the
+power-mean inequality.  Mere almost-sure convergence of the initial parameters
+does not justify summing the first term in (UM12).
+
+The column bounds also give explicit joint-row bounds.  If
+$R_i=(v_{1,i},\ldots,v_{k,i})$ and $\ell\geq2$ is even, the power-sum inequality
+gives
+\[
+ \frac1n\sum_i\|R_i\|_2^\ell
+ \leq k^{\ell/2-1}\sum_{j=1}^k
+                  \frac1n\sum_i|v_{j,i}|^\ell
+ \leq k^{\ell/2-1}\sum_{j=1}^k(T_{v_j,\ell}+2)
+\]
+whenever the corresponding column bounds hold.  A finite union bound adds
+their explicit failure probabilities.  Thus the same three convergence modes
+provide the joint empirical-moment control used by the outer-product lemma.
+
+\paragraph{\textbf{Proved.} Why the moment lemma is necessary.}
+Normalized mean-square closeness alone does not transfer arbitrary PL tests.
+For $z_n=n^{1/4}e_1\in\R^n$,
+\[
+ \|z_n\|_{2,n}^2=n^{-1/2}\longrightarrow0,
+ \qquad \frac1n\sum_i z_{n,i}^4=1.
+\]
+The function $t\mapsto t^4$ is PL, for example with exponent $3$ and constant
+$4$.  Thus a proof using only mean-square closeness would miss this case.
+This deterministic example is an obstruction to that proof step, not a
+counterexample to the Gaussian program theorem.  The uniform higher-moment
+bounds proved above provide the additional control needed for interpolation
+and PL stability.
+
+
+\section{Deterministic outer-operation and empirical-measure lemmas}
+\label{sec:outer-lemmas}
+
+Every assertion in this section is \textbf{proved}.  All norms on finite-dimensional
+vector spaces are Euclidean.  For a probability measure $\mu$ on $\R^K$, write
+\[
+ M_s(\mu)=\int\norm{x}^{s}\,\mu(dx),\qquad
+ m_s(\mu)=M_s(\mu)^{1/s}\quad(s\ge1).
+\]
+For measures with finite $s$th moments, $W_s(\mu,\nu)$ is the infimum, over
+couplings $\pi$ of $\mu,\nu$, of
+$\bigl(\int\norm{x-y}^s\,d\pi(x,y)\bigr)^{1/s}$.
+Fix an integer $r\ge0$, an integer $p\ge0$, and a kernel
+$\psi:(\R^K)^{r+1}\times\R^d\to\R$ satisfying
+\begin{equation}
+ |\psi(v)-\psi(w)|\le L(1+\norm{v}+\norm{w})^p\norm{v-w}.
+ \label{eq:outer-pl}
+\end{equation}
+Define
+\[
+ F_{\mu,c}(u)=\int\psi(u,z_1,\ldots,z_r;c)\,
+                     \mu(dz_1)\cdots\mu(dz_r).
+\]
+For $r=0$ this means $F_{\mu,c}(u)=\psi(u;c)$, with no integration.
+
+\begin{lemma}[Proved: exact empirical identity, growth, and integrated regularity]
+\label{lem:outer-identity-growth}
+For arbitrary deterministic rows $R_1,\ldots,R_n$ and
+$\mu_n=n^{-1}\sum_i\delta_{R_i}$,
+\begin{equation}
+ n^{-r}\sum_{\beta_1,\ldots,\beta_r=1}^n
+ \psi(R_i,R_{\beta_1},\ldots,R_{\beta_r};c)
+ =F_{\mu_n,c}(R_i).
+ \label{eq:outer-exact}
+\end{equation}
+Repeated indices are included on both sides.  No independence hypothesis is
+needed.  Put $C_\psi=|\psi(0)|+L$.  Whenever the displayed moments are finite,
+for $q\ge1$ and $s=q(p+1)$,
+\begin{equation}
+ \norm{F_{\mu,c}}_{L^q(\mu)}
+ \le C_\psi[1+(r+1)m_s(\mu)+\norm{c}]^{p+1}.
+ \label{eq:outer-growth}
+\end{equation}
+If $\nu$ has finite $(p+1)$st moment, $f=F_{\nu,d}$ is PL with exponent $p$
+and constant
+\begin{equation}
+ L_f=L[1+2r\,m_{\max(1,p)}(\nu)+2\norm{d}]^p.
+ \label{eq:integrated-pl-constant}
+\end{equation}
+\end{lemma}
+\begin{proof}
+Expanding the product of the finite empirical measures proves
+\eqref{eq:outer-exact}, including its diagonal terms.
+Comparison with zero in \eqref{eq:outer-pl} gives
+$|\psi(v)|\le C_\psi(1+\norm{v})^{p+1}$.
+Jensen over the inner variables, followed by Minkowski in $L^{q(p+1)}$ over
+all $r+1$ independent variables of law $\mu$, proves \eqref{eq:outer-growth}.
+For integrated regularity, put $B=1+\norm{u}+\norm{u'}\ge1$.  The PL inequality
+gives
+\[
+ |f(u)-f(u')|
+ \le L\norm{u-u'}\,
+ \E\left(B+2\sum_{j=1}^r\norm{Z_j}+2\norm{d}\right)^p.
+\]
+For $p\ge1$, use $B+H\le B(1+H)$ and Minkowski in $L^p$.
+For $p=0$ the expectation is one.  This proves
+\eqref{eq:integrated-pl-constant}; the growth estimate also proves that the
+integrals defining $f$ are absolutely convergent.
+\end{proof}
+
+\begin{lemma}[Proved: weighted uniform and empirical $L^q$ outer bounds]
+\label{lem:outer-law-bound}
+Let $\mu,\nu$ have the moments appearing below.  For $q\ge1$ and $s=q(p+1)$,
+\begin{align}
+ \norm{F_{\mu,c}-F_{\nu,d}}_{L^q(\mu)}
+ &\le L[1+(r+2)m_s(\mu)+r m_s(\nu)+\norm{c}+\norm{d}]^p\nonumber\\
+ &\qquad{}\times[rW_s(\mu,\nu)+\norm{c-d}].
+ \label{eq:outer-lq-bound}
+\end{align}
+There is also a bound uniform over every outer row, with polynomial weight:
+\begin{align}
+ \sup_{u\in\R^K}
+ \frac{|F_{\mu,c}(u)-F_{\nu,d}(u)|}{(1+\norm{u})^p}
+ &\le L[2+r(m_{p+1}(\mu)+m_{p+1}(\nu))+\norm{c}+\norm{d}]^p\nonumber\\
+ &\qquad{}\times[rW_{p+1}(\mu,\nu)+\norm{c-d}].
+ \label{eq:outer-weighted-uniform}
+\end{align}
+\end{lemma}
+\begin{proof}
+Choose any coupling $\pi$ of $\mu,\nu$, independent copies
+$(Z_j,Z'_j)$ of law $\pi$, and an independent $U$ of law $\mu$.  Define
+\[
+ A=1+2\norm{U}+\sum_{j=1}^r(\norm{Z_j}+\norm{Z'_j})
+       +\norm{c}+\norm{d},\qquad
+ D=\sum_{j=1}^r\norm{Z_j-Z'_j}+\norm{c-d}.
+\]
+Jensen and \eqref{eq:outer-pl} bound the left side of
+\eqref{eq:outer-lq-bound} by $L\norm{A^pD}_{L^q}$.
+For $p>0$, H\"older with exponents $(p+1)/p$ and $p+1$ gives
+\[
+ \norm{A^pD}_{L^q}\le\norm{A}_{L^s}^{p}\norm{D}_{L^s};
+\]
+the $p=0$ version is immediate.  Minkowski bounds the first factor by the
+bracket in \eqref{eq:outer-lq-bound}, and the second by
+$r(\int\norm{z-z'}^s\,d\pi)^{1/s}+\norm{c-d}$.
+Taking the infimum over $\pi$ proves the claim, without requiring an optimal
+coupling.  For \eqref{eq:outer-weighted-uniform}, instead hold $U=u$ fixed
+and apply the same argument with $q=1$, $s=p+1$.  The first bracket is then
+$1+2\norm{u}+B$, where
+$B=r(m_{p+1}(\mu)+m_{p+1}(\nu))+\norm{c}+\norm{d}$.
+Use $1+2\norm{u}+B\le(1+\norm{u})(2+B)$.
+\end{proof}
+
+\begin{lemma}[Proved: matching-array stability]
+\label{lem:outer-matching}
+For arrays $X_i,Y_i\in\R^K$ let
+\[
+ \mu=n^{-1}\sum_i\delta_{X_i},\quad \nu=n^{-1}\sum_i\delta_{Y_i},\quad
+ D_s(X,Y)=\left(n^{-1}\sum_i\norm{X_i-Y_i}^s\right)^{1/s}.
+\]
+For $q\ge1$ and $s=q(p+1)$,
+\begin{align}
+ &\left(n^{-1}\sum_i
+ |F_{\mu,c}(X_i)-F_{\nu,d}(Y_i)|^q\right)^{1/q} \nonumber\\
+ &\quad\le L[1+(r+1)(m_s(\mu)+m_s(\nu))+\norm{c}+\norm{d}]^p\nonumber\\
+ &\qquad{}\times[(r+1)D_s(X,Y)+\norm{c-d}].
+ \label{eq:outer-matching-bound}
+\end{align}
+\end{lemma}
+\begin{proof}
+Use the coupling $n^{-1}\sum_i\delta_{(X_i,Y_i)}$ for the outer pair and
+independent copies for the $r$ inner pairs.  Repeat the proof of
+Lemma~\ref{lem:outer-law-bound}.  There are now $r+1$ differing row slots,
+which produces exactly the two factors in \eqref{eq:outer-matching-bound}.
+\end{proof}
+
+\begin{lemma}[Proved: explicit finite-test bound for Wasserstein distance]
+\label{lem:finite-test-wasserstein}
+Fix $K\ge1$, $s\ge1$, $t>s$, $R>0$, and an integer $N\ge1$, and put
+$h=2R/N$.  Let $T_R$ clip every coordinate to $[-R,R]$, and let
+$\mathcal G=\{-R,-R+h,\ldots,R\}^K$.
+For $z\in\mathcal G$ define
+\[
+ \phi_z(x)=\prod_{\ell=1}^K\max\{0,1-|x_\ell-z_\ell|/h\},\qquad
+ a_z(\mu)=\int\phi_z(T_Rx)\,\mu(dx).
+\]
+Each $\phi_z\circ T_R$ takes values in $[0,1]$ and is Lipschitz with
+constant at most $\sqrt K/h$.  For probability measures with finite $t$th
+moments,
+\begin{align}
+ W_s(\mu,\nu)^s
+ \le 3^{s-1}\bigg\{&2^{s-1}\left[
+ R^{s-t}(M_t(\mu)+M_t(\nu))+2(\sqrt K h)^s\right]\nonumber\\
+ &+\frac{(2\sqrt K R)^s}{2}
+       \sum_{z\in\mathcal G}|a_z(\mu)-a_z(\nu)|\bigg\}.
+ \label{eq:finite-test-wasserstein}
+\end{align}
+\end{lemma}
+\begin{proof}
+On the cube the weights sum to one, and $\phi_z(x)>0$ implies
+$\norm{x-z}\le\sqrt K h$.  The product telescoping inequality and
+$\sum_\ell|x_\ell-y_\ell|\le\sqrt K\norm{x-y}$ prove the stated Lipschitz
+constant; clipping is nonexpansive.
+Round $x$ to $z$ with probabilities $\phi_z(T_Rx)$, producing
+$\bar\mu=\sum_z a_z(\mu)\delta_z$.  Since
+\[
+ \norm{x-T_Rx}\le\norm{x}\mathbf1_{\{\norm{x}>R\}},\qquad
+ \norm{x}^{s}\mathbf1_{\{\norm{x}>R\}}\le R^{s-t}\norm{x}^{t},
+\]
+the cost of this coupling is at most
+$2^{s-1}[R^{s-t}M_t(\mu)+(\sqrt K h)^s]$.
+Match the mass $\min(a_z(\mu),a_z(\nu))$ at each grid atom.  The remaining
+mass is $\frac12\sum_z|a_z(\mu)-a_z(\nu)|$ and can be coupled arbitrarily;
+its transport distance is at most $2\sqrt K R$.
+Glue the rounding, grid, and reverse-rounding couplings.  Equivalently,
+use the finite conditional distributions at the grid atoms, assigning any
+conditional law when an atom has zero mass.  Apply
+$(a+b+c)^s\le3^{s-1}(a^s+b^s+c^s)$ to the three distances.
+This proves \eqref{eq:finite-test-wasserstein}.
+\end{proof}
+
+\begin{proposition}[Proved: transfer of convergence modes through finite tests]
+\label{prop:wasserstein-modes}
+Fix a deterministic $\nu$ with all moments finite.  For $\varepsilon>0$
+and $t>s\ge1$, put $A_s=6^{s-1}$, and choose
+\begin{align*}
+ R&\ge\max\left\{1,
+ \left[3A_s(2M_t(\nu)+1)/\varepsilon^s\right]^{1/(t-s)}\right\},\\
+ N&\ge\max\left\{1,2R\sqrt K(6A_s)^{1/s}/\varepsilon\right\},\qquad
+ J=(N+1)^K,\\
+ \tau&=\frac{2\varepsilon^s}{3^s(2\sqrt K R)^sJ},
+\end{align*}
+with $N$ an integer.  For any random probability measure $\mu_n$,
+\begin{align}
+ \{W_s(\mu_n,\nu)>\varepsilon\}
+ \subseteq{}&\{M_t(\mu_n)>M_t(\nu)+1\}\nonumber\\
+ &\cup\bigcup_{z\in\mathcal G}
+ \{|a_z(\mu_n)-a_z(\nu)|>\tau\}.
+ \label{eq:wasserstein-finite-inclusion}
+\end{align}
+Consequently convergence of every PL empirical test to its $\nu$ integral
+in probability, completely, or almost surely implies the same mode of
+convergence in each fixed $W_s$.  Here complete convergence means
+$\sum_n\P(|V_n-v|>\eta)<\infty$ for every $\eta>0$.
+Together with Lemma~\ref{lem:outer-law-bound}, this gives every-order outer
+convergence in empirical $L^q$, in the same mode, when the scalar parameters
+also converge in that mode.
+\end{proposition}
+\begin{proof}
+Outside the right side of \eqref{eq:wasserstein-finite-inclusion}, the tail,
+mesh, and grid-mass terms of \eqref{eq:finite-test-wasserstein} are each at
+most $\varepsilon^s/3$.  This proves the inclusion.
+The moment test $\norm{x}^t$ is PL (increase its exponent to an integer if
+necessary), and the finitely many grid tests are bounded Lipschitz.
+A finite union bound proves the probability and complete assertions.
+For almost-sure convergence take the probability-one intersection for
+$\varepsilon=1/j$, $j\ge1$, and the resulting countable family of tests.
+One can simultaneously take integer $s\ge1$, then obtain all real $s\ge1$
+using monotonicity of $W_s$.
+For the outer conclusion use \eqref{eq:outer-lq-bound} with
+$s=q(p+1)$.  Its moment factors are bounded in probability, eventually
+bounded almost surely, or bounded by deterministic constants outside
+summably unlikely events, respectively.  The latter assertion follows from
+complete convergence of the higher-moment tests.  The same assertions hold
+for the convergent scalar parameters.  Restricting to these bounded events
+reduces the outer error to a fixed constant times
+$W_s(\mu_n,\nu)+\norm{c_n-d}$.
+\end{proof}
+
+\begin{lemma}[Proved: interpolation and PL-test transfer from mean square]
+\label{lem:interpolation-pl-transfer}
+For matching arrays as above and $2\le q<h$, put
+$\theta=(1/q-1/h)/(1/2-1/h)$.  Then
+\begin{equation}
+ D_q(X,Y)\le D_2(X,Y)^\theta
+                  [m_h(\mu)+m_h(\nu)]^{1-\theta}.
+ \label{eq:matching-interpolation}
+\end{equation}
+For $1\le q\le2$, $D_q\le D_2$.  In particular, $h=2q$ gives
+$\theta=1/(q-1)$ when $q\ge2$.
+If $\Phi$ is PL with constant $L_\Phi$ and integer exponent $a\ge0$, put
+$b=\max(2,2a)$.  Then
+\begin{equation}
+ \left|n^{-1}\sum_i[\Phi(X_i)-\Phi(Y_i)]\right|
+ \le L_\Phi[1+m_b(\mu)+m_b(\nu)]^aD_2(X,Y).
+ \label{eq:pl-test-matching}
+\end{equation}
+Thus mean-square closeness and sufficiently high empirical moment bounds
+imply every fixed $L^q$ closeness and PL-test closeness: in probability when
+the moment factors are bounded in probability; almost surely when they are
+eventually bounded almost surely; and completely when they are bounded by
+deterministic constants outside summably unlikely events.
+\end{lemma}
+\begin{proof}
+H\"older proves log-convexity of empirical $L^q$ norms; Minkowski gives
+$D_h\le m_h(\mu)+m_h(\nu)$, proving
+\eqref{eq:matching-interpolation}.  Monotonicity handles $q\le2$.
+For \eqref{eq:pl-test-matching}, apply Cauchy--Schwarz to the PL inequality.
+For $a\ge1$, Minkowski in $L^{2a}$ bounds its polynomial-weight factor by
+$[1+m_{2a}(\mu)+m_{2a}(\nu)]^a$; $a=0$ is immediate.
+For each convergence mode, first restrict to a fixed bound for the moment
+factors, then apply the displayed deterministic inequalities.  In the
+complete case include the exceptional moment events in the finite union
+bound.  Boundedness in probability alone is not sufficient for that case.
+\end{proof}
+
+
+
+\section{Proof of the master theorem}\label{sec:master-proof}
+
+\paragraph{Proved: convergence bookkeeping.}
+Use any one of the three modes in Theorem~\ref{thm:main}. Finite sums of quantities vanishing in that mode still vanish. If $Z_n\to0$ and $H_n\le C$ outside bad events whose probabilities are summable, then $H_nZ_n\to0$ in the same mode. For the probability mode one only needs bad-event probabilities tending to zero; for the almost-sure mode one only needs eventual pathwise boundedness. These assertions follow directly from
+\[
+ \{|H_nZ_n|>\varepsilon\}
+ \subseteq \{H_n>C\}\cup\{|Z_n|>\varepsilon/C\},
+\]
+with the zero-constant case treated separately. The first Borel--Cantelli lemma gives the almost-sure assertion for summable events. The same reasoning works with finite products of bounded factors.
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+Let $\bar\pi$ be the integrated frozen program on the same initial Gaussian vectors and the same matrices. Its scalar arguments are the deterministic ket values; each outer operation uses the deterministic row function
+\[
+ f(u)=F_{\nu,\mathring c}(u)
+ =\int\psi(u;z_1,\ldots,z_r;\mathring c)\,
+       \nu(dz_1)\cdots\nu(dz_r).
+\]
+Its nonlinearities are PL, its kets agree with the original kets, and its PL tests converge completely by the supplied companion theorem. Write $\bar x$ for its vector registers and $\bar\mu_n$ for any preceding frozen row law.
+
+The finite-test Wasserstein lemma shows
+\[
+ W_s(\bar\mu_n,\nu)\cc0
+ \quad\text{for every fixed }s\ge1.
+\]
+All frozen empirical moments are bounded by deterministic constants outside summably unlikely events.
+
+The uniform Gaussian moment lemma gives the corresponding bounds for the actual program whenever its initial scalar vector lies in $[-1,1]^d$. Under convergence in probability this containment holds with probability tending to one; under almost-sure convergence it holds eventually almost surely; under complete convergence its failures are summable. Thus actual and frozen empirical moments of every finite order have exactly the control needed in the chosen mode.
+
+We now induct over instructions, maintaining
+\[
+ D_2(R^{(n)},\bar R^{(n)})\longrightarrow0
+\]
+for the preceding vector rows, together with convergence of every preceding actual scalar to its ket value. Moment interpolation immediately upgrades each established $D_2$ convergence to $D_s$ convergence for every finite $s$.
+
+\paragraph{Initial registers.}
+The initial Gaussian vector registers agree exactly. The initial scalar assertion is precisely the hypothesis in the chosen mode.
+
+\paragraph{Avg.}
+If $c_n=n^{-1}\sum_i x_i$, then
+\[
+ |c_n-\mathring c|
+ \le \norm{x-\bar x}_{2,n}
+       +\left|\frac1n\sum_i\bar x_i-\E\ket{x}\right|.
+\]
+The first term vanishes by induction, and the second converges completely by the companion theorem.
+
+\paragraph{OuterNonlin.}
+Let $\mu_n$ and $\bar\mu_n$ be the empirical laws of the actual and frozen preceding rows. The actual output is
+$y_i=F_{\mu_n,c_n}(R_i)$, while the frozen output is
+$\bar y_i=F_{\nu,\mathring c}(\bar R_i)$.
+Insert the intermediate vector
+\[
+ z_i=F_{\bar\mu_n,\mathring c}(\bar R_i).
+\]
+For any fixed $q\ge1$, take $s=q(p+1)$. The matching-array estimate gives
+\[
+ \norm{y-z}_{q,n}
+ \le L\left[
+ 1+(r+1)\{m_s(\mu_n)+m_s(\bar\mu_n)\}
+       +\norm{c_n}+\norm{\mathring c}
+ \right]^p
+ \left[(r+1)D_s(R,\bar R)+\norm{c_n-\mathring c}\right].
+\]
+The moment factor is controlled, and the final factor vanishes by induction and interpolation. Hence $\norm{y-z}_{q,n}\to0$ in the chosen mode.
+
+The all-order outer-law estimate, applied only to the frozen rows, gives
+$\norm{z-\bar y}_{q,n}\to0$ completely. Their sum proves the required vector convergence, in particular for $q=2$. This includes $r=0$, with the inner integral and sum interpreted as empty products.
+
+\paragraph{MatMul, with arbitrary reuse and either orientation.}
+For $g=Ax$ and $\bar g=A\bar x$,
+\[
+ \norm{g-\bar g}_{2,n}
+ \le\norm{A}_{\mathrm{op}}\norm{x-\bar x}_{2,n}.
+\]
+The same estimate holds for $A^\top$. On the supplied operator-norm event the multiplier is at most $8$, and the exceptional probabilities are summable. Thus mean-square convergence propagates. The separately proved actual moment bounds then upgrade this to every finite empirical $L^q$. No independence between $A$ and $x$ is used.
+
+The induction is complete. For the final row arrays, the empirical matching coupling gives
+\[
+ W_q(\mu_n,\bar\mu_n)\le D_q(R,\bar R).
+\]
+The triangle inequality and frozen Wasserstein convergence now yield
+$W_q(\mu_n,\nu)\to0$ in the chosen mode.
+
+Finally, if $\Phi$ is PL with exponent $p$, a coupling estimate gives
+\[
+ \left|\int\Phi\,d\mu_n-\int\Phi\,d\nu\right|
+ \le L_\Phi
+ \left[1+m_{p+1}(\mu_n)+m_{p+1}(\nu)\right]^p
+ W_{p+1}(\mu_n,\nu).
+\]
+For $p=0$ the bracket is $1$. The right side vanishes in the chosen mode. This proves every requested PL test and, in particular, every average scalar.
+
+For almost-sure convergence, intersect the probability-one events for the countably many integer moment orders, integer Wasserstein orders, rational error thresholds, and finitely many program registers. On this event every finite Wasserstein order follows by monotonicity, and the displayed PL inequality holds for every fixed PL test, indeed simultaneously for all such tests. Complete convergence implies the asserted arbitrary-coupling almost-sure result by Proposition~\ref{prop:couplings}. The counterexample and scalar-copy argument prove necessity and falsity of the uncorrected complete-convergence target.
+\end{proof}
+
+\section{Formalization dependencies and scope}\label{sec:formalization}
+
+\paragraph{Proved dependency structure.}
+The proof has the following order; it does not assume moment bounds for the actual program while proving those same bounds.
+\begin{enumerate}
+\item Finite-matrix Schatten inequalities and the Gaussian rotation inequality.
+\item Simultaneous induction for expected coordinate moments and Gaussian Jacobian moments of a smooth, fixed-parameter program.
+\item Concentration of even empirical moments, with constants uniform under mollification.
+\item Passage to arbitrary PL kernels, followed by a polynomial-size parameter grid. This establishes uniform actual empirical moments on a summably good event.
+\item Deterministic product-measure outer estimates and a finite-test Wasserstein criterion.
+\item Frozen-program comparison by instruction induction, using operator norms only for its mean-square matrix step.
+\end{enumerate}
+
+For a Lean development, normalized sums should be integrals against the uniform probability measure on $\mathrm{Fin}\ n$, with $n\ge1$. The outer operation is an integral against the finite product of that measure; repeated indices remain present. Rectangular Schatten norms must be normalized by the output dimension $n$, not by the number of independent Gaussian coordinates. Scalar broadcasting is the linear map
+$P_n=\mathbf1\mathbf1^\top/n$.
+
+It is enough to formalize expected-moment and Jacobian recursions at positive even integer orders. Larger even orders dominate every finite real order needed later. The finite-test Wasserstein proof provides an explicit finite union of bad events for each error tolerance, so complete convergence never requires an uncountable union or an unspecified uniform empirical-process result.
+
+\paragraph{Proved limitations of the stated conclusions.}
+The auxiliary $n^{-1/4}$ estimate is concentration of an empirical even moment around its own finite-$n$ expectation. No rate of convergence of that expectation to its ket value is inferred. The proof establishes the qualitative master theorem requested here, including all PL degrees, rather than the separate $\widetilde O(n^{-1/2})$ rate assertion.
+
+The moment constants can depend on the fixed program, all its finite orders and PL constants, the moment order, and the compact parameter bound. They do not depend on $n$, the deterministic parameter within that compact set, matrix ranks, or the mollification scale. Arbitrary growing programs, width-dependent kernels, and non-Gaussian primitive matrices are outside this theorem.
+
+\paragraph{Source context.}
+The referenced paper is Greg Yang and Etai Littwin, \emph{Tensor Programs IVb: Adaptive Optimization in the Infinite-Width Limit},
+\href{https://arxiv.org/abs/2308.01814}{arXiv:2308.01814v2}.
+Theorem 2.6.10 gives an almost-sure conclusion in the Gaussian setup. Section 4.9.1 discusses the relaxation to slowly converging initial scalars and defers details of its uniform-local-Lipschitz route. The proof here uses the uniform moment argument above and the companion results stipulated in the question.
+
+\end{document}
+

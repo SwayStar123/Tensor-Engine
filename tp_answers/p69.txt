@@ -1,0 +1,1013 @@
+**Target 1 is true in the fixed, moment-free setting.** Measurable polynomially bounded nonlinearities and tests admit the full transpose master theorem, including discontinuities at atoms or on lower-dimensional support. The proof can give the requested \(C_{\psi,\varepsilon}/n^2\) bound.
+
+**Target 2 is true without transposes, but false in general with transposes.** The failure is stronger than an undefined expectation: there is a polynomial program and a smooth controlled test with a finite limiting expectation for which complete convergence fails, and almost-sure convergence fails under an independent-width coupling.
+
+The complete 17-page proof, including the recursive constants, Gaussian concentration lemma, support argument, and counterexamples, is here:
+
+[P69_measurable_master_theorem.pdf](https://chatgpt.com/library?file_id=libfile_23b0d238dc748191bb94b97852d9406b&account_id=personal)
+
+Every mathematical result below is **proved**, relative to your supplied exact Gaussian resampling identity. This is a mathematical proof prepared for formalization, not a Lean-checked development.
+
+## 1. Precise results
+
+### Theorem A — **proved: measurable polynomial theorem with transposes**
+
+Assume:
+
+- The program has finitely many instructions.
+- Every nonlinearity and scalar coefficient is fixed independently of \(n\).
+- There are no empirical scalar instructions.
+- Matrices have the Gaussian initialization in your setting.
+- Every nonlinearity is Borel and polynomially bounded.
+- Any additional H-variable is constructed using the declared polynomially bounded maps.
+
+Then, for every fixed Borel polynomially bounded test \(\psi\), every \(\varepsilon>0\), and every \(n\ge1\),
+
+\[
+\boxed{
+\mathbb P\!\left(
+\left|
+\frac1n\sum_{i=1}^n
+\psi(h_i^1,\ldots,h_i^a)
+-
+\mathbb E\psi(Z^{h^1},\ldots,Z^{h^a})
+\right|
+\ge\varepsilon
+\right)
+\le
+\frac{C_{\psi,\varepsilon}}{n^2}.
+}
+\]
+
+The expectation is finite. Consequently, convergence holds almost surely **under every coupling of the widths**.
+
+In fact, the same proof gives, for every fixed integer \(r\ge1\),
+
+\[
+\mathbb P(\text{deviation}\ge\varepsilon)
+\le C_{\psi,\varepsilon,r}n^{-r}.
+\]
+
+These are fixed-threshold bounds; they do not assert a uniform shrinking-error rate.
+
+The qualitative scope agrees with TP III, Theorem 2.10. Its Appendix L and Remark E.14 contain the core-variable and rank-stability mechanism needed to handle measurable nonlinearities. The \(n^{-2}\) estimate here comes from the explicit concentration argument below. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com) [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+### Theorem B — **proved: controlled theorem without transposes**
+
+Suppose each matrix is used in only one orientation. Allow Borel nonlinearities satisfying
+
+\[
+|f(u)|\le A_f\exp(B_f\|u\|^{q_f}),
+\qquad
+A_f>0,\quad B_f\ge0,\quad 0<q_f<2.
+\]
+
+Then the same conclusions hold for every Borel controlled test of the **G-variables**.
+
+This is the scope of TP I’s controlled master theorem. Controlled tests of arbitrary H-variables require checking the composed test separately. [arxiv.org](https://arxiv.org/pdf/1910.12478?utm_source=chatgpt.com)
+
+The distinction is:
+
+| Program nonlinearities | Test | Transpose reuse | Result |
+|---|---|---|---|
+| Borel polynomially bounded | Borel polynomially bounded | Arbitrary | **Proved:** \(C/n^2\), and a.s. under every width coupling |
+| Borel controlled | Controlled test of G-vars | None | **Proved:** \(C/n^2\), and a.s. under every width coupling |
+| Polynomially bounded | Arbitrary controlled test | Arbitrary | **Proved false**, even with a smooth test and finite target expectation |
+| Borel at most linear growth | Controlled test of G-vars | Arbitrary | **Proved:** a useful positive extension |
+
+## 2. Why discontinuities do not invalidate the polynomial theorem
+
+The missing ingredient is **exact preservation of limiting relations on suitable high-probability events**. Weak convergence alone would not suffice.
+
+### Lemma 1 — **proved: the core invariant**
+
+At every program prefix, one can construct:
+
+- A deterministic subset \(I\) of G-variables, called the core.
+- A fixed linear reconstruction map \(T\).
+- Events \(E_n\) with
+  \[
+  \mathbb P(E_n^c)\le A/n^2.
+  \]
+
+They satisfy:
+
+\[
+Z^{\mathrm{all}}=T Z^I,
+\qquad
+g_i^{\mathrm{all}}=Tg_i^I
+\quad\text{on }E_n.
+\]
+
+The limit core law is equivalent to Lebesgue measure. Moreover, for every row \(i\),
+
+\[
+B\longmapsto
+\mathbb P(E_n\cap\{g_i^I\in B\})
+\]
+
+is absolutely continuous with respect to Lebesgue measure.
+
+For nonzero initial Gaussian means, use affine reconstruction instead.
+
+The last assertion is the correct null-set statement. It does **not** assert that one realized sample avoids every Lebesgue-null set simultaneously.
+
+### Zero innovation
+
+Let \(X\) be a new scalar input and let \(X_1,\ldots,X_r\) span the earlier inputs of the same matrix-orientation class. Suppose
+
+\[
+X=\sum_{j=1}^r c_jX_j
+\quad\text{almost surely}.
+\]
+
+After substituting the core reconstruction, the residual is a fixed Borel function \(R\) of the old core. Its nonzero set is null under the limit core law, hence Lebesgue-null.
+
+Restricted absolute continuity therefore gives
+
+\[
+R(g_i^I)=0
+\]
+
+for every finite row on \(E_n\), almost surely. Consequently,
+
+\[
+x=\sum_jc_jx_j,
+\qquad
+Ax=\sum_jc_jAx_j
+\]
+
+**exactly on \(E_n\)**.
+
+This handles a discontinuity at a limiting degeneracy without approximating the discontinuous function.
+
+### Positive innovation
+
+If the new limiting conditional variance is \(s_*^2>0\), the scalar recursion has the form
+
+\[
+Z^{\mathrm{new}}
+=
+m(Z^I)+s_*N,
+\]
+
+where \(N\) is independent standard normal and \(m\) is Borel.
+
+If the old core has density \(p(u)>0\) almost everywhere, the enlarged core has density
+
+\[
+p(u)\frac1{\sqrt{2\pi}s_*}
+\exp\!\left[-\frac{(y-m(u))^2}{2s_*^2}\right].
+\]
+
+It is again positive almost everywhere.
+
+At finite width, the corresponding restricted absolute continuity follows by conditioning on the old transcript and using positive conditional coordinate variances. Fubini handles sections of a fixed null set.
+
+### What this means for atoms
+
+A G-vector’s degeneracies are fixed linear relations among core coordinates. Nonlinear H-variables can nevertheless have atoms or curved support.
+
+For example,
+
+\[
+h_i=\mathbf 1_{\{g_i>0\}}
+\]
+
+has an atomic limit. The test \(\mathbf 1_{\{h=0\}}\), discontinuous at an atom, pulls back to the fixed bounded Borel test \(\mathbf 1_{\{g\le0\}}\).
+
+Likewise, if \(h_i=g_i^2\), the relation \(h=g^2\) is exact at every width.
+
+**Thus “the discontinuity set is \(Z\)-null” is unnecessary in the polynomial theorem.**
+
+## 3. The quantitative proof with transpose reuse
+
+### Lemma 2 — **proved: conditional regression form**
+
+Write \(A=W/\sqrt n\). Choose deterministic limiting bases among earlier queries, and write their finite-width query/answer matrices as
+
+\[
+Y=AX,
+\qquad
+V=A^\top U.
+\]
+
+Here \(X\) contains same-orientation inputs and \(U\) contains opposite-orientation inputs.
+
+Define
+
+\[
+C_n=\frac1nX^\top X,\qquad
+D_n=\frac1nU^\top U,
+\]
+
+\[
+c_n=C_n^{-1}\frac1nX^\top x,
+\qquad
+r_n=x-Xc_n,
+\]
+
+\[
+d_n=D_n^{-1}\frac1nV^\top r_n,
+\qquad
+s_n^2=\frac1n\|r_n\|^2.
+\]
+
+On the structural event where these bases span the previous queries, your supplied exact resampling identity gives
+
+\[
+\boxed{
+g=Yc_n+Ud_n+s_n(I-P_U)e
+}
+\]
+
+in conditional law, with \(e\sim N(0,I_n)\) independent of the old transcript.
+
+Empty bases are omitted.
+
+The limiting version is
+
+\[
+Z^{\mathrm{new}}
+=
+c_*^\top Z_{\mathrm{same}}
++
+d_*^\top X_{\mathrm{opp}}
++
+s_*N.
+\]
+
+It agrees with your Stein-form definition. The relevant algebra is:
+
+1. The residual input
+   \[
+   R=X^{\mathrm{new}}-c_*^\top X_{\mathrm{same}}
+   \]
+   is orthogonal to earlier same-class inputs.
+
+2. Every opposite correction lies in their span, so
+   \[
+   \mathbb E[Z_{\mathrm{opp}}R]
+   =
+   \mathbb E[\widehat Z_{\mathrm{opp}}R].
+   \]
+
+3. The correction identity for an earlier use extends to later opposite uses by Gaussian regression:
+   \[
+   \mathbb E[X^t\dot Z^a]
+   =
+   \mathbb E[\widehat Z^tX^a].
+   \]
+
+Therefore the conditional mean above is exactly the prescribed correction, without differentiating a nonlinearity.
+
+### Lemma 3 — **proved: every conditional coordinate variance stays positive**
+
+Suppose
+
+\[
+\lambda_{\min}(D_n)\ge\lambda_*/2,
+\qquad
+\frac1n\sum_i\|U_i\|^4\le M.
+\]
+
+Then
+
+\[
+(P_U)_{ii}
+=
+\frac1nU_i^\top D_n^{-1}U_i
+\le
+\frac{2\|U_i\|^2}{n\lambda_*}
+\le
+\frac{2\sqrt M}{\lambda_*\sqrt n}.
+\]
+
+Thus, for
+
+\[
+n\ge\frac{16M}{\lambda_*^2},
+\]
+
+every diagonal of \(I-P_U\) is at least \(1/2\).
+
+Both hypotheses concern finitely many empirical tests of the previous prefix. Their failure probabilities are controlled inductively.
+
+Normalize the projected Gaussian coordinatewise. Its correlation matrix is
+
+\[
+R=D^{-1/2}(I-P_U)D^{-1/2},
+\qquad D=\operatorname{diag}(I-P_U).
+\]
+
+Since \(I-P_U\preceq I\) and \(D\succeq I/2\),
+
+\[
+R\preceq2I.
+\]
+
+This leads to a concentration estimate that needs no regularity of the coordinate tests.
+
+### Lemma 4 — **proved: concentration for measurable Gaussian row tests**
+
+Let \(Y\sim N(0,R)\), where
+
+\[
+R_{ii}=1,\qquad R\preceq2I.
+\]
+
+Let \(f_i:\mathbb R\to\mathbb R\) be Borel, with
+
+\[
+\frac1n\sum_i\mathbb E|f_i(N)|^{12}\le M.
+\]
+
+For \(\eta>0\), define
+
+\[
+N_0=
+\max\left\{1,\left\lceil(2M/\eta)^{4/11}\right\rceil\right\},
+\]
+
+\[
+\boxed{
+\mathcal G(M,\eta)
+=
+N_0^2+M+2(64/\eta^2)^4.
+}
+\]
+
+Then
+
+\[
+\mathbb P\!\left(
+\left|
+\frac1n\sum_i\bigl(f_i(Y_i)-\mathbb Ef_i(N)\bigr)
+\right|\ge\eta
+\right)
+\le
+\frac{\mathcal G(M,\eta)}{n^2}.
+\]
+
+**Proof.** Set \(B=n^{1/4}\) and clip \(f_i\) to \([-B,B]\), obtaining \(V_i\).
+
+The probability that clipping changes any coordinate is at most
+
+\[
+B^{-12}\sum_i\mathbb E|f_i(Y_i)|^{12}
+\le Mn^{-2}.
+\]
+
+The average change in centering is at most
+
+\[
+MB^{-11}=Mn^{-11/4}\le\eta/2
+\]
+
+for \(n\ge N_0\).
+
+For the clipped variables, the Gaussian product inequality
+
+\[
+\mathbb E\prod_i a_i(Y_i)
+\le
+\prod_i\bigl(\mathbb Ea_i(N)^2\bigr)^{1/2}
+\]
+
+and the scalar Hoeffding bound give
+
+\[
+\mathbb E\exp\!\left(
+\lambda\frac1n\sum_i(V_i-\mathbb EV_i)
+\right)
+\le
+\exp(\lambda^2B^2/n).
+\]
+
+Hence
+
+\[
+\mathbb P\!\left(
+\left|\frac1n\sum_i(V_i-\mathbb EV_i)\right|
+\ge\eta/2
+\right)
+\le
+2e^{-\eta^2\sqrt n/16}
+\le
+\frac{2(64/\eta^2)^4}{n^2}.
+\]
+
+The \(N_0^2\) term covers smaller widths. ∎
+
+For completeness, the Gaussian product inequality itself has a short proof. For smooth positive \(a_i\), define
+
+\[
+u_i(t,x)
+=
+\left[\mathbb E a_i(x+\sqrt{1-t}N)^p\right]^{1/p},
+\]
+
+\[
+F(t)=\mathbb E\prod_i u_i(t,\sqrt t\,Y_i).
+\]
+
+Gaussian integration by parts and the heat equation give
+
+\[
+F'(t)=
+\frac12\mathbb E\!\left[
+\left(\prod_i u_i\right)
+b^\top(R-pI)b
+\right]\le0,
+\qquad
+b_i=\frac{\partial_xu_i}{u_i}.
+\]
+
+The endpoints yield the product inequality when \(R\preceq pI\). Bounded Borel functions follow by bounded smooth approximation using only the marginal Gaussian laws; truncation gives the general nonnegative case. Singular \(R\) causes no difficulty.
+
+### Lemma 5 — **proved: smoothing measurable functions in the new coordinate**
+
+Write the conditional mean as \(a\cdot v(u)\), where \(u\) is the previous G-row and \(v(u)\) contains earlier outputs and opposite inputs. Define
+
+\[
+K_f(a,s;u)
+=
+\mathbb E_N f(u,a\cdot v(u)+sN).
+\]
+
+Assume
+
+\[
+|f(u,y)|\le A(1+\|u\|+|y|)^p,
+\qquad
+\|v(u)\|\le V(1+\|u\|)^d,
+\]
+
+with integer \(p\ge0,d\ge1\). On a parameter box
+
+\[
+\|a\|\le B,\qquad s_0\le s\le S,\qquad s_0>0,
+\]
+
+put
+
+\[
+R_0=1+BV+S,
+\qquad
+m_j=\mathbb E(1+|N|)^j.
+\]
+
+Explicit envelopes are
+
+\[
+H_f(u)
+=
+A^{12}R_0^{12p}m_{12p}(1+\|u\|)^{12dp},
+\]
+
+\[
+L_f(u)
+=
+\frac{AR_0^p}{s_0}(V+1)m_{p+2}
+(1+\|u\|)^{d(p+1)}.
+\]
+
+They satisfy
+
+\[
+\mathbb E|f(u,a\cdot v(u)+sN)|^{12}\le H_f(u)
+\]
+
+and
+
+\[
+|K_f(a,s;u)-K_f(a',s';u)|
+\le
+L_f(u)(\|a-a'\|+|s-s'|).
+\]
+
+**Proof.** The growth bound follows from
+
+\[
+1+\|u\|+|a\cdot v(u)+sN|
+\le
+R_0(1+\|u\|)^d(1+|N|).
+\]
+
+For parameter dependence, differentiate the Gaussian density:
+
+\[
+\partial_aK_f
+=
+\frac{v(u)}s
+\mathbb E[f(u,a\cdot v(u)+sN)N],
+\]
+
+\[
+\partial_sK_f
+=
+\frac1s
+\mathbb E[f(u,a\cdot v(u)+sN)(N^2-1)].
+\]
+
+The displayed envelopes bound these derivatives. Polynomial domination justifies differentiation under the integral. Integrating along the parameter segment proves the claim. ∎
+
+No derivative or continuity of \(f\) is used.
+
+### Closing the induction — **proved**
+
+The new empirical error splits into:
+
+\[
+\begin{aligned}
+&\text{conditionally centered fluctuation}\\
+&+\text{change caused by the empirical regression parameters}\\
+&+\text{old-prefix empirical error for }K_f(a_*,s_*;\cdot).
+\end{aligned}
+\]
+
+The first term uses Lemma 4. The second uses Lemma 5. The third uses the induction hypothesis.
+
+All required parameter entries are empirical averages of fixed polynomially bounded functions of the preceding prefix.
+
+There is an explicit coefficient estimate behind this step. If \(H\ge1\) bounds the relevant limit Gram inverse norms and seed norms, and the seed blocks are \(\delta\)-close, then
+
+\[
+\|c_n-c_*\|\le4H^3\delta,
+\]
+
+\[
+|s_n^2-s_*^2|\le9H^4\delta,
+\]
+
+\[
+\|d_n-d_*\|\le22H^5\delta.
+\]
+
+Thus one may use
+
+\[
+L_\theta=26H^5+\frac{9H^4}{s_*}
+\]
+
+as the joint coefficient/standard-deviation perturbation constant, after choosing
+
+\[
+\delta\le
+\min\left\{
+1,\frac1{2H},
+\frac{s_*^2}{18H^4},
+\frac1{26H^5}
+\right\}.
+\]
+
+The PDF’s equation (27) gives the complete recursive probability constant, including the tolerances, finite-width cutoff, structural-event cost, and auxiliary-test costs. Every recursive call is to a strictly shorter program prefix.
+
+For \(n^{-r}\) bounds, use moment order \(4(r+1)\) in the clipping lemma. The same induction closes.
+
+## 4. Why controlled growth works without transposes
+
+### Proposition — **proved**
+
+Without opposite-orientation queries, the conditional mean is a linear combination of previous G-variables:
+
+\[
+g_i=a_n\cdot u_i+s_ne_i.
+\]
+
+The scalar G-vector remains jointly Gaussian.
+
+For a controlled test,
+
+\[
+|f(u,y)|\le A\exp(B_f\|(u,y)\|^q),
+\qquad q<2,
+\]
+
+Gaussian convolution and the density derivatives above produce controlled envelopes in \(u\).
+
+An explicit integrability inequality is
+
+\[
+a t^q
+\le
+\frac{t^2}{4}
++
+(1-q/2)a(2aq)^{q/(2-q)}.
+\]
+
+Consequently,
+
+\[
+\mathbb E\!\left[|N|^r e^{a|N|^q}\right]
+\le
+e^{(1-q/2)a(2aq)^{q/(2-q)}}
+\,2^{(r+1)/2}\mathbb E|N|^r.
+\]
+
+Every moment required by the induction is therefore finite.
+
+Products, fixed affine precomposition, Gaussian convolution, and the derivative envelopes preserve the controlled class. Replacing the polynomial envelopes by these controlled envelopes proves Theorem B.
+
+The proof localizes before taking conditional moments. It does **not** assume that every finite-width controlled program has finite unconditional high moments.
+
+## 5. Explicit transpose counterexample with finite target expectation
+
+### Theorem C — **proved**
+
+Let \(z=B\mathbf1\), so its coordinates are iid standard normal, independently of \(A\). Both \(A\) and \(B\) have entries \(N(0,1/n)\).
+
+Execute
+
+\[
+\boxed{
+x_i=z_i^2,\qquad h=Ax,\qquad u=A^\top h.
+}
+\]
+
+Every program nonlinearity is polynomial. Take the smooth controlled test
+
+\[
+\psi(t)=e^{2t/5}.
+\]
+
+Its scalar expectation is finite, but the desired complete-convergence and coupling-independent almost-sure assertions fail.
+
+### Scalar limit
+
+The limit rules give
+
+\[
+X=Z^2,\qquad H\sim N(0,3),
+\]
+
+\[
+\boxed{U=Z^2+\sqrt3\,N,}
+\]
+
+where \(Z,N\) are independent standard normals.
+
+Indeed, \(\mathbb EX^2=3\), and the transpose correction along \(X\) has coefficient
+
+\[
+\frac{\mathbb E[\widehat H H]}{\mathbb EX^2}
+=
+\frac33=1.
+\]
+
+Thus
+
+\[
+\boxed{
+\mu:=\mathbb E e^{2U/5}
+=
+\sqrt5\,e^{6/25}<\infty.
+}
+\]
+
+### Exact finite-width representation
+
+Take independent standard Gaussian arrays \(z,\xi,\eta\), and define
+
+\[
+r_n^2=\frac1n\sum_i z_i^4,
+\qquad
+a_n=\frac1n\sum_j\xi_j^2,
+\qquad
+s_n=r_n\sqrt{a_n}.
+\]
+
+Conditioning \(A\) on \(Ax=h\) gives
+
+\[
+u\overset d=a_nx+s_nP_x^\perp\eta.
+\]
+
+Equivalently,
+
+\[
+u_i=b_nz_i^2+s_n\eta_i,
+\]
+
+where
+
+\[
+b_n=a_n-d_n,
+\qquad
+d_n=s_n\frac{x^\top\eta}{\|x\|^2}.
+\]
+
+The zero-denominator event has probability zero.
+
+Conditional on \(x,\xi\), \(d_n\) is normal with variance \(a_n/n\). Therefore
+
+\[
+\mathbb E(a_n-1)^4
+=
+\frac{12}{n^2}+\frac{48}{n^3}
+\le\frac{60}{n^2},
+\]
+
+\[
+\mathbb Ed_n^4
+=
+\frac{3(1+2/n)}{n^2}
+\le\frac9{n^2}.
+\]
+
+Hence
+
+\[
+\boxed{
+\mathbb P(b_n<9/10)
+\le
+\frac{11{,}040{,}000}{n^2}.
+}
+\]
+
+### One extreme coordinate produces a fixed-size error
+
+Put
+
+\[
+A_0=\mu+1,
+\qquad
+t_n=\frac53\sqrt{\log(nA_0)}.
+\]
+
+If some coordinate satisfies
+
+\[
+|z_i|\ge t_n,\qquad \eta_i\ge0,\qquad b_n\ge9/10,
+\]
+
+then
+
+\[
+u_i\ge\frac9{10}t_n^2,
+\qquad
+e^{2u_i/5}\ge nA_0.
+\]
+
+Because every summand is positive,
+
+\[
+\frac1n\sum_i e^{2u_i/5}-\mu\ge1.
+\]
+
+The coordinate events \(\{|z_i|\ge t_n,\eta_i\ge0\}\) are independent, each with probability \(\overline\Phi(t_n)\). Since \(n\overline\Phi(t_n)\le1\), their union has probability at least \(n\overline\Phi(t_n)/2\).
+
+For \(t\ge1\),
+
+\[
+\overline\Phi(t)
+\ge
+\frac{e^{-3/2}}{\sqrt{2\pi}\,t}e^{-t^2/2},
+\]
+
+obtained by integrating the Gaussian density over \([t,t+1/t]\).
+
+Using also \(\sqrt L\le3e^{L/9}\), define
+
+\[
+D=\frac{e^{-3/2}}
+{10\sqrt{2\pi}\,A_0^{3/2}}>0.
+\]
+
+We obtain
+
+\[
+\boxed{
+\mathbb P\!\left(
+\frac1n\sum_i e^{2u_i/5}-\mu\ge1
+\right)
+\ge
+Dn^{-1/2}-11{,}040{,}000n^{-2}.
+}
+\]
+
+For all sufficiently large \(n\), this is at least \((D/2)n^{-1/2}\).
+
+Therefore:
+
+- The deviation probabilities are not summable.
+- No \(C/n^2\) bound is possible.
+- If programs are sampled independently across widths, the second Borel–Cantelli lemma gives deviations of size at least one infinitely often almost surely.
+
+**This failure uses neither discontinuous nonlinearities nor an infinite target expectation.**
+
+## 6. Controlled nonlinearities can also destroy a finite scalar limit
+
+### Theorem D — **proved**
+
+Append to the same polynomial prefix
+
+\[
+\ell=C\exp(u),
+\]
+
+with a fresh independent Gaussian matrix \(C\).
+
+All nonlinearities are controlled.
+
+For each integer \(R\), the function
+
+\[
+f_R(t)=\min(e^{2t},R)
+\]
+
+is globally Lipschitz. Your supplied PL theorem therefore gives, simultaneously for all integer \(R\),
+
+\[
+\frac1n\sum_i f_R(u_i)\longrightarrow \mathbb Ef_R(U)
+\quad\text{a.s.}
+\]
+
+But
+
+\[
+\mathbb Ee^{2U}
+=
+e^6\mathbb Ee^{2Z^2}
+=
+\infty.
+\]
+
+Consequently,
+
+\[
+v_n:=\frac1n\sum_i e^{2u_i}\longrightarrow\infty
+\quad\text{a.s.}
+\]
+
+Given the prefix, the \(\ell_i\) are iid \(N(0,v_n)\).
+
+Take the bounded globally Lipschitz test
+
+\[
+p(t)=\frac1{1+t^2}.
+\]
+
+Writing \(a(v)=\mathbb Ep(\sqrt vN)\), dominated convergence gives \(a(v)\to0\). Conditional fourth-moment expansion gives
+
+\[
+\mathbb E\!\left[
+\left|
+\frac1n\sum_i p(\ell_i)-a(v_n)
+\right|^4
+\middle|\text{prefix}
+\right]
+\le\frac3{n^2}.
+\]
+
+Thus
+
+\[
+\boxed{
+\frac1n\sum_i p(\ell_i)\longrightarrow0
+\quad\text{a.s.}
+}
+\]
+
+under every width coupling.
+
+However, \(\mathbb Ep(L)>0\) for every finite real-valued random variable \(L\). Hence this program has **no finite scalar limit law satisfying even this bounded test**.
+
+## 7. A true replacement for controlled tests with transposes
+
+### Theorem E — **proved: local \(L^4\) envelope criterion**
+
+Start with a polynomial program and its exact row representation
+
+\[
+G_i=F(\widehat\theta_n,e_i).
+\]
+
+Suppose a deterministic parameter set \(\mathcal U\), containing \(\theta_*\), preserves the rank pattern and satisfies
+
+\[
+\mathbb P(
+\widehat\theta_n\notin\mathcal U
+\text{ or structural event fails}
+)
+\le C_{\mathcal U}/n^2.
+\]
+
+Suppose
+
+\[
+|\psi(F(\theta,e))|\le H(e)
+\qquad(\theta\in\mathcal U),
+\]
+
+with
+
+\[
+M_4=\mathbb EH(N)^4<\infty.
+\]
+
+Then the \(C/n^2\) master theorem extends to \(\psi\).
+
+**Proof.** Clip \(\psi\) at
+
+\[
+T=\max\{1,(4M_4/\varepsilon)^{1/3}\}.
+\]
+
+The clipped test is bounded Borel, so Theorem A applies. On the good parameter event, the clipping error is bounded by
+
+\[
+H(e_i)\mathbf1_{\{H(e_i)>T\}}.
+\]
+
+Its expectation is at most \(M_4/T^3\le\varepsilon/4\), and its empirical average has a fourth-moment deviation bound because the \(e_i\) are iid.
+
+An explicit total constant is
+
+\[
+\boxed{
+C_{\mathcal U}
++
+C_{\psi_T,\varepsilon/4}
++
+64M_4(4/\varepsilon)^4.
+}
+\]
+
+No independence between \(\widehat\theta_n\) and the \(e_i\) is required. ∎
+
+### Corollary — **proved: a practical growth condition**
+
+On a bounded parameter set that fixes zero pivots and keeps positive pivots away from zero, a polynomial program has a row envelope
+
+\[
+\|F(\theta,e)\|
+\le A(1+\|e\|)^D
+\]
+
+for a finite recursively determined degree \(D\).
+
+Therefore a controlled test of exponent \(q\) is covered whenever
+
+\[
+\boxed{Dq<2.}
+\]
+
+In particular, if every nonlinearity has **at most linear growth**, one can take \(D=1\). Then **every controlled test of the G-variables is allowed, even with arbitrary transpose reuse**.
+
+The condition \(Dq<2\) is sufficient, not necessary. At the boundary, sufficiently small exponential coefficients may still provide the needed moments.
+
+## 8. Details to preserve in Lean
+
+### **Proved: eventual exactness is the correct measurable invariant**
+
+Do not extend the supplied PL “exact at every width” assertion to arbitrary Borel maps.
+
+For independent \(A,B\), consider
+
+\[
+g=A\mathbf1,\qquad
+h=B\mathbf1_{\{g>0\}},\qquad
+x_i=\mathbf1_{\{h_i=0\}}.
+\]
+
+The limit has \(H\sim N(0,1/2)\), hence \(X=0\) almost surely. But with probability \(2^{-n}\), all \(g_i\le0\); then \(h=0\) and \(x=\mathbf1\).
+
+The structural-event formulation accommodates this exactly.
+
+### **Proved: formalize controlled growth without origin singularities**
+
+Use
+
+\[
+|f(u)|\le A e^{B\|u\|^q},
+\qquad 0<q<2,
+\]
+
+or put \(1+\|u\|\) inside the power.
+
+If the quoted \(\varepsilon>0\) is interpreted literally to permit negative powers of the bare norm, it can admit origin singularities. For example,
+
+\[
+f(0)=0,\qquad f(x)=e^{1/|x|}\quad(x\ne0)
+\]
+
+satisfies that unintended negative-power bound but is not Gaussian-integrable.
+
+### **Proved: controlled H-tests need composition checks**
+
+Even without transposes,
+
+\[
+H=e^G,\qquad \psi(H)=e^H
+\]
+
+uses two maps that are individually controlled, while
+
+\[
+\mathbb E e^{e^G}=\infty.
+\]
+
+TP I’s statement is about controlled tests of the G-vector. Polynomial tests of controlled H-maps are covered because their pullbacks remain controlled.
+
+For the formalization, the central new objects should be the **restricted core-row measure**, the **exact zero-innovation relation on the structural event**, and the **measurable projected-Gaussian concentration lemma**. Those three components let the induction handle arbitrary Borel discontinuities while retaining summable probability bounds.

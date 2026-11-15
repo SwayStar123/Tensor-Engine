@@ -1,0 +1,859 @@
+**The exact reconstruction target is achievable, but the certificate and fallback need stronger formulations.** The object to reconstruct is the **joint vector rule on a certified polyhedral subdivision**. Each coordinate can then be exported as a max–min expression.
+
+I’ve written the complete result, including the proofs for degenerate bases, boundary rays, termination, normal-form conversion, and the fallback:
+
+[P75_certified_joint_rules.pdf](https://chatgpt.com/library?file_id=libfile_6471194a11d0819195c2a68305e2487f&account_id=personal)
+
+The note is 25 pages. It quotes your four engine observations as hypotheses without re-deriving them. **“Proved” below means mathematically proved under the stated hypotheses; this is not a claim of completed Lean verification.** Implementation preferences are labelled **Heuristic**. No numerical experiments are used as proofs.
+
+The main corrections are:
+
+- One matching interior value does not certify a linear formula, even when the sampled basis is valid throughout the cell.
+- Signs of contributions from the right-hand sides give useful sufficient curvature conditions, but cannot characterize concavity or convexity by themselves.
+- “The largest lower bound constructible from found cells” needs an explicit information class. A certified Lipschitz bound gives a precise, attainable answer.
+- Coordinatewise lower bounds need not be jointly feasible. In some problems, a jointly feasible coordinatewise lower approximation must equal the exact optimizer.
+
+## 1. Proved — hypotheses and well-definedness
+
+Write \(a\) for the number of axes, reserving \(A\) for the constraint matrix:
+
+\[
+A\in\mathbb Q^{K\times m},\qquad
+P(w)=\{x\in\mathbb R^m:Ax\le b(w)\}.
+\]
+
+Reorder variables so that the complete lexicographic objective order is \(x_1,\ldots,x_m\). Put
+
+\[
+\mathcal K=\mathbb R_{\ge0}^{a},\qquad
+C=\mathcal K\setminus\{0\},\qquad
+\Delta=\{w\in\mathcal K:\mathbf1^\top w=1\},\qquad d=a-1.
+\]
+
+The required hypotheses are:
+
+1. Every \(b_k\) is a finite rational scale.
+2. \(P(w)\neq\varnothing\) for every \(w\in C\).
+3. The objective order resolves every coordinate.
+4. The full lexicographic optimum is finite.
+
+The last condition has a finite test depending only on \(A\):
+
+\[
+\boxed{
+\{h:Ah\le0\}\cap\{h:h>_{\mathrm{lex}}0\}=\varnothing.
+}
+\]
+
+Equivalently, each of these \(m\) rational systems must be infeasible:
+
+\[
+Ah\le0,\qquad h_1=\cdots=h_{j-1}=0,\qquad h_j\ge1,
+\quad j=1,\ldots,m.
+\]
+
+**Proof.** A lex-positive recession direction increases its first nonzero coordinate while preserving all preceding coordinates, ruling out a lex maximum. Conversely, absence of a direction with \(h_1>0\) makes the first objective finite and attained. The recession cone of its optimum face adds \(h_1=0\); repeat for subsequent objectives. After all \(m\) stages, every coordinate is fixed, so the optimum is unique. ∎
+
+This also forces \(\operatorname{rank}A=m\): a nonzero null vector would make either \(h\) or \(-h\) a lex-positive recession direction.
+
+An incomplete objective order does not give the same theorem. For example, maximizing only \(x_1\) under
+
+\[
+x_1\le0,\qquad -\mathbf1^\top w\le x_2\le\mathbf1^\top w
+\]
+
+allows certified but discontinuous choices of \(x_2\). A complete tie-break is therefore substantive.
+
+## 2. Proved — the correct basis certificate
+
+For an \(m\)-element set \(B\) of **original constraint rows**, with \(A_B\) invertible, define
+
+\[
+x_B(b)=A_B^{-1}b_B.
+\]
+
+Call \(B\) **lex admissible** when every column of \(A_B^{-1}\) is lexicographically positive in the prescribed objective order.
+
+This is an exact rational sign test.
+
+### Sufficiency
+
+If \(B\) is lex admissible and \(x_B(b)\) is feasible, then it is the unique lexicographic optimum.
+
+For any feasible \(x\),
+
+\[
+x_B(b)-x
+=
+A_B^{-1}(b_B-A_Bx).
+\]
+
+The coefficient vector \(b_B-A_Bx\) is nonnegative. Every nonzero nonnegative combination of lex-positive vectors is lex-positive: take the earliest first-nonzero coordinate among the contributing vectors. At that coordinate all contributions are nonnegative and at least one is positive.
+
+Thus either \(x=x_B(b)\), or
+
+\[
+x<_{\mathrm{lex}}x_B(b).
+\]
+
+That proves optimality and uniqueness. ∎
+
+### Existence, including degeneracy
+
+**Every full lex optimum has a lex-admissible basis consisting of original active rows.**
+
+Here is the argument behind this important assertion.
+
+Let \(I\) be the active rows at \(x^*\), and consider its tangent cone
+
+\[
+T=\{h:A_Ih\le0\}.
+\]
+
+Every \(h\in T\) permits a sufficiently small feasible step from \(x^*\), because inactive constraints have positive slack. Consequently, \(T\) has no lex-positive nonzero vector. It is pointed, and all its finitely many extreme-ray generators are lex-negative.
+
+For sufficiently small \(\varepsilon>0\),
+
+\[
+c(\varepsilon)=(1,\varepsilon,\ldots,\varepsilon^{m-1})
+\]
+
+has negative inner product with every nonzero direction in \(T\). Hence \(x^*\) uniquely maximizes \(c(\varepsilon)^\top x\).
+
+LP duality places \(c(\varepsilon)\) in the cone of active constraint normals. Conic Carathéodory reduces its representation to independent active rows. Choose \(\varepsilon\) avoiding the finitely many values for which \(c(\varepsilon)\) lies in a span of fewer than \(m\) rows. The representation then uses an invertible \(m\)-row basis, with positive multipliers.
+
+Along a sequence \(\varepsilon\downarrow0\), some basis \(B\) recurs infinitely often. Every component of
+
+\[
+A_B^{-\top}c(\varepsilon)
+\]
+
+is a nonzero polynomial positive arbitrarily close to zero. Its first nonzero coefficient is therefore positive. These coefficients are precisely the entries of the corresponding inverse column in objective order. Thus \(B\) is lex admissible. ∎
+
+**Implementation consequence:** the basis returned by the *last sequential LP* may include artificial equations fixing earlier objective values. Those right-hand sides contain unknown rules. Extract an admissible basis from the **original active rows**, rather than directly inverting that augmented basis.
+
+## 3. Proved — exact cells, continuity, and finite reconstruction
+
+### 3.1 Right-hand-side regions
+
+Collect the distinct rational linear leaves appearing in the \(b_k\). Their comparison hyperplanes form a finite rational arrangement.
+
+On each closed chamber \(R_r\),
+
+\[
+b(w)=Q_rw
+\]
+
+for a rational matrix \(Q_r\).
+
+More directly, if
+
+\[
+b_k=\max_i\min_j\ell_{kij},
+\]
+
+choose an inner minimizer \(j_i\) for each \(i\), and an outer maximizer \(i_*\). The corresponding piece conditions are
+
+\[
+\ell_{ki j_i}\le\ell_{kij}\quad\text{for all }i,j,
+\]
+
+and
+
+\[
+\ell_{k i_*j_{i_*}}\ge\ell_{ki j_i}\quad\text{for all }i.
+\]
+
+These are homogeneous rational linear inequalities. Weak inequalities correctly include ties and boundary rays.
+
+### 3.2 Basis validity cones
+
+For each RHS chamber and lex-admissible basis, define
+
+\[
+\boxed{
+T_{rB}=A_B^{-1}Q_{r,B},
+}
+\]
+
+\[
+\boxed{
+D_{rB}
+=
+R_r\cap
+\{w:(Q_r-AT_{rB})w\ge0\}.
+}
+\]
+
+Then
+
+\[
+\boxed{V(w)=T_{rB}w\qquad(w\in D_{rB}).}
+\]
+
+The conditions have exactly the requested meaning:
+
+- \(w\in R_r\): the symbolic RHS pieces are correct;
+- \((Q_r-AT_{rB})w\ge0\): the basic point is primal feasible;
+- lex admissibility of \(B\): the dual/optimality certificate.
+
+Because \(A\) and the objectives are fixed, the last condition is **independent of \(w\)**.
+
+### 3.3 Why these cells cover every ray
+
+At any \(w\), choose an RHS chamber containing it and a lex-admissible active basis at its optimum. Its basic point is feasible, so \(w\in D_{rB}\).
+
+On overlaps, both formulas give the unique optimizer, so they agree.
+
+The cover is finite and closed. To see continuity, take \(w_n\to w\). Any allegedly discontinuous subsequence has a further subsequence lying in one fixed \(D_{rB}\). Closedness puts \(w\) in the same cone, and
+
+\[
+T_{rB}w_n\to T_{rB}w.
+\]
+
+This contradicts discontinuity. Homogeneity follows from the conical domains and linear formulas. At zero, the optimum is zero by the recession condition.
+
+Therefore:
+
+\[
+\boxed{
+V:\mathcal K\to\mathbb R^m
+\text{ is continuous, rational, homogeneous, and piecewise linear.}
+}
+\]
+
+The \(D_{rB}\) are a **labelled polyhedral cover**. Degeneracy can make them overlap without forming a face-to-face complex. Arranging their defining hyperplanes produces the genuine common refinement requested in the problem.
+
+### 3.4 Adaptive algorithm
+
+Maintain the union \(E\) of validity cones already certified.
+
+1. Find a rational \(w\in\Delta\setminus E\).
+2. If none exists, return the exact covered rule.
+3. Solve at \(w\), choose an RHS chamber containing it, and extract an admissible original-row basis.
+4. Add the **entire** validity cone \(D_{rB}\), with its matrix \(T_{rB}\).
+
+The uncovered-point search is exact rational linear arithmetic. The complement of each stored closed cone is a disjunction of strict linear inequalities. Enumerate these choices, introduce a common margin \(0\le\delta\le1\), and maximize \(\delta\). A positive optimum gives a rational uncovered point.
+
+### 3.5 Termination and bounds
+
+Let:
+
+- \(M\) be the number of distinct RHS linear leaves;
+- \(H\le\binom M2\) be the number of comparison hyperplanes;
+- \(R\) be the number of full-dimensional RHS chambers;
+- \(J\) be the number of lex-admissible row bases.
+
+Then
+
+\[
+R\le\sum_{i=0}^{d}\binom Hi,
+\qquad
+J\le\binom Km.
+\]
+
+A newly selected uncovered ray cannot return a previously added pair \((r,B)\), because it would already belong to that pair’s validity cone. Therefore
+
+\[
+\boxed{\text{At most }RJ\text{ successful reconstruction ray solves are required.}}
+\]
+
+This counts reconstruction solves; any separate feasible-fallback initialization has its own finite cost.
+
+For a genuine subdivision, at most
+
+\[
+H_*=H+RJ(K-m)
+\]
+
+interior hyperplanes suffice: the \(m\) basic feasibility rows vanish identically. Thus the number of full-dimensional projective cells is at most
+
+\[
+\sum_{i=0}^{d}\binom{H_*}{i}.
+\]
+
+Facet traversal is also complete on this full refinement: its adjacency graph inside the simplex is connected, as a generic segment between chamber interiors crosses a finite sequence of facets. However, **one facet crossing need not equal one basis pivot under degeneracy**. The uncovered-region proof avoids that assumption. Degeneracy and lexicographic perturbation are also explicit concerns in existing parametric-LP methods. [sciencedirect.com](https://www.sciencedirect.com/science/article/pii/S0005109807002002?utm_source=chatgpt.com)
+
+## 4. Proved — the exact curvature characterization
+
+On a validity cone,
+
+\[
+V_v(w)
+=
+\sum_{k\in B}(A_B^{-1})_{vk}\,b_k(w).
+\]
+
+If this formula holds globally, the usual signed composition conditions are sufficient:
+
+- a nonnegative coefficient times a concave function contributes concavity;
+- a nonpositive coefficient times a convex function contributes concavity;
+- reverse the curvature conditions for convexity.
+
+They are not necessary, because of cancellation, and they do not account for changes of basis.
+
+### A counterexample with every RHS linear
+
+Lexicographically maximize \(x_1,x_2\) subject to
+
+\[
+x_1\le w_1,\qquad x_1\le w_2,\qquad
+x_1+x_2\le w_1,\qquad x_2\le w_2.
+\]
+
+Then
+
+\[
+V_1=\min(w_1,w_2),
+\]
+
+\[
+V_2=\min\bigl(\max(w_1-w_2,0),w_2\bigr).
+\]
+
+On \(w=(t,1)\),
+
+\[
+V_2(t,1)=
+\begin{cases}
+0,&0\le t\le1,\\
+t-1,&1\le t\le2,\\
+1,&t\ge2.
+\end{cases}
+\]
+
+Its slopes are \(0,1,0\), so it is neither concave nor convex. This occurs with linear right-hand sides and even with \(A\ge0\).
+
+Thus there cannot be a complete characterization using only signs attached to nonlinear RHS functions.
+
+### Necessary and sufficient facet test
+
+Take a genuine fan for \(V_v\). Across an interior facet, orient its normal \(n\) from the negative-side cell to the positive-side cell. Let their gradients be \(p_-\) and \(p_+\).
+
+Continuity implies
+
+\[
+p_+-p_-=\eta n
+\]
+
+for a rational scalar \(\eta\). Then
+
+\[
+\boxed{
+V_v\text{ convex}\iff \eta\ge0\text{ at every interior facet},
+}
+\]
+
+\[
+\boxed{
+V_v\text{ concave}\iff \eta\le0\text{ at every interior facet}.
+}
+\]
+
+**Proof.** On a transverse segment, the derivative jump is \(\eta\,n^\top u\), with \(n^\top u>0\) in the chosen crossing direction. Convexity requires nonnegative jumps and concavity nonpositive jumps. Conversely, these signs make every generic segment restriction convex or concave; continuity extends the inequality to all segments, including boundary segments. ∎
+
+When the basis stays fixed across an RHS wall and the RHS gradient jumps are \(\beta_kn\),
+
+\[
+\eta=\sum_{k\in B}(A_B^{-1})_{vk}\beta_k.
+\]
+
+That is the precise local role of the signs.
+
+Equivalently, using the set \(\mathcal P_v\) of actual full-dimensional gradients,
+
+\[
+V_v\text{ concave}
+\iff
+V_v(w)=\min_{p\in\mathcal P_v}p^\top w,
+\]
+
+\[
+V_v\text{ convex}
+\iff
+V_v(w)=\max_{p\in\mathcal P_v}p^\top w.
+\]
+
+For example, concavity makes each local linear piece a global upper support: apply concavity on a sufficiently short initial segment from an interior point of that piece toward any other point. Taking the minimum of these supports gives equality.
+
+## 5. Proved — a finite global equality certificate
+
+Refine the candidate’s linearity cells with the RHS cells. On a resulting cone \(D\), write the candidate vector as \(Gw\).
+
+A sufficient certificate consists of:
+
+1. A lex-admissible original-row basis \(B\).
+2. \(D\subseteq D_{rB}\).
+3. \((G-T_{rB})w=0\) for every \(w\in D\).
+4. Coverage of \(\Delta\) by the checked cones.
+
+Every item has a rational certificate.
+
+If
+
+\[
+D=\{w:Fw\ge0\},
+\]
+
+then homogeneous Farkas duality gives
+
+\[
+h^\top w\ge0\quad\forall w\in D
+\iff
+h=F^\top\lambda
+\quad\text{for some }\lambda\ge0.
+\]
+
+Use this for the containment inequalities. To certify equality of a linear form on \(D\), certify both its signs, or check it on generators of \(D\).
+
+### Why the proposed one-point check is insufficient
+
+Take the scalar LP
+
+\[
+\max x,\qquad x\le w_2.
+\]
+
+Its true rule is \(V(w)=w_2\), and its basis is valid everywhere. The candidate \(g(w)=w_1\) matches at \((1,1)\), but differs elsewhere.
+
+An interior solve identifies a basis; it does not replace comparison of formulas on the cell’s span.
+
+There is a useful strengthening for a **joint vector candidate**. If \(V(w)=Gw\) and \(b(w)=Qw\) throughout a cone, then any admissible basis active at a relative-interior point is valid throughout that cone. Each of its basic slacks is a nonnegative linear function on the cone that vanishes at a relative-interior point, so it vanishes on the entire span.
+
+Thus your one-interior-solve approach works for a correct joint linear cell **once the symbolic equalities and inequalities are checked**. A scalar candidate may require further subdivision because other coordinates can change formula inside its cell.
+
+## 6. Proved — finite sample agreement cannot establish completeness
+
+Let \(W\subset C\) be any finite collection of queried rays, including all step rays.
+
+Put
+
+\[
+s(w)=\mathbf1^\top w.
+\]
+
+Choose rational \(0<\alpha<\beta<1\) such that the interval \((\alpha,\beta)\) misses all ratios \(w_1/s(w)\) for \(w\in W\). Define
+
+\[
+f_0(w)=0,
+\]
+
+\[
+f_1(w)=
+\max\left(
+0,\,
+\min\left(w_1-\alpha s(w),\,\beta s(w)-w_1\right)
+\right).
+\]
+
+These are rational scales. They agree on every queried ray, but \(f_1>0\) on
+
+\[
+\alpha s(w)<w_1<\beta s(w).
+\]
+
+Realize either as
+
+\[
+\max_x x,\qquad x\le f_i(w).
+\]
+
+At every sampled ray, the two instances have the same primal solution, the same one-row basis, and the same exact dual multiplier \(1\).
+
+This also rules out a universally terminating exact **deterministic black-box** reconstruction algorithm: run it on zero, then put the tent in a region missed by its finite transcript.
+
+The qualification matters: **this is a limitation of sample-only information.** With complete symbolic \(b_k\), the algorithm can discover and certify the hidden region through polyhedral analysis. That symbolic coverage is what makes the finite algorithm above possible.
+
+## 7. Proved — max–min export and its size
+
+The lattice-representation result is classical; the following construction gives the needed rational form and explicit bounds. [arxiv.org](https://arxiv.org/abs/math/0009026?utm_source=chatgpt.com)
+
+Let \(\ell_1,\ldots,\ell_N\) be the distinct linear pieces of one continuous coordinate \(f=V_v\).
+
+Refine by all equality hyperplanes \(\ell_i=\ell_j\). On each open order chamber \(R\), continuity forces \(f\) to select one fixed form \(\ell_{i(R)}\). Define
+
+\[
+S_R=\{j:\ell_j\ge\ell_{i(R)}\text{ throughout }R\}.
+\]
+
+Then
+
+\[
+\boxed{
+f(w)=\max_R\min_{j\in S_R}\ell_j(w).
+}
+\]
+
+### Proof of the nontrivial inequality
+
+Write \(g_R=\min_{j\in S_R}\ell_j\). It equals \(f\) on \(R\).
+
+Fix \(u\in R\), and follow a segment from \(u\) to any other point. Suppose \(g_R>f\) on some interval, and let \(\tau>0\) be the left endpoint of such an interval. Immediately after \(\tau\), write
+
+\[
+g_R=\ell_j,\qquad f=\ell_k.
+\]
+
+Here \(j\in S_R\), while \(k\notin S_R\), since otherwise \(g_R\le\ell_k=f\). At \(u\),
+
+\[
+\ell_k(u)<\ell_{i(R)}(u)\le\ell_j(u).
+\]
+
+At the crossing time, continuity gives \(\ell_k=\ell_j\). Their difference is affine along the segment, so after crossing zero it must be positive. But \(g_R>f\) would require it to be negative. Contradiction.
+
+Thus every \(g_R\le f\) globally. Every chamber’s own term attains equality there; continuity extends equality to all boundaries. ∎
+
+### Size bound for two to four axes
+
+Let \(H_f\le\binom N2\) be the number of piece-comparison hyperplanes on \(\Delta\). An arrangement in dimension \(d=a-1\) has at most
+
+\[
+\sum_{r=0}^{d}\binom{H_f}{r}
+\]
+
+regions. Therefore the construction uses at most that many outer terms and
+
+\[
+N\sum_{r=0}^{d}\binom{H_f}{r}
+\]
+
+linear-form occurrences.
+
+| Axes | Projective dimension | Outer terms | Total occurrences |
+|---|---:|---:|---:|
+| 2 | 1 | \(O(N^2)\) | \(O(N^3)\) |
+| 3 | 2 | \(O(N^4)\) | \(O(N^5)\) |
+| 4 | 3 | \(O(N^6)\) | \(O(N^7)\) |
+
+The arrangement bound follows by adding hyperplanes one at a time: a new hyperplane creates at most the number of regions in its induced arrangement one dimension lower.
+
+**Consequently, an exponential lower bound in \(N\) is impossible for your fixed two-to-four-axis setting.** This does not make the problem polynomial in the LP input size: the number of potential bases can already be \(\binom Km\).
+
+The note also gives an exponential lower bound when axis count grows, using
+
+\[
+f(t,u_1,\ldots,u_q)=\sum_{i=1}^q\max(u_i,t),
+\]
+
+which has \(2^q\) distinct gradients on open cones.
+
+**Heuristic — representation choice.** Store the shared vector cell representation and its certificates. Compile scalar max–min expressions when an interface needs them; even the polynomial export bound can be much larger than the original cell data.
+
+## 8. Proved — a precise strongest lower bound from partial information
+
+Without a specified information class, “largest lower bound from found cells” has no useful meaning:
+
+- With unrestricted use of the complete symbolic instance, the largest scale below \(V_v\) is \(V_v\) itself.
+- With only values on explored cells and no regularity bound, a negative rational tent of arbitrarily large amplitude can be inserted in an unexplored open region. There is then no finite universally guaranteed lower bound there.
+
+A certified global Lipschitz constant supplies the missing information.
+
+### 8.1 A constant available without enumerating unseen bases
+
+Clear each row’s denominators by a positive multiplier, producing an integer matrix \(A'\) and corresponding RHS expressions \(b'_k\). Set
+
+\[
+H_A=\max\left(1,\max_{k,j}|A'_{kj}|\right),
+\]
+
+\[
+L_b=\max_{k,\beta}\|\beta\|_1,
+\]
+
+where \(\beta\) ranges over all linear leaves of \(b'_k\). Then
+
+\[
+\boxed{L=m!H_A^{m-1}L_b}
+\]
+
+is a valid common Lipschitz constant:
+
+\[
+|V_v(w)-V_v(z)|\le L\|w-z\|_\infty.
+\]
+
+**Proof.** Every invertible integer basis has determinant of absolute value at least one. Each cofactor has absolute value at most \((m-1)!H_A^{m-1}\). Therefore every coordinate gradient obtained from a basis has \(\ell_1\)-norm at most \(L\). Split a segment into its finitely many linear pieces and sum their increment bounds. ∎
+
+This constant may be loose. Smaller certified coordinate constants \(L_v\) can be used.
+
+### 8.2 Tight envelopes
+
+Let \(E_i\) be the solved closed cones, with
+
+\[
+V_v(w)=p_{iv}^{\top}w\qquad(w\in E_i).
+\]
+
+Include \(E_0=\{0\}\). Define
+
+\[
+\boxed{
+\underline V_v(w)=
+\max_i\sup_{z\in E_i}
+\left(p_{iv}^{\top}z-L_v\|w-z\|_\infty\right),
+}
+\]
+
+\[
+\boxed{
+\overline V_v(w)=
+\min_i\inf_{z\in E_i}
+\left(p_{iv}^{\top}z+L_v\|w-z\|_\infty\right).
+}
+\]
+
+Then
+
+\[
+\underline V_v\le V_v\le\overline V_v
+\]
+
+everywhere, and both envelopes equal \(V_v\) on the solved set \(E=\bigcup_iE_i\).
+
+**Proof.** The Lipschitz inequality gives the sandwich for every \(z\in E\); take the corresponding supremum and infimum. At a solved point, choosing \(z=w\) gives equality. ∎
+
+These bounds have the requested extremal interpretation:
+
+> Among all rational homogeneous continuous piecewise-linear \(L_v\)-Lipschitz functions agreeing with the known data, \(\underline V_v\) is the least possible function and \(\overline V_v\) is the greatest possible function.
+
+Thus \(\underline V_v\) is the **largest lower bound guaranteed by precisely that information**. The envelopes themselves belong to the class: they are homogeneous, preserve the Lipschitz constant, agree with the data, and have the finite rational representations below.
+
+This does not claim optimality among bounds exploiting every additional relation in the full LP.
+
+### 8.3 Explicit max–min form of the lower envelope
+
+Write
+
+\[
+E_i=\operatorname{cone}(r_{i1},\ldots,r_{iq_i})
+\]
+
+and choose \(L_v\) also to bound the norms of the stored representatives \(p_{iv}\), as the basis-derived constants do. Define
+
+\[
+P^-_{iv}=
+\left\{
+q:
+\|q\|_1\le L_v,\quad
+(q-p_{iv})^\top r_{ih}\ge0\ \forall h
+\right\}.
+\]
+
+Then
+
+\[
+\boxed{
+\underline V_v(w)=
+\max_i
+\min_{q\in\operatorname{vert}(P^-_{iv})}q^\top w.
+}
+\]
+
+To prove this, write the inner supremum as an LP:
+
+\[
+\max_{z\in E_i,t}\ p_{iv}^{\top}z-L_vt,
+\qquad
+\|w-z\|_\infty\le t.
+\]
+
+Its dual is
+
+\[
+\min_q q^\top w,
+\qquad
+\|q\|_1\le L_v,\quad q-p_{iv}\in E_i^*.
+\]
+
+This is exactly minimization over \(P^-_{iv}\). Strong duality and vertex attainment give the formula.
+
+The polytope is in the **axis dimension \(a\)** and has at most \(q_i+2^a\) defining inequalities, so
+
+\[
+\#\operatorname{vert}(P^-_{iv})
+\le
+\binom{q_i+2^a}{a}.
+\]
+
+An analogous polytope with reversed generator inequalities gives the upper envelope as a min of maxima.
+
+**A necessary cutoff detail:** an incomplete vertex list inside the inner minimum is unsafe—it can increase the purported lower bound above \(V_v\). Omitting an entire completed outer term is safe. The origin term always supplies the immediate bounds
+
+\[
+-L_v\|w\|_\infty\le V_v(w)\le L_v\|w\|_\infty.
+\]
+
+## 9. Proved — joint feasibility and the safe cutoff policy
+
+### 9.1 Why scalar lower bounds cannot carry the joint guarantee
+
+Consider
+
+\[
+x_1\le s(w),\qquad x_1+x_2=0,
+\]
+
+with lexicographic order \(x_1,x_2\). Its optimizer is
+
+\[
+V(w)=(s(w),-s(w)).
+\]
+
+If a feasible \(y\) satisfies \(y\le V\) coordinatewise, the two nonnegative deficits \(V_1-y_1\) and \(V_2-y_2\) sum to zero. Hence
+
+\[
+\boxed{y=V.}
+\]
+
+There is no strictly conservative jointly feasible coordinatewise approximation in this example.
+
+A clean sufficient condition is
+
+\[
+\boxed{A\ge0.}
+\]
+
+Then \(y\le V\) implies
+
+\[
+Ay\le AV\le b.
+\]
+
+In fact, for a nonempty polyhedron with finite right-hand sides, \(A\ge0\) is equivalent to downward closure in every coordinate. If \(a_{ki}<0\), taking any feasible \(x\) and replacing it by \(x-te_i\) eventually violates row \(k\).
+
+### 9.2 A globally feasible interpolant
+
+Take a compatible rational simplicial subdivision refining the RHS linearity regions. At every shared generating ray \(r\), choose one feasible vector \(z(r)\).
+
+On a simplicial cone,
+
+\[
+w=\sum_j\lambda_jr_j,\qquad \lambda_j\ge0,
+\]
+
+define
+
+\[
+Y(w)=\sum_j\lambda_jz(r_j).
+\]
+
+Because \(b\) is linear on that cone,
+
+\[
+AY(w)
+=
+\sum_j\lambda_jAz(r_j)
+\le
+\sum_j\lambda_jb(r_j)
+=
+b(w).
+\]
+
+Thus \(Y\) is globally feasible.
+
+A single stored vector per shared ray makes the formulas agree on common faces. Consequently, \(Y\) is continuous, rational, homogeneous, and piecewise linear. Each coordinate can be exported as a scale.
+
+### 9.3 Cutoff without further ray solves
+
+Construct a feasible baseline \(X_0\) before optional optimal-cell enumeration.
+
+At a later cutoff:
+
+1. Refine the RHS fan, the baseline’s fan, and **every individual solved formula cone**.
+2. Triangulate compatibly.
+3. At a generating ray in the solved set, use its known exact value \(V(r)\).
+4. At every other generating ray, evaluate \(X_0(r)\).
+5. Interpolate the whole vectors.
+
+This needs no further ray LP solves after cutoff. It gives
+
+\[
+\boxed{AY\le b\quad\text{everywhere},\qquad Y=V\quad\text{on }E.}
+\]
+
+The refinement must retain internal boundaries between solved formulas. Refining only the boundary of their union can interpolate across a known kink and destroy exactness.
+
+Every feasible \(Y\) also satisfies
+
+\[
+Y\le_{\mathrm{lex}}V,
+\]
+
+but later coordinates need not individually satisfy \(Y_v\le V_v\).
+
+The unresolved set is
+
+\[
+\mathcal U=C\setminus E.
+\]
+
+It is generally a finite union of regions, not one convex subcone. Exact representation may require strict-inequality boundary flags.
+
+### 9.4 Optional coordinate error guarantee
+
+If further feasibility solves are affordable, refine by the lower and upper envelopes too, and at each generating ray solve
+
+\[
+Az(r)\le b(r),\qquad
+\underline V(r)\le z(r)\le\overline V(r).
+\]
+
+This is feasible because \(V(r)\) belongs to the box. Interpolation then gives
+
+\[
+\underline V\le Y\le\overline V,\qquad AY\le b,
+\]
+
+and therefore
+
+\[
+|Y_v-V_v|
+\le
+\overline V_v-\underline V_v.
+\]
+
+The baseline-only construction need not lie in these tighter boxes. Its feasibility certificate and the scalar bounds on \(V\) remain valid, but the interval widths do not automatically bound that particular baseline’s error.
+
+## 10. Proved — the small certificate checker to formalize
+
+The core trusted checker can be much smaller than the reconstruction algorithm.
+
+Use a finite tree of closed halfspace splits rooted at \(\mathcal K\). The checker constructs each leaf’s inequalities from the root and its path; this makes coverage an induction on the tree.
+
+For a leaf \(D=\{w:Fw\ge0\}\), check:
+
+\[
+b(w)=Qw
+\]
+
+using recursive max/min selection certificates;
+
+\[
+WA_B=I,\qquad T=WQ_B;
+\]
+
+lex-positive columns of \(W\); and
+
+\[
+\boxed{Q-AT=\Lambda F,\qquad \Lambda\ge0.}
+\]
+
+The last identity proves primal feasibility on the entire leaf. The inverse-column lemma proves unique lex optimality. Overlap agreement follows from uniqueness. An exported scalar expression gets its own selector and equality certificates.
+
+The resulting soundness theorem is:
+
+\[
+\boxed{
+\operatorname{Check}(\text{certificate})=\mathrm{true}
+\Longrightarrow
+\forall w\in C,\ 
+AX(w)\le b(w)
+\ \land\
+\forall y,\ Ay\le b(w)\Rightarrow y\le_{\mathrm{lex}}X(w).
+}
+\]
+
+**Heuristic — most valuable next step.** Formalize this checker-soundness theorem first, with the geometric enumerator and LP solver treated as certificate producers. Then connect it to a translation-preservation theorem for the engine: a correct reduction of model stability to \(Ax\le b(w)\), followed by an accepted certificate, implies stability on every ray.
+
+That gives the implementation a precise endpoint: **a jointly certified rule on the whole cone, exact coverage where established, and a feasible fallback plus explicit uncertainty elsewhere.**
