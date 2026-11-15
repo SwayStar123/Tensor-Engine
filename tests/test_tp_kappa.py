@@ -523,7 +523,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     are stated."""
     seen = []
 
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+    def run(model, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
@@ -536,7 +536,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     assert seen == [(v, s) for v in (8, 16) for s in range(3, 9)]
     stencils = []
     for i, h in enumerate((0.3, 0.15)):
-        runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
+        runs = [run(None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
         a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
         b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
         stencils.append(math.fsum(b) / math.fsum(a))

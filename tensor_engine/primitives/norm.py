@@ -739,7 +739,7 @@ def _degenerate(op, x, dims, coef, power, eps, held) -> tuple[str, bool, object]
     a = x.terms[x.lead].coef.double()
     statistic = _statistic(op, a, dims, coef)
     cancelled = statistic <= CANCELLED * a.pow(2).mean(dims)
-    order, dominated = _order(op, x, power), statistic <= _against(op, eps)
+    order, dominated = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
     dominates = held is None and (order < 0 or bool(dominated.any()))
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []
