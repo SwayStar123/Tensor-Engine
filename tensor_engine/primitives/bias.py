@@ -159,7 +159,11 @@ class Bias(Primitive):
         # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
         if _reread_draw(op, sweep):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
-        return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
+        if _shifts(op, sweep):
+            return provenance.par_generic(xs[0])
+        # a draw broadcast along an axis adds one entry at several coordinates: no one coordinate's own values flip it
+        broadcast = len(op.attrs.get("bias_dims", op.param.out_dims)) < len(op.output.dims)
+        return provenance.own_mixed(xs[0]) if _draw(op, sweep) and broadcast else xs[0]
 
     def lineage(self, op, ins, sweep):
         # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the
@@ -171,6 +175,9 @@ class Bias(Primitive):
         stored, to = self._stored_axes(op)
         gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
         along = tuple(to[gathered:])
+        if None in along:
+            raise ValueError(f"bias {op.output.name!r}: stored axes {stored} added along output axes {to}: the "
+                             "unlinked ones must lead (gathered rows)")
         bias = lineage.source(op.param.name, op.output.dims, along=along,
                               block=op.attrs.get("param_slice") or lineage.WHOLE, gathered=stored[:gathered])
         return lineage.merged([read, bias])

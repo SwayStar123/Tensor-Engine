@@ -387,6 +387,22 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
+def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim():
+    """Two (n, h) parts joined into (n, n) along the second axis: run, shape check and lineage read the joined axis
+    from `Concat.axis_links`, not the first axis holding n."""
+    g = Graph()
+    one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
+    x = g.input("x", one, encoding="dense")
+    parts = [g.linear(x, (n, h), f"W{i}") for i in range(2)]
+    g.loss(g.concat(parts, (n, n), "joined"))
+    d = derive_for(g, SGD)
+    model = GraphModel(g, d, parameterize(d, SGD), Shape({"one": 1, "n": 8, "h": 4}, {"width": 2.0}, {})).double()
+    _, recorded = model(None, record=True, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    joined = recorded["joined"][0]
+    assert joined.shape[-2:] == (16, 16)
+    torch.testing.assert_close(joined, torch.cat([recorded["W0"][0], recorded["W1"][0]], dim=-1))
+
+
 _TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 
 

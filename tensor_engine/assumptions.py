@@ -553,17 +553,16 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most once "
-    "forward then once transposed. In the width limit at fixed rho = fan_out / fan_in the mean square is within "
-    "[1, 1 + rho] of the CLT size when every forward use of W0 precedes every transposed one (P39's scope: a forward "
-    "then a backward pass at init): no cancellation, but the Z-dot term can reach rho times the CLT term. "
-    "Lean (claims.TRANSPOSE_SANDWICH_LIMIT, with its finite-width reading) covers moment-free programs with all "
-    "classes growing and reaches no engine graph: no shipped graph is in that class. In any order the bounds are "
-    "[(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a training step, a "
-    "transposed use in the forward pass) can cancel it, towards 0 as programs lengthen. A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
-    "(claims.PROPAGATION_SPLIT).",
+    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most "
+    "once forward then once transposed. P39's answer, of which Lean proves only the algebraic core: in the width "
+    "limit at fixed rho = fan_out / fan_in, with every forward use of W0 before every transposed one, the mean square "
+    "is within [1, 1 + rho] of the CLT size (the Z-dot term can reach rho times the CLT term; Lean's limit reading, "
+    "claims.TRANSPOSE_SANDWICH_LIMIT, covers moment-free programs only and reaches no engine graph); in any order only "
+    "within [(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], and a square W0 reused on inputs built from W0^T (a training step, "
+    "a tied use) can cancel it. A fan ratio growing with width has only the operator-norm upper bound when fan-out <= "
+    "fan-in (claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered"),
+                   "transpose_sandwich", "transpose_sandwich_limit"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1443,7 +1442,7 @@ BOUNDED_RADIAL_SHARE = Stated(
     "its direction (a loss on it) breaks this: over-estimate, stable. At init, in the width limit of a finite "
     "Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz nonlinearities, fixed length and fan "
     "ratios) whose output feeds a fixed set of matrices w each used forward before transposed, the share is at most "
-    "1 - prod_w (1 + fan_out_w / fan_in_w)^-1 (sharp); a consumer's backward built from its own forward output (a loss "
+    "1 - prod_w (1 + fan_out_w / fan_in_w)^-1; a consumer's backward built from its own forward output (a loss "
     "on W y) can make it Theta(1), not ~1/n (P39; Lean: the algebraic core)",
     special_cases=("radial_share_bound",))
 

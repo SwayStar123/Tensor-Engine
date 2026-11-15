@@ -133,7 +133,7 @@
   S-1 left open as a record.
 - **P39 transposed-use bounds (task 114a, 2026-11-10).** Random backward independence, the norm's radial share and
   the limits' non-Gaussianity corrected to the reconciled statements (findings 2026-11-10); Lean cores of the ordered
-  sandwich, the unordered bounds and the radial product bound (`claims.transpose_bounds`); executed counterexamples
+  sandwich, the unordered bounds (the triangle inequality) and the radial product bound (`claims.transpose_bounds`); executed counterexamples
   in `tests/test_transpose_bounds.py`.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .. import lineage, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
 from ..capture import averaged
@@ -31,8 +31,8 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
                         claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled)
+from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, attr_axes,
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -247,7 +247,7 @@ class Mix(Primitive):
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
-        return Dependence(((0, 1),), along=tuple((1, dim) for dim in op.attrs["over"]))
+        return Dependence(((0, 1),), along=tuple((1, axis) for axis in attr_axes(self, op, 1, "over")))
 
     def own_gains(self, op):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
@@ -270,10 +270,8 @@ class Mix(Primitive):
         if provenance.grows(op.attrs["over"]):
             pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
-            repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
-                                for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
-                                                                dim.extent)}) for t in op.inputs]
-            correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]
+            repeated, correlated = zip(*(provenance.summed_terms(t, p, grown_attr_axes(self, op, i, "over"), sweep.out)
+                                         for i, (t, p) in enumerate(zip(op.inputs, (pw, pv)))))
             coherent = not provenance.odd_product(pw, pv) or all(correlated)
             if all(correlated) and any(repeated):
                 reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"

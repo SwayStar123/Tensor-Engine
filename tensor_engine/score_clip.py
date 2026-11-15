@@ -71,7 +71,7 @@ def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -
 def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
     """The `Plan` of a bilinear score op (see module docstring)."""
     uses = _uses(graph)
-    dims = set(score.output.dims)
+    dims = score.output.dims
     entries = []
     operands = []
     components = _score_components(score)
@@ -115,7 +115,7 @@ def _score_components(score: Op) -> tuple[tuple[Tensor, Tensor], ...]:
     return pairs
 
 
-def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: set, uses: dict[str, int],
+def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: tuple, uses: dict[str, int],
                     alpha: float) -> tuple[list[tuple[str, Op, float, bool]], list[Tensor]]:
     sides = [scaling_param(graph, t, uses) for t in operands]
     per = [s is not None and _carries_score_dims(s, operand, dims) for s, operand in zip(sides, operands)]
@@ -134,13 +134,18 @@ def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: set, us
             [operand for _, operand, _, _ in kept])
 
 
-def _carries_score_dims(use: Op, operand: Tensor, score_dims: set) -> bool:
-    """Whether independent slices of ``use``'s parameter carry the score coordinates through to ``operand``.
+def _carries_score_dims(use: Op, operand: Tensor, dims: tuple) -> bool:
+    """Whether independent slices of ``use``'s parameter carry the score coordinates (over ``dims``) through to
+    ``operand``.
 
     Besides dimensions represented explicitly in the stored parameter, a matrix's output rows retain coordinates
     through plain regrouping reshapes (and rotations, which commute with a scalar on each retained coordinate).
-    Anything else is not treated as a coordinate map: equal total size alone is insufficient.
+    Anything else is not treated as a coordinate map: equal total size alone is insufficient. A score dim repeated in
+    the score, the operand or the parameter has no one axis there (`_broadcast` maps dims by name): refused.
     """
+    score_dims = set(dims)
+    if any(tuple(axes).count(d) > 1 for d in score_dims for axes in (dims, operand.dims, use.param.shape)):
+        return False
     if not _retains_rows(operand, use, score_dims):
         return False
     if score_dims <= set(use.param.shape):

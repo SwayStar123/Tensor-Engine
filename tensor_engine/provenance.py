@@ -194,13 +194,24 @@ def correlated_along(t: Tensor, axis: int, out) -> bool:
     return bool(lineage.repeated_along(out.lineage[t.name], axis, t.dims[axis].extent) or mean_sources(t, out))
 
 
-def copies_along(operands, dims, out) -> frozenset:
-    """The sources every operand that reads them reads only as copies along one of feature ``dims``
+def summed_terms(t: Tensor, parity: Mapping, axes, out) -> tuple[list[str], bool]:
+    """The sources ``t`` reads at several coordinates along one of its summed feature ``axes``, and whether its terms
+    there may correlate (E[t_i t_j] != 0 for i != j): those, or a possible shared mean (not `zero_mean`), unless
+    ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own values of a source ``t`` reads at distinct
+    coordinates along them, which flips t_i and not t_j."""
+    read = out.lineage[t.name]
+    repeated = sorted({k for axis in axes for k in lineage.repeated_along(read, axis, t.dims[axis].extent)})
+    own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
+    cancels = any(k in read and k not in repeated for k in own)
+    return repeated, not cancels and (bool(repeated) or not zero_mean(t.name, out))
+
+
+def copies_along(operands, axes, out) -> frozenset:
+    """The sources every operand that reads them reads only as copies along one of its feature ``axes``
     (`lineage.copied_along`): a flip of one flips every term of a sum over them alike. With their names as `apart`
     renames them."""
     reads = [out.lineage[t.name] for t in operands]
-    copied = [frozenset().union(*(lineage.copied_along(read, t.dims.index(d)) for d in dims))
-              for t, read in zip(operands, reads)]
+    copied = [frozenset().union(*(lineage.copied_along(read, k) for k in ks)) for ks, read in zip(axes, reads)]
     names = frozenset(name for name in frozenset().union(*copied)
                       if all(name in c or name not in read for c, read in zip(copied, reads)))
     return names | {APART + name for name in names}
@@ -514,6 +525,14 @@ def without_own(p: Mapping) -> Parity:
     return Parity.of(p).without(_SOURCES.marked)
 
 
+def own_mixed(p: Mapping) -> Parity:
+    """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
+    flipped by no one coordinate's own values."""
+    p = Parity.of(p)
+    own = p.odd & _SOURCES.marked
+    return Parity(p.odd & ~own, p.mixed | own)
+
+
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
     """The part of ``parity`` that can zero a sum over a growing dim: a fixed-size parameter is one draw shared by every
     term (whatever reshapes or broadcasts follow), so a part odd under it keeps a nonzero mean for that draw. Only
@@ -790,11 +809,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
-        for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
+        for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
             t = op.inputs[i]
-            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent))
+            dim = t.dims[axis]
+            repeated = sorted(set(lineage.repeated_along(lineages[t.name], axis, dim.extent))
                               | prov.undetermined)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
@@ -804,9 +824,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(random)} makes them odd: they may share a nonzero mean", random)
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
-        for i, dim in dependence.uncorrelated:
+        for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.extent)
+            dim = t.dims[axis]
+            repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
             if repeated:
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:

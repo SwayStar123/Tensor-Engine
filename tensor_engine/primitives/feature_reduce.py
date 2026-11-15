@@ -14,7 +14,8 @@ from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail, feature_axis)
+                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+                   feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -187,7 +188,7 @@ class FeatureReduce(Primitive):
         return ()
 
     def dependence(self, op):
-        return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
+        return Dependence(along=tuple((0, axis) for axis in attr_axes(self, op, 0, "over")))   # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
         return [passes(out)]

@@ -240,8 +240,9 @@ order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_I
 nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
 and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
 c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
-(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the algebraic cores (`transpose_sandwich`,
-`transpose_unordered`), not the limit row map's form, so nothing is discharged.
+(`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the ordered algebraic core
+(`transpose_sandwich`; `transpose_unordered` is the triangle inequality), not the limit row map's form, so nothing is
+discharged.
 
 ## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
 
