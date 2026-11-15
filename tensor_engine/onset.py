@@ -24,8 +24,8 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import (BUILT_SHARE_BOUNDED, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
-                          GradientScale, Propagation, Stated)
+from .assumptions import (EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked, GradientScale,
+                          Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -719,7 +719,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`BUILT_SHARE_BOUNDED`) and
+    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
     the nested-share premise of those below 1. The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
@@ -769,7 +769,7 @@ def _start(derivation, optimizer, reading) -> tuple:
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
-                  *(Stated(BUILT_SHARE_BOUNDED.name, note.reason) for note in evaluated.joint_optimality_unchecked
+                  *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
     training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))

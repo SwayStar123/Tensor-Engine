@@ -344,7 +344,7 @@ def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkey
     BOUNDED_READS["a ratio past the cap"][0](monkeypatch)
     stated = orders(d, ADAM, reading=d.assumptions).stated
     bounded = [s for s in stated if s.name == BUILT_SHARE_BOUNDED.name]
-    assert bounded and all(s.statement.endswith(RATIO_READ) for s in bounded)
+    assert bounded and all(RATIO_READ in s.statement for s in bounded)
     assert "unsettled built shares" not in {s.name for s in stated}
 
 
