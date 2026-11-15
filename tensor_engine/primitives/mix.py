@@ -32,7 +32,7 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, attr_axes,
-                   backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -270,7 +270,7 @@ class Mix(Primitive):
         if provenance.grows(op.attrs["over"]):
             pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
-            repeated = [sorted({k for axis in attr_axes(self, op, i, "over") if provenance.grows((t.dims[axis],))
+            repeated = [sorted({k for axis in grown_attr_axes(self, op, i, "over")
                                 for k in lineage.repeated_along(sweep.out.lineage[t.name], axis, t.dims[axis].extent)})
                         for i, t in enumerate(op.inputs)]
             correlated = [r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, op.inputs)]

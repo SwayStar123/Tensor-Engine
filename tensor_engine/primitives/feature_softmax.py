@@ -134,7 +134,9 @@ class FeatureSoftmax(Primitive):
 
     def dependence(self, op):
         # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
-        return Dependence() if "groups" in op.attrs else Dependence(along=((0, *attr_axes(self, op, 0, "over")),))
+        if "groups" in op.attrs:
+            return Dependence()
+        return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

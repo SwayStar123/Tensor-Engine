@@ -1691,16 +1691,37 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
             assert lo > 2 * width  # the false CLT reading is outside the band
 
 
-@pytest.mark.parametrize("transposed", [False, True])
-def test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis(transposed):
-    """s = sum_ij w_ij v_ij, w = W_a + a and v = W_b + c with drawn biases a, c along the last axis (or both transposed,
-    the biases then along the first): n sum_j a_j c_j makes E[s^2] ~ n^3 sigma^4 either way. The engine reads it
-    coherent (stated, an upper bound n^1/2 above it), whichever summed axis the biases repeat along; executed in
-    `GraphModel` at the derived init, the RMS slope is not above the derived exponent and is above the CLT reading's."""
+def _executed_rms_slope(g: Graph, d, name: str):
+    """The RMS log-slope of tensor ``name`` along width (`slope_null.Mean` over seed sets), executed in `GraphModel`
+    (float64) at ``d``'s init with a unit input ``x``, n = 16 ... 128 (base 8)."""
     from tensor_engine import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     from tests.slope_null import SETS, Mean, log_slope
 
+    init, unit_input = parameterize(d, SGD), torch.ones(1, 1, 1, dtype=torch.float64)
+    widths, draws = (16, 32, 64, 128), 48
+    models = [GraphModel(g, d, init, Shape({"one": 1, "n": 8}, {"width": width / 8}, {})).double()
+              for width in widths]
+
+    def second_moment(model, seed):
+        """E[t^2] over ``draws`` fresh engine inits of ``model`` (`initial_params`), executed under one vmap."""
+        torch.default_generator.manual_seed(seed)
+        drawn = [model.initial_params() for _ in range(draws)]
+        params = {f"params.{key}": torch.stack([p[key] for p in drawn]).detach().double() for key in drawn[0]}
+        run = torch.func.vmap(lambda p: torch.func.functional_call(
+            model, p, (None,), {"inputs": {"x": unit_input}, "record": True})[1][name][0])
+        return run(params).square().mean().item()
+
+    return Mean.of([log_slope(widths, [second_moment(model, k * len(widths) + w) for w, model in enumerate(models)])
+                    / 2 for k in range(SETS)])
+
+
+@pytest.mark.parametrize("transposed", [False, True])
+def test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis(transposed):
+    """s = sum_ij w_ij v_ij, w = W_a + a and v = W_b + c with drawn biases a, c along the last axis (or both transposed,
+    the biases then along the first): n sum_j a_j c_j makes E[s^2] ~ n^3 sigma^4 either way. The engine reads it
+    coherent (stated, an upper bound n^1/2 above it), whichever summed axis the biases repeat along; executed at the
+    derived init, the RMS slope is not above the derived exponent and is above the CLT reading's."""
     g = Graph()
     one, n = g.dim("one", base_size=1), g.dim("n", width=1)
     x = g.input("x", one, encoding="dense")
@@ -1714,20 +1735,46 @@ def test_a_mix_reads_a_drawn_bias_repeated_along_any_summed_axis(transposed):
     d = derive_for(g, SGD)
     engine = float(d.forward["s"].get("width"))
     clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["s"].get("width"))
-    init, unit_input = parameterize(d, SGD), torch.ones(1, 1, 1, dtype=torch.float64)
-    widths, draws = (16, 32, 64, 128), 48
-
-    def second_moment(width, seed):
-        torch.manual_seed(seed)
-        model = GraphModel(g, d, init, Shape({"one": 1, "n": 8}, {"width": width / 8}, {})).double()
-        return model(None, record=True, inputs={"x": unit_input})[1]["s"][0].square().item()
-
-    slopes = [log_slope(widths, [sum(second_moment(width, ((k * len(widths) + w) * draws + j))
-                                     for j in range(draws)) / draws for w, width in enumerate(widths)]) / 2
-              for k in range(SETS)]
-    measured = Mean.of(slopes)
+    measured = _executed_rms_slope(g, d, "s")
     assert measured.value - measured.band <= engine, (measured, engine)
     assert measured.value > clt and measured.rejects(clt, at=engine), (measured, clt)
+
+
+def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_the_same_dim():
+    """q_ij = (W_q x)_i copied along j, k likewise, contracted over j (the free axis holds the same dim n): every term
+    of score_i = sum_j q_ij k_ij is q_i k_i, an LLN sum (n q_i k_i), read coherent from the contracted axis's copies;
+    executed at the derived init, the RMS slope sits at the derived exponent, away from the CLT reading's."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
+    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    (record,) = [c for c in init_provenance(g).contractions if c.op == "scores"]
+    assert record.coherent and record.reason == "odd only under sources the operands copy along n", record
+    d = derive_for(g, SGD)
+    engine = float(d.forward["scores"].get("width"))
+    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["scores"].get("width"))
+    measured = _executed_rms_slope(g, d, "scores")
+    assert measured.conforms(engine), (measured, engine)
+    assert measured.rejects(clt, at=engine), (measured, clt)
+
+
+def test_a_feature_reduction_finds_a_unique_dim_in_a_layout_out_of_dims_order():
+    """A transpose leaves r's layout (k, n) against its dims (n, k): the reduced physical axis holds k, unique in the
+    dims, so it is the k feature axis; the sum over the fixed k keeps r's scale."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import attr_axes
+
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k", base_size=3)
+    r = g.reshape(g.linear(g.input("x", one, encoding="dense"), (n, k), "W"), (n, k), "T", order=(0, 1, 3, 2))
+    assert [a for a in r.physical_layout if a in (n, k)] == [k, n]
+    s = g.feature_reduce(r, (k,), (n,), "s", "sum", (2,), False)
+    g.loss(s)
+    (op,) = [op for op in g.ops if op.output is s]
+    assert attr_axes(of(op), op, 0, "over") == (1,)
+    d = derive_for(g, SGD)
+    assert d.forward["s"] == d.forward["T"]
 
 
 def test_reshape_lineage_follows_the_executed_feature_links_when_positions_move():
@@ -1799,14 +1846,15 @@ def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
 
 def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused(monkeypatch):
     """`Bias.lineage` reads unlinked stored axes as gathered rows, so they must lead: a table whose rows are linked
-    and whose heads are not is refused, not read with a hole in its axes."""
+    and whose heads are not is refused, not read with a hole in its axes. No shipped `axis_links` breaks this invariant
+    (the links are patched in): it guards a future primitive."""
     from tensor_engine.primitives.base import same_axes
     from tensor_engine.primitives.score_bias import ScoreBias
 
     g = Graph()
     heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
     scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
-    scores.layout = None
+    scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
     g.score_bias(scores, "table", rows, ((0, 1), (1, 0)), dims=(heads,), zero_init=False)
     monkeypatch.setattr(ScoreBias, "axis_links",
                         lambda self, op: same_axes(op, [0]) + [[("param", "out_dims", 0), ("in", 0, 3)]])

@@ -242,8 +242,7 @@ lemma orthonormal_e (i : Fin 4) : Orthonormal ℝ (fun _ : Fin 1 => e i) := by
   rw [orthonormal_iff_ite]; intro j k; fin_cases j; fin_cases k; rw [inner_e]; simp
 
 /-- A configuration with the hypotheses' shape at ρ = 4 (P39 reads it as the loss |W y|² / 2's limit; not
-formalised): y = e0, the forward Gaussian ξ = e1 (X = the forward output), the
-transposed use's fresh Gaussian e2. The upper end: the Z-dot term's mean square is ρ times the CLT term's. -/
+formalised): ξ = X = e1, dir = e0, H = 2 e2: the Z-dot term's square norm is ρ times H's. -/
 theorem sandwich_witness :
     Orthonormal ℝ (fun _ : Fin 1 => e 1) ∧ Orthonormal ℝ (fun _ : Fin 1 => e 0) ∧
     (∀ _ : Fin 1, ⟪(2 : ℝ) • e 2, e 0⟫ = 0) ∧ ‖(2 : ℝ) • e 2‖ ^ 2 = 4 * ‖e 1‖ ^ 2 ∧ ‖e 1‖ = 1 ∧

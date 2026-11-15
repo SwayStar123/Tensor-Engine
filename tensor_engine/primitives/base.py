@@ -1861,11 +1861,22 @@ def linked_slots(op: Op, groups) -> dict:
     return {slot: members[union.find(slot)] for slot in union.parent}
 
 
-def attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
-    """Input ``i``'s axis linked to each entry of attribute ``key``'s dims, in order (`Primitive.axis_links`)."""
+def attr_axes(prim: "Primitive", op: Op, i: int | None, key: str) -> tuple[int, ...]:
+    """The axis linked to each entry of attribute ``key``'s dims, in order (`Primitive.axis_links`): input ``i``'s, or
+    the output's (None)."""
     linked = linked_slots(op, prim.axis_links(op))
+    side = ("out",) if i is None else ("in", i)
     entries = sorted(slot for slot in linked if slot[:2] == ("attr", key))
-    return tuple(next(s[2] for s in linked[entry] if s[:2] == ("in", i)) for entry in entries)
+    axes = [[s[-1] for s in linked[entry] if s[:-1] == side] for entry in entries]
+    if not all(axes):
+        raise ValueError(f"{op.output.name}: {' '.join(map(str, side))} has no axis linked to every entry of {key!r}")
+    return tuple(a[0] for a in axes)
+
+
+def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
+    """`attr_axes` of input ``i`` whose dims grow."""
+    t = op.inputs[i]
+    return tuple(k for k in attr_axes(prim, op, i, key) if provenance.grows((t.dims[k],)))
 
 
 def same_axes(op: Op, inputs) -> list[list]:
@@ -1883,10 +1894,14 @@ def param_axes(op: Op, side: str) -> list:
 
 
 def feature_axis(layout, dims: tuple, physical: int) -> int:
-    """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``, whose feature entries are ``dims`` in
-    order; refused for another layout (which feature axis it is is not recorded)."""
+    """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
+    in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
+    feature axis it is is not recorded)."""
     from ..graph import Dim
+    physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
-    if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
-        raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
-    return features.index(physical % len(layout))
+    if physical in features and list(dims).count(layout[physical]) == 1:
+        return dims.index(layout[physical])
+    if physical in features and [layout[i] for i in features] == list(dims):
+        return features.index(physical)
+    raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
