@@ -61,10 +61,11 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
 
 
 def _gradients(d) -> dict[tuple[str, str], Bound]:
-    weak, tensors = d.unattained_grads
+    weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
     why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
            "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
-           "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init")
+           "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
+           "envelope is incomparable with it (read unattained)")
     return ({("grad", name): Bound(UPPER, why) for name in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
 

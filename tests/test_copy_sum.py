@@ -280,6 +280,7 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
     at = Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
     assert "E" in d.unattained_grads[0] and "E" in d.unattained_grads[1] and d.attained_delta.get("E") is None
+    assert not {"W_c", "W_d"} & d.unattained_grads[0]          # the control: their own gradients are attained
     assert {("grad", "E"), ("param", "E"), ("delta", "E")} <= set(bounds(d, d, "width", None))
     expected = float(d.grad["E"].get("width"))
     for target in (True, False):

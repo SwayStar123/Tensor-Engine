@@ -237,6 +237,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
   copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
+  `Derivation.unattained_grads` is one set for all axes: a gradient attained along width but not depth loses its
+  two-sided width gate in `bounds`; make it per axis.
   Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
   step-constant Stateds.
   The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry

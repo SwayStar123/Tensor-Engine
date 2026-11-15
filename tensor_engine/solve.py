@@ -1187,12 +1187,14 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
     weak, unattained, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    if not edges and not cut:           # every path attained: nothing to refine
+        return set(weak), set(unattained)
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges)
 
-    def reaches(part, whole) -> bool:
-        return whole is None or (part is not None and mono_max([part, whole]) == part)
+    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
+        return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch)
     params = {name for name, by in uses.items()
               if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in cut), mono_max(by.values()))}
@@ -3295,12 +3297,13 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
 
 def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tuple[str, ...]:
     """The coefficients of parameter ``name``'s rule read from its gradient's scale: the lr of a step that scales with
-    the gradient, the weight decay derived from that lr, and epsilon (none for a frozen or untrained one)."""
+    the gradient, the weight decay derived from that lr or coupled to the gradient (L2,
+    `Optimizer.gradient_coupled_l2_for`), and epsilon (none for a frozen or untrained one)."""
     p, r = d.graph.params[name], d.params.get(name)
     if r is None or r.mu is None:       # frozen or untrained (`onset.untrained`): no step reads the gradient
         return ()
     lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
-    decay = lr and optimizer.weight_decay(r, ONE) is not None
+    decay = (lr and optimizer.weight_decay(r, ONE) is not None) or optimizer.gradient_coupled_l2_for(p, geometry[name])
     return (("lr",) if lr else ()) + (("weight_decay",) if decay else ()) + (
         ("eps",) if optimizer.eps(r, ONE) is not None else ())
 

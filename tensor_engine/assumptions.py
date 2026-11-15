@@ -385,15 +385,19 @@ def attained_change_uncancelled(uses) -> Stated:
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
-    parameter to those coefficients."""
+    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
+    `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
+    structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
-                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
+                  "No attained backward path reaches the order of these parameters' gradients (each path of that order "
+                  "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
+                  "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "
+                  "incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients are "
                   f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
-                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
-                  "and epsilon is larger than the gradient it tracks.")
+                  "below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
+                  "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
+                  "counts such an update as meeting its desideratum where the graph's structure alone attains it.")
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
