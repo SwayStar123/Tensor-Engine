@@ -183,6 +183,10 @@ def row_steps_mismatch(d, optimizer) -> str | None:
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
     held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
+    # a premise ``d`` already rests on for the same parameter is no difference: the step adds no assumption
+    covered = all(s in d.param_stated.get(name, ()) for name, items in steps.param_stated.items() for s in items)
+    if covered and set(steps.stated) <= set(d.stated):
+        steps = replace(steps, stated=held.stated, param_stated=held.param_stated)
     if steps == held:
         return None
     by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
