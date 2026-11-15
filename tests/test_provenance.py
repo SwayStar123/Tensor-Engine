@@ -321,12 +321,13 @@ def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init)
     assert default.params[name].grad == Mono.of(width="-1/2")
+    assert dict(broadcast_parameter_means(graph))[output.name].bound           # graph-derived: an upper bound
     equal = replace(init, broadcast_means=((output.name, BroadcastMean(Mono(), training_only=True)),))
     derivation = derive_for(graph, ADAM, equal)
     assert derivation.params[name].grad == Mono()
     mean = _stated_mean(derivation, name, output.name)
     assert mean.exponent == Mono() and mean.statistic.startswith("training-time mean loss-gradient")
-    assert not mean.training_only
+    assert not mean.training_only and not mean.bound
 
 
 def test_mean_on_a_use_without_copies_is_an_error():

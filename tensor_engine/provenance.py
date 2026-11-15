@@ -1522,8 +1522,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     Copies nothing separates (`separated`, `read_apart`) have identical gradients: coherent at either scale. Copies
     random weights or data separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read
     out (`read_out`): by Stein's lemma in the readouts' random weights their mean sums over their fixed outputs
-    (executed in test_copy_sum: untied, after a tanh or norm, through a tied head; data alone gives none: d f(x d) is
-    even in the data d). Over a growing count a sum that is
+    (data alone gives none: d f(x d) is even in d; cases executed in test_copy_sum). Over a growing count a sum that is
     neither is ``refused`` (`solve.derive` raises unless `Assumptions.init_coherent` names it); a broadcast use's
     copies apart in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
@@ -1633,7 +1632,7 @@ def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> 
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
     (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
     growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
-    carries the weight's variance; executed CLT in test_copy_sum), or of an op (a position-wise map, a norm over the
+    carries the weight's variance), or of an op (a position-wise map, a norm over the
     fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):

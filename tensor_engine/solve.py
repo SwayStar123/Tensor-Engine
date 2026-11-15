@@ -6331,7 +6331,7 @@ def _given_copies_stated(c) -> Stated:
     """A given coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical
     (`provenance.CopySum`)."""
     derived = c.refused or ("derived apart in the forward, its mean read at init as an upper bound" if c.mean else
-                            "derived a sum of mean-zero or data-separated copies at init")
+                            "derived a sum of mean-zero copies at init (a readout reads them)")
     return Stated(f"coherent copies at {c.site}", f"given: the sum over the copies at {c.site} is read coherent at "
                   f"either gradient scale; {derived}")
 
@@ -6341,8 +6341,8 @@ def _copy_stated(site: str) -> Stated:
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
                   "the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is "
                   "taken nonzero once a trainable weight on or after their consumers has moved (its update, built "
-                  "from the copies' values, gives the downstream gradient a part common to them; measured: the mean "
-                  "fraction over r copies r^-1/2 at init, constant after training, experiments/copy_gradient.py), so "
+                  "from the copies' values, gives the downstream gradient a part common to them; measured in "
+                  "experiments/copy_gradient.py), so "
                   "the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's "
                   f"size is not derived{UPPER_BOUND_MEAN}")
 
