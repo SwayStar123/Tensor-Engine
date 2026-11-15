@@ -223,6 +223,17 @@ def _pilot(line: _Line, f0: torch.Tensor) -> float:
     return step * MOVE / _rms(_flat(line.forward(step)) - f0)
 
 
+def _admissible(line: _Line, c: float) -> list[torch.Tensor]:
+    """The forward at c, refused where its change leaves a rule's smooth region (`LimitModel.smooth_reach` at 1: a
+    normaliser row's complex singularity in c, `cross_arch_conversion.md` §2 R3): outside it no step is admissible."""
+    logits = line.forward(c)
+    left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
+    if left:
+        raise _Refused(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
+                       "where the loss along it is not analytic in c")
+    return logits
+
+
 def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
     """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where the
     limit could not determine something."""
@@ -232,7 +243,7 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, ste
                        "afresh): the loss is not a smooth function of c")
     losses, logits = [], []
     for c in (step, step / 2):
-        pair = [line.forward(s) for s in (c, -c)]
+        pair = [_admissible(line, s) for s in (c, -c)]
         losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
         logits.append([_flat(x) for x in pair])
     scoped = {why for whys in limit.backward_refused.values() for why in whys}
@@ -279,12 +290,13 @@ def _se(influence: torch.Tensor) -> float:
 
 
 def _estimate(runs: list[_Replica]) -> tuple:
-    """(kappa, se, a, b per replica, the step error) Richardson-extrapolated from h and h/2; the step error is the h^2
-    term it removes, (kappa at h/2 - kappa at h) / 3."""
+    """(kappa, se, a, b per replica, the step error, its se) Richardson-extrapolated from h and h/2; the step error is
+    the h^2 term it removes, (kappa at h/2 - kappa at h) / 3, its se from the paired influences."""
     (a0, b0), (a1, b1) = _differences(runs, 0), _differences(runs, 1)
     a, b = (4 * a1 - a0) / 3, (4 * b1 - b0) / 3
     kappa, psi = _ratio(a, b)
-    return kappa, _se(psi), a, b, (_ratio(a1, b1)[0] - _ratio(a0, b0)[0]) / 3
+    (k0, psi0), (k1, psi1) = _ratio(a0, b0), _ratio(a1, b1)
+    return kappa, _se(psi), a, b, (k1 - k0) / 3, _se((psi1 - psi0) / 3)
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep:
@@ -298,13 +310,13 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
             runs.append(_run(model, h, rules, optimizer, betas, v, r, batches, step))
             step = runs[0].step
         estimates.append((runs, *_estimate(runs)))
-    (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error) = estimates
+    (_, k_v, se_v, *_), (runs, kappa, se, a, b, step_error, step_se) = estimates
     z = stats.t.ppf(1 - TAIL, replicas - 1)
-    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + abs(step_error)
+    error = z * se + abs(k_v - kappa) + z * math.hypot(se_v, se) + abs(step_error) + z * step_se
     if error >= kappa:
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
                        f"{k_v - kappa:.3g} +- {math.hypot(se_v, se):.2g} from virtual {virtual} to {2 * virtual}, step "
-                       f"error {step_error:.3g})")
+                       f"error {step_error:.3g} +- {step_se:.2g})")
     slopes = [(4 * (r.logits[1][0] - r.logits[1][1]) / (r.step / 2) - (r.logits[0][0] - r.logits[0][1]) / r.step) / 6
               for r in runs]          # f'(0) per replica, Richardson-extrapolated
     norm_sq = sum(s.pow(2).sum().item() for s in slopes) / len(slopes)

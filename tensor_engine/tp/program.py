@@ -338,7 +338,9 @@ class LimitModel:
         self.stated: list = []                 # `Trace.stated`
         self.backward_refused: dict = {}       # tensor -> why gradients through it are undetermined, per layer
         self.step_refused: dict = {}           # op output -> why a step moving its input is undetermined
-        self._degenerate: dict = {}            # op output -> (its input at init, why its rule degenerates there)
+        self._degenerate: dict = {}            # op output -> why its rule degenerates at its init input
+        self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
+        self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -639,17 +641,29 @@ class LimitModel:
         if message not in self.backward_refused.setdefault(tensor, []):
             self.backward_refused[tensor].append(message)
 
+    def init_input(self, name: str, x: Series) -> Series:
+        """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""
+        if self.at_init:
+            self._init_inputs[name] = x
+        return self._init_inputs[name]
+
     def degenerate_at_init(self, name: str, x: Series, why: str | None) -> None:
-        """At init, record that the rule producing ``name`` degenerates at its input ``x`` (``why``; None: it does
-        not); after, refuse (`issue`, and `step_refused`) a forward whose input moved from that value."""
+        """At init, record that the rule producing ``name`` degenerates at its input (``why``; None: it does not);
+        after, refuse (`issue`, and `step_refused`) a forward whose input ``x`` moved from that value (`init_input`)."""
         if self.at_init:
             if why is not None:
-                self._degenerate[name] = (x, why)
+                self._degenerate[name] = why
             return
-        if name in self._degenerate and _moved(x, self._degenerate[name][0]):
-            message = f"{name}: {self._degenerate[name][1]}, and the step moves its input"
+        if name in self._degenerate and _moved(x, self._init_inputs[name]):
+            message = f"{name}: {self._degenerate[name]}, and the step moves its input"
             self.issue(message)
             self.step_refused[name] = message
+
+    def record_reach(self, name: str, reach: float) -> None:
+        """After init, record how far into its smooth region (1 its edge) this forward's change takes the input of the
+        rule producing ``name`` (`smooth_reach`), unless the rule is degenerate there (`step_refused` covers it)."""
+        if name not in self._degenerate:
+            self.smooth_reach[name] = reach
 
     def rests_on(self, where: str, stated: Stated) -> None:
         """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""

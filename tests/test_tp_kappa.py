@@ -165,16 +165,17 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
                                       "along it is eps-dominated")
 
 
-def _constant_layer_norm(control: bool) -> Graph:
+def _constant_layer_norm(control: float | None) -> Graph:
     """LayerNorm (eps 1e-12) of e + Z h, e one value S x copied into every hidden entry and Z zero-initialised: its
-    input is nonzero at init, its centred mean square zero; ``control`` adds h, making the statistic Theta(1)."""
+    input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h, making the statistic
+    control^2 Theta(1)."""
     g = Graph()
     x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     e = g.reshape(g.expand(g.linear(x, one, "S"), (n, one), "copies", new=(0,)), (n,), "e")
     inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
-    if control:
-        inner = g.add(inner, h, "ezh")
+    if control is not None:
+        inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
     g.loss(g.linear(g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12), g.dim("out"), "W"))
     return g
 
@@ -186,7 +187,7 @@ CONSTANT_PROBE = {**PROBE, "batch": 32}
 def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
     """The exploit: the statistic, not the raw input, is zero at init, so the loss along Z's step is smooth only below
     c ~ sqrt(eps / m) (the executed kappa converges near 1e7 as the step shrinks, the h-difference reads 1e5)."""
-    found = first_steps(_model(_constant_layer_norm(False), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
+    found = first_steps(_model(_constant_layer_norm(None), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
                         replicas=REPLICAS, groups={"Z"})
     assert found["Z"].reason.startswith("its first step leaves what the limit determines: ln@0: its centred mean "
                                         "square is zero at init (a cancellation"), found["Z"]
@@ -195,7 +196,7 @@ def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
     """The exploit's control: with h added the statistic is Theta(1), and the executed kappa at width ratio 16 lies
     within the limit's bound plus Z of its own standard errors."""
-    graph = _constant_layer_norm(True)
+    graph = _constant_layer_norm(1)
     (found,) = first_steps(_model(graph, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=REPLICAS,
                            groups={"Z"}).values()
     assert isinstance(found, FirstStep), found
@@ -254,3 +255,12 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=8, groups={"W_m", "W_out"})
     assert found["W_m"].reason.startswith("its gradient flows back through what the limit refuses"), found["W_m"]
     assert _not_crossing(found["W_out"]), found["W_out"]
+
+
+def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
+    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but Z's stencil moves the input past
+    sqrt((s + eps) / m), where its normalisation stops being analytic in c: no admissible step."""
+    found = first_steps(_model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2,
+                        groups={"Z"})
+    assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
+    assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
