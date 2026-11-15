@@ -16,6 +16,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
+    """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
+    rope tables' bytes would depend on the CPU)."""
+    index = torch.arange(steps, dtype=torch.float32)
+    step = torch.tensor((end - start) / (steps - 1), dtype=torch.float32)
+    return torch.where(index < steps // 2, start + step * index, end - step * (steps - 1 - index))
+
+
 def zero_init(layer):
     nn.init.zeros_(layer.weight)
     return layer
@@ -45,8 +53,8 @@ class SelfAttentionBlock(nn.Module):
         self.scale = nn.Parameter(torch.full([self.n_heads], 10.0))
         self.out_proj = zero_init(nn.Linear(d_model, d_model, bias=False))
         rot = d_head // 2                                            # rotary on half of each head
-        freqs = math.pi * torch.linspace(1.0, 10.0, rot // 2)
-        pos = torch.linspace(-1, 1, grid)
+        freqs = math.pi * float32_linspace(1.0, 10.0, rot // 2)
+        pos = float32_linspace(-1, 1, grid)
         yy, xx = torch.meshgrid(pos, pos, indexing="ij")
         angles = torch.cat((yy.flatten()[:, None] * freqs[: rot // 4], xx.flatten()[:, None] * freqs[: rot // 4]), -1)
         angles = torch.cat((angles, angles), dim=-1)
