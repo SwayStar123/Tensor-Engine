@@ -53,6 +53,39 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     KDA's per-channel decay energy stated, not computed (P54).
   - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
     most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
+  - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
+    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
+    (`test_position_reduce.py:287`; read #242's data parity).
+  - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
+    never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
+    and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
+  - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
+    the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
+  - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
+    underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
+    response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
+    spectral law.
+  - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
+    shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
+    (110), spread attention (100), declared P_eff (99).
+  - **O12 Generated aggregates and pool waste.** 1094 master merges and 589 regenerations since 10-01; each map
+    regeneration costs a Lean build. Generate aggregates once per train on master, outside PR diffs; shard the
+    derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
+    stalled or stopped).
+  - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
+    non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
+    zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
+    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
+  - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
+    DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
+    max-min-plus systems on the certified atlas terminates exactly.
+  - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
+    refusal with a reason.
+  - **O16 Precision.** A per-axis coherence verdict per contraction (C√B sums, rope pair rotation); "unit crossover
+    constant" (145 lists) carried from the claims' Lean constants.
+  - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
+    ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
+    for the whole TP calculator into O0.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
 
