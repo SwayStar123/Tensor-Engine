@@ -135,6 +135,12 @@ def _weights_split(op: Op, assumptions) -> bool:
     return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
 
 
+def _aligned_trained_weights(op: Op, assumptions) -> bool:
+    """Whether the rules read a trained router's weights' change aligned on member-private values only because the
+    reading is the training one (`WEIGHTS`)."""
+    return op.attrs["member_values"] and not _weights_split(op, assumptions) and _trained_router(op)
+
+
 def _fixed_selection(op: Op) -> bool:
     """Whether the route selects a fixed k of a fixed N members at every size: then the split weights' change
     (claims.ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over k, and each member's exposure
@@ -258,9 +264,26 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the product of the weights' change and the values' change over the k selected members is read as adding aligned "
-    "(gain k, `route.PRODUCT`), an upper bound. Measured on unnormalised weights it adds as sqrt(k) below k ~ D / c "
-    "(D the output size, c the members' cross-correlation constant, not derived) and aligned past it: the coefficients "
-    "that read it are conservative, not maximal, below that crossover",
+    "(gain k, `route.PRODUCT`), an upper bound (the members' count is at most k). Measured on unnormalised weights it "
+    "adds as sqrt(k) below a crossover (`routed product crossover`): the coefficients that read it are conservative, "
+    "not maximal, below it",
+    consequence=("mul_delta",))
+
+ROUTED_PRODUCT_CROSSOVER = Stated(
+    "routed product crossover",
+    "on unnormalised weights the members' terms of the routed product (dw_e dv_e) correlate at c / D per pair (D the "
+    "output size): their effective count rises as 1 + c k / D, sqrt(k) below k ~ D / c and aligned past it, c ~ 1/16. "
+    "No rule reads c: it places where `aligned routed product` stops over-stating",
+    fitted="tests/test_routing.py::test_unnormalised_routed_product_is_not_uncorrelated (D = 2: count 1.0 -> 3.0 over "
+           "k = 2..64, 24 seeds); derivation pending (todo O9)")
+
+ALIGNED_TRAINED_WEIGHTS = Stated(
+    "aligned trained routed weights",
+    "at the training reading, on member-private values, the weights' change times the values (MUL_DELTA's da b over "
+    "the k selected members, `WEIGHTS`) is read aligned (gain k), an upper bound: claims.ROUTE_WEIGHTS_SPLIT proves "
+    "its split (along the output gradient aligned at D^-1/2 of a member's term, the rest sqrt(k)) for the "
+    "per-position descent step at init only. Measured after 50 Adam steps along granularity it adds as sqrt(k) at "
+    "k < D: where it sets the routed change, that row and the coefficients reading it are conservative, not maximal",
     consequence=("mul_delta",))
 
 SELECTION_BIAS = Stated(
@@ -285,7 +308,7 @@ DA_B = present("MUL_DELTA", da=DWEIGHT, b=VALUES)
 A_DB = present("MUL_DELTA", a=WEIGHT, db=DVALUES)
 DA_DB = present("MUL_DELTA", da=DWEIGHT, db=DVALUES)
 # a member-private route at the init reading: the weights' part along the output gradient (aligned, D^-1/2 of a
-# member's term) and the rest (sqrt(k)), claims.ROUTE_WEIGHTS_SPLIT
+# member's term) and the rest (sqrt(k)), claims.ROUTE_WEIGHTS_SPLIT; else aligned (`ALIGNED_TRAINED_WEIGHTS`)
 WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
              present("ROUTE_WEIGHTS_SPLIT", term=DA_B, top=TOP, size=Var("output_size")), Sum(DA_B, GAIN))
 # a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
@@ -403,7 +426,8 @@ class Route(Primitive):
         flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+                + ((ALIGNED_ROUTED_PRODUCT, ROUTED_PRODUCT_CROSSOVER) if _product_read(op) else ())
+                + ((ALIGNED_TRAINED_WEIGHTS,) if _aligned_trained_weights(op, assumptions) else ())
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select

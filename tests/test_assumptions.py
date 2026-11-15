@@ -175,7 +175,7 @@ def _expected_rung(s: Stated) -> Rung:
         from tensor_engine import validate
         assert s.name in getattr(validate, s.check).checks, s.name
         return Rung.CHECKABLE
-    return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
+    return Rung.IRREDUCIBLE if s.irreducible else Rung.FITTED if s.fitted else Rung.STATED
 
 
 def test_every_inventory_assumption_reads_the_rung_its_evidence_earns():
@@ -257,8 +257,8 @@ def test_no_held_assumption_carries_an_irreducible_mark():
     assert [s.name for s in held if s.irreducible is not None] == []     # set only at a use (`Stated.supplied`)
 
 
-@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
-def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}, {"fitted": "a run"}])
+def test_an_irreducible_assumption_is_neither_referenced_nor_checked_nor_fitted(evidence):
     marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
     with pytest.raises(ValueError, match="one kind of evidence"):
         replace(marked, **evidence)

@@ -164,6 +164,7 @@ class Rung(Choice):
     REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use
     CHECKABLE = "checkable"         # a `validate` check exists; only its confirming run on a model discharges it there
     IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
+    FITTED = "fitted"               # a constant fitted to a measurement, pending derivation: no theory (`Stated.fitted`)
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
@@ -225,7 +226,9 @@ class Stated:
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
-    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise. ``fitted``: the
+    measurement a constant in the statement was fitted to, pending its derivation (a theory-only violation, reported
+    as such: `Rung.FITTED`)."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -237,6 +240,7 @@ class Stated:
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
+    fitted: str = ""
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -246,8 +250,9 @@ class Stated:
                 raise ValueError(f"{self.name}: an `Irreducible` is built at the use, by `supplied`")
             if tuple(name for name, _ in self.irreducible.values) != _declared(self.irreducible.owner, self.name):
                 raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
-        if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
-            raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
+        if sum(map(bool, (self.references, self.check, self.irreducible, self.fitted))) > 1:
+            raise ValueError(f"{self.name}: one kind of evidence (references, a check, irreducible or fitted), not "
+                             "several")
 
     def _validate_evidence(self) -> None:
         from .claims import CLAIMS
@@ -266,7 +271,7 @@ class Stated:
     def rung(self) -> Rung:
         self._validate_evidence()
         return (Rung.REFERENCED if self.references else Rung.CHECKABLE if self.check else
-                Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
+                Rung.IRREDUCIBLE if self.irreducible else Rung.FITTED if self.fitted else Rung.STATED)
 
     def refused_by(self, error: Exception) -> Stated:
         """This statement read where an evaluation was refused, with the refusal's message (an engine limit, e.g. the

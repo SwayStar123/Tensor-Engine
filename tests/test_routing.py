@@ -37,7 +37,7 @@ from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION,
                                        ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION, Decision,
-                                       ExactRank, GradientScale, NotDerived)
+                                       ExactRank, GradientScale, NotDerived, Rung)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -55,7 +55,7 @@ from tensor_engine.primitives import of
 from tensor_engine import roles
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ONE, Envelope, ray_label
+from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -2547,31 +2547,36 @@ def test_granularity_conformance_scores_frozen():
                       ratios, data)
 
 
-def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
-    """The derivation and, per seed, the slope along granularity of half the log effective member count
-    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
-    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
-    The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
-    position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
+def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch, step: int = 1,
+                    assumptions=INIT, term=lambda dw, v0, dv: dw * dv):
+    """The derivation, the measurement (`measure`'s data) and, per seed, the slope along granularity of half the log
+    effective member count
+    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of a routed term x_e over the selected members (``term`` of the
+    weights' change, the values and their change; default the product dw_e dv_e, MUL_DELTA's da db), read off the
+    scores and values the shipped route op receives around `measure`'s ``step``. The second slopes are the statistic's
+    null at the same operating point: each term's sign drawn at random (per position and member), which makes the
+    terms uncorrelated with mean zero and keeps their sizes."""
     calls, executed = [], torch_ops.route
     with monkeypatch.context() as patch:
         patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
                                                                                   v.detach().double(), k))
                       or executed(s, v, k, *a, **kw))
-        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
-                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
-    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
+        d, _, data, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
+                                assumptions=assumptions, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"], step=step)
+    passes = (step + 1) * len(ratios) * seeds       # per seed: a pass per update, and the one after the measured one
+    assert len(calls) == passes, (len(calls), passes)
     normalize = next(op for op in d.graph.ops if op.kind == "route").attrs["normalize"]
     halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
     generator = torch.Generator().manual_seed(0)
-    for i, ((s0, v0, k), (s1, v1, _)) in enumerate(zip(calls[::2], calls[1::2])):
+    for i in range(len(ratios) * seeds):
+        (s0, v0, k), (s1, v1, _) = calls[(i + 1) * (step + 1) - 2:(i + 1) * (step + 1)]
         held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)      # no bias: the executed draw
         w0, w1 = (s * held / ((s * held).sum(-1, keepdim=True) if normalize else 1) for s in (s0, s1))
-        x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
+        x = term((w1 - w0).unsqueeze(-1), v0, v1 - v0)                                # (..., N, D)
         signs = torch.randint(0, 2, x.shape[:-1], generator=generator).double().mul(2).sub(1).unsqueeze(-1)
         for out, terms in ((halves, x), (nulls, signs * x)):
             out.flat[i] = 0.5 * math.log(terms.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
-    return d, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
+    return d, data, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
 
 
 def _subexpressions(expr):
@@ -2623,8 +2628,8 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
     rule reads is no checked equality."""
     ratios, seeds, base = (1, 2, 4, 8, 16, 32), 24, {**MOE_BASE, "d_model": 2}
-    d, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
-                                      monkeypatch)
+    d, _, slopes, null = _product_counts(moe_block(shared_act=None, normalize=False), base, 1e-1, seeds, ratios,
+                                         monkeypatch)
     rise = _rise(d, "granularity", base, GRANULARITY["batch"] * GRANULARITY["seq"], ratios)
 
     def reading(values, expected):
@@ -2638,17 +2643,69 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below k ~ D / c) is in
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below a crossover) is in
     `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a normalised
-    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen."""
-    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
+    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen. The
+    crossover's constant is stated beside it, its rung fitted (`Rung.FITTED`): a measurement, not theory."""
+    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> set:
         graph = moe_block(shared_act=None, normalize=normalize)
         graph.freeze(*frozen)
-        return "aligned routed product" in {s.name for s in derive_for(graph, ADAM).stated}
-    assert stated(False)
-    assert not stated(True)
-    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
-    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+        return {s.name: s.rung for s in derive_for(graph, ADAM).stated}
+    names = ("aligned routed product", "routed product crossover")
+    read = stated(False)
+    assert read[names[0]] is Rung.STATED and read[names[1]] is Rung.FITTED
+    for frozen in ((), ("embed", "ln", "W_gate", "W_up", "W_down"), ("embed", "ln", "W_router")):
+        assert not set(names) & set(stated(not frozen, frozen)), frozen
+
+
+def test_aligned_trained_routed_weights_are_stated_where_only_the_reading_aligns_them():
+    """`route.ALIGNED_TRAINED_WEIGHTS` is stated exactly where `route.WEIGHTS` reads a trained router's weights' change
+    on member-private values aligned only because the reading is the training one: not at the init reading (the
+    split, claims.ROUTE_WEIGHTS_SPLIT), nor with the scores frozen (no weights' change)."""
+    def stated(reading: str, frozen: tuple[str, ...] = ()) -> bool:
+        graph = moe_block(shared_act=None)
+        graph.freeze(*frozen)
+        return "aligned trained routed weights" in {s.name for s in derive_for(
+            graph, ADAM, Assumptions(gradient_scale=reading)).stated}
+    assert stated("training") and not stated("init")
+    assert not stated("training", ("embed", "ln", "W_router"))
+
+
+def test_trained_routed_weights_add_below_aligned(monkeypatch):
+    """Why the routed change at the training reading measures below the engine's granularity exponent 0 (-0.47 here,
+    -0.32 in findings 2026-11-12): the term the shipped rule reads at Theta(1) is the weights' change times the values,
+    summed aligned (`route.WEIGHTS` outside the init reading, `ALIGNED_TRAINED_WEIGHTS`); the members' term is
+    granularity^-1/2 in both channels (W_down's coherent part shrinks at its own-sized lr). Measured after 50 Adam
+    steps the weights' term's effective member count stays near sqrt(k) (half-log slope +0.03 +- 0.01 at k = 2..16 <
+    D = 32, 6 seeds; the statistic's random-sign null reads 0), far below the aligned 1/2. Read split as at init
+    (claims.ROUTE_WEIGHTS_SPLIT) it moves no coefficient and the routed change becomes the init reading's crossover form,
+    granularity^-1/2 down to its D^-1/2 floor: the measured sizes lie on the sqrt(k) side. The gate's one-sided slope
+    check passes both readings here (4 widths leave the path mix undetermined), so it does not tell them apart."""
+    from tensor_engine import rulelang
+    from tensor_engine.primitives import route as module
+    ratios, seeds = (1, 2, 4, 8), 6
+    training = Assumptions(gradient_scale="training")
+    d, _, slopes, null = _product_counts(moe_block("sqrt_softplus", shared_act="softplus"), MOE_BASE, 1e-3, seeds,
+                                         ratios, monkeypatch, step=51, assumptions=training,
+                                         term=lambda dw, v0, dv: dw * v0)
+
+    def reading(values, expected):
+        return Check("delta", "routed weights", expected, float(values.mean()),
+                     float(values.std(ddof=1) / math.sqrt(seeds)), seeds)
+    zero, aligned = reading(null, 0.0), reading(slopes, 0.5)
+    assert abs(zero.error) <= _band(zero, seeds, ratios), zero
+    assert -aligned.error > TOL + _band(aligned, seeds, ratios), aligned
+    split = rulelang.present("ROUTE_WEIGHTS_SPLIT", term=module.DA_B, top=module.TOP, size=rulelang.Var("output_size"))
+    with monkeypatch.context() as patch:
+        _route_reading(patch, rulelang.Cat(rulelang.If(module.MEMBER_VALUES, split, rulelang.Sum(module.DA_B,
+                                                                                                 module.GAIN)),
+                                           module.MEMBERS_CHANGE, module.PRODUCT))
+        patched = derive_for(d.graph, ADAM, training)
+    assert {n: (p.sigma, p.mu) for n, p in patched.params.items()} == {n: (p.sigma, p.mu) for n, p in d.params.items()}
+    half = Fraction(1, 2)
+    assert d.delta["routed"] == ONE
+    crossover = mono_max([mono_min([ONE, Mono.of(granularity=-half, width=half)]), Mono.of(width=-half)])
+    assert patched.delta["routed"].le(crossover) and crossover.le(patched.delta["routed"]), patched.delta["routed"]
 
 
 def _route_reading(monkeypatch, held) -> None:

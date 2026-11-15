@@ -59,8 +59,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O8 Unowned soundness backlog.** A once-read random bias on an empty input marked deterministic; `rank='one'`
     never checked against the counted rank; the router refusal reads the inner transform; a flat-piece exact saddle
     and an absorbed-only parameter read live; the two `tp/tape.py` holes; crossed-fan "stable" reads only spectral uses.
-  - **O9 A fitted constant.** `ALIGNED_ROUTED_PRODUCT`'s c ≈ 1/16 is fitted (theory-only violation): derive it from
-    the O(1/D) cross-member correlation; explain the routed-change row (−0.32 measured against the engine's 0).
+  - **O9 A fitted constant.** `routed product crossover`'s c ≈ 1/16 is fitted (stated, rung `fitted`): derive it from
+    the O(1/D) cross-member correlation (gpt-6-pro P59). The routed-change row's −0.32 is explained (findings
+    2026-11-15); open: prove ROUTE_WEIGHTS_SPLIT at the training reading to replace `aligned trained routed weights`.
   - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
     underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
@@ -218,11 +219,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The routed-change row at the
-  training reading measures -0.32 against the engine's 0 (unexplained; init reading -0.48, covered by the k ~ D
-  crossover). Derive the constant c of `ALIGNED_ROUTED_PRODUCT`: the weights-times-values product (`route.PRODUCT`) is
-  read aligned, an upper bound; its count rises as 1 + c k / D (fitted c ≈ 1/16), sqrt(k) below k ~ D / c, so on
-  unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative, not maximal.
+- **MoE granularity, open (task 132).** Goal 3, module conformance along g, is not done. The training reading reads the
+  weights' term aligned (`aligned trained routed weights`), measured sqrt(k) at k < D (findings 2026-11-15); the
+  weights-times-values product (`route.PRODUCT`) is read aligned, its count rising as 1 + c k / D (`routed product
+  crossover`, c fitted): on unnormalised routes at k << D the coefficients reading it (W_down's lr) are conservative.
 - **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
   evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep
   exact shares); the experts' inputs keep init g^-½ n^-½. A jumping built share's least fixed point jumps, so it has no

@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — The routed change's training row is the aligned weights' term; its count is near sqrt(k)
+
+O9. The MoE granularity row (normalised `moe_block`, Adam, training reading, 50 steps: -0.47 ± 0.03 at k = 2..16, 6
+seeds; -0.32 in 2026-11-12) sits below the engine's 0 because the shipped rule's only Theta(1) term is the weights'
+change times the values summed aligned (`route.WEIGHTS` outside the init reading). The members' term is already
+granularity^-1/2 in both channels: W_down's lr is own-sized along g (min(g^1/2 n^-1/2, g n^-1)), so its coherent,
+member-common part shrinks as g^-1/2 while its own part (Theta(1)) adds as sqrt(k) (measured: pairwise member
+correlation 0.117 / 0.086 / 0.051 / 0.027 at g = 1..8, the members' mean g^-0.51 ± 0.03; with the expert hidden held
+fixed it stays 0.12-0.15 and the row reads -0.15). Measured, the weights' term adds as sqrt(k) too (count half-log
+slope +0.03 ± 0.01 against aligned 0.5; random-sign null 0). Reading it split as at init (claims.ROUTE_WEIGHTS_SPLIT)
+moves no coefficient and gives max(min(1, g^-1/2 n^1/2), n^-1/2), the init reading's crossover form: the measured sizes
+lie on its sqrt(k) side. The split is proved only for the init step, so the aligned reading stays, stated as an upper
+bound (`aligned trained routed weights`, test_trained_routed_weights_add_below_aligned). The gate's one-sided slope
+check already passes both readings (4 widths leave the path mix undetermined). The routed product's c ~ 1/16 is now
+its own statement with rung `fitted` (`routed product crossover`); its derivation is open (prompt P59).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
