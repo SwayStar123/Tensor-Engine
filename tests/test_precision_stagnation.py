@@ -210,12 +210,14 @@ def test_muon_vector_groups_take_its_fixed_memory_adam():
 
 
 def test_undetermined_schedule_keeps_width_and_reports_why():
+    # a dominant mean does not linearise Muon's entry-coupling readout, so its batch / duration schedule is refused
     d = derive(mlp())
-    quantity, _ = ratio(d, MUON, WEAK)["W_h1"]
+    dominant = TrainingScale(Mono(), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=2.0)
+    quantity, _ = ratio(d, MUON, dominant)["W_h1"]
     unknown = quantity.open.why
     assert quantity.open.axes == {"batch", "tokens"} and quantity.exponent == ratio(d, MUON)["W_h1"][0].exponent
     record = next(r for r in stagnation(d, MUON, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 1e-3)},
-                                        {"width": 64, "batch": 32, "tokens": 1e6}, WEAK) if r.param == "W_h1")
+                                        {"width": 64, "batch": 32, "tokens": 1e6}, dominant) if r.param == "W_h1")
     assert record.crossings["batch"] is None and record.crossings["tokens"] is None
     limit = stall_ratio(BF16, 0.125, StepLaw.CONSTANT, 0.5)
     assert record.crossings["width"] == pytest.approx(64 * (0.008 / limit) ** 2)
