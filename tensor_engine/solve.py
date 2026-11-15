@@ -2897,25 +2897,33 @@ def damped_params(d: Derivation, optimizer) -> list[str]:
             and optimizer.below_damping_degree(r.param, r.geometry) is not None]
 
 
-def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
-               scale: GradientScale) -> list[str]:
-    """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
-    ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
-    them where that reading is refused or does not settle. A fused parameter's every row slice is read
-    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole gradient."""
+def eps_sizes(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
+              scale: GradientScale) -> list[str]:
+    """Sizes each ``damped`` parameter's eps (`ParamResult.eps_gradient`) at the smallest gradient order of every reading
+    of its run: both gradient scales and each step of the undamped onset recurrence (`onset.orders`), a fused
+    parameter's every row slice where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`); so it damps no
+    step at any fixed step. Returns those it cannot size so (`EPS_DAMPED_ONSET`): a reading refused, not settled or
+    exactly zero."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
+    from .onset import orders     # cycle: onset imports solve
     try:
-        sliced = parts.slice_gradients(d, scale)
+        sliced = {s: parts.slice_gradients(d, s) for s in (d.assumptions.gradient_scale, scale)}
+        steps = orders(d, optimizer, damping=False)
     except DerivationError:
         return damped
     found = []
     for name in damped:
         r = d.params[name]
         per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
-        at = (per_block and sliced.get(name)) or [other.params[name].grad if name in other.params else None]
-        if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
+        readings = [r.grad, other.params[name].grad if name in other.params else None]
+        readings += [step[name] for step in steps.grad if step.get(name) is not None]
+        if per_block:
+            readings += [g for at in sliced.values() for g in at.get(name, ())]
+        if any(g is None for g in readings):
             found.append(name)
+            continue
+        r.eps_gradient = mono_min(readings)
     return found
 
 
@@ -3022,7 +3030,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    for name in eps_damped(d, optimizer, damped, other, other_scale):
+    for name in eps_sizes(d, optimizer, damped, other, other_scale):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]

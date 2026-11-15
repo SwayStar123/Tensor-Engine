@@ -614,14 +614,14 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, at_init: Mono | None,
-                damping: bool) -> Mono | None:
+                eps_at: Mono | None) -> Mono | None:
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
-    # Below the training-scale damping, measure the transform's stated homogeneity from that scale.
-    if damping and damped is not None and g != g.max(training):
-        return mu + (g - g.max(training)) * damped
+    # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity
+    if eps_at is not None and damped is not None and g != g.max(eps_at):
+        return mu + (g - g.max(eps_at)) * damped
     sized_by = training.max(at_init) if optimizer.sized_by_peak(param, geometry) else training     # `step_gradient`
     return mu + (g - sized_by) * degree
 
@@ -816,7 +816,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         _, tensor_grad, grads = state(derivation, now, before, forward)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
-                                 None if at_init is None else at_init[p], damping) for p in trained}
+                                 None if at_init is None else at_init[p],
+                                 (derivation.params[p].eps_gradient or training[p]) if damping else None)
+                  for p in trained}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = scales[p].mu
