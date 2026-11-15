@@ -14,7 +14,7 @@ from typing import Mapping
 
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed, exact_axes
-from .errors import DerivationError
+from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
@@ -277,7 +277,10 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     copied, exact = computed(graph), exact_axes(graph)
     if not copied:
         return []
-    union, _ = index_spaces(graph)
+    try:
+        union, _ = index_spaces(graph)
+    except LimitRefusal as error:       # the derivation layer's refusal, as the limit's would be out of reach
+        raise DerivationError(str(error)) from error
 
     def spaces(t, axes) -> dict:
         return {union.find(("t", t.name, k)): t.dims[k].name for k in axes}

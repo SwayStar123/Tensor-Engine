@@ -60,7 +60,8 @@ def _dim(graph: Graph, ops: dict, slot) -> Dim:
 
 
 def index_spaces(graph: Graph) -> tuple[Union, dict]:
-    """(the union of the slots every op links, op id -> op); raises where a declaration links two different dims."""
+    """(the union of the slots every op links, op id -> op); refuses (`LimitRefusal`) an op that declares no links or
+    links two different dims."""
     from ..primitives import of
     union, ops = Union(), {id(op): op for op in graph.ops}
     for t in graph.tensors.values():
@@ -71,12 +72,16 @@ def index_spaces(graph: Graph) -> tuple[Union, dict]:
             for i in range(len(getattr(p, side))):
                 union.find(("p", p.name, side, i))
     for op in graph.ops:
-        for group in of(op).axis_links(op):
+        try:
+            groups = of(op).axis_links(op)
+        except NotImplementedError as error:
+            raise LimitRefusal(f"{op.kind} {op.output.name}: {error}") from error
+        for group in groups:
             slots = [graph_slot(op, s) for s in group]
             dims = {_dim(graph, ops, s) for s in slots}
             if len(dims) > 1:
-                raise ValueError(f"{op.kind} {op.output.name}: its axis links join different dims "
-                                 f"{sorted(map(str, dims))}")
+                raise LimitRefusal(f"{op.kind} {op.output.name}: its axis links join different dims "
+                                   f"{sorted(map(str, dims))}")
             union.join(slots)
     return union, ops
 
