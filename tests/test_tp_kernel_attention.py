@@ -88,7 +88,7 @@ def _recursion(graph: Graph, base: dict, optimizer=SGD) -> Recursion:
 def _gaussian(axes: tuple, sizes: tuple, grow) -> Law:
     """A standard Gaussian on its own family, independent across rows."""
     rows = int(np.prod(sizes))
-    family = Family()
+    family = Family(grow)
     family.extend(Num.of(np.eye(rows)), Num.of(np.zeros((rows, 0))))
     return Law(axes, sizes, grow, Fraction(0),
                (Term(Num.of(np.ones(rows)), ((IDENTITY, Gauss.leaf(family, np.arange(rows))),)),))
