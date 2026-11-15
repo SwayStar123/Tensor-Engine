@@ -80,7 +80,7 @@ ACT_BOUNDED_FORWARD = Claim(
     bounds=Bounds.UPPER,
     terms_kind="bound",     # the rules read [x] as an upper bound; ATTAINS names the lower-bound claims
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
-             "O(1) is needed only for tightness, via act_*_lower, not for the upper bound)"),
+             "O(1) is needed, for this claim, only for tightness, via act_*_lower)"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
                "Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); "
                "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). "
@@ -504,8 +504,7 @@ ACT_BACKWARD = Claim(
                "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
                "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
                "Hence ms(vjp) <= c^2 ms(dy) for every dy and x, with equality for identity. Deterministic. The rule's "
-               "gradient exponent g is an upper bound (exact for identity, ATTAINS), attained when act' is O(1) on a "
-               "non-vanishing fraction of the entries (an O(1) input). The slope s is in [0, 1] at every reading: "
+               "gradient exponent g is an upper bound, exact for identity (ATTAINS). The slope s is in [0, 1] at every reading: "
                "`activations.member` refuses any other negative_slope."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
@@ -589,8 +588,8 @@ ACT_LIPSCHITZ = Claim(
                "which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's "
                "output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 "
                "ms(d), with equality for identity. Deterministic, no assumption on the size of d (a large change "
-               "saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound (exact for "
-               "identity, ATTAINS), attained when act' is O(1) on a non-vanishing fraction of the entries. The slope "
+               "saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, exact for "
+               "identity (ATTAINS). The slope "
                "s is in [0, 1] at every reading: `activations.member` refuses any other negative_slope."),
     terms=((("dx", F(1)),),),
     constants=ACT_LIPSCHITZ_CONSTANTS,

@@ -1,4 +1,6 @@
 # Done
+- **O6 batch 1 (2026-11-16).** 17 read claims credited (28 → 45 of 179): total restatements over the executed ops, or
+  read as their upper bound; hidden premises recorded in findings_log.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

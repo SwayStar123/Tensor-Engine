@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — O6: 17 read claims restated total or read as their bound; several hidden premises found
+
+Ranked by the 165-case derivation grid, the uncredited read claims split into those blocked only by statement form and
+those resting on a modelling hypothesis. 17 of the first kind are now credited (45 of 179): Lean statements made total
+over the executed ops (`linear_lookup`, `sparse_rms`, `adam_damping`, `rank_one_frobenius`, `orthogonal_damping`,
+`sgd_momentum`, `kronecker_damping`, `graft_norm`, `sign_step`, `act_relu_forward`, `act_abs_forward`,
+`concat_forward`, `expand_forward`), or read as the upper bound the rules use, attainment left to ATTAINS
+(`act_backward`, `act_lipschitz`, `act_bounded_forward`, `act_softplus_backward`; the identity rows' 'exact' is now
+proved). No coefficient changes. Hidden premises the diagnosis found (claims credited before were not affected):
+`NONCANCELLING` names none of `add_forward`, `mul_forward`, `residual_forward`; `UNIFORM_IDS` not
+`linear_lookup_rows`; `FLAT_SPECTRUM` not `flat_update_action` or `spectral_entry_scale` (whose LOWER side is the one
+Newton–Schulz loses asymptotically); no Stated covers `broadcast_backward_sum`'s uncorrelated copies (fails for GQA);
+`LAYER_NORM_UNCORRELATED` not `sum_of_mean_plus_noise`; `reshape_backward_scatter` assumes distinct indices but
+`frontend.gather` repeats them; `reshape_forward` is read exact on slices; relu forward's ATTAINS 'exact' rests on the
+input law.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

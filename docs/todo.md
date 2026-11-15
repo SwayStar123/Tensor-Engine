@@ -51,8 +51,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     1200 s on master.
   - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
     KDA's per-channel decay energy stated, not computed (P54).
-  - **O6 Lean for the engine's own claims first.** 28 of the 179 claims the engine reads are credited: formalise the
-    most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after.
+  - **O6 Lean for the engine's own claims first.** 45 of the 179 claims the engine reads are credited: formalise the
+    most-read uncredited ones, each tied to the shipped rule. R3 (TP master theorems) resumes after. Open: link the
+    hidden premises (findings_log 2026-11-16) and split `reshape_forward` / `reshape_backward_scatter` by index map.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
 

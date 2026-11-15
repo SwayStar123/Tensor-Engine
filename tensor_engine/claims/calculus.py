@@ -20,7 +20,8 @@ from .updates import NEWTON_SCHULZ_BAND
 AREA = "Calculus"
 # Lean modules the generated statements import: the executed Muon (`Ops.orthogonalise`) and EMAs (`Ops.adamEma`,
 # `Ops.adamUpdate`) over ℝ
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.OpsReal.Updates")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.Ops.Updates",
+                                 "TensorEngine.OpsReal")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
