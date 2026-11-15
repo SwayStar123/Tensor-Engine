@@ -140,7 +140,7 @@ class SpatialPool(Reshape):
             stride = _pair(config.get("stride") or config["kernel_size"])
             padding, dilation = _pair(config.get("padding", 0)), _pair(config.get("dilation", 1))
             sizes = tuple(fixed_extent(("pool", shape[i + 2], kernel[i], stride[i], padding[i], dilation[i],
-                                        int(config.get("ceil_mode", False)))) for i in range(2))
+                                        bool(config.get("ceil_mode", False)))) for i in range(2))
         return (*shape[:2], *sizes)
 
     @staticmethod
