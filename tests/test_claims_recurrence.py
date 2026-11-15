@@ -15,6 +15,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine import torch_ops
+from tensor_engine import claims as claim_registry
 from tensor_engine.claims.recurrence import (AREA, BOUNDED_DECAY_FORWARD, CLAIMS, DELTA_RULE_BACKWARD_BETA,
                                              DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                                              DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
@@ -35,7 +37,8 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "delta_rule_unroll", "delta_rule_contraction", "delta_rule_state_bound", "delta_rule_readout_moment",
         "delta_rule_shared_projection", "delta_rule_self_read", "delta_rule_backward_query", "delta_rule_backward_value",
-        "delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay", "shortconv_window",
+        "delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay", "delta_rule_decay_weights",
+        "delta_rule_state_cap", "shortconv_window",
         "bounded_decay_forward"]
 
 
@@ -131,6 +134,33 @@ def test_memory_sum_reads_the_readout_claim(monkeypatch):
     patch_claim(monkeypatch, rules, "DELTA_RULE_READOUT_MOMENT", third)
     (after,) = rules.forward(op, xs, None, _Ctx())
     assert before - after == Mono.of(seq=F(1, 2) - F(1, 3))
+
+
+def test_decay_horizon_reads_the_decay_weights_claim():
+    """The decay horizon is read from the claim (logged); its value ONE does not depend on the claim's coefficient."""
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.primitives.delta_rule import effective_memory
+    seq = Mono.of(seq=1)
+    with claims_used() as read:
+        assert effective_memory(seq, Mono(), True, False) == Mono()
+    assert read == [claim_registry.DELTA_RULE_DECAY_WEIGHTS]
+    with claims_used() as read:
+        assert effective_memory(seq, Mono(), False, False) == seq
+    assert read == []
+
+
+def test_erasure_horizon_reads_the_state_cap_claim(monkeypatch):
+    """The erasure horizon is the state cap's energy horizon dk / h: halving the claim's key coefficient halves it."""
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import mono_min
+    from tensor_engine.primitives.delta_rule import effective_memory
+    seq, key = Mono.of(seq=1), Mono.of(width=1)
+    with claims_used() as read:
+        assert effective_memory(seq, key, False, True) == mono_min([seq, key])
+    assert read == [claim_registry.DELTA_RULE_STATE_CAP]
+    monkeypatch.setattr(claim_registry, "DELTA_RULE_STATE_CAP",
+                        replace(claim_registry.DELTA_RULE_STATE_CAP, terms=((("key", F(1, 2)),),)))
+    assert effective_memory(seq, key, False, True) == mono_min([seq, Mono.of(width=F(1, 2))])
 
 
 def test_forward_reads_the_unroll_claim(monkeypatch):
@@ -311,6 +341,73 @@ def test_state_bound_on_random_recurrences():
             assert math.sqrt(sum(x * x for x in S)) <= bound + 1e-9
             if a < 1:
                 assert bound <= b / (1 - a) + 1e-9
+
+
+def test_decay_weights_are_the_executed_scans_and_obey_their_bounds():
+    rng = random.Random(3)
+    T, dk, dv = 40, 3, 2
+    for rho in (0.3, 0.9, 0.99):
+        a = [rng.uniform(0.05, rho) for _ in range(T)]
+        q, k, v = (torch.tensor([[[rng.uniform(-1, 1) for _ in range(d)] for _ in range(T)]], dtype=DT)
+                   for d in (dk, dk, dv))
+        beta = torch.tensor([[rng.uniform(0.1, 1) for _ in range(T)]], dtype=DT)
+        decay = torch.tensor([a], dtype=DT).unsqueeze(-1).expand(1, T, dk)
+        out = torch_ops.delta_rule(q, k, v, decay, beta, erase=False)[0]
+        for t in (0, 7, T - 1):
+            w = [math.prod(a[s + 1:t + 1]) for s in range(t + 1)]
+            want = sum(w[s] * beta[0, s] * (q[0, t] @ k[0, s]) * v[0, s] for s in range(t + 1))
+            assert torch.allclose(out[t], want, rtol=1e-10, atol=1e-12)
+            h1, h2 = sum(w), sum(x * x for x in w)
+            assert h2 <= h1 <= min(t + 1, 1 / (1 - rho))
+
+
+def _executed_weights(q, k, decay, beta, erase):
+    """W_s of the executed read at every t: the read of one-hot values v_s = e_s (the scan is linear in v)."""
+    T = q.shape[1]
+    return torch_ops.delta_rule(q, k, torch.eye(T, dtype=DT).unsqueeze(0), decay, beta, erase=erase)[0]
+
+
+@pytest.mark.parametrize("erase", [False, True])
+def test_decay_weights_contract_for_any_erase_flag_and_channel_decay(erase):
+    """Conjunct (2) of `delta_rule_decay_weights` on the executed scan: per-channel decays of either sign with
+    |alpha| <= rho and keys with theta = beta ||k||^2 in [0, 2] give |W_s| <= B rho^(t - s) and the two sums' bounds."""
+    gen = torch.Generator().manual_seed(4)
+    T, dk = 30, 4
+    for rho in (0.5, 0.95):
+        decay = rho * (2 * torch.rand(1, T, dk, generator=gen, dtype=DT) - 1)
+        k = torch.nn.functional.normalize(torch.randn(1, T, dk, generator=gen, dtype=DT), dim=-1)
+        k = k * (2 * torch.rand(1, T, 1, generator=gen, dtype=DT)).sqrt()          # ||k||^2 in [0, 2]
+        q = torch.randn(1, T, dk, generator=gen, dtype=DT)
+        beta = torch.rand(1, T, generator=gen, dtype=DT)
+        W = _executed_weights(q, k, decay, beta, erase)
+        for t in range(T):
+            B = max(beta[0, s] * q[0, t].norm() * k[0, s].norm() for s in range(t + 1)).item()
+            w = W[t, :t + 1].abs()
+            assert all(w[s] <= B * rho ** (t - s) * (1 + 1e-12) for s in range(t + 1))
+            assert w.sum() <= B * min(t + 1, 1 / (1 - rho)) * (1 + 1e-12)
+            assert w.square().sum() <= B ** 2 / (1 - rho) * (1 + 1e-12)
+            assert (W[t, t + 1:] == 0).all()
+
+
+def test_decay_weights_bound_needs_theta_at_most_two():
+    """The erasure's hypothesis is needed: at theta = beta ||k||^2 = 3 one key's erasure multiplies its own direction
+    by 1 - theta = -2, so the weight of the first write grows past B rho^(t - s)."""
+    T, dk, rho = 6, 2, 0.9
+    e0 = torch.zeros(1, T, dk, dtype=DT)
+    e0[..., 0] = 3 ** 0.5
+    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.ones(1, T, dtype=DT), True)
+    B = 3.0                                                   # beta ||q|| ||k||
+    assert abs(W[T - 1, 0]) > B * rho ** (T - 1)
+
+
+def test_decay_weights_bound_is_attained():
+    """A constant decay rho on every channel, no erasure and q = k = e_0 give W_s = beta rho^(t - s) = B rho^(t - s)."""
+    T, dk, rho, b = 20, 3, 0.8, 0.7
+    e0 = torch.zeros(1, T, dk, dtype=DT)
+    e0[..., 0] = 1
+    W = _executed_weights(e0, e0, torch.full((1, T, dk), rho, dtype=DT), torch.full((1, T), b, dtype=DT), False)
+    want = torch.tensor([[b * rho ** (t - s) if s <= t else 0 for s in range(T)] for t in range(T)], dtype=DT)
+    assert torch.allclose(W, want, rtol=1e-12, atol=0)
 
 
 def test_bounded_decay_identity():

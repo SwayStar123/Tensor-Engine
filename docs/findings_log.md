@@ -257,8 +257,9 @@ gpt-6-pro's unverified p29–p35, verdicts checked on the shipped code (task 106
   fourth moment, for independent random maps only), `UNCORRELATED_SCORES` where the position Gram is Θ(1), and
   position sums cancelling under every optimizer (11A). #220 uses P52/P53 to refine the delta-rule memory statements;
   it does not close #160's diffuse-read and per-use work.
-- **C, #162 pending (p30):** trained keys can lengthen memory (Thm 10); the erasure-horizon state-cap wiring and
-  decay-weight proof are pending. #220 uses P54's init memory law, not a trained-key lower bound.
+- **C, #162 (p30):** trained keys can lengthen memory (Thm 10). The erasure horizon reads the state cap (any keys,
+  energy only); the decay horizon reads the decay weights, proved for either erase flag and a per-channel decay (over
+  the reals; not a float32 bound at the 2^-24 cap). #220 uses P54's init memory law, not a trained-key lower bound.
 - **C, #163 pending (p34):** the default router's coarse margin is surely 0 (Thm 8, only where the graph keeps
   unselected rows at init); graph-triggered two-scale selection is pending.
 - **C, #157 shipped (p35):** no balancer establishes balanced exposure (Thms 1–2).
