@@ -220,16 +220,17 @@ Review of #205. P is the Gram over the coordinates the q, k, v maps contract (he
 position swapped meet the values nowhere). Paired slope differences to the own-values control are uncalibrated:
 shared finite-window bias cancellation is underived. Token ids measured -0.02 ± 0.02; normed 2-feature dense
 inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the operating-point null remains open.
-## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
 
-Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on the engine's limit row map, at finite width too,
+## 2026-11-10 — The Lean ordered sandwich reaches no engine graph
+
+Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on VardimReal's limit row map, at finite width too,
 for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph fails it at the loss: a fixed-size loss
 input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
 backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
 radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
 ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`). The
-proposed route (todo "Fewer assumptions") is P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A:
-§1.1 allows moment reads and claims finite-width coverage of the loss end and norms.
+route to the engine is a separate GenX route (task 123): P51 (gpt-6-pro, refereed) Theorem 1A, whose §1.1 allows
+moment reads and claims finite-width coverage of the loss end and norms.
 
 ## 2026-11-10 — A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it
 

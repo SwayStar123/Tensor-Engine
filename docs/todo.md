@@ -227,7 +227,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
-  Random backward independence (task 121), open: route = P51 Theorem 1A (measurable inputs, moments allowed). Missing:
+  Random backward independence (task 121), open: route = P51 Theorem 1A (measurable inputs, moments allowed), a
+  separate GenX route (task 123); task 121's VardimReal sandwich reaches no engine graph. Missing:
   Lean Lemma 2 (adaptive conditioning, on `Programs.GenX.resampleGen_law`), Lemma 3 (chi-square tails, 1/4-net), the
   union bound around `transpose_event_core`; a compile of the init forward + reverse pass into that program; the
   per-use audit. The trained reading and the norm's radial share (Theorem 1B) stay stated.

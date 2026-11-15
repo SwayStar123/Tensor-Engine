@@ -1,9 +1,10 @@
 """The transposed-use bounds of P39 (`Proofs/TransposeBounds/`): Hilbert-space cores of the ordered sandwich, the
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
-engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
-(`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
-no rule reads them yet. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not
-tied to `VardimReal.execute`."""
+limit row map of the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading (`Limit.lean`,
+`Width.lean`), which reaches no engine graph (no shipped graph is moment-free with all classes growing; a separate
+GenX route, task 123, is the one tied to the engine). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the
+norm's `bounded radial share`; no rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step,
+an abstract inequality not tied to `VardimReal.execute`."""
 from __future__ import annotations
 
 import math
@@ -38,8 +39,9 @@ TRANSPOSE_SANDWICH = Claim(
                "P = Σ_t ⟨ξ_t, X⟩² ≤ ‖X‖² (Bessel): ρ ‖X‖² ≤ ‖Z‖² ≤ ρ (1 + ρ) ‖X‖², within [1, 1 + ρ] of the CLT "
                "size. For ρ > 0 the Z-dot term vanishes iff every ⟨ξ_t, X⟩ = 0, the lower bound is attained iff "
                "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): the limit of the "
-               "loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. That the "
-               "engine's limit row map has this form is `transpose_sandwich_limit`."),
+               "loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. That "
+               "VardimReal's limit row map has this form is `transpose_sandwich_limit`, for programs no shipped "
+               "graph meets."),
     terms=(),
     evaluator=_sandwich,
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (ρ : ℝ),
@@ -59,13 +61,15 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
     name="transpose_sandwich_limit",
     used_by=("RANDOM_BACKWARD_INDEPENDENCE (special case); read by no rule: no shipped graph meets its hypotheses "
              "(moment-free, all classes growing; docs/todo.md)"),
-    statement=("The ordered sandwich for the engine's limit row map (P39, Q1): VardimReal.Spec.stage, whose class "
-               "averages are the width limit of VardimReal.execute. Guard: a pseudo-Lipschitz moment-free program, "
-               "positive class ratios, and a transposed use k of a matrix none of whose forward uses before k "
-               "follows a transposed one. Then k's limit row has transpose_sandwich's form at r = fan_out / fan_in, "
+    statement=("The ordered sandwich for the limit row map of VardimReal.Spec.stage (P39, Q1), whose class "
+               "averages are the width limit of VardimReal.execute; it reaches no engine graph (no shipped graph is "
+               "in its class; a separate GenX route, task 123, is the one tied to the engine). Guard: a "
+               "pseudo-Lipschitz moment-free program, positive class ratios, and a transposed use k of a matrix none "
+               "of whose forward uses before k follows a transposed one. Then k's limit row has transpose_sandwich's form at r = fan_out / fan_in, "
                "so r E X² ≤ E Z² ≤ r (1 + r) E X²; at finite width (n_c(m) / m → ρ_c) the executed output and input "
                "class averages converge in probability to E Z² and E X² and leave the band [r, r (1 + r)] times the "
-               "input average, widened by any ε > 0, with probability → 0. Witnesses "
+               "input average, widened additively by any ε > 0 (so nothing relative where E X² is small against ε), "
+               "with probability → 0. Witnesses "
                "(TransposeBounds.sandwich_limit_witness, sandwich_limit_reuse_witness, "
                "sandwich_limit_ordered_witness): r E X² < E Z² at k = 1 (r = 1/√2), at k = 2 after two forward uses "
                "of a square A, one on a non-constant input (ordering vacuous in both), and at k = 3 on a square A "
@@ -129,13 +133,14 @@ TRANSPOSE_EVENT_CORE = Claim(
     statement=("The deterministic core of P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A, "
                "x = t / d: T a matrix, S the span of "
                "its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
-               "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², q = dim S / d "
-               "≤ x), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + "
-               "ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (1024 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3)). Not "
+               "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², 0 ≤ q ≤ x; "
+               "P51's q is dim S / d, here q is a free real, tied to S neither in the theorem nor in the witness), "
+               "with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q "
+               "(R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (1024 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3)). Not "
                "formalised: Lemma 2, Lemma 3 and the union bound, so the event's probability is P51's; the "
                "normalisation and events are not tied to VardimReal.execute. Witness "
                "(TransposeBounds.event_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero "
-               "(ℝ², q a free real)."),
+               "(ℝ², q = x = 1/2500 while dim S / d = 1/2)."),
     terms=(),
     lean_identity="""
 (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]

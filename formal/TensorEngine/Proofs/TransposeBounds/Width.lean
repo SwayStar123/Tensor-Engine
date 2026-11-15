@@ -34,9 +34,6 @@ lemma cvp_band {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m,
     show ε ≤ |hi * Y m ω - X m ω - (hi * b - a)|
     exact le_abs.2 (Or.inr (by linarith))
 
-lemma pseudoLipschitz_coord {T : ℕ} (k : Fin T) : Limits.PseudoLipschitz (fun u : Fin T → ℝ => u k) 1 0 :=
-  fun u u' => by simpa using norm_le_pi_norm (u - u') k
-
 /-- **The ordered sandwich at finite width.** With widths n_c(m) / m → ρ_c, the output energy
 ‖g^k‖² / n(outputClass k) and the input energy ‖x̃^k‖² / n(inputClass k) (the class averages of u_k² and of the
 input's square) converge in probability to E Z² and E X², with r E X² ≤ E Z² ≤ r (1 + r) E X²; so for every ε > 0
@@ -66,7 +63,8 @@ theorem sandwich_width {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (h�
         empiricalAverage S (n m) (execute S (n m) W T) (S.outputClass k) (fun u => u ⟨k, hk⟩ ^ 2)})
       atTop (𝓝 0) := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hlo, hup⟩ := sandwich_limit S ρ P hρ hk htr hord
-  have hZ := (netsor_master_vardim_real_pl S P (S.outputClass k) _ (pseudoLipschitz_coord ⟨k, hk⟩).sq ρ hρ n hn).1
+  have hZ := (netsor_master_vardim_real_pl S P (S.outputClass k) _ (Programs.pseudoLipschitz_coord ⟨k, hk⟩).sq ρ hρ n
+    hn).1
   have hX := (netsor_master_vardim_real_pl S P (S.inputClass k) _ (S.rowInput_pseudoLipschitz P hk T).sq ρ hρ n hn).1
   exact ⟨hZ, hX, hlo, hup, fun ε hε => cvp_band hZ hX hlo hup hε⟩
 

@@ -1,9 +1,10 @@
-/- The ordered sandwich for the engine's limit row map (`VardimReal.Spec.stage`, the real-ratio recursion whose
-   class averages `cdc_master_real_ratios` / `netsor_master_vardim_real_pl` prove are the width limit). For a
-   transposed use k of matrix w whose earlier transposed uses of w all follow its earlier forward uses, in L² of the
-   limit hats: Z_k = H + r Σ_t ⟪ξ_t, X⟫ dir_t, H the use's hat, r = fan_out / fan_in its hat scale, ξ an orthonormal
-   basis of the span of w's forward hats, dir orthonormal in the span of their inputs, H ⟂ dir and ‖H‖² = r ‖X‖²;
-   so `sandwich` gives r E X² ≤ E Z² ≤ r (1 + r) E X². -/
+/- The ordered sandwich for the limit row map of `VardimReal.Spec.stage` (the real-ratio recursion whose class averages
+   `cdc_master_real_ratios` / `netsor_master_vardim_real_pl` prove are the width limit). It reaches no engine graph:
+   no shipped graph is moment-free with all classes growing. For a transposed use k of matrix w whose earlier
+   transposed uses of w all follow its earlier forward uses, in L² of the limit hats: Z_k = H + r Σ_t ⟪ξ_t, X⟫ dir_t,
+   H the use's hat, r = fan_out / fan_in its hat scale, ξ an orthonormal basis of the span of w's forward hats, dir
+   orthonormal in the span of their inputs, H ⟂ dir and ‖H‖² = r ‖X‖²; so `sandwich` gives
+   r E X² ≤ E Z² ≤ r (1 + r) E X². -/
 import TensorEngine.Proofs.TransposeBounds.Core
 import TensorEngine.Proofs.TransposeBounds.Link
 import TensorEngine.Proofs.VardimReal.RealRecursionLaw
@@ -178,7 +179,7 @@ lemma hat_perp_input {k i : ℕ} (hk : k < T) (hik : i < k) (hcl : ∀ j < i, ¬
 
 end Recursion
 
-/-! ### The sandwich for the engine's map -/
+/-! ### The sandwich for the recursion's map -/
 
 section Sandwich
 
@@ -256,7 +257,7 @@ theorem sandwich_limit {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p) (h�
     simp only [hc, h1, ite_true, one_mul]
     rfl
   obtain ⟨d, ξ, dir, hξ, hdir, hspan, hdirx, hreg⟩ := regression_eq_gramSchmidt g x Xl hgram
-  -- the engine's Gram matrix and cross moments are those of g, x
+  -- the recursion's Gram matrix and cross moments are those of g, x
   have hG : (Matrix.of fun i j => ⟪x i, x j⟫) = (S.stage ρ k).gram S k := by
     ext i j
     rw [gram_eq S ρ P hρ hk]

@@ -558,10 +558,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "[1, 1 + rho] of the CLT size when every forward use of W0 precedes every transposed one (P39's scope: a forward "
     "then a backward pass at init): no cancellation, but the Z-dot term can reach rho times the CLT term. "
     "Lean (claims.TRANSPOSE_SANDWICH_LIMIT, with its finite-width reading) covers moment-free programs with all "
-    "classes growing; no shipped graph is in that class. In any order the bounds are [(1 - rho^1/2)_+^2, "
-    "(1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a training step, a transposed use in the "
-    "forward pass) can cancel it, towards 0 as programs lengthen (the lower constant is 0 for every fan_out >= "
-    "fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
+    "classes growing and reaches no engine graph: no shipped graph is in that class. In any order the bounds are "
+    "[(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a training step, a "
+    "transposed use in the forward pass) can cancel it, towards 0 as programs lengthen. A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
     "(claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered"),
