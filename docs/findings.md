@@ -14,7 +14,8 @@ level; shape-reading estimators and a 3-seed blinded pilot fail the double-well 
 
 A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
 more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
-reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses ([log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses (attention weights are
+such factors only where order-1 scores share a growing value axis) ([log](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
 
 LayerNorm's backward was read as attained through an RMS claim that does not cover centring; it now reads its own,
 and every norm backward's attainment is conditional on its stated share ([log](findings_log.md#2026-11-11--layernorms-backward-was-read-as-attained-through-an-rms-claim-that-does-not-cover-centring)).
@@ -599,6 +600,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [attend's weights are per-use factors only where order-1 scores share a growing value axis](findings_log.md#2026-11-15--attends-weights-are-per-use-factors-only-where-order-1-scores-share-a-growing-value-axis)
 - [κ's stencil must stay analytic; the particle bias is not O(1/V) at small V](findings_log.md#2026-11-15--κs-stencil-must-stay-analytic-the-particle-bias-is-not-o1v-at-small-v)
 - [κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it](findings_log.md#2026-11-14--κ-from-the-tp-limit-held-out-bounded-the-delta-rules-output-norm-refuses-the-gradient-through-it)
 - [κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale](findings_log.md#2026-11-14--κ-is-b--a-of-the-losss-quadratic-model-ratios-only-under-a-jacobian-only-rescale)

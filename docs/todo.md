@@ -34,11 +34,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Per-group κ refusal: one refusing op still makes every group undetermined; d-init needs only some groups.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
-  - attend's softmax weights are not `gated` under μP: executed, the attention output's row mean square at a fixed
-    sequence concentrates over inits (CV 0.43 → 0.15 → 0.06 at width ratio 1, 8, 64) both with heads growing (an
-    independent factor per head) and with head_dim growing (1/d scores vanish). A gate is needed only for Θ(1) score
-    fluctuations shared along a growing value dim (1/√d scores, head_dim growing): the closed form's context has no
-    width exponents to see it (open). κ itself comes from the TP limit, which runs attention exactly.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
     measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
     SGD), so κ ratios no longer read it; the step constants still over-state.

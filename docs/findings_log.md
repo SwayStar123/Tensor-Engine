@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — attend's weights are per-use factors only where order-1 scores share a growing value axis
+
+O2(b). One weight row multiplies every value coordinate of its head, so the output's row mean square per head is
+p^T G p ms(v), a per-use factor. It concentrates when heads grow on fixed value dims (independent factors averaged) or
+when the scores vanish (μP's 1/d: uniform weights), and keeps a Θ(1) spread when Θ(1) scores (1/√d at standard q / k
+init) meet a growing head_dim. Executed CV over 200 inits, width 8 → 64: heads 0.233 → 0.080, head_dim (μP) 0.242 →
+0.084, 1/√d control 0.330 → 0.268. The engine reads it from the logits' init scale under the model's rules.
+
 ## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
 
 PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5
