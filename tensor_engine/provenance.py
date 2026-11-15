@@ -1519,6 +1519,30 @@ def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
                         | {o.output.name for o in found.values() if id(o) in free}))
 
 
+# a held init (`Derivation.held_inits`) keeps its per-axis rules on joint rays, so the solve reads its use's share at the
+# share's per-axis product there: a share above it on some ray (a min over pieces of opposite signs, e.g.
+# min(1, (n/g)^1/2): 1 on n = g, g^-1/2 per axis) is under-read, and the joint lrs may not make up for it
+JOINT_READ = f"the held init's per-axis rules under-read it where axes grow together: {WHOLE_CHANGE_READ}"
+
+
+def under_read(d, shares: Propagation) -> dict[str, Verdict]:
+    """By use, the note of each share in ``shares`` of a held init's use above its per-axis product on some ray
+    (`JOINT_READ`), where ``d`` (solved at them) violates a desideratum."""
+    if not d.violated:
+        return {}
+    out = {}
+    for use, share in shares.shares:
+        if share is None or d.graph.tensors[use].producer.param.name not in d.held_inits:
+            continue
+        per_axis = Mono.from_dict({a: share.get(a) for a in share.axes})
+        if not share.le(per_axis):
+            with message():
+                out[use] = Verdict(Checked.BOUNDED, share_owners(d.graph, use),
+                                   f"built share of {use}: {share}, above its per-axis product {per_axis} on some ray, "
+                                   f"and the derivation at it fails a requirement ({d.violated[0]}): {JOINT_READ}")
+    return out
+
+
 def capped_share(graph: Graph, use: str, why: str) -> Verdict:
     """The note of ``use``'s share pinned at the bound, its evaluation having outgrown the scale cap (``why``:
     `solve._derived_propagation`)."""

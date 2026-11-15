@@ -111,7 +111,7 @@ from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, across_overlaps, alon
                          backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, contractions,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, nonlinear_gradients, score_readers, share_owners,
-                         stated_for)
+                         stated_for, under_read)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -327,6 +327,9 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
+VIOLATED = "violated: "     # the prefix of an issue reporting a failed requirement
+
+
 @dataclass
 class Derivation(DesiderataReport):
     graph: Graph
@@ -508,6 +511,11 @@ class Derivation(DesiderataReport):
     def unresolved(self) -> list[str]:
         """Its issues but the `NotMaximal` ones, whose rules are sound below their maximum."""
         return [issue for issue in self.issues if not isinstance(issue, NotMaximal)]
+
+    @property
+    def violated(self) -> list[str]:
+        """Its issues reporting a failed requirement (`VIOLATED`)."""
+        return [issue for issue in self.issues if isinstance(issue, str) and issue.startswith(VIOLATED)]
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -5355,7 +5363,7 @@ class _EvalContext(_Channels):
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
-            issue = f"violated: {why} (scale {expr})"
+            issue = f"{VIOLATED}{why} (scale {expr})"
             self.issues.append(issue)
             if self.reading is not None:
                 self.violations.append(Violation(*self.reading, issue, expr - bound))
@@ -5549,7 +5557,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation outgrows the
     scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
     `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
-    result can depend on the path.
+    result can depend on the path. So is a share a fixed point violating a desideratum under-read (its held init's
+    per-axis rules read it below its value where axes grow together: `provenance.under_read`, stated).
     ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
     (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
     ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
@@ -5597,6 +5606,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         bound = None        # (the last iterate at or above the shares it implied, not the default's; its derivation)
         evaluations = {}
         pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
+        joint = {}      # use -> its note: so read once a violating fixed point under-read it (`provenance.under_read`)
 
         def evaluate(current):
             nonlocal weight, seen, trail, last, bound
@@ -5609,14 +5619,28 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 weight, seen, trail, last, bound = Fraction(1), [], [], None, None
             if derived is None:
                 return result, None
-            return result, Propagation(tuple((use, s) for use, s in derived.shares if use not in pinned),
-                                       derived.default)
+            return result, unpinned(derived)
+
+        def unpinned(shares):
+            return Propagation(tuple((use, s) for use, s in shares.shares if use not in pinned and use not in joint),
+                               shares.default)
+
+        def repinned(derivation, at) -> bool:
+            """Whether ``derivation``, at ``at`` (a fixed point, or an iterate at or above its implied shares), under-reads
+            a share there and violates a desideratum (`provenance.under_read`): those are then pinned, a new map as for
+            a capped pin."""
+            nonlocal weight, seen, trail, last, bound
+            found = under_read(derivation, at)
+            if found:
+                joint.update(found)
+                weight, seen, trail, last, bound = Fraction(1), [], [], None, None
+            return bool(found)
 
         def fixed(derivation):
-            """A copy of ``derivation`` at the fixed point, each pinned share noted (`provenance.capped_share`) and in
-            its `capped_shares` (the evaluation itself, kept in ``evaluations`` or a memo, carries no pin into a
-            retry)."""
-            pins = [capped_share(derivation.graph, use, why) for use, why in pinned.items()]
+            """A copy of ``derivation`` at the fixed point, each pinned share noted (`provenance.capped_share`, and in
+            its `capped_shares`; or its `under_read` note) (the evaluation itself, kept in ``evaluations`` or a memo,
+            carries no pin into a retry)."""
+            pins = [*(capped_share(derivation.graph, use, why) for use, why in pinned.items()), *joint.values()]
             out = _with_issues(derivation, [])
             out.joint_optimality_unchecked = [*derivation.joint_optimality_unchecked,
                                               *(n for n in pins if n not in derivation.joint_optimality_unchecked)]
@@ -5646,6 +5670,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
             try:
+                if (derived == shares or shares != Propagation() and _implied_at_most(derived, shares)) and repinned(
+                        derivation, shares):
+                    shares = unpinned(shares)
+                    continue
                 if derived == shares:
                     return fixed(derivation)
                 if shares != Propagation() and _implied_at_most(derived, shares):
@@ -5654,7 +5682,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if flat:        # a flat piece of the map: its value is the fixed point (a new pin there resets `bound`)
                     there, implied_there = evaluate(derived)
                     if implied_there == derived:
-                        return fixed(there)
+                        if not repinned(there, derived):
+                            return fixed(there)
+                        shares = unpinned(derived)
+                        continue
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
                             isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
@@ -5668,7 +5699,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     if limit is not None:
                         derivation, at_limit = evaluate(limit)
                         if at_limit == limit:
-                            return fixed(derivation)
+                            if not repinned(derivation, limit):
+                                return fixed(derivation)
+                            shares = unpinned(limit)
+                            continue
                 shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return bounded() if bound is not None else (derivation, f"are not derived ({error})")
@@ -7262,7 +7296,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
             continue
         attained = mono_max(own.attained) if own.attained else None
         if attained is not None and not attained.le(x):
-            issue = (f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows "
+            issue = (f"{VIOLATED}{target.output.name}'s input's own component of {target.param.name}'s rows "
                      f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the "
                      "forward reads a tensor carrying it below that component (e.g. a residual's depth sum reading a "
                      "write every block repeats as a CLT sum), and the parameterization rests on the coherent reading "
@@ -7325,7 +7359,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
-            ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
+            ctx.issues.append(f"{VIOLATED}{out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),

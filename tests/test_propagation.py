@@ -395,6 +395,7 @@ class _Solved:
     issues: list = field(default_factory=list)
     settled: bool = True
     final: bool = False
+    violated: list = field(default_factory=list)
     capped_shares: dict = field(default_factory=dict)
     joint_optimality_unchecked: list = field(default_factory=list)
     built_changes: dict = field(default_factory=dict)
@@ -958,3 +959,58 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
                                                                   "built share of W_side": SIDE_OWNERS}
     for note in notes:
         assert_qualifies(d, note)
+
+
+def _expert_stack():
+    """Two pre-norm blocks of DeepSeek's fine-grained MoE traced along width and granularity: the expert inputs'
+    shares fall with granularity and rise with width (a smaller graph with the frontier replicas' joint-ray failure)."""
+    import torch
+    from torch import nn
+
+    from experiments.models.deepseek import MoE
+    from tensor_engine.frontend import trace
+
+    class Block(nn.Module):
+        def __init__(self, width, granularity):
+            super().__init__()
+            self.norm, self.moe = nn.RMSNorm(width), MoE(width, 4, granularity)
+
+        def forward(self, x):
+            return x + self.moe(self.norm(x))
+
+    class Stack(nn.Module):
+        def __init__(self, width=64, granularity=1):
+            super().__init__()
+            self.embed = nn.Embedding(256, width)
+            self.blocks = nn.ModuleList([Block(width, granularity) for _ in range(2)])
+            self.norm, self.head = nn.RMSNorm(width), nn.Linear(width, 256, bias=False)
+
+        def forward(self, idx):
+            x = self.embed(idx)
+            for block in self.blocks:
+                x = block(x)
+            return self.head(self.norm(x))
+
+    torch.manual_seed(0)
+    return trace(Stack, lambda m: (torch.randint(0, 256, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (64, 128), "granularity": (1, 2)}, check=False).graph
+
+
+def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
+    """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
+    product there. The expert inputs' shares are above that product where width and granularity grow together: read
+    at them, their held inits violate desiderata there. Each is pinned at the whole change instead (`JOINT_READ`, a
+    bound owned by `share_owners`): no violation. The routers' inits are floated on the joint rays (crossed fans):
+    their shares, also above their per-axis products, are kept."""
+    d = derive_for(_expert_stack(), ADAM)
+    assert not [i for i in d.issues if str(i).startswith("violated:")]
+    joint = {n.reason.split(":")[0].removeprefix("built share of "): n for n in d.joint_optimality_unchecked
+             if n.reason.endswith(provenance.JOINT_READ)}
+    assert set(joint) == {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_up")}
+    assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
+               for use, n in joint.items())
+    shares = d.assumptions.propagation
+    assert all(shares.share(use) == ONE for use in joint)
+    above = {d.graph.tensors[use].producer.param.name for use, s in shares.shares
+             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
+    assert above == {f"blocks.{i}.moe.router.weight" for i in range(2)} == set(d.floated_inits)
