@@ -1740,7 +1740,10 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 4) 
     margins, unmeasured, live = {}, {}, None
     for name in stating:
         copies = {key: found for key, found in witnessed.items() if key.rsplit("__", 1)[0] == name}
-        if copies and all(found.all() for found in copies.values()):
+        if not copies:
+            unmeasured[name] = "no executed copy"
+            continue
+        if all(found.all() for found in copies.values()):
             margins[name] = (1.0,)
             continue
         if live is None:

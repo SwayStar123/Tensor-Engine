@@ -637,7 +637,7 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
 def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
     d = derive_for(_norm_mlp(1e3), ADAM)
     rules_list = [parameterize(d, ADAM)]
-    (run,) = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM)).values()
+    run = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
     assert run.status == "refuted"
     for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
                  lambda v: v.partial.__setitem__("norm", "r")):

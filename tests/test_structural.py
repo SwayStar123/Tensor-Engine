@@ -58,6 +58,38 @@ def test_proved_zeros_are_exact_at_fresh_points(name):
     assert any(v.zero.any() for v in ins), "the case proves no zero: it tests nothing"
 
 
+def _aliased_write(xs, w):
+    a = xs[0] * 1
+    kept = a.clone()
+    a[:2].add_(xs[0][:2] * 3)       # a write through a view: `a` is no longer a copy of `kept`
+    return a - kept
+
+
+NAN = float("nan")
+HARD = {    # each once read unsound or crashed: their zeros must hold, and they must run
+    "topk first value": (lambda xs, w: xs[0].topk(2, 1).values[:, :1], [((2, 4), torch.tensor([[NAN] * 3 + [-1.5]] * 2,
+                                                                                                dtype=torch.float64))]),
+    "sorted first value": (lambda xs, w: xs[0].sort(1).values[:, :1], [((2, 4), None)]),
+    "scatter at a varying index": (lambda xs, w: torch.zeros(4, 3, dtype=torch.float64).scatter(
+        0, xs[1].argmax(1)[:, None].expand(5, 3), xs[0]), [((5, 3), None), ((5, 4), None)]),
+    "sub with alpha": (lambda xs, w: torch.sub(xs[0], xs[0], alpha=2), [((3,), None)]),
+    "write through a view": (_aliased_write, [((3,), None)]),
+    "vector norm over a dim": (lambda xs, w: torch.linalg.vector_norm(xs[0], 2, 1), [((2, 5), None)]),
+    "kthvalue": (lambda xs, w: torch.kthvalue(xs[0], 2, 1).values, [((2, 5), None)]),
+    "max over a dim": (lambda xs, w: xs[0].max(1).values, [((2, 5), None)]),
+    "var over a dim": (lambda xs, w: torch.var(xs[0], 1, keepdim=False), [((2, 5), None)]),
+}
+
+
+@pytest.mark.parametrize("name", HARD)
+def test_no_unsound_zero(name):
+    fn, specs = HARD[name]
+    out = fn([structural.generic(s, f, 0)[0] for s, f in specs], None)
+    demanded = torch.zeros(out.shape, dtype=torch.bool)
+    demanded.view(-1)[0] = True
+    _zeros_hold(fn, specs, demanded, points=40)
+
+
 def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():
     # one routed member normalised: s / sum(s) divides a value by its exact copy (a sum over one entry), the constant 1,
     # so the scores get no gradient; two members do get one

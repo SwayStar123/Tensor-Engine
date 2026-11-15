@@ -71,8 +71,7 @@ QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projectio
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
 # OLMoE's padding row (pad_token_id 1) gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",),
-                 f"never reaches the loss (8 of 256 entries): linear '{MOE}embed_tokens.weight'@0 reads only part of "
-                 "its parameter")
+                 f"never reaches the loss (n8 [1]): linear '{MOE}embed_tokens.weight'@0 reads only part of its parameter")
 EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
 ROUTER = MOE_LAYER + "mlp.gate.weight"
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed

@@ -92,16 +92,20 @@ class _Interpreter(TorchDispatchMode):
         if varying and (func is aten._local_scalar_dense.default or _shaped(self, func, operands)):
             raise ValueDependent(f"{func} reads a varying value")
         before = list(args)
-        if func._schema.arguments and (info := func._schema.arguments[0].alias_info) is not None and info.is_write:
-            before[0] = args[0].clone()         # an in-place op: its rule reads the operand it overwrites
-            self.set(before[0], self.mask(args[0]))
-            self.numbers.pop(_key(args[0]), None)
+        for i, (a, arg) in enumerate(zip(args, func._schema.arguments)):
+            if isinstance(a, torch.Tensor) and arg.alias_info is not None and arg.alias_info.is_write:
+                if i == 0:                      # an in-place op: its rule reads the operand it overwrites
+                    before[0] = a.clone()
+                    self.set(before[0], self.mask(a))
+                ptr = a.untyped_storage().data_ptr()    # every view of the written storage loses its value number
+                self.numbers = {key: n for key, n in self.numbers.items() if key[0] != ptr}
         out = func(*args, **kwargs)
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
             raise ValueDependent(f"{func} returns a Python value of a varying tensor")
         if torch.Tag.nondeterministic_seeded in func.tags:
             masks = _every(out, True)
-        elif not varying or (func.overloadpacket in (aten.sub, aten.div) and _same(self, *before[:2])):
+        elif not varying or (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
+                             and _same(self, *before[:2])):
             masks = _every(out, False)          # x - x = 0 and x / x = 1 for finite nonzero x
         else:
             masks = _rule(self, func, before, kwargs, out)
@@ -153,8 +157,10 @@ class _Guard(TorchFunctionMode):
 
 def _same(ip: _Interpreter, a, b) -> bool:
     """Whether ``a`` and ``b`` are tensors of one value number."""
-    return (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.shape == b.shape
-            and ip.numbers.get(_key(a), -1) == ip.numbers.get(_key(b), -2))
+    if not (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor) and a.shape == b.shape):
+        return False
+    number = ip.numbers.get(_key(a))
+    return number is not None and number == ip.numbers.get(_key(b))
 
 
 def _indicator(ip: _Interpreter, a):
@@ -204,9 +210,9 @@ COPIES = {aten.clone, aten.alias, aten.detach, aten._to_copy, aten.view, aten._u
 MULTILINEAR = {aten.mul, aten.mm, aten.bmm, aten.matmul, aten.dot, aten.mv, aten.convolution_backward}
 # per op whose integer index may vary: (the index argument, the number of values an index entry can take)
 INDEXED = {aten.gather: (2, lambda a: a[0].shape[a[1]]), aten.scatter_add: (2, lambda a: a[0].shape[a[1]]),
-           aten.scatter: (2, lambda a: a[0].shape[a[1]]), aten.index_select: (2, lambda a: a[0].shape[a[1]]),
+           aten.index_select: (2, lambda a: a[0].shape[a[1]]),
            aten.embedding: (1, lambda a: a[0].shape[0]), aten.embedding_dense_backward: (1, lambda a: a[2])}
-REDUCTIONS = {aten.amax, aten.amin, aten.logsumexp, aten.prod, aten.var, aten.std, aten.norm, aten.linalg_vector_norm}
+REDUCTIONS = {aten.max, aten.min, aten.amax, aten.amin, aten.logsumexp, aten.prod, aten.var, aten.std, aten.norm, aten.linalg_vector_norm}
 SELECTIONS = {aten.topk, aten.sort, aten.kthvalue, aten.argsort}
 # elementwise maps ATen does not tag pointwise
 POINTWISE = {aten.hardswish, aten.log_sigmoid_forward}
@@ -225,15 +231,14 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         packet = getattr(aten, name[:-1])
     if packet is aten.fill:             # every entry is the fill value
         return ip.mask(args[1]).expand(out.shape) if isinstance(args[1], torch.Tensor) else _every(out, False)
-    if packet in (aten.max, aten.min) and len(args) > 1 and isinstance(args[1], int):
+    if packet in (aten.max, aten.min) and _arg(func, args, kwargs, "dim") is not None:
         packet = aten.topk              # (values, indices) along a dim: a selection
-        args = (args[0], 1, args[1])
     if packet in (aten.max_pool2d_with_indices, aten.max_pool2d_with_indices_backward):
         return _max_pool(ip, func, args, out)
     if packet in TRANSPORT:
         if any(isinstance(a, torch.Tensor) and not a.is_floating_point() and ip.mask(a).any()
                for a in tree_flatten((args, kwargs))[0]):
-            return _moved(ip, func, args, kwargs, out)
+            return _moved(ip, func, packet, args, kwargs, out)
         lifted = tree_map(lambda a: _indicator(ip, a), list(args))
         if packet is aten.constant_pad_nd and len(lifted) > 2:
             lifted[2] = 0.0             # the padding is a constant
@@ -243,7 +248,7 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
     if packet is aten.convolution:      # multilinear in (input, weight), plus the bias
         varies = _multilinear(ip, func, [*args[:2], None, *args[3:]], kwargs)
         return varies if args[2] is None else varies | ip.mask(args[2]).reshape(-1, *[1] * (out.dim() - 2))
-    if packet in LOGICAL and all(isinstance(a, torch.Tensor) for a in args[:2]):
+    if packet in LOGICAL and all(isinstance(a, torch.Tensor) and a.dtype == torch.bool for a in args[:2]):
         a, b = args[:2]                 # a fixed false operand absorbs an and, a fixed true one an or
         absorbing = (lambda t: ~t.bool()) if LOGICAL[packet] else (lambda t: t.bool())
         held = (~ip.mask(a) & absorbing(a)) | (~ip.mask(b) & absorbing(b))
@@ -281,18 +286,23 @@ def _rule(ip: _Interpreter, func, args, kwargs, out):
         return (ip.mask(args[0]).cumsum(dim) > 0) & ~((~_nonzero(ip, args[0])).cumsum(dim) > 0)
     if packet in SHAPE_ONLY:
         return torch.zeros(out.shape, dtype=torch.bool)
-    if packet in REDUCTIONS:            # an entry reads every entry it reduces
-        dims = args[1] if len(args) > 1 and isinstance(args[1], (int, list, tuple)) else None
-        keep = next((a for a in args[2:] if isinstance(a, bool)), kwargs.get("keepdim", False))
-        varies = ip.mask(args[0])
-        return (varies.any() if not dims else varies.any(tuple(dims) if isinstance(dims, (list, tuple)) else dims,
-                                                         keepdim=keep)).expand(out.shape)
-    if packet in SELECTIONS:            # which entries are selected varies with the row
-        dim = args[2] if packet is aten.topk and len(args) > 2 else args[1] if packet is not aten.topk and len(args) > 1 \
-            else kwargs.get("dim", -1)
-        row = ip.mask(args[0]).any(dim, keepdim=True)
-        return tree_map(lambda o: row.expand(o.shape) if isinstance(o, torch.Tensor) else o, out)
+    if packet in REDUCTIONS or packet in SELECTIONS:    # an entry reads every entry of its row (or all)
+        dims = _arg(func, args, kwargs, "dim")
+        dims = () if dims is None else (dims,) if isinstance(dims, int) else tuple(dims)
+        row = ip.mask(args[0]).any(dims, keepdim=True) if dims else ip.mask(args[0]).any()
+
+        def shaped(o):
+            return row.expand(o.shape) if o.dim() == row.dim() else row.squeeze(dims).expand(o.shape)
+        return tree_map(lambda o: shaped(o) if isinstance(o, torch.Tensor) else o, out)
     return _every(out, True)
+
+
+def _arg(func, args, kwargs, name: str):
+    """The argument ``name`` of a call by its schema (None: absent or defaulted to None)."""
+    for i, arg in enumerate(func._schema.arguments):
+        if arg.name == name:
+            return args[i] if i < len(args) else kwargs.get(name, arg.default_value)
+    return None
 
 
 def _max_pool(ip: _Interpreter, func, args, out):
@@ -322,13 +332,16 @@ def _multilinear(ip: _Interpreter, func, args, kwargs):
     return varies
 
 
-def _moved(ip: _Interpreter, func, args, kwargs, out):
-    """A transport whose index varies: each varying index entry may take any value, and each output entry reads one
-    index entry or receives each source entry by its own, so the union over constant fillings of the varying entries
-    covers every assignment; an entry is fixed only if every source it may read is fixed at 0."""
-    if func.overloadpacket not in INDEXED:
+def _moved(ip: _Interpreter, func, packet, args, kwargs, out):
+    """A transport whose index varies. Each varying index entry may take any value. In an additive op each output entry
+    reads one index entry or receives each source entry by its own, so the union over constant fillings of the varying
+    entries covers every assignment; an entry is fixed only if every source it may read is fixed at 0. An overwriting
+    `scatter` (the last writer wins) is read as its additive union of writers, beside the entries kept or replaced."""
+    if packet is aten.scatter:
+        return _overwritten(ip, args, out)
+    if packet not in INDEXED:
         return _every(out, True)
-    at, values = INDEXED[func.overloadpacket]
+    at, values = INDEXED[packet]
     varies = _every(out, False)
     lifted = [_nonzero(ip, a).to(torch.float64) if isinstance(a, torch.Tensor) and a.is_floating_point() else a
               for a in args]
@@ -336,6 +349,23 @@ def _moved(ip: _Interpreter, func, args, kwargs, out):
         lifted[at] = torch.where(ip.mask(args[at]), v, args[at])
         varies = _union(varies, _set(func(*lifted, **kwargs)))
     return varies
+
+
+def _overwritten(ip: _Interpreter, args, out) -> torch.Tensor:
+    """`scatter(self, dim, index, src or value)` with a varying index: an entry varies if it may receive a source not
+    fixed at 0, or may be overwritten while its own value varies or is nonzero (or differs from a written constant)."""
+    target, dim, index, src = args[:4]
+    reached = torch.zeros(target.shape, dtype=torch.float64)
+    written = torch.zeros(target.shape, dtype=torch.float64)
+    ones = torch.ones(index.shape, dtype=torch.float64)
+    sources = _nonzero(ip, src).to(torch.float64) if isinstance(src, torch.Tensor) else None
+    for v in range(target.shape[dim]):
+        moved = torch.where(ip.mask(index), v, index)
+        written = written.scatter_add(dim, moved, ones)
+        if sources is not None:
+            reached = reached.scatter_add(dim, moved, sources)
+    kept = ip.mask(target) | (target != 0) if sources is not None else ip.mask(target) | (target != src)
+    return ip.mask(target) | (reached != 0) | ((written != 0) & kept)
 
 
 def _softmax(ip: _Interpreter, x: torch.Tensor, dim: int) -> torch.Tensor:
@@ -418,5 +448,5 @@ def _vjp(run, specs: list, numbers: list[int], has_param: bool, demanded: torch.
         varies, value = ip.mask(grad), grad.detach()
         fixed = ~varies & (value == 0)
         witnessed = varies & value.isfinite() & (value.abs() > MARGIN * ip.scale)
-        found.append(Verdict(fixed, (~varies & (value != 0)) | witnessed))
+        found.append(Verdict(fixed, (~varies & value.isfinite() & (value != 0)) | witnessed))
     return found

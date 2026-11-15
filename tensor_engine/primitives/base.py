@@ -886,6 +886,13 @@ class Primitive:
         where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
         return None
 
+    def demand(self, op: Op, step, out) -> tuple[list, Any] | None:
+        """A refinement of the demand derived from the executed definition (`liveness._demand`), where it leaves open
+        an exact zero this rule proves (a correlation or a cancellation the interpreter does not carry): the entries of
+        each input and of the parameter some demanded output entry (``out``) depends on at a generic point. None: no
+        refinement."""
+        return None
+
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default

@@ -129,6 +129,22 @@ class Scan(Primitive):
             return c.cumsum(axis)
         return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
+    def demand(self, op, step, out):
+        # cumprod's backward is a composite `structural` leaves open past an exact zero; a cumsum's is derived
+        if op.attrs["fn"] == "sum":
+            return None
+        import torch
+        axis = op.attrs["axis"]
+        # entry k is read by a demanded row q >= k whose other factors p <= q are not exact zeros
+        nonzero, out = step.nonzero(0).movedim(axis, -1), out.movedim(axis, -1)
+        read = torch.zeros_like(out)
+        for k in range(out.shape[-1]):
+            others = nonzero.clone()
+            others[..., k] = True
+            live = others.to(torch.int8).cummin(-1).values.bool()
+            read[..., k] = (out & live)[..., k:].any(-1)
+        return [read.movedim(-1, axis)], None
+
     def run(self, op, xs, w, ctx):
         return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
 
