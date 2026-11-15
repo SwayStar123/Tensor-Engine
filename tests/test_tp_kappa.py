@@ -328,16 +328,16 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
 
 
 def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scores_is_not():
-    """Top-2 of 4 sigmoid(A x) scores per token, routing fixed-size values V x into the logits: A's step moves some
-    margin between a selected and an unselected score past its init value, so the selection flips on the stencil; V's
-    step leaves the scores."""
+    """Top-2 of 4 sigmoid(A x) scores per token (fixed dims: not averaged), routing fixed-size values V x into the
+    logits: over a batch of 32 x 4 tokens A's step moves some margin between a selected and an unselected score past
+    its init value, so the selection flips on the stencil; V's step leaves the scores."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     experts, top = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
     scores = g.act(g.linear(x, experts, "A"), "sigmoid", name="s")
     routed = g.route(scores, g.linear(x, (experts, out), "V"), experts, top, "routed")
     g.loss(g.add(g.linear(g.act(g.linear(x, n, "W_in"), "tanh"), out, "W_out"), routed, "sum"))
-    found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **PROBE, replicas=2,
+    found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
     assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
     assert "the smooth region of routed@0 (reach " in found["A"].reason, found["A"]
