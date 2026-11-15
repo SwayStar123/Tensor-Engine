@@ -1080,7 +1080,7 @@ def test_a_gradients_unrepresented_clt_is_judged_against_the_whole_cotangent():
                                  (Series.of(torch.ones(2)), Fraction(-1), True),
                                  (None, Fraction(-5), True)):
         node = Node(Series(), ("F",), (2,), "x")
-        node.grad, node.missing = grad, [(order, "x: unrepresented")]
+        node.grad, node.missing = grad, [(order, torch.ones(2, dtype=torch.bool), "x: unrepresented")]
         tape._settle(node)
         assert bool(node.grad_refused) == refused and node.missing == []
 

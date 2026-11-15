@@ -50,12 +50,14 @@ import torch.nn.functional as F
 from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
+from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
@@ -320,7 +322,9 @@ class LimitModel:
     `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
     every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
-    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's)."""
+    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
+    ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
+    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -328,7 +332,7 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False):
+                 test_updates: bool = False, buffers: dict | None = None):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -340,6 +344,8 @@ class LimitModel:
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
+        self.buffers = dict(buffers or {})
+        self._buffer_values: dict = {}
         self.gen = torch.Generator().manual_seed(seed)
         self.betas = betas
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
@@ -372,7 +378,7 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size, ratios=self.shape.ratios)
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
@@ -518,6 +524,7 @@ class LimitModel:
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
         self._runtime_shapes = {}
+        self._buffer_values = {}
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
@@ -571,6 +578,66 @@ class LimitModel:
         return self._runtime_shapes[name][axis]
 
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
+    def buffer(self, name: str, op: Op | None = None):
+        """Resolve a fixed array or a declared family at this program's ordered virtual coordinates."""
+        family = None if op is None else self.declared_family(op)
+        value = self.buffers.get(name) if family is None else family
+        if value is None:
+            raise LimitRefusal(f"buffer {name!r}: supply a fixed array or a declared width family")
+        if isinstance(value, BufferFamily):
+            if op is None:
+                raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
+            self.issue(f"{name}: assumed joint buffer law: {value.law}")
+            value = value.sample(op, self.ctx)
+        return torch.as_tensor(value, dtype=self.dtype)
+
+    def context(self, op: Op):
+        if "buffer" not in op.attrs:
+            return self.ctx
+        resolved = self._buffer_values
+
+        def buffer(name):
+            key = (id(op), name)
+            if key not in resolved:
+                resolved[key] = self.buffer(name, op)
+            return resolved[key]
+        return dataclasses.replace(self.ctx, buffer=buffer)
+
+    def declared_family(self, op: Op) -> BufferFamily | None:
+        """The width family of ``op``'s buffer: the caller's, else the one its graph recorded."""
+        if "buffer" not in op.attrs:
+            return None
+        value = self.buffers.get(op.attrs["buffer"], op.attrs.get("buffer_family"))
+        return value if isinstance(value, BufferFamily) else None
+
+    def check_table(self, op: Op, table: torch.Tensor, axes: tuple, shape: tuple) -> None:
+        """``table`` against the ``shape`` of its input ``axes``. A fixed array may broadcast across growing
+        coordinates but cannot prescribe their width law; a declared family must hold one value per coordinate
+        of every growing axis it covers and match every other axis or be 1 there."""
+        if table.ndim > len(axes):
+            raise ValueError(f"{op.kind} {op.output.name}: table rank {table.ndim} exceeds input rank {len(axes)}")
+        family = self.declared_family(op)
+        if family is not None and table.ndim == 0:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} is a scalar, not one value "
+                             "per coordinate")
+        aligned = tuple(zip(axes[len(axes) - table.ndim:], shape[len(shape) - table.ndim:], table.shape))
+        def grows(axis):
+            return isinstance(axis, Dim) and self.layout.grows(axis)
+
+        mismatched = [(axis, extent, size) for axis, extent, size in aligned
+                      if size != extent and (size != 1 or grows(axis) and family is not None)]
+        if family is not None and mismatched:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} has shape "
+                             f"{tuple(table.shape)}, not the input's {tuple(shape[len(shape) - table.ndim:])}")
+        if family is None:
+            name = op.attrs.get("buffer", op.attrs.get("table", "frequencies"))
+            if any(grows(axis) and size != 1 for axis, _, size in aligned):
+                raise LimitRefusal(f"{op.kind} {op.output.name}: buffer/table {name!r} "
+                                   "along a growing axis needs a declared joint width family")
+            for axis, extent, size in mismatched:
+                raise ValueError(f"{op.kind} {op.output.name}: buffer/table {name!r} has size {size} on axis "
+                                 f"{axis}, not its extent {extent} or 1")
+
     @property
     def at_init(self) -> bool:
         """Whether this forward pass is at init (step 0), where fluctuations are recorded."""
@@ -621,6 +688,7 @@ class LimitModel:
         if isinstance(tensor_or_dims, Tensor):
             layout = tensor_or_dims.physical_layout
             if layout is not None:
+                layout = expanded(layout)
                 canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
@@ -654,27 +722,31 @@ class LimitModel:
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
                   expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
-                  data: tuple = ()) -> Node:
-        """The single checked path for fixed maps, including maps of internal tape nodes (``data``: `Tape.linear_map`)."""
+                  data: tuple = (), selection: Series | None = None) -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes (``data``, ``selection``:
+        `Tape.linear_map`)."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data, selection=selection)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
         fn(*inputs) without a parameter, fn(input, w) with one."""
         run = of(op).run
+        ctx = self.context(op)
         if op.param is None:
-            return lambda *xs: run(op, list(xs), None, self.ctx)
-        return lambda x, w: run(op, [x], w, self.ctx)
+            return lambda *xs: run(op, list(xs), None, ctx)
+        return lambda x, w: run(op, [x], w, ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
+               all_orders: bool = False) -> Node:
         """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
+                                all_orders=all_orders)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)

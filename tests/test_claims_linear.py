@@ -261,7 +261,7 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
     assert {RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT} <= set(of(y.producer).stated(y.producer))
     assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= set(fm.conditions(LINEAR_INIT_FORWARD))
     assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear",
-                             claim_readers.readers()[LINEAR_INIT_FORWARD.name]) == fm.CONDITIONAL
+                             claim_readers.readers()[LINEAR_INIT_FORWARD.name], total=frozenset()) == fm.CONDITIONAL
 
 
 # needs rule integration
