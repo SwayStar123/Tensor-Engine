@@ -372,13 +372,22 @@ def _biased_zero_map(bias_zero: bool) -> Graph:
 
 def test_a_random_bias_on_a_deterministic_input_is_not_deterministic():
     """A random parameter makes its op's output random at init though its lineage hook records no source (todo O8 a)."""
-    det = init_provenance(_biased_zero_map(bias_zero=False)).deterministic
-    assert "W_in" in det and not det & {"b", "g", "t"}
+    assert init_provenance(_biased_zero_map(bias_zero=False)).deterministic == {"W_in"}
 
 
 def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
-    det = init_provenance(_biased_zero_map(bias_zero=True)).deterministic
-    assert {"W_in", "b", "g", "t"} <= det
+    assert init_provenance(_biased_zero_map(bias_zero=True)).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_bias_derive_zeroes_is_deterministic():
+    graph = _biased_zero_map(bias_zero=False)
+    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+
+
+def test_a_pretrained_bias_is_not_deterministic():
+    graph = _biased_zero_map(bias_zero=True)
+    graph.freeze("b", pretrained=True)
+    assert init_provenance(graph).deterministic == {"W_in"}
 
 
 def test_weight_reuse_makes_init_contractions_coherent():

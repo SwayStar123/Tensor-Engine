@@ -484,6 +484,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
             out.law[op.output.name] = law
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
                                               layers_lineage])
+        # ``zero`` also holds derive's init overrides, which `differs_at_init` (graph-level zero_init only) misses
         random_param = op.param is not None and op.param.name not in zero and differs_at_init(op)
         if (not layers_lineage and not random_param and all(t.name in deterministic for t in op.inputs)
                 and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
