@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_sum, gradient_formed,
-                   rescaled)
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
+                   gradient_formed, rescaled)
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -294,7 +294,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
             return None
-        zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
+        zero, _ = backward_cuts(op)
         passes = passes and not zero[index]
     return tensor, held, passes
 

@@ -667,8 +667,9 @@ ASSUMPTION_DISPOSITIONS = {
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
     "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
-                                          "read coherent: where neither identical nor mean-zero copies are derived, "
-                                          "or given (`Assumptions.init_coherent`; `solve._coherent_copies_stated`)"),
+                                          "read coherent: where neither identical nor mean-zero copies are "
+                                          "derived, or given (`Assumptions.init_coherent`; "
+                                          "`provenance.coherent_copies_stated`)"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "

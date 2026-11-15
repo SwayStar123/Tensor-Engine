@@ -1731,10 +1731,11 @@ class Assumptions:
     init_coherent: output tensors of the growing sums that are coherent at init: contractions (a linear use summing
         over a growing side, or a ``contract``) where E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
-        query / key projections), and sums over identical copies (an expand's backward, a broadcast parameter's
-        gradient: nothing on the copies' paths separates them). They sum like a law of large numbers instead of the
-        CLT. None (default): derived from the graph's structure by `derive` (`provenance.init_coherence`,
-        `provenance.identical_copies`); a tuple overrides it.
+        query / key projections), and sums over copies (an expand's backward, a broadcast parameter's gradient)
+        identical, or neither identical nor mean-zero (read coherent as a stated upper bound,
+        `provenance.CopySum.bound`). They sum like a law of large numbers instead of the CLT. None (default): derived
+        from the graph's structure by `derive` (`provenance.coherent_at_init`); a tuple overrides it (one leaving a
+        bounded copy sum out refuses).
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

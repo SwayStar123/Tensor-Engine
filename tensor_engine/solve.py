@@ -87,7 +87,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
-from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
+from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
+                     ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         unswept, vanishes_where_grows, without_axes)
@@ -110,7 +111,8 @@ from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
                          backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
-                         coherent_at_init, copy_sums, nonlinear_gradients, score_readers, stated_for,
+                         coherent_at_init, coherent_copies_stated, coherent_copy_sums, copy_sums,
+                         nonlinear_gradients, score_readers, stated_for,
                          along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
@@ -1126,11 +1128,13 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     """The parameters and tensors whose gradient is only an upper bound, so that a parameter's update (`Param.mu`) is not
     attained at its scale. A gradient is attained if some path from the loss to it is: an edge (consumer, input) is
     attained when the consumer's output gradient is and its backward result for that input does not read an unattained
-    claim where it fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient
-    and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
-    depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
-    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
-    graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
+    claim where it fails (`Primitive.unattained_inputs`) nor a sum over copies read coherent as a bound
+    (`provenance.coherent_copy_sums`: an expand's input, a broadcast parameter's own gradient); a parameter when one
+    of its uses has an attained output gradient and `param_activation` reads none. One attained path suffices (the
+    paths add). Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The
+    claims a backward call reads are not attributed to its results: a primitive that reads an unattained claim for one
+    input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`) and zero set within a
+    `rule_memo` scope."""
     same = rule_memo.token(a)
     weak, unattained = rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
                                       lambda: _unattained_gradients_of(graph, a, zero))
@@ -1140,6 +1144,7 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -1147,13 +1152,14 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tu
             p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
-        reached = op.output in attained
+        reached, summed = op.output in attained, op.output.name in bounded    # an expand's input, a broadcast's own
         cut = _unattained_inputs(graph, op, used)
-        attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs)) if reached and i not in cut and gx is not None)
+        attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
+                        if reached and not (summed and p is None) and i not in cut and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if reached and not _unattained_inputs(graph, op, used):
+            if reached and not summed and not _unattained_inputs(graph, op, used):
                 strong.add(op.param.name)
     return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}
 
@@ -3072,7 +3078,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
-                              *_copy_param_stated(d).items()):
+                              *_copy_param_stated(d).items(),
+                              *_coherent_copies_param_stated(graph, d.assumptions).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -3451,14 +3458,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
-            if assumptions.init_coherent is not None:     # a given tuple: a bounded sum it leaves out is not derived
-                given = {t.name for t in assumptions.init_coherent}
-                if bound := [c.bound for c in copy_sums(graph) if c.bound and c.site not in given]:
-                    raise DerivationError(f"{bound[0]}; a given init_coherent leaving it out reads it as a CLT sum")
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            coherent = {t.name for t in derivation.assumptions.init_coherent or ()}
-            derivation.stated += tuple(_coherent_copies_stated(c) for c in copy_sums(graph)
-                                       if not c.identical and c.site in coherent)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
             for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
                 decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
@@ -3783,6 +3783,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for parameters whose init is a fixed constant: {rescaled}")
     _check_frozen(graph, zero)
     _check_averages(graph, assumptions)
+    _check_copy_sums(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
@@ -5441,6 +5442,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
+    _check_copy_sums(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors, unsettled)
     if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -6089,6 +6091,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
+                   + tuple(coherent_copies_stated(c) for c in coherent_copy_sums(graph, assumptions))
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -6329,18 +6332,6 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
 COPY_COMMON_PREFIX = "common part of copy sum at "
 
 
-def _coherent_copies_stated(c) -> Stated:
-    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical
-    (`provenance.CopySum`): its upper bound (``bound``), or given."""
-    if c.bound:
-        return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
-                      f"gradient scale, an upper bound: {c.bound}")
-    derived = ("derived apart in the forward, its mean read at init as an upper bound" if c.mean else
-               "derived a sum of mean-zero copies at init (a readout reads them)")
-    return Stated(f"coherent copies at {c.site}", f"given: the sum over the copies at {c.site} is read coherent at "
-                  f"either gradient scale; {derived}")
-
-
 def _copy_stated(site: str) -> Stated:
     """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
@@ -6355,6 +6346,15 @@ def _copy_stated(site: str) -> Stated:
 def _copies_stated(a: Assumptions) -> tuple:
     """`_copy_stated` for each sum over copies the derivation reads as coherent (never silently)."""
     return tuple(_copy_stated(site) for site in a.copy_common or ())
+
+
+def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
+    """`provenance.coherent_copies_stated` for each parameter whose gradient reads such a sum: those upstream of it."""
+    result: dict[str, tuple[Stated, ...]] = {}
+    for c in coherent_copy_sums(graph, a):
+        for name in upstream_params([graph.tensors[c.site]]):
+            result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
+    return result
 
 
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
@@ -6379,6 +6379,17 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
                            if n in without and (unread or without[n].grad != r.grad)):
             result[name] = result.get(name, ()) + (_copy_stated(site),)
     return result
+
+
+def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses resolved ``assumptions`` whose `init_coherent` leaves out a sum over copies derived neither identical
+    nor mean-zero (`provenance.CopySum.bound`): the rules would read it as a CLT sum, not derived. As
+    `_check_averages`."""
+    given = {t.name for t in assumptions.init_coherent or ()}
+    if bound := [c for c in copy_sums(graph) if c.bound and c.site not in given]:
+        raise BoundedCopySum(f"{bound[0].bound}; init_coherent leaves it out, reading it as a CLT sum (leave "
+                             "init_coherent None to read it coherent, a stated upper bound)",
+                             frozenset(upstream_params([graph.tensors[c.site] for c in bound])))
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

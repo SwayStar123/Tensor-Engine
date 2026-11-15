@@ -540,6 +540,7 @@ class StepContext:
     seq_len: int
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
     coherent: frozenset[str] = frozenset()              # sums read coherent at init (`GraphModel.init_coherent`)
+    bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
@@ -1163,6 +1164,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .onset import gradient_tracked
+    from .provenance import coherent_copies_stated, copy_sums
     from .primitives import of
     from .primitives.base import pairwise_contractions
     from .torch_model import param_groups
@@ -1176,6 +1178,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     sc = StepContext(ctx, batch, seq_len,
                      tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag),
                      coherent=model.init_coherent,
+                     bounded={c.site: coherent_copies_stated(c) for c in copy_sums(graph)
+                              if not c.identical and c.site in model.init_coherent},
                      token_probs=data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)

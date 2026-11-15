@@ -11,7 +11,7 @@ executed (1.00), read CLT before. A per-copy weight alone does not separate them
 into fixed outputs, any weight: the separator's own, a tied head; then a tanh or a norm) gives mean-zero copies:
 -0.51, -0.47 against -1/2, a norm 0.03 against 0; the sum's ratio to a copy K^0.50, K^0.49, K^0.51 (separator readout,
 tied head, tied through a residual). Without one an expand sum is read coherent (a stated upper bound: a mix over
-copies by sigmoid weights 1.07, the einsum broadcast readout 0.85), a broadcast parameter's mean read (stated).
+copies by sigmoid weights 1.07), a broadcast parameter's mean read (stated).
 Data alone gives no zero mean: expand -> tanh(x_c d) -> loss grows 1.01 (zero target), not the CLT 1/2 read before
 (d f(x d) is even in d); with a readout -0.01 against the engine's 0. Data-separated copies now need a readout too.
 

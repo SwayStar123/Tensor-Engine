@@ -1588,21 +1588,40 @@ def identical_copies(graph: Graph) -> list[str]:
 
 
 def coherent_at_init(graph: Graph) -> list[str]:
-    """The sums read coherent at init unless `Assumptions.init_coherent` says otherwise: the growing contractions
-    coherent at init (weight reuse, `init_coherence`), the sums over identical copies and those bounded so
-    (`CopySum.bound`)."""
+    """The sums read coherent at init by default (`Assumptions.init_coherent` None; a given tuple replaces it, but must
+    keep the bounded ones, `solve._check_copy_sums`): the growing contractions coherent at init (weight reuse,
+    `init_coherence`), the sums over identical copies and those bounded so (`CopySum.bound`)."""
     return [c.op for c in init_coherence(graph) if c.coherent] + [
         c.site for c in copy_sums(graph) if c.identical or c.bound]
+
+
+def coherent_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
+    """The sums over copies not derived identical that ``assumptions`` read coherent (`Assumptions.init_coherent`):
+    an upper bound on each, so the gradients reading them are not attained (`solve.unattained_gradients`)."""
+    coherent = {t.name for t in assumptions.init_coherent or ()}
+    return [c for c in copy_sums(graph) if not c.identical and c.site in coherent]
+
+
+BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) smaller and an eps tracking it (Adam's) "
+              "larger, so the update falls below maximal, and a decay matched to the predicted update dominates it")
+
+
+def coherent_copies_stated(c: CopySum) -> Stated:
+    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical: an upper bound on
+    it, derived so (``bound``) or given."""
+    why = c.bound or ("given; derived apart in the forward, its mean read at init" if c.mean else
+                      "given; derived a sum of mean-zero copies at init (a readout reads them)")
+    return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
+                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
 
 
 def _reach(graph: Graph, t: Tensor) -> set[str]:
     """The tensors a forward path from ``t`` reaches that a gradient flows back along, itself included (a stream's last
     update reaching its next block's start; not through a cut input, a stop_gradient's: `Primitive.backward_zero`)."""
-    from .primitives import of
+    from .primitives.base import backward_cuts
     from .roles import blocks
     streams = {b.output.name: b.stream.name for b in blocks(graph).values()}
-    cut = {op: of(op).backward_zero(op, [False] * len(op.inputs), False if op.param is not None else None)[0]
-            for op in graph.ops}
+    cut = cached(("backward cuts",), graph, lambda: {op: backward_cuts(op)[0] for op in graph.ops})
     reach = {t.name}
     while True:
         before = len(reach)
@@ -1687,7 +1706,7 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
-    from .primitives.base import linked_slots
+    from .primitives.base import backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
@@ -1709,7 +1728,7 @@ def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
         if x.name in streams:
             todo.append((streams[x.name], k))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
-            cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param is not None else None)
+            cut, _ = backward_cuts(op)
             linked = linked_slots(op, of(op).axis_links(op))
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])

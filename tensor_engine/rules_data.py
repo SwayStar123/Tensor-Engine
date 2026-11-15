@@ -16,7 +16,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule
                                parameterize)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import CertificateValidationError, DerivationError
+from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
@@ -339,6 +339,12 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
+        except BoundedCopySum as error:         # the bounded coherent reading the rules rest on: a dependency
+            for name in error.params & rules.keys():
+                for coefficient in COEFFICIENTS:
+                    if (dependency := ":".join(label.split(":")[:2])) not in result[name][coefficient]:
+                        result[name][coefficient].append(dependency)
+            continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
             continue

@@ -5,8 +5,8 @@ The reading is derived per expand op from the graph (`provenance.copy_common`: a
 on or after a consumer of its copies) and applies at the training gradient scale only; at init the sum is read CLT,
 under the stated `uncorrelated copy gradients`, where a random source separates the copies and a readout reads them;
 copies nothing separates are identical, a coherent sum at either scale; others read coherent, a stated upper bound
-(`provenance.copy_sums`). Checked
-against (1) the Tensor Programs limit of the same graph (`tp.program`, which the engine's reading did not enter) and
+(`provenance.copy_sums`). Checked against (1) the Tensor Programs limit of the same graph (`tp.program`, which the
+engine's reading did not enter) and
 (2) finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
 independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
@@ -25,6 +25,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.rules import sum_gains
+from tensor_engine.solve import unattained_gradients
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
@@ -253,13 +254,16 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     """A loss the copies reach only through a stop_gradient reads none of their gradient: the readout W_out alone reads
     them, a CLT sum (engine n^-1/2, measured -0.51). A mix over the copies by sigmoid weights (mean 1/2, no readout of
     the copies' own) gives each copy w_c u, u common: the sum is coherent, read so as a stated upper bound (engine n^1,
-    measured 1.07; the CLT reading's n^1/2 under-states)."""
+    measured 1.07; the CLT reading's n^1/2 under-states it), E's gradient not attained
+    (`solve.unattained_gradients`)."""
     g, at = _gated_copies(stopped), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
-    assert ("coherent copies at x_c" in {s.name for s in d.stated}) is not stopped
-    expected = float(d.grad["E"].get("width"))
-    assert expected == (-0.5 if stopped else 1)
-    assert _executed_growth(g, at) == pytest.approx(expected, abs=0.1)
+    assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
+    assert ("E" in unattained_gradients(g, d.assumptions, set())[0]) is not stopped
+    expected, measured = float(d.grad["E"].get("width")), _executed_growth(g, at)
+    assert measured == pytest.approx(expected, abs=0.1)
+    if not stopped:
+        assert measured - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
 
 
 def test_copies_partly_separated_read_coherent_as_a_bound():

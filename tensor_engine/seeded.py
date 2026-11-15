@@ -19,6 +19,7 @@ from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
+from .primitives.base import backward_cuts
 from .provenance import backward_regimes_at
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
@@ -85,7 +86,7 @@ def _use(graph: Graph, name: str) -> Op:
 
 def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
-    if of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0][i]:
+    if backward_cuts(op)[0][i]:
         return "stops the gradient"
     if of(op).stream_role is not None:
         return "enters the depth-repeated stream, whose other blocks feed back into the mode"

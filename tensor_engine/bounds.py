@@ -63,8 +63,9 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
 def _gradients(d) -> dict[tuple[str, str], Bound]:
     zero = {n for n, p in d.graph.params.items() if p.zero_init}
     weak, tensors = unattained_gradients(d.graph, d.assumptions, zero)
-    why = ("no attained backward path reaches it: each path rests on an unattained claim (`Claim.unattained`) or "
-           "passes a weight that is exactly zero at init")
+    why = ("no attained backward path reaches it: each path rests on an unattained claim (`Claim.unattained`), a sum "
+           "over copies read coherent as a bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly "
+           "zero at init")
     return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
 
