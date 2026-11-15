@@ -1,14 +1,18 @@
-"""Every failure of the public derivation path over the zoo models and the fuzzer's graphs is a typed refusal with a
-reason (`errors.REFUSALS`): a bug (a raw NotImplementedError, KeyError, IndexError ...) fails here."""
+"""Every failure of the public path over the zoo models and the fuzzer's graphs is a typed refusal with a reason
+(`errors.REFUSALS`): a bug (a raw NotImplementedError, KeyError, IndexError ...) fails here. The path runs through the
+derivation (`derive_for`, `parameterize`), the executor (`validate.measure`) and the TP limit (`limit_reference`); a
+limit refusal may also come back as a run refusal in the reference's `out_of_reach`."""
 import inspect
 import random
 
 import pytest
 
 from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
-from tensor_engine import derive_for, parameterize
-from tensor_engine.errors import REFUSALS
+from tensor_engine import derive_for, parameterize, validate
+from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.errors import REFUSALS, DerivationError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models
+from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
@@ -38,3 +42,59 @@ def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
 @pytest.mark.parametrize("seed", FUZZ_SEEDS)
 def test_fuzz_graphs_derive_or_refuse_with_a_reason(seed, optimizer):
     refusal_or_none(build(random_recipe(random.Random(seed))), optimizer)
+
+
+# Executed base sizes: 8 where a dim declares none; a model whose dims constrain each other (heads * head_dim =
+# d_model, a concat's extent) names them. Test data, as the zoo's models are.
+EXECUTED = {"heads": 2, "head_dim": 4, "heads0": 2, "heads1": 4, "w1": 16, "w0x4": 32, "cat": 16}
+MEASURE = {"seeds": 1, "batch": 2, "seq": 2}
+LIMIT = {"lr": 1e-2, "steps": 1, "robust": 0, "virtual": 32, "sample": 128}
+DEPTH = 2
+
+
+def executed_sizes(graph) -> dict:
+    return {name: d.base_size or EXECUTED.get(name, 8) for name, d in graph.dims.items()}
+
+
+def refused(call):
+    """What ``call`` raises if that is a typed refusal with a reason (a bug fails), else None."""
+    try:
+        call()
+    except Exception as error:
+        assert isinstance(error, REFUSALS), f"{type(error).__name__}: {error}"
+        assert str(error).strip(), f"{type(error).__name__} refuses without a reason"
+        return type(error)
+    return None
+
+
+def executor_refusals(graph, optimizer) -> set:
+    """The typed refusals of `validate.measure` along every scaling axis and of `limit_reference` on ``graph``, each
+    checked; the graph's stacks are given ``DEPTH`` blocks."""
+    try:
+        d = derive_for(graph, optimizer)
+    except REFUSALS:
+        return set()                    # the derivation's own stage (`refusal_or_none`)
+    base, depth, found = executed_sizes(graph), {}, set()
+    for axis in sorted(graph.scaling_axes):
+        while True:
+            try:
+                validate.measure(graph, optimizer, axis, (1.0, 2.0), base, depth, derivation=d, **MEASURE)
+            except KeyError as missing:     # a stack the caller names its base blocks of
+                assert missing.args[0] not in depth, missing
+                depth[missing.args[0]] = DEPTH
+                continue
+            except Exception as error:
+                assert isinstance(error, REFUSALS), f"measure {axis}: {type(error).__name__}: {error}"
+                assert str(error).strip(), f"{type(error).__name__} refuses without a reason"
+                found.add(type(error))
+            break
+    try:
+        reference = limit_reference(d, base, base_depth=depth, **LIMIT)
+    except Exception as error:
+        assert isinstance(error, REFUSALS), f"limit_reference: {type(error).__name__}: {error}"
+        found.add(type(error))
+    else:
+        kinds = [o.kind for o in reference.out_of_reach if o.category == "run refusal"]
+        assert set(kinds) <= {c.__name__ for c in REFUSALS}, kinds
+        found |= {LimitRefusal for _ in kinds}
+    return found
