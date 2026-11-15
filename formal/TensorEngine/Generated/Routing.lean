@@ -95,7 +95,7 @@ def route_weights_split_scaling : Prop :=
     (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
       = (N ^ ((1 : ℝ) * τ + (1 : ℝ) * t + ((-1 : ℝ) / 2) * σ)) ^ 2 + (N ^ ((1 : ℝ) * τ + ((1 : ℝ) / 2) * t)) ^ 2
 
-/-- A vector in R^n vanishing outside a set T of k coordinates (stated as a masked to T, a_i [i in T], for every a): its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
+/-- A vector in R^n vanishing outside a set T of k coordinates (stated for every a, masked to T: a_i [i in T]): its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
     Read by (generated): primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
@@ -194,7 +194,7 @@ def act_softplus_lipschitz_scaling : Prop :=
     Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
       ≤ (2 * (1 / 2) ^ 2 + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 * K) * (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 (on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
+/-- The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 (on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper bound; its attainment is not proved (ATTAINS: upper_only).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/

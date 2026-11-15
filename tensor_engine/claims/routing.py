@@ -187,8 +187,9 @@ SPARSE_RMS = Claim(
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
              "the others)"),
-    statement=("A vector in R^n vanishing outside a set T of k coordinates (stated as a masked to T, "
-               "a_i [i in T], for every a): its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. "
+    statement=("A vector in R^n vanishing outside a set T of k coordinates (stated for every a, masked to T: "
+               "a_i [i in T]): its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean "
+               "square over T, exactly. Deterministic. "
                "Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2."),
     terms=((("x", F(1)), ("active", F(1, 2)), ("total", F(-1, 2))),),
     lean_identity="""
@@ -365,7 +366,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
                "derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 "
                "(on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence "
                "ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper "
-               "bound, attained where the derivative is bounded below on the input's range (an O(1) input)."),
+               "bound; its attainment is not proved (ATTAINS: upper_only)."),
     terms=((("g", F(1)),),),
     terms_kind="bound",
     lean_identity="""
