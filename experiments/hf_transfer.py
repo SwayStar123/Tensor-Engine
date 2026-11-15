@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 import tensor_engine
 from experiments import verdicts
+from experiments.reporting import quadratic_vertex
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
 from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
@@ -128,10 +129,8 @@ def vertex(xs, ys) -> float | None:
     """Vertex of the parabola through three equally spaced points; None if a loss is infinite or it is not convex."""
     if not all(math.isfinite(y) for y in ys):
         return None
-    curvature = ys[0] - 2 * ys[1] + ys[2]
-    if curvature <= 0:
-        return None
-    return xs[1] + (xs[1] - xs[0]) * (ys[0] - ys[2]) / (2 * curvature)
+    v, a = quadratic_vertex(xs, ys, method="equally_spaced")
+    return v if a > 0 else None
 
 
 def seed_optimum(xs, ys) -> float | None:
@@ -508,10 +507,10 @@ def load_data(model: str, source, p: Protocol) -> Data:
 # ---------------------------------------------------------------- arms
 
 def derived_rules(derivation, optimizer) -> dict:
-    """The optimizer's rules of a derivation; refuses a derivation with issues and rules the theory leaves
-    undetermined."""
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    """The optimizer's rules of a derivation; refuses a derivation with issues (but rules sound below their maximum)
+    and rules the theory leaves undetermined."""
+    if derivation.unresolved:
+        raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
     rules = parameterize(derivation, optimizer)
     undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
                     if isinstance(getattr(rule, field), Undetermined)]

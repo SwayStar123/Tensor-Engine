@@ -30,5 +30,6 @@ def test_stagnation_flags_exactly_the_parameters_whose_stall_grows(measured):
 def test_range_flags_exactly_the_tensors_whose_rms_drifts(measured):
     d, _, ranges = measured
     _, failures, flagged = check_range("mlp", ranges, d, ADAM, MultiplierFree(), WIDTHS)
-    assert ("weight", "init", "param", "W_h1") in flagged and ("gradient", "trained", "param", "W_in") in flagged
+    assert ("weight", "init", "param", "W_h1") in flagged and ("gradient", "trained", "param", "W_h1") in flagged
+    assert ("gradient", "trained", "param", "W_in") not in flagged
     assert failures == []

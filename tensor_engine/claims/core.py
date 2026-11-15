@@ -72,7 +72,7 @@ def helper_call(fn, args, kwargs, gain: bool):
 @contextmanager
 def claims_used():
     """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
-    used (`solve._build` reads their `unattained`)."""
+    used (`solve.build` reads their `unattained`)."""
     log: list = []
     token = _USED.set(log)
     try:
@@ -257,7 +257,7 @@ class Claim:
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
-    reads an unattained claim supports none (`solve._build`) and its attained change leaves the claim's terms out
+    reads an unattained claim supports none (`solve.build`) and its attained change leaves the claim's terms out
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
@@ -274,7 +274,8 @@ class Claim:
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
-    ``crossover`` reads these.
+    ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim declares it proves
+    (`Stated.references`); none of its `premises`.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -299,6 +300,7 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    discharges: tuple[str, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -317,6 +319,19 @@ class Claim:
             raise ValueError(f"claim {self.name}: constant_terms names constants it does not have")
         if self.term_constants is not None and len(self.term_constants) != len(self.terms):
             raise ValueError(f"claim {self.name}: one term constant per term")
+        if circular := sorted(set(self.discharges) & self.premises):
+            raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
+
+    @property
+    def premises(self) -> frozenset[str]:
+        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they entail."""
+        out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
+        while todo:
+            item = todo.pop()
+            if item.name not in out:
+                out.add(item.name)
+                todo += item.entails
+        return frozenset(out)
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""

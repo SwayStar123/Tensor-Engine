@@ -80,9 +80,11 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     class Derivation:
         issues = ()
 
+    derivation = Derivation()
+
     def fake_engine(config):
         seen.append(config)
-        return traced, Derivation(), object()
+        return traced, derivation, object()
 
     linted = []
 
@@ -91,7 +93,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
         return ["dead parameter x"] if len(linted) == 2 else []
 
     monkeypatch.setattr(check_env.arms, "_engine", fake_engine)
-    monkeypatch.setattr(check_env.arms, "engine_training", lambda graph: ("training", graph))
+    monkeypatch.setattr(check_env.arms, "engine_training", lambda derivation: ("training", derivation))
     monkeypatch.setattr(check_env, "lint", fake_lint)
     llama = check_env._trace_arch("llama")
     deepseek = check_env._trace_arch("deepseek")
@@ -100,7 +102,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert seen[1].dims == check_env.DEEPSEEK_DIMS
     assert llama["issues"] == [] and llama["seconds"] >= 0
     assert deepseek["issues"] == [] and deepseek["seconds"] >= 0
-    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced))] * 2    # as the train test lints
+    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", derivation))] * 2    # as the train test lints
     assert (llama["lint_findings"], deepseek["lint_findings"]) == (0, 1)
     assert deepseek["lint_messages"] == ["dead parameter x"]
     assert llama["cumulative_peak_rss_gib"] > 0
@@ -861,7 +863,7 @@ def test_env_stages_the_p06_inputs_where_prefetch_fills_them(cluster, tmp_path, 
     report = 'echo "$HF_HOME|$TE_DATA|$TE_BASES"'
     expected = "|".join(str(path) for path in staged_inputs(tmp_path / "root").values())
     inside = _source_env(cluster, tmp_path, module_stub, "set -eu", report, SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT),
-                         HF_HOME="/home/me/.cache/huggingface", TE_DATA="/home/me/data")
+                         HF_HOME="/opt/cache/huggingface", TE_DATA="/opt/data")
     outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
     assert inside.stdout.strip() == outside.stdout.strip() == expected, inside.stderr + outside.stderr
     assert str(tmp_path / "root" / "data") not in expected    # the release token directory is never the P0.6 one

@@ -27,7 +27,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import deep_transformer
-from experiments.lr_transfer import fit_optimum
+from experiments.xarch_transfer import fit_optimum
 from experiments.tinystories import splits, windows
 
 BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}   # SwiGLU: d_ff ~ 8/3 d

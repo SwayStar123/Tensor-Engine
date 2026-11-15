@@ -705,3 +705,39 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
         f = validate.fit(np.log(ratios), [[seed[i] for seed in seeds] for seeds in parts], 1)
         checks.append(Check(quantity, label, engine, f.slope, f.se, len(parts[0])))
     assert off(checks, TIED_SIZES) == []
+
+
+def test_an_undamped_polar_lead_leaves_the_solve_undamped():
+    """`Dual(orthogonaliser="exact_polar", solve=True)` on the tied embedding (C > 1 at 2 x 5): the governing use's own
+    step is undamped (`Dual._own_formed` None), so the solved step does not move with eps; a zero gradient steps
+    zero and a NaN one NaN."""
+    t = Dual(solve=True, orthogonaliser="exact_polar").resolved(param_geometry(M.deep_transformer(tied=True))["embed"])
+    assert all(t._own_formed(use) is None for use in t.uses if use.governs)
+    g = torch.randn(2, 5, generator=torch.Generator().manual_seed(3), dtype=torch.double) * 1e-3
+    assert torch.equal(t.direction(g, eps=10.0), t.direction(g, eps=0.0))
+    assert torch.equal(t.direction(torch.zeros_like(g), eps=10.0), torch.zeros_like(g))
+    g[0, 0] = math.nan
+    assert torch.isnan(t.direction(g, eps=1e-7)).any()
+
+
+def test_a_nan_gradient_propagates_through_the_damped_solve():
+    """The damped solve's factor m / (m + eps) is NaN at a NaN gradient, as the own step is, not a zero step."""
+    g = torch.randn(2, 5, generator=torch.Generator().manual_seed(4), dtype=torch.double)
+    g[1, 2] = math.nan
+    assert torch.isnan(_tied(solve=True).direction(g, eps=1e-7)).any()
+
+
+def test_the_solve_damps_where_the_own_step_forms_its_damping():
+    """Newton-Schulz's ||G||_F + eps is formed in at least float32 (`OrthogonaliserRules.formed`): an fp16 gradient's
+    solved step is its float32 copy's, rounded. A lines lead forms m / (m + eps) in the state's dtype."""
+    from tensor_engine.grades import Formed
+    from tensor_engine.max_norm import _damping
+    t = _tied(solve=True)
+    assert {t._own_formed(use) for use in t.uses if use.governs} == {Formed.FLOAT32}
+    g = (torch.randn(2, 5, generator=torch.Generator().manual_seed(5)) * 1e-2).to(torch.float16)
+    assert torch.equal(t.direction(g, eps=1e-3), t.direction(g.float(), eps=1e-3).to(torch.float16))
+    lines = UnitBall.of("rows", False)
+    factor = _damping(lines, g, 1e-3, Formed.STATE)
+    m = g.norm(dim=lines.axis).max()
+    assert factor.dtype == torch.float16 and torch.equal(factor, m / (m + 1e-3))
+    assert not torch.equal(factor.float(), _damping(lines, g, 1e-3, Formed.FLOAT32))       # the check can fire

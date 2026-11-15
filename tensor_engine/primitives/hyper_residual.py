@@ -12,8 +12,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
-                   backward_sum, gradient_formed, identical_share, mix, passes, rescaled, stream_depth_sums, same_axes)
+from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
+                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
+                   rescaled, stream_depth_sums, same_axes)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -65,11 +66,18 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 # the writes summed over depth, and a mixing change acting on the stream's deviation after the step (that of `copies`
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
-# (the mixing's own change is the grown map)
-DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(
-    Sum(Ref("over_depth"), K, WRITE_CHANGE),
-    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED))),
-           init=(0,), grown=(1,), decorrelates=False))))
+# (the mixing's own change is the grown map). A stream change compounds through the L blocks' maps A_l = M_l + G_l: the
+# transport M_l is nonexpansive in l1 over the streams (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; in the operator norm up
+# to the stream count), so with the grown action ||G_l|| at most L^-1 relative to the incoming change (required, as a
+# residual's GROWN_RESPONSE) the response stays within e^K of this reading, up to the stream count (discrete Gronwall,
+# not formalised)
+GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"), present_(Change(0))))
+DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let(
+    "writes", Sum(Ref("over_depth"), K, WRITE_CHANGE),
+    Let("mixing", Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED)), Do(
+        If(GROWN_READ, Require(Cat(Ref("writes"), Ref("mixing")), "per-block grown-map action through {name} must be "
+                               "at most L^-1 relative to its incoming stream change", bound=Change(0)), NOTHING),
+        Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False)))))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
@@ -264,6 +272,9 @@ class HyperResidual(Primitive):
         init = gap + forward[stream.name]
         if (identical := identical_share(op, derivation)) is not None:
             init, reading = mono_max([init, identical]), IDENTICAL_PART
+        if (differ := buffers_differ(op, derivation)) is not None:
+            attained = self.depth_share(op, differ)
+            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
         return DepthShare(stream, (write, branch), each, each_change, init, change, reading, bound)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

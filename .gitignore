@@ -1,4 +1,4 @@
-# Old GPT-pro implementation: reference only, not part of this project
+# Local reference material, not part of this project
 signal_engine_case_a_source_verified1/
 signal_engine_case_a_source_verified1.zip
 
@@ -26,3 +26,8 @@ formal/.lake/
 *.prof
 /prof
 /build/
+
+# tool error logs
+error.log
+
+.env

@@ -14,7 +14,8 @@
      act_family     fn s n x[n]                      -> y[n]            (leakyRelu s)
      act_family_vjp fn s n dy[n] x[n]                -> dx[n]           (leakyReluVjp s)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
-     gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
+     gain           n x[n] w[n]                      -> y[n]            (gainMul)
+     gain_vjp_x     n dy[n] w[n]                     -> dx[n]           (gainVjpX)
      scale          n k x[n]                         -> y[n]            (scaleBy)
      mul            n a[n] b[n]                      -> y[n]            (mulElem; also the VJP of mul: dy * other)
      offset         n c x[n]                         -> y[n]            (offsetBy)
@@ -25,6 +26,7 @@
      lerp           n a[n] b[n] w[n]                 -> y[n]            (lerpMix)
      lerp_vjp       n dy[n] a[n] b[n] w[n]           -> da[n] db[n] dw[n]  (lerpVjpA, lerpVjpB, lerpVjpW)
      reindex        n m idx[m] x[n]                  -> y[m]            (reindex: y_i = x[idx_i], idx_i < n a natural)
+     scatter        n m idx[m] x[m]                  -> y[n]            (scatter, summing repeated indices)
      concat         m n a[m] b[n]                    -> y[m + n]        (concat2)
      expand         n K x[n]                         -> y[n K]          (expandCopies, flattened row-major)
      expand_vjp     n K dy[n K]                      -> dx[n]           (expandVjp)
@@ -117,6 +119,9 @@ def run : String → Parser (List Float)
   | "gain" => do
     let n ← nat; let x ← vector n; let w ← vector n
     pure (values fun i => gainMul (x i) (w i))
+  | "gain_vjp_x" => do
+    let n ← nat; let dy ← vector n; let w ← vector n
+    pure (values fun i => gainVjpX (dy i) (w i))
   | "scale" => do
     let n ← nat; let k ← float; let x ← vector n
     pure (values fun i => scaleBy (x i) k)
@@ -158,6 +163,16 @@ def run : String → Parser (List Float)
       pure (values (reindex (fun i : Fin m => (⟨idx.getD i.val 0 % n, Nat.mod_lt _ h⟩ : Fin n)) x))
     else
       throw "reindex: n = 0"
+  | "scatter" => do
+    let n ← nat; let m ← nat
+    let mut idx : Array Nat := #[]
+    for _ in [0:m] do
+      idx := idx.push (← nat)
+    let x ← vector m
+    if h : 0 < n then
+      pure (values (scatter (fun i : Fin m => (⟨idx.getD i.val 0 % n, Nat.mod_lt _ h⟩ : Fin n)) x))
+    else
+      throw "scatter: n = 0"
   | "concat" => do
     let m ← nat; let n ← nat; let a ← vector m; let b ← vector n
     pure (values (concat2 a b))

@@ -4,7 +4,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Law, Mono, derive_for, parameterize
+from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
@@ -32,7 +33,7 @@ EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(wi
 
 def _rules(graph, opt):
     d = derive_for(graph, opt)
-    assert d.issues == []
+    assert d.unresolved == []
     return d, parameterize(d, opt)
 
 

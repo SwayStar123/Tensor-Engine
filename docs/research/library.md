@@ -59,10 +59,10 @@ Moment propagation (means / covariances) through primitives is open; see `docs/r
 Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
 sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
 pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
-(b) the frozen-row fixed point is not
-shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
-exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
-with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) closed by generated
+(b) the frozen-row fixed point is certified greatest where `frozen_reads.greatest` applies, else stated (narrowed: a
+negative read of a forward scale with an exact affine form takes it, so only reads without one freeze); (c) closed by
+the exact norm minimum, which works with envelope constants because each LP solve is along one ray, where `const.at` is
+exact; (d) closed by generated
 pruning replays checked against separately supplied base rows; accepted indexed rewrites Lean proves preserve the feasible union; (e) the router's joint-ray degeneracy under scale-invariant updates is
 derived (findings 2026-10-14); the shipped-path finite-width score-gradient sum is consistent with its
 shuffled-alignment null for Adam and, at the joint-ray router init, Muon (findings 2026-11-04). (f) A built share whose fixed point jumps inside the cone is read per axis
@@ -89,7 +89,7 @@ internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). 
   invariance so onset predicts the first block's zeros;
 - routed changes (findings 2026-10-31). Open:
   - a flat (Muon) update has no derived coherent / own split: a member's is summed aligned (`unsplit routed
-    update`, an upper bound); a router's makes the weights' split unbounded (`unsplit router update`: −0.40 to
+    update`, an upper bound); a router's makes the weights' split unbounded (its coefficients not derived: −0.40 to
     −0.32 for −1/2 at 8-32 positions per step). Its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩;
   - a shared input's fluctuations correlate Θ(k / N) per pair (exponent max(top/2, top + (top − over)/2)); the
     engine reads top, an over-estimate where k grows while k / N shrinks. Needs the k / N correlation in the
@@ -174,8 +174,8 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
   - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
   - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
   - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
-  - The previous-solve fixed point is stated per result (`previous solve fixed point`); show it maximal and
-    start-independent to drop the statement.
+  - Previous-solve fixed point stated where `frozen_reads.greatest` does not certify it; open: enforced desiderata,
+    reads below 1, `readout_into_stack(final_norm=True)` (inexact off the axes, named in the statement).
   - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
     detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
     resting on an exchange moving no stream (asserted). Automorphic ties take the

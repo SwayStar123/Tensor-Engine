@@ -41,22 +41,33 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_batch_statistics_are_not_per_position_scale_invariant`.
 - **files**: `primitives/norm.py`.
 ## O-1a
-- **narrow**: `second_moment_normalised` (`calculus.py:2859`, `relative.py:79`) answers both "keeps v" and "v sizes the
-  step"; false on fixed-radius manifolds and normalised Relative, so range (`precision/range.py:170`) omits the executed
-  v and INSTANTANEOUS_SQUARE (spheres, LAMB). No lr / eps wrong. The `:2641` comment is false for raw steps.
-- **replacement**: `state` (moments executed, from the transform tree) separate from "step size set by v".
-- **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
-- **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
-- **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
+- **contract:** Transforms declare executed second moments, their sums/means, support, damping and correction;
+  wrappers compose these independently of step sizing. Range retains conditional magnitude exponents, but refuses
+  whole-tensor rates without a support law (`sparse-support-range`), including fixed vocabularies. Loss scaling
+  refuses the whole group if any member's entry law is unproved; lint reports the same refusal. Detached forward uses
+  do not enlarge gradient support. Dense range/batch laws and statistic scales require one primitive-declared
+  application: ordinary ungrouped linear maps and unsliced biases only; other cases remain undetermined.
+- **limitations:** All running-moment event rates await a temporal law and clock, including one spatial square;
+  instantaneous statistic exponents remain stated. Lookup occupancy/batch laws, transformed-gradient and Gram moments
+  remain undetermined. Coupled L2 requires the joint law of g + lambda W (`coupled-l2-statistic`). Compounding refuses
+  block flush fractions (`intermediate-rounding`) and eps-inside-v fractions (`damped-statistic`).
+- **evidence:** Executed state declarations: `tests/test_generality_audit_calculus.py`; stored scales and range
+  refusals: `tests/test_precision_range.py` (including `test_sparse_lookup_range_consumers_refuse_whole_tensor_rates`);
+  damping and rounding: `tests/test_compounding_bias.py`.
+- **files**: `calculus.py`, `param_geometry.py`, `precision/{range,lint}.py`, `compounding.py`, `sde.py`.
 ## O-1b
-- **narrow**: a raw sphere step is Adam's own step, yet `sde.py:511` drops MOVING_BETA_STEP_BOUND (same root as O-1a).
-- **replacement**: read "v sets the step" from O-1a's split.
-- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`.
+- **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
+  moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times
+  radius, and a tangent step uses the unit-ball LMO, so neither size is set by v; normalised Relative similarly
+  divides out RMS(Q). A graft is sized by v when either part is: its direction's v sets each entry's share of the
+  norm part's Frobenius size. The fixed-radius comment now distinguishes raw steps.
+- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`,
+  `test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound` (executed: one stopped entry takes ~sqrt(fan)
+  times the entry scale at b1^2 >= b2).
 - **files**: `sde.py`, `calculus.py`.
 ## O-3
-- **narrow**: `Orthogonal.lag_response` (`calculus.py:1781-1785`) lifts rank with the filter of momentum 0.95, not the
-  executed beta1 of slow memory (validity range only).
-- **replacement**: `lag_response(t, uses, betas)` reads the executed filter.
+- **fixed:** Orthogonal's `lag_response` is None unless its executed filter is fixed: slow memory runs the emitted
+  beta1, not `momentum`, so rank-auto validity reports its unproved lag lift instead of using 0.95.
 - **covers**: slow-memory Muon / Dual with `rank="auto"`.
 - **evidence**: `test_slow_orthogonal_lag_response_is_not_the_fixed_momentum`.
 - **files**: `calculus.py`.
@@ -68,6 +79,13 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: multi-axis rules whose atlas fails certification (MoE granularity x width, deep transformers).
 - **evidence**: `test_a_sampled_coupled_rule_is_stated_on_its_rule`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
+- **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)` naming its variable; `_held_stated` states `coupled
+  rules sampled` for every rule that reads it (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a
+  kept product stays `per-axis product kept`. Readers (`solve._sampled_readers`): the parameters whose init, update,
+  gradient (training and init scale) or row-block step (slice shifts, eps gradient) moves when that rule moves
+  between its sampled value and its per-axis product at some choice of the other sampled rules' (a reader masked by
+  a redundant path, e.g. two parallel branches' W_down, is found where both move), e.g. MoE's W_up / W_gate gradients
+  (so lr, eps) through mu[W_down]; every rule where a point does not settle or the 2^k points exceed 64.
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
   (temperature, 1/sqrt(d), softcap) between drops `head-averaged scores`.
@@ -75,6 +93,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
 - **evidence**: `test_head_averaged_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
+- **fixed**: `_score_sizes` reads `pairwise_contractions(scores)`. A factor between contraction and softmax is one Mono, the same for every head, so it cannot break uniformity along heads; the condition reads sizes only, and a per-head factor (`gain(dims=(heads,))`, softcap, ALiBi-like add) keeps its entries on one scale exponent, their spread across heads being what the statement assumes (test: per-head gain). The statement is stated if any contraction behind the scores needs it.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep
@@ -91,13 +110,15 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: pair walk as P-3a.
 - **evidence**: `test_per_head_score_bias_behind_a_scale_is_invariant`.
 - **files**: `primitives/bias.py`.
+- **fixed**: `Bias.invariance` takes `bool(pairwise_contractions(x))` as implicit keys (the P-3a walk).
 ## P-4
 - **narrow**: route marks member share (`support_over`, k/N, `route.py:473-486`) but only `linear.py:384/397` reads it;
   a routed bias counts B gradient terms, not k/N. No emitted coefficient differs; only the precision accumulation report
   reads the count.
 - **replacement**: `weight_gradient` in base reads `support_over`.
 - **covers**: per-expert biases, gains, lerps (test: bias only).
-- **evidence**: `test_routed_bias_weight_gradient_counts_its_members_share`.
+- **evidence**: `test_routed_weight_gradient_counts_its_members_share` (bias, gain, lerp).
+- **fixed**: `weight_gradient` multiplies in `support - support_over.size` and states `support_stated`; linear's copy is deleted.
 - **files**: `primitives/bias.py`, `route.py`, `base.py`.
 ## Q-2
 - **narrow**: `position_reduce.py:84-90`, `score_bias.py:42-43` refuse growing means / tables with upstream parameters
@@ -115,8 +136,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_slow_lamb_is_derived_like_slow_lion`.
 - **files**: `calculus.py`, `relative.py`, `update_norms.py`.
 ## O-1c
-- **narrow**: `sde.py:493` refuses hybrid Adam on a raw sphere as "no running second moment" (O-1a's root).
-- **replacement**: O-1a's `state` declaration.
+- **fixed:** Raw spheres inherit the inner second-moment-sized declaration. Their output grades, first/second clocks
+  and memory class are unchanged, hence the same SDE equations give exactly the inner hybrid Adam lr and beta-gap
+  exponents. The hybrid refusal tests the retained state (`keeps_second_moment`): a hybrid clock needs a running second
+  moment to schedule, whatever sizes the step.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
 ## S-1
@@ -125,6 +148,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: solve the min-max fixed point by policy iteration.
 - **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
 - **files**: `solve.py`.
+- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does not
+  refuse. Caps left: `MAX_STREAM_ITERATIONS` (rounds and sweeps of `solve._sweep`, the forward / stream sweep
+  hosting the copy-deviation rounds; stream noise; stream gradients: no exact solve), `INTERIOR_SWEEPS` (after the
+  exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
+  probes). All report unsettled.
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
   `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
@@ -144,10 +172,20 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one averaging law over a declared axis (keys, features, depth).
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
-- **narrow**: `Stated.rank_one_lift` (`assumptions.py:160`, only user `update_norms.py:401` `SIGN_FULL_RANK`) is a hand
-  flag; `bounds(...)` returns `{}` for Shampoo2 at mlp batch 1.
-- **replacement**: `bounds._rank_one_lift` = gain at rank "one" minus gain at the resolved rank, per transform.
-- **files**: `assumptions.py`, `update_norms.py`, `bounds.py:108-121`, `tests/test_conformance.py` (`_lifts`).
+- **contract:** `rank_one_lifts` compares the executed optimizer's gain against its rank-one control at declared
+  P_eff. Before constructing a control it requires exactly one known matrix use, counting broadcast copies and
+  depth ties, and a primitive-declared outer product (default refusal; ordinary ungrouped linear applications opt in).
+  Controls change only the selected assignment branch. Known multiple or growing uses need no control and receive
+  no rank exemption; both measurement paths check recorded executions for proposed lifts.
+- **limitations:** Unknown counts, overlapping stream blocks and undeclared layouts refuse even an unchanged action.
+  Coupled L2, sign-branch changes and damping-regime changes refuse nonzero lifts.
+  Constraints refuse transform-derived first-step certificates by
+  default; only raw/normalised manifolds declare those gains applicable. Tangent steps execute a different map.
+  Unit-RMS/Adam checks at declared P_eff and general Gaussian-spectrum
+  coverage remain open; raw Shampoo2's coordinate-direction checks retain a stated flat-spectrum premise.
+- **evidence:** `tests/test_bounds_rank.py` (control gains, executed actions and use guards);
+  `tests/test_grades.py::test_a_step_reads_its_damped_quantity_at_its_power` (damping dependence).
+- **files**: `bounds.py`, `calculus.py`, `primitives/{base,linear}.py`, `assumptions.py`, `update_norms.py`, `validate.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.
@@ -299,15 +337,18 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: `Constraint.retract`, `.normal`, `.lipschitz` on the class.
 - **files**: `torch_optim.py`, `tangent.py`, `calculus.py`.
 ## O-7
-- **narrow**: dead or duplicate: `SignOrthogonal.execute` (`update_norms.py:483`) = `Orthogonal.execute`;
-  `torch_precond.py:11` re-exports; test-only `KINDS` / `chain_direction`; `Chain.normalises_gradient`.
-- **replacement**: delete, repoint callers.
-- **files**: `update_norms.py`, `torch_precond.py`, `calculus.py`.
+- **fixed:** Removed identical SignOrthogonal.execute, torch_precond re-exports and test-only KINDS / chain_direction,
+  and Chain.normalises_gradient. Repository callers now use the transform registry, Transform.execute, the entry rule
+  or newton_schulz directly; no aliases remain. `TransformGroups` moved into `torch_optim.py`, its only user.
+- **files**: `update_norms.py`, `torch_precond.py` (removed), `torch_optim.py`, `calculus.py`.
 ## S-3
 - **narrow**: verdicts / provenance carried as strings and regex-parsed back (`solve.py:2433, 2497, 2506`,
   `_held_stated`, `sde.py:393`). Nothing misattributed today.
 - **replacement**: one record type, e.g. `Unchecked(kind, owners, axes, reason)`; base for S-2.
 - **files**: `solve.py`, `sde.py`.
+- **fixed**: `assumptions.Verdict(kind, owners, reason)` is built where `_couplings`, `_derive`,
+  `_at_returned_rules` and `provenance.derive_propagation` decide; `_held_stated` reads kind and owners, the
+  component atlas flag is a bool, `sde._fixed_offset_assumption` sets its status where computed. Golden unchanged.
 ## S-6
 - **narrow**: the gauge is encoded twice (`Gauge`, `GraphModel(unit=...)` `torch_model.py:102-109`, `base.py:1105`).
 - **replacement**: a `Gauge` method splitting the base gain like `multiplier` splits the exponent.
@@ -323,6 +364,15 @@ in `tests/test_generality_audit_<area>.py`.
   empty); `non-lazy tensors` on 118/118 runs, binding in about 2 of 50.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
+- **fixed**: a desideratum binds, on an axis or joint ray whose enforced solution was kept, the rule variables
+  the solve without it puts elsewhere (the order's point while its pins and order hold, else an uncertified probe;
+  where no family alone moves one but dropping all does, every family), and on an axis left at the order's point
+  those an order choice's probe moves by meeting it (per desideratum, `_bound_by`, as on enforced axes).
+  `Derivation.enforced` maps it to those axes / rays, the rules moved rest on its statement and only bound
+  desiderata are stated. A joint ray's record counts only where the returned rule takes its enforced solution: one
+  whose component falls back to the per-axis product (unidentified pieces, inits held, failed evaluation) is dropped
+  (`Derivation.ray_binding`, `_adopted_bound`). An axis whose desiderata conflict with
+  stability keeps the order's point: nothing binds there. Sound side: a probe with no point counts as bound.
 ## A2-7
 - **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
   `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /
@@ -330,6 +380,12 @@ in `tests/test_generality_audit_<area>.py`.
   `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
+- **fixed**: `_LPContext.le` takes a `RowSource` (term, stream change or bound variable) and `solve.rule_forward` /
+  `rule_delta` log the rule call running into a live `solve.row_log`; `_solve` / `_solve_axis` log into a
+  `solve.solve_log`. `nondegeneracy` and `solver_certificates.capture` read the logs (no `mock.patch`, no row regex;
+  the 67066 rows of the golden models classify as before, both certificate generators unchanged). The attribution
+  hooks (`claims.core.attributing`, `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`) are
+  context-variable hooks of `attainment.Symbolic`, not row patching: kept.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.

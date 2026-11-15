@@ -6,7 +6,7 @@ import TensorEngine.OpsReal
 namespace TensorEngine
 
 /-- Executed causal row q, K = q + 1 unmasked keys, P its weights. (1) Repeated keys (P42 F6): if keys of one class (cls j = cls k) get equal scores and every class present among the unmasked keys has at least delta K members (delta > 0), then every weight is at most 1 / (delta K) and K_eff = 1 / sum_k P_k^2 >= delta K, at any scores. No lower bound on each weight follows. (2) A score range at most 2M on the unmasked keys gives K_eff >= e^{-2M} K (the weights' bounds are `softmax_uniform_init`). (3) Witness and sharpness: K = 2m keys in two types of m, scores t and 0, satisfy (1)'s hypotheses with delta = 1/2 for every t; their weights are e^t / (m (e^t + 1)) and 1 / (m (e^t + 1)), and for every c < 1 some t puts every first-type weight above c / (delta K): the constant 1 in (1) cannot be lowered.
-    Used by: assumptions.SPREAD_ATTENTION (special case: K_eff = Theta(keys) and P_max = O(1 / keys) for repeated keys and for a bounded score range; P42 F6 and F5's deterministic core). -/
+    Used by: assumptions.KEY_COUNT_SCORE_RATE (aggregate spread only: K_eff = Theta(keys) and P_max = O(1 / keys) for repeated keys and for a bounded score range; P42 F6 and F5's deterministic core). -/
 def softmax_repeated_key_spread_identity : Prop :=
   (∀ {α : Type} [DecidableEq α] (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (cls : Fin T → α) (δ : ℝ),
       0 < δ →
@@ -28,7 +28,7 @@ def softmax_repeated_key_spread_identity : Prop :=
         c * (1 / (1 / 2 * (((q : ℕ) : ℝ) + 1))) < Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k
 
 /-- Executed causal row q, K = q + 1 unmasked keys, P its weights, v the backward signal, mean v and norms over the unmasked keys, J v = `Ops.causalSoftmaxBackRow`. (17) If every unmasked weight is in [a/K, b/K], 0 <= a, then (a/K)^2 |v - mean v|^2 <= |J v|^2 <= (b/K)^2 |v - mean v|^2 (the upper side as J 1 = 0). (19) If moreover |v - mean v|^2 >= eps^2 |v|^2 (noncancellation, eps >= 0), then (a eps / K)^2 |v|^2 <= |J v|^2 <= (b/K)^2 |v|^2. Converse: with weights <= b/K, b > 0, a lower bound |J v|^2 >= (c0/K)^2 |v|^2 forces |v - mean v|^2 >= (c0/b)^2 |v|^2, so noncancellation is necessary and sufficient for the two-sided exponent v - keys under spread weights. Spread alone does not give it: a constant signal has J v = 0 at any scores; and with K = 2m keys in two types of m (scores t, 0; every weight <= 2/K) and v = +-1 by type (mean v = 0), |J v|^2 = (4 delta' (1 - delta'))^2 |v|^2 / K^2, delta' = 1 / (e^t + 1) the second type's mass, below (c/K)^2 |v|^2 for every c > 0 at some t.
-    Used by: assumptions.SPREAD_ATTENTION (special case: the softmax derivative's two-sided reading v - keys given per-weight bounds and the output gradient's noncancellation; P42 open item 3). -/
+    Used by: assumptions.SPREAD_ATTENTION (consequence: the softmax derivative's two-sided reading v - keys given per-weight bounds and the output gradient's noncancellation; P42 open item 3). -/
 def softmax_derivative_noncancellation_identity : Prop :=
   (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b : ℝ), 0 ≤ a →
       (∀ k, k ≤ q → a / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ b / (((q : ℕ) : ℝ) + 1)) →

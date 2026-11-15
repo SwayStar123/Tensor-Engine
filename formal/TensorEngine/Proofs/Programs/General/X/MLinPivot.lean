@@ -97,13 +97,10 @@ theorem pivot_ne_of_linear (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
     rw [hres]
     exact (Finset.sum_pos' (fun c _ => mul_self_nonneg _) ⟨c0, Finset.mem_univ _, mul_self_pos.2 hc0⟩).ne'
   obtain ⟨L, p, hpl⟩ := locPL_resStar mat tr σ ψ hφ K u
-  have := isOpenPosMeasure_stdPi u
-  have hpos := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := a u - v)
-    (hpl.continuous.mul hpl.continuous) (integrable_sq_of_pl hpl) (fun ξ => mul_self_nonneg _) (mul_ne_zero hry hry)
   by_contra h0
   have hsq := pivot_sq_eq mat tr σ ψ hφ hu hprev
   rw [h0] at hsq
   simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow] at hsq
-  exact absurd hsq hpos.ne'
+  exact hry (eq_zero_of_integral_mul_self hpl hsq _)
 
 end TensorEngine.Programs.GenX

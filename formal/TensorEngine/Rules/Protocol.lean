@@ -51,12 +51,15 @@
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
+     Optional `node` on either sweep returns that operation's actual input indices/scales, collision floor,
+     effective count and forward terms instead of the final envelopes (zero-based operation index).
    Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
      kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
      size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
-     `linear.read_share`, a lookup row's share of the uses), transpose (bool);
+     `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
+     mean-square floor), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -72,7 +75,7 @@
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
-     size), subgaussian_input (bool: `act.subgaussian_read`).
+     size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -183,6 +186,14 @@ def parseBroadcastMean (item : String) : Except String (String × Option Exp × 
   | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
   | _ => throw s!"bad broadcast mean '{item}'"
 
+/-- `name>overlap` (`Assumptions.across_overlaps`: a mono). -/
+def parseOverlap (item : String) : Except String (String × Exp) := do
+  match item.splitOn ">" with
+  | [n, m] => match ← parseOpt m with
+    | some e => pure (n, e)
+    | none => throw s!"bad across overlap '{item}'"
+  | _ => throw s!"bad across overlap '{item}'"
+
 /-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
   match item.splitOn ">" with
@@ -198,6 +209,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
   let ca := str f "ca" "-"
   let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
+  let ao := str f "ao" "-"
+  let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM parseOverlap
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
@@ -211,7 +224,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
+           copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -222,7 +236,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
-           normKind := str f "norm_kind", over := ← opt f "over",
+           normKind := str f "norm_kind", zeroGain := bool f "zero_gain", over := ← opt f "over",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
            rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",
@@ -236,7 +250,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
-           selects := bool f "selects", readShare := ← opt f "read_share", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
+           selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
@@ -257,7 +272,8 @@ def context (f : Fields) : Except String Ctx := do
 
 /-- A `Flag` by its constructor's name (`rulelang.lean.camel` of its `FLAGS` key). -/
 def flagOf : String → Except String Flag
-  | "hasParam" => pure .hasParam | "ownsParam" => pure .ownsParam | "sameInputs" => pure .sameInputs
+  | "hasParam" => pure .hasParam | "zeroGain" => pure .zeroGain | "ownsParam" => pure .ownsParam
+  | "sameInputs" => pure .sameInputs
   | "factorUnknown" => pure .factorUnknown | "initCoherent" => pure .initCoherent
   | "coherentAverage" => pure .coherentAverage | "depthTied" => pure .depthTied | "selects" => pure .selects
   | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase
@@ -355,6 +371,25 @@ def answerSweep (f : Fields) : Except String String := do
       | none => throw "bad cap"
   match evaluateStreams (bool f "strict") ops (inputVals nIn) cap [] 0 with
   | some (vals, S, conv, k) =>
+    if let some index := lookupField f "node" then
+      let i ← match index.toNat? with
+        | some i => pure i
+        | none => throw "bad node index"
+      let o ← match ops[i]? with
+        | some o => pure o
+        | none => throw "node index out of range"
+      let vs ← o.inputs.mapM fun j => match vals[j]? with
+        | some v => pure v
+        | none => throw "node input out of range"
+      let xs := vs.map (·.1)
+      let (terms, _) ← (forward o.op xs o.p o.ctx).run {}
+      let eff ← match o.op.keys with
+        | none => pure none
+        | some keys => do
+          let (e, _) ← (acrossEffectiveCount o.op o.ctx.assumptions keys).run {}
+          pure (some e)
+      let ins := ".".intercalate (o.inputs.map toString)
+      return s!"ok in={ins} xs={showOptList (xs.map some)} mean_collision={showOpt o.op.meanCollision} effective_count={showOpt eff} terms={showOptList (terms.map some)}"
     let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"
