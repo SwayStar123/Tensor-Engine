@@ -2617,8 +2617,9 @@ def _product_excess(monkeypatch) -> set:
 
 def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     """Why the routed product (MUL_DELTA's da db, `route.PRODUCT`) is not read as sqrt(k) (claims.ROUTE_FORWARD): on
-    unnormalised weights at d_model 2 its members' terms correlate at order 1 / D, so the effective member count
-    rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly signed terms reads 0)
+    unnormalised weights at d_model 2 its members' terms correlate (not derived: `route.ALIGNED_ROUTED_PRODUCT`), so
+    the effective member count rises with k (2 to 64) at slope 0.15 ± 0.01 (24 seeds; the statistic's null on randomly
+    signed terms reads 0)
     against the uncorrelated 0. The shipped rule reads the product above the uncorrelated one (evaluated on the
     measured graph's route uses). Pins only "above uncorrelated": the count is at most k, so the aligned level the
     rule reads is no checked equality."""
@@ -2638,17 +2639,69 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, not maximal below k ~ D / c) is in
-    `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a normalised
-    route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is frozen."""
+    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation not derived)
+    is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on a
+    normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
+    frozen. Its statement marks the correlation's constant as fitted, so it never reads as theory."""
+    from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
+
     def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
         graph = moe_block(shared_act=None, normalize=normalize)
         graph.freeze(*frozen)
-        return "aligned routed product" in {s.name for s in derive_for(graph, ADAM).stated}
+        return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
+    assert "fitted, pending derivation" in ALIGNED_ROUTED_PRODUCT.statement
     assert stated(False)
     assert not stated(True)
     assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
     assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+
+
+def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
+    """Per ratio along granularity and seed, the RMS of the routed change (selection held) and of its weights' term
+    sum_e dw_e v_e and members' term sum_e w_e dv_e, read off the shipped route op around `measure`'s ``step`` (the
+    training reading) on `GRANULARITY`'s block, with W_router's lr scaled by ``router_lr`` (a base constant)."""
+    from tensor_engine import validate
+    calls, executed, grouped = [], torch_ops.route, validate.param_groups
+
+    def scaled(*args, **kwargs):
+        return [{**g, "lr": g["lr"] * router_lr} if g["name"].startswith("W_router") else g
+                for g in grouped(*args, **kwargs)]
+    with monkeypatch.context() as patch:
+        patch.setattr(validate, "param_groups", scaled)
+        patch.setattr(torch_ops, "route", lambda s, v, k, *a, **kw: calls.append((s.detach().double(),
+                                                                                  v.detach().double(), k))
+                      or executed(s, v, k, *a, **kw))
+        measure(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios, MOE_BASE, {},
+                seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
+                assumptions=Assumptions(gradient_scale="training"))
+    assert len(calls) == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
+    rms = {name: np.empty((len(ratios), seeds)) for name in ("routed", "weights", "members")}
+    for i in range(len(ratios) * seeds):
+        (s0, v0, k), (s1, v1, _) = calls[(step + 1) * i + step - 1], calls[(step + 1) * i + step]
+        held = torch.zeros_like(s0).scatter(-1, s0.topk(k, dim=-1).indices, 1.0)
+        w0, w1 = (s * held / (s * held).sum(-1, keepdim=True) for s in (s0, s1))      # moe_block normalises
+        terms = {"weights": ((w1 - w0).unsqueeze(-1) * v0).sum(-2), "members": (w0.unsqueeze(-1) * (v1 - v0)).sum(-2),
+                 "routed": (w1.unsqueeze(-1) * v1 - w0.unsqueeze(-1) * v0).sum(-2)}
+        for name, term in terms.items():
+            rms[name].flat[i] = term.pow(2).mean().sqrt().item()
+    return rms
+
+
+@pytest.mark.slow
+def test_training_routed_change_along_granularity_is_a_base_constant_mix(monkeypatch):
+    """The training-reading routed change along granularity (-0.46 at the base lr, -0.32 recorded) is not the engine's
+    leading term: its rule is the max of the weights' change summed aligned (k^0) and the members' own changes summed
+    uncorrelated (k^-1/2, the local channel), whose ratio at the base is a base constant the engine leaves open. After
+    50 Adam steps the members' term is above the weights' at every size (seed means), so the slope follows it; scaling W_router's
+    lr by 30 puts the weights' term above it at the base (seed means) and raises the slope beyond the paired seeds'
+    margin at LEVEL."""
+    ratios, seeds, step = (1, 2, 4, 8, 16, 32), 6, 51
+    base, raised = (_routed_terms(monkeypatch, lr, ratios, seeds, step) for lr in (1.0, 30.0))
+    assert (base["members"].mean(1) > base["weights"].mean(1)).all(), base
+    assert raised["weights"][0].mean() > raised["members"][0].mean(), raised
+    slopes = [np.polyfit(np.log(ratios), np.log(rms["routed"]), 1)[0] for rms in (base, raised)]
+    rise = slopes[1] - slopes[0]
+    assert rise.mean() > float(stats.t.isf(LEVEL, seeds - 1)) * rise.std(ddof=1) / math.sqrt(seeds), slopes
 
 
 def _route_reading(monkeypatch, held) -> None:
