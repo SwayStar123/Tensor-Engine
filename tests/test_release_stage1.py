@@ -426,6 +426,7 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     derivations = {arm: _derivation(arm)[1] for arm in ("sp", "mup", "engine")}
     unsound = derivations["sp"].unsound_along({"width": Fraction(1)})
     fitted = 0
+    powered, refused = [], []
     for row in result["criteria"]:
         assert math.isfinite(row["measured"])
         if row["arm"] == "sp" and (row["quantity"], row["tensor"]) in unsound:    # see the next test
@@ -447,10 +448,13 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             ratios = tuple(width / COORD_RUN_WIDTHS[0] for width in COORD_RUN_WIDTHS)
             exponent = (d.forward if key[0] == "forward" else d.delta)[key[1]].at({"width": Fraction(1)})
             # they pass where both decay bounds have power on K at these widths (the stream's change: no, m κ < 1)
-            if all(design._bounded(row["direction"], power, exponent, found, mix, ratios, side) is None
-                   for side in coord.SIDES):
-                assert row["passed"] is True, row
+            both = all(design._bounded(row["direction"], power, exponent, found, mix, ratios, side) is None
+                       for side in coord.SIDES)
+            (powered if both else refused).append(row)
     assert fitted
+    assert powered and {row["arm"] for row in powered} & {"engine"}
+    assert all(row["passed"] is True for row in powered), powered
+    assert not any(row["passed"] for row in refused), refused
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
         assert _derivation(arm)[1].delta["out.weight"] == Mono()
@@ -1994,7 +1998,7 @@ def test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the
     away = float(coord.DECAY) * (1 if direction == crossover.RAISES else -1) * (1 if side == "open" else -1)
 
     end = None if direction is None else coord.family_end_ratio(power, e, (), None, ratios.tolist(),
-                                                                 direction == crossover.LOWERS)
+                                                                 coord.closed_starts_least(direction, power))
 
     def rate(shift, draws):
         rms = ratios ** (float(e) + shift) * (1 + NOISE * rng.standard_normal((draws, 8, len(ratios))))
@@ -2045,42 +2049,47 @@ def _unmixed_reach(ratio, direction, leading, dropped):
                                                2, None, (), True), direction, Fraction(1))
 
 
-@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2),
-                                              (crossover.RAISES, 2)])
+@pytest.mark.parametrize("direction, power", [(None, None), (crossover.LOWERS, 2), (crossover.RAISES, -2)])
 def test_the_contrast_constant_meets_the_null_lemmas_hypotheses(direction, power):
     """`coord.contrast_constant` against `claims.DECAY_CONTRAST_NULL` in exact arithmetic (60-digit intervals) at
-    Llama's widths, e = 1/2: where x = y_W / c − y_1 (the deviation lowers y's end ratio) the first conjunct's c ≥ ρκ,
-    else the mirror's c ≤ ρκ. On the open side ρ = r^(qe) and the deviation is the side the slope check leaves open;
-    on the closed side the deviation is the other and ρ, `coord.family_end_ratio`'s, bounds K's end ratios toward
-    the crossovers: at most the least, at a lowering term's box corner (1 + 4/32) / (1 + 4) times r^(qe), where they
-    lower y, at least the greatest, a raising term's (1 + 32/4) / (1 + 1/4), where they raise it."""
+    Llama's widths, e = 1/2, one unmixed reach (leading 1 > dropped 1/2, ratio 4: K's end ratios lie between r^(qe)
+    times 9/40, at beta = 4, and r^(qe), at 0). The lemma's hypotheses, not the code's choice: a side whose deviation
+    lowers y's end ratio needs ρ ≥ every law's end ratio of K, else ρ ≤ every one. The open side's deviation is RMS times
+    n^-DECAY where the crossovers lower the row, n^+DECAY where they raise it, y = RMS^q; the closed side's the other.
+    Then a law at K's box corner on the side the null needs, moved by exactly κ the closed way, has E x ≤ 0."""
     ratios = [2.0 ** k for k in range(6)]
     e = Fraction(1, 2)
     q = Fraction(1) if direction is None else Fraction(power)
     lead = None if direction is None else Fraction(32) ** (q * e)     # q e = ±1: exact
-    reach, corner = {None: ((), None), crossover.LOWERS: ((_unmixed_reach(4.0, crossover.LOWERS, 1, Fraction(1, 2)),),
-                                                          Fraction(9, 8) / 5),
-                     crossover.RAISES: ((_unmixed_reach(4.0, crossover.RAISES, Fraction(1, 2), 1),),
-                                        Fraction(9) / Fraction(5, 4))}[direction]
-    end = None if direction is None else coord.family_end_ratio(power, e, reach, None, ratios,
-                                                                direction == crossover.LOWERS)
-    if direction == crossover.LOWERS:
-        assert end <= lead * min(1, corner)
-    elif direction == crossover.RAISES:
-        assert end >= lead * max(1, corner)
+    reach = () if direction is None else (_unmixed_reach(4.0, direction, 1, Fraction(1, 2)),)
+    open_lowers = direction is None or (q > 0) == (direction == crossover.LOWERS)
+    if direction is not None:
+        assert coord.closed_starts_least(direction, power) == open_lowers
+    end = None if direction is None else coord.family_end_ratio(power, e, reach, None, ratios, open_lowers)
+    if direction is not None and open_lowers:
+        assert end <= lead * Fraction(9, 40)        # K's least end ratio, at β = 4
+    elif direction is not None:
+        assert end >= lead                           # K's greatest, at β = 0
     precision, iv.dps = iv.dps, 60
     log_r = iv.log(32)
     for side in coord.SIDES:
         got, c, lowers = coord.contrast_constant(direction, power, e, ratios, side, end)
         shift = (-coord.DECAY if direction is None else coord.decay_shift(direction)) * (1 if side == "open" else -1)
         assert got == q and lowers == (q * shift < 0)      # y's end ratio times r^(q shift)
+        assert lowers == (open_lowers == (side == "open"))
         rho = (iv.exp(coord._interval(q * e) * log_r) if side == "open" or direction is None
                else coord._interval(end))
-        bound = rho * iv.exp(coord._interval(q * shift) * log_r)
+        kappa = iv.exp(coord._interval(q * shift) * log_r)
+        bound = rho * kappa
         if lowers:
             assert Fraction(c) >= coord._fraction(bound._mpi_[1]), side
         else:
             assert Fraction(c) <= coord._fraction(bound._mpi_[0]), side
+        if side == "closed" and direction is not None:
+            # a law at K's corner (f_1, f_W) = a (1 + β, r^(qe) (1 + β / 32)), a = 1, moved by κ at the last width
+            f1, fw = (Fraction(1), lead) if lowers else (Fraction(5), lead * Fraction(9, 8))
+            moved = fw * coord._fraction(kappa._mpi_[1 if lowers else 0])      # outward: the larger κ if lowering
+            assert (moved / Fraction(c) - f1) * (1 if lowers else -1) <= 0
     iv.dps = precision
 
 

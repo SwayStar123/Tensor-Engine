@@ -948,6 +948,12 @@ def decay_shift(direction):
     return {crossover.LOWERS: -DECAY, crossover.RAISES: DECAY}[direction]
 
 
+def closed_starts_least(direction, power):
+    """Whether the closed side's ρ is K's least end ratio (else its greatest): where the open side's deviation lowers y
+    (q · `decay_shift` < 0) the closed side's does not, and its null needs ρ ≤ every law's end ratio."""
+    return Fraction(power) * decay_shift(direction) < 0
+
+
 MAX_VERTICES = 4096    # `family_end_ratio`'s box vertices for an unmixed row (2 per reach of known ratio)
 
 
@@ -1020,8 +1026,9 @@ def contrast_constant(direction, power, e, ratios, side, end):
     κ = r^(q s) the registered rate's move (s `decay_shift` on the open side, −DECAY for a row no crossover reaches, its
     negative on the closed side; r the last width over the first) and ρ the end ratio the side's null starts from: the
     derived power law's r^(q e) on the open side and wherever no crossover reaches the row, else ``end``, K's extreme
-    end ratio on its crossovers' side (`family_end_ratio`); moved outward by a relative 1e-12 so the null holds its
-    own boundary whatever the float power's rounding."""
+    end ratio, its least where the open side's deviation lowers y (`closed_starts_least`), else its greatest
+    (`family_end_ratio`); moved outward by a relative 1e-12 so the null holds its own boundary whatever the float
+    power's rounding."""
     q = Fraction(1) if direction is None else Fraction(power)
     shift = (-DECAY if direction is None else decay_shift(direction)) * {"open": 1, "closed": -1}[side]
     lowers = q * shift < 0
@@ -1039,8 +1046,9 @@ def decay_contrast(direction, power, e, ratios, seeds, side, end):
     `decay_bound_rejects` rejects H_slow: E x ≤ 0 by a one-sided t. Coverage (`claims.DECAY_CONTRAST_NULL`), c = ρ κ:
     a law with f_W ≤ ρ f_1 moved by τ ≤ κ, or f_W ≥ ρ f_1 moved by τ ≥ κ, has E x ≤ 0 (x's sign taken). The open side
     (ρ = r^(q e)) holds every law the crossovers move toward their side, inside K or not, moved past the registered
-    rate the way the slope check leaves open; the closed side (ρ K's extreme toward the crossovers' side, an outward
-    bound) holds every law of K moved past it the other way (growth or vanishing on a row no crossover reaches: K is
+    rate the way the slope check leaves open; the closed side (ρ an outward bound on K's least end
+    ratio where the open side's deviation lowers y, else its greatest; `closed_starts_least`) holds every law of K
+    moved past it the other way (growth or vanishing on a row no crossover reaches: K is
     its power law). x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS` its t is exactly Student's at E x =
     0 and smaller below: level ≤ the look's pass level on all of H_slow; a row passes only where both sides reject
     (intersection-union)."""
@@ -1157,7 +1165,7 @@ def criteria(arm, derivation, widths, rms, steps):
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
             if reason is None and direction is not None:
                 end = family_end_ratio(laws[key][1], engine, reached, mix_atoms(reached) if mixed else None, ratios,
-                                       direction == crossover.LOWERS)
+                                       closed_starts_least(direction, laws[key][1]))
                 if isinstance(end, str):
                     reason = f"its closed decay bound has no constant: {end}"
         if reason is None:

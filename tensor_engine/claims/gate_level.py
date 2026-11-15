@@ -317,8 +317,8 @@ DECAY_CONTRAST_NULL = Claim(
                "side (a lowered row's or one none reach: the first conjunct; a raising mix: the mirror), no constant "
                "of the law entering. Closed side: rho is an outward bound on the row's family K's extreme end ratio "
                "toward its crossovers (`family_end_ratio`; r^(q e) where none reach), so the null holds every law of "
-               "K moved the other way (a lowered row: the mirror at rho = K's least; a raised one: the first "
-               "conjunct at K's greatest): there K's box enters."),
+               "K moved the other way (where the open side's move lowers y, q s < 0: the mirror at rho = K's least; "
+               "where it raises y: the first conjunct at K's greatest): there K's box enters."),
     terms=(),
     lean_identity="""
 ∀ (fW f1 ρ κ τ c : ℝ), 0 ≤ f1 → 0 ≤ ρ → 0 ≤ κ →
