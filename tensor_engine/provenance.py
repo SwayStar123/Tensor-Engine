@@ -603,7 +603,8 @@ NONCANCELLING = Stated(
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
     "average keeps its exponent over a fixed count or under random weights (a convex bound), over a growing one it is "
     "read coherent (`COHERENT_AVERAGE`); every constant read from their independence rejects, but the init moment of "
-    "a scalar function of one Gaussian tensor (`scalar_maps`)")
+    "a scalar function of one Gaussian tensor (`scalar_maps`)",
+    consequence=("add_forward", "mul_forward", "residual_forward"))
 
 COHERENT_AVERAGE = Stated(
     "coherent averages",

@@ -1380,7 +1380,8 @@ CONTRACTED_CONCAT_AXIS = Stated(
     "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
     "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
     "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
-    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
+    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power",
+    consequence=("reshape_forward",))
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
@@ -1494,7 +1495,7 @@ LAYER_NORM_UNCORRELATED = Stated(
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
     "width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`)",
-    consequence=("centred_mean_square",))
+    consequence=("centred_mean_square", "sum_of_mean_plus_noise"))
 
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
@@ -1560,7 +1561,8 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained")
+    "bounds the safe size from above only for a K that is attained",
+    consequence=("linear_lookup_rows",))
 
 
 INDEPENDENT_TOKENS = Stated(

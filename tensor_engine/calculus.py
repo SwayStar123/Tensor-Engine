@@ -1532,7 +1532,8 @@ FLAT_SPECTRUM = Stated(
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
     "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band",
+                 "flat_update_action", "spectral_entry_scale"),
     gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
