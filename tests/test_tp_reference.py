@@ -307,6 +307,17 @@ def test_op_gaps_stand_when_parameterize_refuses_an_unsettled_derivation(monkeyp
     assert [(g.name, g.category, g.kind) for g in gaps] == [(op.output.name, "op", op.kind) for op in missing]
 
 
+
+def test_op_gaps_stand_when_planted_rules_omit_a_parameter(monkeypatch):
+    """The op gaps read no rules: a rule set missing a parameter (which `rule_for` refuses) does not hide them."""
+    monkeypatch.setattr(type(PRIMITIVES["act"]), "limit", Primitive.limit)
+    d = derive_for(mlp(), SGD)
+    rules = dict(parameterize(d, SGD))
+    rules.pop(next(iter(d.graph.params)))
+    missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
+    gaps = run(d, {"in": 8, "hidden": 8, "out": 8}, rules=rules, **CHEAP).out_of_reach
+    assert [(g.name, g.category, g.kind) for g in gaps] == [(op.output.name, "op", op.kind) for op in missing]
+
 def test_verdicts_set_each_rows_kind():
     """`verdicts` and `_first_steps` set the kind with the verdict: one row of each of their branches."""
     engine = {("update", name): Fraction(claim) if claim is not None else None

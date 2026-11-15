@@ -1101,8 +1101,8 @@ def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
         d = derive_for(g, SGD)
         base = {"members": 4, "feature": 3, "out": 2, **({} if mono else {"top": k})}
         model = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=2, sample=8)
-        sn = Node(Series.of(scores), ("B", "P", over), scores.shape, "scores")
-        vn = Node(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
+        sn = Node.leaf(Series.of(scores), ("B", "P", over), scores.shape, "scores")
+        vn = Node.leaf(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
                   ("B", "P", over, feature), values.shape, "values")
         output = of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
         model.tape.backward([(output, Series.of(seed))])
@@ -1182,8 +1182,8 @@ def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
     model.ctx.ratios = {"width": 2}
     torch.testing.assert_close(of(routed.producer).run(routed.producer, [s, v], None, model.ctx),
                                torch_ops.route(s, v, 4, True, 1.0))
-    sn = Node(Series.of(s), ("B", "P", over), s.shape)
-    vn = Node(Series.of(v), ("B", "P", over, feature), v.shape)
+    sn = Node.leaf(Series.of(s), ("B", "P", over), s.shape)
+    vn = Node.leaf(Series.of(v), ("B", "P", over, feature), v.shape)
     with pytest.raises(NotImplementedError, match="growing-member limit rule"):
         of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
 
