@@ -24,6 +24,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
@@ -178,6 +179,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
     statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
@@ -1255,6 +1257,7 @@ CONCAT_FORWARD = Claim(
 
 EXPAND_FORWARD = Claim(
     name="expand_forward",
+    bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (expand: [x], repeated features keep their scale)",
     statement=("A feature vector repeated K times per feature as executed (`Ops.expandCopies` = "
                "torch.repeat_interleave; the key/value heads shared by several query heads in grouped-query "

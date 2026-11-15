@@ -321,7 +321,7 @@ theorem linear_lookup_scaling_holds : linear_lookup_scaling := by
   congr 1; ring
 
 theorem linear_lookup_identity_holds : linear_lookup_identity := by
-  intro m n k W dW a J i
+  intro m n k W dW a J
   have hsq : (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 := by
     rw [Finset.sum_eq_single J]
     · simp
@@ -329,13 +329,15 @@ theorem linear_lookup_identity_holds : linear_lookup_identity := by
       simp [Pi.single_eq_of_ne hj]
     · intro h
       exact absurd (Finset.mem_univ J) h
-  refine ⟨linear_single k W J i, linear_single k (fun i' j => W i' j + dW i' j) J i, ?_, ?_, ?_, hsq, ?_⟩
+  refine ⟨hsq, by rw [hsq], fun i => ⟨linear_single k W J i,
+    linear_single k (fun i' j => W i' j + dW i' j) J i, ?_, fun j => ?_, ?_⟩⟩
   · rw [linear_single]
     simp
-  · intro j hj
-    simp [Pi.single_eq_of_ne hj]
+  · by_cases hj : j = J
+    · subst hj
+      simp
+    · simp [Pi.single_eq_of_ne hj]
   · rw [linear_single]
     simp
-  · rw [hsq]
 
 end TensorEngine
