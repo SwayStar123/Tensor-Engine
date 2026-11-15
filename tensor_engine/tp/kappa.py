@@ -37,7 +37,7 @@ from ..torch_optim import DEFAULT_EPS
 from ..solve import upstream_params
 from ..validate import mean_loss
 from .compare import ZERO_TOL
-from .program import GroupedMatrix, GrownMatrix, LimitModel, mark_init
+from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, mark_init
 from .reference import _where, has_limit_rule
 from .series import Saturated
 from .tape import Node
@@ -57,8 +57,7 @@ class _Refused(Exception):
 @dataclass(frozen=True)
 class FirstStep:
     """A group's first-step quadratic model at virtual width 2V (Richardson-extrapolated in the step): ``a``, ``b`` the
-    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``cosine`` = E[a] /
-    sqrt(E|dL/df|^2 E|f'(0)|^2), a diagnostic; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
+    replica means, ``a_se`` E[a]'s standard error, ``kappa`` = b / a with standard error ``se``; ``bias`` kappa at V minus at 2V (the 2V value's O(1/V) bias);
     ``step_error`` (kappa at h/2 minus at h) / 3, the h^2 term the extrapolation removed; ``error`` the bound (module
     docstring); ``stated`` what the limit's value rests on."""
     kappa: float
@@ -66,7 +65,6 @@ class FirstStep:
     a: float
     a_se: float
     b: float
-    cosine: float
     bias: float
     step_error: float
     error: float
@@ -164,14 +162,11 @@ class _Line:
 
 @dataclass
 class _Replica:
-    """One run: the loss and its gradient on the logits at init, the step h, and at h and h/2 the losses and the logits
-    at +-c."""
+    """One run: the loss at init, the step h, and the losses at +-h and +-h/2."""
     loss: float
-    grad_sq: float
     stated: tuple[Stated, ...]
     step: float
     losses: list
-    logits: list
 
 
 def _behind(limit: LimitModel, name: str) -> set[str]:
@@ -184,8 +179,7 @@ def _behind(limit: LimitModel, name: str) -> set[str]:
 
 
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, step_batch, held_out) -> tuple:
-    """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat), loss
-    and gradient; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
+    """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and loss; refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`LimitModel.refuse_backward`). The two batches run as one (the step weighs the held-out rows 0): a
     held-out forward after the step would draw its new directions' fresh parts with a kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
@@ -201,9 +195,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     through = [why for name, whys in limit.backward_refused.items() if group in _behind(limit, name) for why in whys]
     if through:
         raise _Refused(f"its gradient flows back through what the limit refuses: {'; '.join(through)}")
-    init = [x[held:].clone().requires_grad_() for x in _logits(limit)]
+    init = [x[held:].clone() for x in _logits(limit)]
     loss = mean_loss(limit.graph, init, targets[held:], tokens.shape[0] - held)
-    grad = torch.autograd.grad(loss, init)
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
     weights[:held] = 1 / weights[:held].numel()
     limit.backward(targets, weights, release=True)
@@ -211,7 +204,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
               if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None}
     limit.step(1)
     line = _Line(limit, before, (tokens, targets, inputs), held)
-    return line, _flat([x.detach() for x in init]), loss.item(), _flat(grad)
+    return line, _flat(init), loss.item()
 
 
 def _pilot(line: _Line, f0: torch.Tensor) -> float:
@@ -235,32 +228,30 @@ def _admissible(line: _Line, c: float) -> list[torch.Tensor]:
     return logits
 
 
-def _replica(line: _Line, f0: torch.Tensor, loss: float, grad: torch.Tensor, step: float) -> _Replica:
+def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replica:
     """The run at +-h and +-h/2, after checking that the forward at c = 0 reproduces the init logits; refused where the
     limit could not determine something."""
     limit, targets = line.limit, line.joint[1][line.held:]
     if _rms(_flat(line.forward(0.0)) - f0) > ZERO_TOL * _rms(f0):
         raise _Refused("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
-    losses, logits = [], []
+    losses = []
     for c in (step, step / 2):
         pair = [_admissible(line, s) for s in (c, -c)]
         losses.append([mean_loss(limit.graph, x, targets, targets.shape[0]).item() for x in pair])
-        logits.append([_flat(x) for x in pair])
     scoped = {why for whys in limit.backward_refused.values() for why in whys}
     issues = [i for i in limit.issues if i not in scoped]
     issues += [f"a damping regime starts only beyond width ratio {x:g}" for x in take_unreached()]
     if issues:
         raise _Refused(f"the limit reports: {'; '.join(issues)}")
-    return _Replica(loss, grad.pow(2).sum().item(), tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses,
-                    logits)
+    return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line, f0, loss, grad = _stepped(model, group, rules, optimizer, betas, virtual, seed, *batches)
-    replica = _replica(line, f0, loss, grad, _pilot(line, f0) if step is None else step)
+    line, f0, loss = _stepped(model, group, rules, optimizer, betas, virtual, seed, *batches)
+    replica = _replica(line, f0, loss, _pilot(line, f0) if step is None else step)
     del line
     gc.collect()
     if sys.platform == "linux":     # glibc keeps the freed arrays: without this a group's runs pile up in the process
@@ -318,12 +309,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         raise _Refused(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
                        f"{k_v - kappa:.3g} +- {math.hypot(se_v, se):.2g} from virtual {virtual} to {2 * virtual}, step "
                        f"error {step_error:.3g} +- {step_se:.2g})")
-    slopes = [(4 * (r.logits[1][0] - r.logits[1][1]) / (r.step / 2) - (r.logits[0][0] - r.logits[0][1]) / r.step) / 6
-              for r in runs]          # f'(0) per replica, Richardson-extrapolated
-    norm_sq = sum(s.pow(2).sum().item() for s in slopes) / len(slopes)
-    cosine = a.mean().item() / math.sqrt(sum(r.grad_sq for r in runs) / len(runs) * norm_sq)
     stated = tuple(dict.fromkeys(s for run in runs for s in run.stated))
-    return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(), cosine,
+    return FirstStep(kappa, se, a.mean().item(), a.std().item() / math.sqrt(len(a)), b.mean().item(),
                      k_v - kappa, step_error, error, stated)
 
 
@@ -357,9 +344,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
             found[h] = Undetermined(str(e))
         except (NotImplementedError, ValueError, DerivationError) as e:
             found[h] = Undetermined(f"the limit refuses ({type(e).__name__} at {_where(e)}): {e}")
-        except RuntimeError as e:   # growing logits (`LimitModel.backward`)
-            if "grow like" not in str(e):
-                raise
+        except LogitsGrow as e:
             found[h] = Undetermined(f"the limit refuses: {e}")
     return found
 

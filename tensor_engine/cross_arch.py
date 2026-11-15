@@ -50,7 +50,7 @@ class SourceMatch:
 @dataclass(frozen=True)
 class GroupPart:
     """A target group's architecture part. ``first_step``: `KAPPA_AT_INIT`'s kappa = b / a of the loss's quadratic model
-    along its first step per unit base constant, with its standard error and cosine (`tp.kappa.FirstStep`). Conserving
+    along its first step per unit base constant, with its standard error (`tp.kappa.FirstStep`). Conserving
     kappa c, c = ``share`` x the sum of the matches' ``ratio`` x c_g; ``share`` is None without matches. ``factors``:
     the target chain it is a factor of; ``agreement``: `AGREEMENTS`."""
     name: str

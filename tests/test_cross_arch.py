@@ -545,7 +545,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     with its standard error."""
     model = _model(_readout(), {"in": 8, "hidden": 32, "out": 8})
     refused = Undetermined("refused for the test")
-    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.5, 0.01, 0.0, 0.5, ())
+    determined = FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.5, ())
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",
                         lambda *args, **kwargs: {"W_in": refused, "W": determined})
     part = architecture_part(model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **KAPPA)

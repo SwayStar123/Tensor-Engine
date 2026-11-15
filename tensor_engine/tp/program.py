@@ -137,6 +137,10 @@ def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
     return degree, same(fn(-x), -y)
 
 
+class LogitsGrow(RuntimeError):
+    """The loss inputs grow with width (`LimitModel.backward`): the limit has no finite loss."""
+
+
 @dataclass
 class Trace:
     """What a limit run recorded. values[t][(tensor, layer)]: Series of the tensor in the forward pass
@@ -786,7 +790,7 @@ class LimitModel:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
-                raise RuntimeError(f"logits {t.name} grow like r^{lead}")
+                raise LogitsGrow(f"logits {t.name} grow like r^{lead}")
             base = node.value.coef(0)
             base = node.zeros(self.dtype) if base is None else base
             par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}

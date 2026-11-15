@@ -24,7 +24,7 @@ from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
-from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.program import LimitModel, LogitsGrow
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
 from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, polar_core, sum_power,
@@ -818,7 +818,7 @@ def test_standard_parameterization_blows_up():
     model.step(1)
     values = model.forward(TOKENS, step=1)
     assert values[("h1", 0)].value.lead == 1                 # features: r^1 instead of O(1)
-    with pytest.raises(RuntimeError, match="grow like r"):
+    with pytest.raises(LogitsGrow, match="grow like r"):
         model.backward(TARGETS)
 
 
