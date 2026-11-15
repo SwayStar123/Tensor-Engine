@@ -1383,9 +1383,10 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
     assert abs(_growth(g, derivation, "summed", "W", {"a": 4, "b": 32}) / 8 ** float(exponent) - 1) < 0.15
 
 
-def _growth(g, derivation, out: str, ref: str, sizes: dict) -> float:
+def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None) -> float:
     """The executed growth of rms(out) / rms(ref) from width ratio 2 to 16 (base c = 16), its square averaged over 4
-    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
+    draws (one draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters filled with a
+    value (a "const" init law, which the executor does not draw)."""
     growth = []
     for ratio in (2, 16):
         squares = []
@@ -1393,6 +1394,8 @@ def _growth(g, derivation, out: str, ref: str, sizes: dict) -> float:
             torch.manual_seed(seed)
             model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                                Shape({"vocab": 256, "d": 16, "c": 16, **sizes}, {"width": ratio}, {})).double()
+            for name, value in (const or {}).items():
+                model.params[model.key(name, 0)].data.fill_(value)
             measured = _measured_rms(model, batch=4)
             squares.append((measured[out][0] / measured[ref][0]) ** 2)
         growth.append(math.sqrt(sum(squares) / len(squares)))
@@ -1607,6 +1610,43 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
     (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
     assert verdict.coherent == coherent
+
+
+def _data_map(case: str):
+    """mean_c y[c, b] of a map y of dense data x[c, b] (c growing): relu(x), x * x, relu(x + B[c, b]) (B a random
+    bias), x + B[b] (B constant, broadcast along c) or tanh(x); read out to a fixed size."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    b, c, o = g.dim("b"), g.dim("c", width=1), g.dim("o")
+    x = g.input("x", (c, b), encoding="dense")
+    if case in ("relu", "tanh"):
+        y = g.act(x, case, name="y")
+    elif case == "square":
+        y = g.mul(x, x, "y")
+    elif case == "shifted_relu":
+        y = g.act(g.bias(x, "B", dims=(c, b), zero_init=False), "relu", name="y")
+    else:
+        y = g.bias(x, "B", dims=(b,), zero_init=False)
+        g.params["B"].init_law = "const"
+    g.loss(g.linear(g.feature_reduce(y, (c,), (b,), "summed", "mean", (2,), False), o, "head"))
+    return g, y.name
+
+
+@pytest.mark.parametrize("case, coherent", [
+    ("relu", True), ("square", True), ("shifted_relu", True), ("const_bias", True), ("tanh", False)])
+def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case, coherent):
+    """Dense data is sign-symmetric (INDEPENDENT_DATA): a mean over c of an odd map of it (tanh) is a CLT sum (-1/2);
+    a non-odd map (relu, x * x, relu after a random bias) or a constant shift shares a nonzero mean, so the mean stays
+    O(1): the derived exponent of rms(summed) / rms(y) is the executed one."""
+    g, ref = _data_map(case)
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent == coherent
+    derivation = derive_for(g, ADAM)
+    exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
+    assert exponent == (0 if coherent else Fraction(-1, 2))
+    assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
+    growth = _growth(g, derivation, "summed", ref, {"b": 4, "o": 4}, {"B": 1.0} if case == "const_bias" else None)
+    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
 def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():

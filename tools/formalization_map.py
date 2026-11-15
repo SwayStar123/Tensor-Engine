@@ -383,7 +383,7 @@ ASSUMPTION_DISPOSITIONS = {
                                "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
-    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands; a property of the data law",
+    "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
