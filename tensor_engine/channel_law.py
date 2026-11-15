@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+import math
+
 from .assumptions import Stated
-from .graph import DENSE, Op, Tensor
+from .graph import DENSE, Op, Tensor, total_size
 
 ISOTROPIC_SOURCE = Stated(
     "isotropic gate source",
@@ -22,26 +24,55 @@ ISOTROPIC_SOURCE = Stated(
     "another refuses the prediction): each channel's variance over positions is then the pooled one times "
     "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further")
 
+NORM_LIMIT = Stated(
+    "norm statistic limit",
+    "a norm on a gate's chain (`channel_law`) is read at its width limit: over a growing statistic whose maps since "
+    "the source widen, ||M x||^2 / n -> std^2 ||x||^2 (LLN), so the channels project the source's direction "
+    "(z_c = s_c sqrt(n0) u_1, u uniform on the sphere of R^n0, integrated by quadrature). Dropped at the executed width: "
+    "the statistic's fluctuation about its limit (O(n0 / n) in the energy), LayerNorm's centring and eps (O(1 / n)), "
+    "and the O(1 / n) correlation of two gates' laws through a widening map their chains share")
+
 NODES, ATOMS = 16, 1024        # Gauss nodes per chi-square factor, at most; atoms of the product, at most
+PANEL, GL_ORDER = 0.5, 8       # `sphere_moment`'s panel width in units of its feature scale, nodes per panel
 
 
 @dataclass(frozen=True)
 class ChannelLaw:
-    """``fan_ins``: the chain's maps' summed dims (one chi^2 factor each); ``params``: their parameters; ``act``: the
-    elementwise op applied after the chain (None: the chain's output itself)."""
+    """``source``: the dense input's dims; ``fan_ins``: the chain's maps' summed dims (one chi^2 factor each);
+    ``params``: their parameters, ``grown`` those whose output grows, ``last`` the last one; ``narrowed``: a map with a
+    fixed output since the source or the last norm; ``sphere``: after a norm, the source dims n0 whose direction the
+    channels project (z_c = s_c sqrt(n0) u_1, u uniform on the sphere; None: Gaussian); ``act``: the elementwise op
+    applied after the chain (None: the chain's output itself)."""
+    source: tuple = ()
     fan_ins: tuple[tuple, ...] = ()
     params: frozenset[str] = frozenset()
+    grown: frozenset[str] = frozenset()
+    last: str | None = None
+    narrowed: bool = False
+    sphere: tuple | None = None
     act: Op | None = None
 
     def mapped(self, op: Op) -> ChannelLaw | None:
         return replace(self, act=op) if self.act is None else None
 
-    def through(self, op: Op, fan_in: tuple) -> ChannelLaw | None:
-        """After a Gaussian map summing ``fan_in``; not derived once an act has run (the chain is no longer Gaussian) or
-        for a weight already on the chain (its factors are then dependent)."""
-        if self.act is not None or op.param.name in self.params:
+    def through(self, op: Op, fan_in: tuple, out: tuple) -> ChannelLaw | None:
+        """After a Gaussian map summing ``fan_in`` into ``out``; not derived once an act has run (the chain is no
+        longer Gaussian) or for a weight already on the chain (its factors are then dependent)."""
+        name = op.param.name
+        if self.act is not None or name in self.params:
             return None
-        return replace(self, fan_ins=self.fan_ins + (fan_in,), params=self.params | {op.param.name})
+        grows = growing(out)
+        return replace(self, fan_ins=self.fan_ins + (fan_in,), params=self.params | {name}, last=name,
+                       grown=self.grown | ({name} if grows else set()), narrowed=self.narrowed or not grows)
+
+    def normed(self, over: tuple) -> ChannelLaw | None:
+        """After a norm over ``over``: where it grows and every map since the source (or the last norm) widens, its
+        statistic is the LLN limit std ||x|| (`NORM_LIMIT`), so the channels project the source's direction: the
+        first map (or the first norm) must read the whole source."""
+        whole = self.sphere is not None or (self.fan_ins[0] if self.fan_ins else tuple(over)) == tuple(self.source)
+        if self.act is not None or self.narrowed or not growing(over) or not whole:
+            return None
+        return replace(self, sphere=self.source if self.sphere is None else self.sphere)
 
     def scales(self, numel):
         """Atoms (variance ratio S, probability) of prod_j chi^2_{n_j} / n_j, ``numel`` sizing dims."""
@@ -57,10 +88,36 @@ class ChannelLaw:
         return ratio, weight
 
 
+def growing(dims: tuple) -> bool:
+    """Whether the dims' total size grows along some axis and shrinks along none."""
+    powers = total_size(dims).powers
+    return bool(powers) and all(p > 0 for _, p in powers)
+
+
+def sphere_moment(f, scales, n: int, p: int):
+    """E[f(s sqrt(n) u_1)^p] for each scale s, u uniform on the unit sphere of R^n: u_1 = cos theta, theta's density
+    proportional to sin^(n - 2) on [0, pi], composite Gauss-Legendre on panels resolving f's scale 1 / (s sqrt(n)) and
+    the density's width n^-1/2."""
+    import numpy as np
+    scales = np.asarray(scales, dtype=float)
+    if n == 1:
+        return (f(scales) ** p + f(-scales) ** p) / 2
+    width = PANEL / (1 + float(scales.max()) * math.sqrt(n))
+    edges = np.linspace(0, math.pi, math.ceil(math.pi / width) + 1)
+    nodes, weights = np.polynomial.legendre.leggauss(GL_ORDER)
+    half = (edges[1:] - edges[:-1])[:, None] / 2
+    theta = (half * nodes + (edges[1:] + edges[:-1])[:, None] / 2).ravel()
+    density = (half * weights).ravel() * np.sin(theta) ** (n - 2)
+    density /= density.sum()
+    t = math.sqrt(n) * np.cos(theta)
+    with np.errstate(over="ignore"):
+        return (f(np.multiply.outer(scales, t)) ** p) @ density
+
+
 def channel_law(tensor: Tensor) -> ChannelLaw | None:
     """The law of ``tensor``'s channels, from its producers' `channel_law` rules; a dense graph input is one law."""
     from .primitives import of
     op = tensor.producer
     if op is None:
-        return ChannelLaw() if tensor.encoding == DENSE else None
+        return ChannelLaw(source=tensor.dims) if tensor.encoding == DENSE else None
     return of(op).channel_law(op, lambda: channel_law(op.inputs[0]))

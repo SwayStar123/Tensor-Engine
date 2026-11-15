@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A norm on a gate's chain passes its channel law as a sphere projection
+
+Over a growing statistic whose maps since a dense source of dim n0 widen, ||M x||^2 / n -> std^2 ||x||^2 (LLN), so
+a normed chain's channels read the source's direction: z_c = s_c sqrt(n0) u_1, u uniform on the sphere, s_c^2 the
+same chi^2 product (`Norm.channel_law`, `channel_law.sphere_moment`). The width-limit pieces (the statistic's
+fluctuation, O(n0 / n); LayerNorm centring and eps, O(1 / n); two gates sharing a widening map) are stated
+(`norm statistic limit`). This derives `mixer(True)`, `mixer(False)` and `DeltaRule.conformance_graph`. Executed
+(64 runs, ratio 8): a KDA chain behind a norm at pre-activation RMS 4, derived +0.02% / -0.02%, pooled +1.6% / +2.0%
+(erasing / not); a per-head decay behind a norm, derived +0.1% / +0.03%, pooled -0.07% / -0.26% (the sphere's light
+tails offset the chi^2_n0 spread). `mixer(True)` at its own init has pre-activation RMS ~1: derived and pooled agree
+to 0.05% and both sit within the 1.8% band of the measured (-0.9%), so it does not separate them. Not derived: a
+one-hot embedding (per channel the gate takes V table values, an empirical law of V draws with a nonzero mean, and
+tokens repeat across positions) and a bias table, so the traced LMs stay `pooled gate energy`.
+
 ## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
 
 A gate made by weights fixed across positions has persistent, unequal channel laws. Through a chain of Gaussian maps
@@ -16,7 +30,7 @@ E[alpha^2] by more than Jensen raises the geometric sum), and the old "exact for
 decay of fixed fan-in. Stated now: `pooled gate energy` where no law is derived (a norm, a bias or an embedding on the
 chain: every repo KDA / GDN graph, so their constants are unchanged), and with erasure also for an undrived write
 strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
-law's mean) for an erasing per-channel decay. Open: a norm's sphere law on the chain.
+law's mean) for an erasing per-channel decay.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

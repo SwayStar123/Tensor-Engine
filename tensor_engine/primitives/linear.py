@@ -581,7 +581,8 @@ class Linear(Primitive):
                 or unknown_value(op) != "random draw"):
             return None
         law = inner()
-        return None if law is None else law.through(op, summed_side(op))
+        out = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+        return None if law is None else law.through(op, summed_side(op), out)
 
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""

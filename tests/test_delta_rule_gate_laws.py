@@ -9,33 +9,43 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.channel_law import ISOTROPIC_SOURCE, ChannelLaw, channel_law
+from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, channel_law, sphere_moment
 from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_recurrence import POWER_RESOLUTION, _mean_band
 
+pytestmark = pytest.mark.torch_threads(1)
+
 BASE = {"heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 4, "c": 8, "rank": 4, "wide": 16}
 # the decay source's RMS (wide pre-activations, where the channel laws move the energy by more than the band), the
 # sequence, and the sampling: sequences per run, runs, and the width ratio
 SCALE, T, BATCH, SEEDS, RATIO = 4.0, 16, 128, 64, 8.0
-STATEMENTS = (POOLED_GATE_ENERGY, ISOTROPIC_SOURCE, CHANNEL_COUPLING)
+STATEMENTS = (POOLED_GATE_ENERGY, ISOTROPIC_SOURCE, CHANNEL_COUPLING, NORM_LIMIT)
 
 
 def graph(decay: str, erase: bool = True, normed_beta: bool = False) -> Graph:
     """Dense q, k (L2), v and write strength, independent of the decay, which reads a dense c through: "bottleneck"
     (KDA's f_up(f_down(c)), a fixed rank), "head" (one per head, a fixed fan-in), "wide" (per channel, a growing
-    fan-in), "input" (c itself), "normed" (a linear of normed c), "shared" (the bottleneck, f_down also making v)."""
+    fan-in), "input" (c itself), "normed" (a linear of c normed over its fixed dim), "shared" (the bottleneck, f_down
+    also making v), "sphere" (one per head reading c widened and normed, as `DeltaRule.conformance_graph`'s h), "kda"
+    (the bottleneck reading c widened and normed, as `test_delta_mixers_gate.mixer(True)`). With
+    ``normed_beta`` the write strength reads its own input normed over a fixed dim."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     q, k = (g.norm(g.input(f"{n}_in", (heads, dk), encoding="dense"), n, gain=False, over=(dk,), kind="l2")
             for n in "qk")
-    b_in = g.input("b_in", (heads,), encoding="dense")
+    b_in = g.input("b_in", g.dim("c") if normed_beta else (heads,), encoding="dense")
     beta = g.act(g.linear(g.norm(b_in, "b_norm"), heads, "W_beta") if normed_beta else b_in, "sigmoid", "beta")
     c = g.input("c", g.dim("wide", width=1) if decay == "wide" else (heads, dk) if decay == "input" else g.dim("c"),
                 encoding="dense")
     v = g.input("v", (heads, dv), encoding="dense")
-    if decay in ("bottleneck", "shared"):
+    if decay == "sphere":
+        pre = g.linear(g.norm(g.linear(c, g.dim("wide", width=1), "W_in"), "h", constant_gain=SCALE), heads, "a_proj")
+    elif decay in ("bottleneck", "shared", "kda"):
+        if decay == "kda":          # f_down's readout init n^-1 takes its input's n^1/2 back: the gain restores SCALE
+            wide = g.dim("wide", width=1)
+            c = g.norm(g.linear(c, wide, "W_in"), "h", constant_gain=SCALE * math.sqrt(BASE["wide"] * RATIO))
         code = g.linear(c, g.dim("rank"), "f_down")
         pre = g.linear(code, (heads, dk), "f_up")
         if decay == "shared":
@@ -64,12 +74,21 @@ def test_the_law_is_a_product_of_independent_chi_squares(fan_ins):
     assert float(weight @ ratio ** 2) == pytest.approx(math.prod(1 + 2 / n for n in fan_ins), rel=1e-12)
 
 
+@pytest.mark.parametrize("n", [1, 2, 3, 8])
+def test_the_sphere_projection_has_its_moments(n):
+    """sqrt(n) u_1 has mean square 1 and fourth moment 3n / (n + 2) (u uniform on the sphere of R^n)."""
+    assert sphere_moment(lambda x: x, [1.0], n, 2)[0] == pytest.approx(1, rel=1e-12)
+    assert sphere_moment(lambda x: x, [1.0], n, 4)[0] == pytest.approx(3 * n / (n + 2), rel=1e-12)
+
+
 @pytest.mark.parametrize("decay, erase, normed_beta, stated", [
     ("bottleneck", True, False, {ISOTROPIC_SOURCE, CHANNEL_COUPLING}),
     ("bottleneck", False, False, {ISOTROPIC_SOURCE}),
     ("head", True, False, {ISOTROPIC_SOURCE}),          # one decay per head: its channels do not couple unequally
     ("input", True, False, set()),                      # one law: the pooled reading is exact
-    ("normed", True, False, {POOLED_GATE_ENERGY}),      # a norm on the chain: no law derived
+    ("sphere", True, False, {ISOTROPIC_SOURCE, NORM_LIMIT}),
+    ("kda", True, False, {ISOTROPIC_SOURCE, CHANNEL_COUPLING, NORM_LIMIT}),
+    ("normed", True, False, {POOLED_GATE_ENERGY}),      # a norm over a fixed dim: no law derived
     ("shared", True, False, {POOLED_GATE_ENERGY}),      # f_down also makes v: the laws are not independent
     ("input", True, True, {POOLED_GATE_ENERGY}),        # the erasure reads the write strength's law, not derived
     ("input", False, True, set()),                      # without erasure the energy is linear in it
@@ -95,11 +114,12 @@ def _measured(g, d, rules) -> list[float]:
 
 
 @pytest.mark.parametrize("erase", [True, False])
-@pytest.mark.parametrize("decay", ["bottleneck", "head", "wide"])
+@pytest.mark.parametrize("decay", ["bottleneck", "head", "wide", "sphere", "kda"])
 def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkeypatch, decay, erase):
     """The executed mean square is the derived law's within its band; the pooled reading (every gate law dropped)
-    lies outside it for a fixed fan-in on the chain (KDA's rank, a per-head decay's fixed input) and inside it for a
-    per-channel decay of growing fan-in, whose law concentrates."""
+    lies outside it exactly where the two readings differ by more than twice the band: a fixed fan-in on the chain
+    (KDA's rank, a per-head decay's fixed input, KDA behind a norm), not a growing one (the law concentrates) nor a
+    per-head decay behind a norm (the sphere projection's light tails offset its chi^2_n0 spread)."""
     g = graph(decay, erase)
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
@@ -109,4 +129,4 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     pooled = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
     mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)
-    assert (abs(mean - pooled) > band) == (decay != "wide"), (mean, pooled, band)
+    assert (abs(mean - pooled) > band) == (abs(derived - pooled) > 2 * band), (mean, pooled, band)

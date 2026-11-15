@@ -280,32 +280,40 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
+def _shared(op, slot: str, law) -> frozenset:
+    """The parameters of ``slot``'s chain upstream of another slot."""
+    from ..solve import upstream_params
+    return law.params & upstream_params([t for name, t in zip(op.attrs["slots"], op.inputs) if name != slot])
+
+
 def gate_laws(op) -> dict:
     """The gates whose per-channel law the init energy reads (the decay; with erasure the write strength, whose energy
-    is then nonlinear in it), each its `channel_law`, None where not derived or not independent of the other inputs'
-    laws (its chain's parameters upstream of another slot)."""
+    is then nonlinear in it), each its `channel_law`; None where not derived or not independent of the other inputs'
+    laws: its chain shares a parameter with another slot other than a widening map before its last (whose O(1 / n)
+    correlation `NORM_LIMIT` drops)."""
     from ..channel_law import channel_law
-    from ..solve import upstream_params
     slots = dict(zip(op.attrs["slots"], op.inputs))
     out = {}
     for slot in ("decay", "beta") if op.attrs["erase"] else ("decay",):
         if slot in slots:
             law = channel_law(slots[slot])
-            others = upstream_params([t for name, t in slots.items() if name != slot])
-            out[slot] = None if law is None or law.params & others else law
+            shared = law and _shared(op, slot, law)
+            out[slot] = None if law is None or shared - law.grown or law.last in shared else law
     return out
 
 
 def _atoms(law, moments, ctx):
     """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
-    act's moments at each scale times the executed output's ratio to the pooled act (an op scale); one pooled atom
-    without a law."""
+    act's moments at each scale (Gaussian, or the sphere projection after a norm) times the executed output's ratio to
+    the pooled act (an op scale); one pooled atom without a law."""
     import numpy as np
+    from ..activations import ACTIVATIONS
+    from ..channel_law import sphere_moment
     from ..constants import act_moment, act_rms
     from ..init_law import InitLaw
     from .act import executed
     rms, rho = moments
-    if law is None or not law.fan_ins:
+    if law is None or not (law.fan_ins or law.sphere):
         return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])
     if ctx.init_law != InitLaw.GAUSSIAN:
         raise NotImplementedError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
@@ -313,11 +321,18 @@ def _atoms(law, moments, ctx):
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
         return weight, np.zeros_like(ratio), rms ** 2 * ratio
-    fn, pooled = executed(law.act), ctx.notes[(law.act.output, "input")]
+    key = (law.act.output, "input")
+    if key not in ctx.notes:
+        raise NotImplementedError(f"{law.act.output.name}: a gate's per-channel law reads its act's input RMS, which "
+                                  "`Act.predict` records in a prediction pass (`GraphModel.predicted_rms`); none ran")
+    fn, pooled = executed(law.act), ctx.notes[key]
     if rms == 0:
         return weight, np.zeros_like(ratio), np.zeros_like(ratio)
     factor = rms / act_rms(fn, pooled)
     scales = pooled * np.sqrt(ratio)
+    if law.sphere is not None:
+        f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
+        return weight, factor * sphere_moment(f, scales, n, 1), factor ** 2 * sphere_moment(f, scales, n, 2)
     return (weight, factor * np.array([act_moment(fn, 1, x) for x in scales]),
             factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
 
@@ -395,16 +410,18 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def stated(self, op, assumptions=None):
-        from ..channel_law import ISOTROPIC_SOURCE
+        from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
         decay = "decay" in op.attrs["slots"]
         laws = gate_laws(op)
         pooled = None in laws.values()
-        chained = not pooled and any(law.fan_ins for law in laws.values())
+        chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
+        limit = chained and any(law.sphere or _shared(op, slot, law) for slot, law in laws.items())
         coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
                    and bool(laws["decay"].fan_ins))
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
+                + ((NORM_LIMIT,) if limit else ())
                 + ((CHANNEL_COUPLING,) if coupled else ()))
 
     def sum_rule(self, op, d):
