@@ -1092,18 +1092,30 @@ def own_regimes(op, assumptions) -> tuple[Stated, ...]:
     return tuple(dict.fromkeys(r for _, r in regimes))
 
 
-def with_backward_regimes(stated: tuple[Stated, ...], param_stated: Mapping[str, tuple[Stated, ...]], graph: Graph,
-                          assumptions, scales: dict, gradient_scale: GradientScale, parameters: Iterable[str],
-                          owner: Mapping[str, str] | None = None) -> tuple[tuple[Stated, ...], dict]:
-    """``stated`` and ``param_stated`` with the backward regimes at ``gradient_scale`` of the ``parameters`` a reader
-    evaluates merged in, each under its ``owner`` (default itself; a slice's: its parameter)."""
+@dataclass(frozen=True)
+class ReadRegimes:
+    """The backward regimes a reader's gradients rest on, by the parameter each is stated on (`backward_regimes_at`)."""
+    by_param: dict[str, tuple[Stated, ...]]
+
+    @property
+    def flat(self) -> tuple[Stated, ...]:
+        return tuple(dict.fromkeys(r for regimes in self.by_param.values() for r in regimes))
+
+    def merged(self, param_stated: Mapping[str, tuple[Stated, ...]]) -> dict[str, tuple[Stated, ...]]:
+        return {**param_stated, **{name: tuple(dict.fromkeys(param_stated.get(name, ()) + regimes))
+                                   for name, regimes in self.by_param.items()}}
+
+
+def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
+                        parameters: Iterable[str], owner: Mapping[str, str] | None = None) -> ReadRegimes:
+    """The backward regimes at ``gradient_scale`` of the ``parameters`` a reader evaluates, each under its ``owner``
+    (default itself; a slice's: its parameter)."""
     regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales)
-    merged = dict(param_stated)
+    by_param: dict[str, tuple[Stated, ...]] = {}
     for name in (name for name in parameters if name in regimes):
         key = name if owner is None else owner[name]
-        merged[key] = tuple(dict.fromkeys(merged.get(key, ()) + regimes[name]))
-        stated += regimes[name]
-    return tuple(dict.fromkeys(stated)), merged
+        by_param[key] = tuple(dict.fromkeys(by_param.get(key, ()) + regimes[name]))
+    return ReadRegimes(by_param)
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:

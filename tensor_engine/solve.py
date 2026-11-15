@@ -108,7 +108,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, across_overlaps, averages, gradient_premises, backward_regimes,
-                         with_backward_regimes, broadcast_parameter_means, coherent_averages, copy_common,
+                         backward_regimes_at, broadcast_parameter_means, coherent_averages, copy_common,
                          correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
                          copy_sums, identical_copies, init_coherence, nonlinear_gradients, score_readers, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
@@ -2910,15 +2910,16 @@ def damped_params(d: Derivation, optimizer) -> list[str]:
 
 def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
                scale: GradientScale) -> list[str]:
-    """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``, read at
-    ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`); all of
-    them where that reading is refused or does not settle. A fused parameter's every row slice is read
+    """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``,
+    read at ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`);
+    all of them where that reading is refused or does not settle. A fused parameter's every row slice is read
     (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole
-    gradient. An onset found by a reading rests on that reading's backward regimes (stated on ``d``)."""
+    gradient. Every parameter a reading decides, onset or not, rests on that reading's backward regimes (stated on
+    ``d``)."""
     if not damped or isinstance(other, DerivationError) or other.unsettled:
         return damped
     try:
-        sliced, state_sliced = parts.slice_gradients(d, scale)
+        sliced, sliced_regimes = parts.slice_gradients(d, scale)
     except DerivationError:
         return damped
     found, whole, by_slice = [], [], []
@@ -2927,13 +2928,12 @@ def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | 
         per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
         rows = per_block and sliced.get(name)
         at = rows or [other.params[name].grad if name in other.params else None]
+        (by_slice if rows else whole).append(name)
         if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
             found.append(name)
-            (by_slice if rows else whole).append(name)
-    _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, d.graph, other.assumptions, other.scales, scale,
-                                              whole)
+    d.param_stated = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, whole).merged(d.param_stated)
     if by_slice:
-        _, d.param_stated = state_sliced(d.stated, d.param_stated, by_slice)
+        d.param_stated = sliced_regimes(by_slice).merged(d.param_stated)
     return found
 
 
@@ -2996,8 +2996,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)]
         if at_init is not None:
-            _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
-                                                      GradientScale.INIT, (n for n in peaked if n in at_init.params))
+            read = [name for name in peaked if name in at_init.params]
+            d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
+                                                 read).merged(d.param_stated)
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)
@@ -3025,8 +3026,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         trained = other
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        _, d.param_stated = with_backward_regimes(d.stated, d.param_stated, graph, d.assumptions, d.scales,
-                                                  GradientScale.TRAINING, peaked)
+        d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING,
+                                             peaked).merged(d.param_stated)
         # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
         premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
                                                                                                 d.scales)

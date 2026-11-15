@@ -424,7 +424,7 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     assert not [i for i in d.issues if "qkv.weight" in i.params]
 
 
-# name -> (model, optimizer): peak-sized steps' readers; eps onsets found whole (norm1) and by slices
+# name -> (model, optimizer): peak-sized steps' readers; eps onset readings, whole and by slices
 INIT_READERS = {
     "sgd-chunk": (lambda w: Attention(w, "chunk"), SGD),
     "sgd-unbind": (lambda w: Attention(w, "unbind"), SGD),
@@ -437,8 +437,8 @@ INIT_READERS = {
 def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case):
     """Each init-scale gradient evaluation `derive_for` reads at training scale, on the whole graph or its split one,
     rests on its backward regimes, stated on what its reader reads: a peak-sized step's parameters (on the derivation),
-    a row-block step's split ones (on its `RowBlockSteps`), the parameters an eps onset is found for (`eps_damped`, on
-    the derivation). Exempt by name: `_sampled_readers`' evaluations decide rule ownership only."""
+    a row-block step's split ones (on its `RowBlockSteps`), every damped parameter an eps onset reading decides
+    (`eps_damped`, on the derivation). Exempt by name: `_sampled_readers`' evaluations decide rule ownership only."""
     build, optimizer = INIT_READERS[case]
     evaluations, readers = [], {"row_block_steps": [], "eps_damped": [], "_sampled_readers": []}
 
@@ -476,8 +476,8 @@ def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case)
     checks = [(e, d.param_stated, peaked) for e in evaluations]
     checks += [(e, steps.param_stated, stepped & peaked)
                for found, _, steps in readers["row_block_steps"] for e in found]
-    for found, (_, _, _, other, _), onset in readers["eps_damped"]:
-        checks += [(e, d.param_stated, set(onset)) for e in (*found, *([other] if onset else []))]
+    for found, (_, _, damped, other, _), _ in readers["eps_damped"]:      # read only where its slices' reading was
+        checks += [(e, d.param_stated, set(damped)) for e in (*found, *([other] if found else []))]
     assert {e.graph is d.graph for e, _, read in checks if read} == {True, False}     # whole and split readings checked
     for e, stated, read in checks:
         for name, regimes in backward_regimes(e.graph, e.assumptions, e.scales).items():

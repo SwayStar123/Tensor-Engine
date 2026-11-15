@@ -48,7 +48,7 @@ from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import scoped, with_backward_regimes, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -913,8 +913,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
-            gradient_regimes, _ = with_backward_regimes((), {}, graph, d.assumptions, d.scales, other.gradient_scale,
-                                                        d.params)
+            gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)

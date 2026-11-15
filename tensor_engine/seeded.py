@@ -19,7 +19,7 @@ from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
-from .provenance import with_backward_regimes
+from .provenance import backward_regimes_at
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -384,6 +384,6 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     if len(momentum) > 1 or len(decay) > 1:
         raise ValueError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
     cross, curvature = blocks(d, optimizer, left, right, rules)
-    regimes, _ = with_backward_regimes((), {}, d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
+    regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
-                         gradient_regimes=regimes)
+                         gradient_regimes=regimes.flat)

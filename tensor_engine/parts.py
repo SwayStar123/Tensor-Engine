@@ -16,7 +16,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import init_provenance, scoped, with_backward_regimes, zero_set
+from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
 
 
 @dataclass(frozen=True)
@@ -227,8 +227,8 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 
 
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
-    """Each sliced parameter's slices' gradients (`_gradients_by_slice`), and ``state(stated, param_stated, params)``:
-    those merged with the backward regimes the slices of ``params`` read rest on (`_with_split_regimes`)."""
+    """Each sliced parameter's slices' gradients (`_gradients_by_slice`), and ``regimes(params)``: the backward regimes
+    the slices of ``params`` rest on (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}, None
@@ -237,16 +237,14 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
     for name, grad in _by_slice(slices, evaluated).items():
         if (param := slices.parts[name].param) in d.params:
             found.setdefault(param, []).append(grad)
-    return found, partial(_with_split_regimes, slices, evaluated)
+    return found, partial(_split_regimes, slices, evaluated)
 
 
-def _with_split_regimes(slices: Slices, evaluated: solve.Derivation, stated: tuple[Stated, ...],
-                        param_stated: dict[str, tuple[Stated, ...]], params) -> tuple[tuple[Stated, ...], dict]:
-    """``stated`` and ``param_stated`` with the backward regimes of the slices of ``params`` in the split evaluation
-    ``evaluated`` merged in, each on its parameter."""
+def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadRegimes:
+    """The backward regimes of the slices of ``params`` in the split evaluation ``evaluated``, each on its parameter."""
     owner = {name: part.param for name, part in slices.parts.items()}
-    return with_backward_regimes(stated, param_stated, slices.graph, evaluated.assumptions, evaluated.scales,
-                                 evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
+    return backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
+                               evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
 
 
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):
@@ -261,8 +259,9 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
     if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING:
         readings.append((_split_evaluation(d, slices, GradientScale.INIT), peaked))
     for evaluated, params in readings:      # each split evaluation read rests on its own backward regimes
-        steps.stated, steps.param_stated = _with_split_regimes(slices, evaluated, steps.stated, steps.param_stated,
-                                                               params)
+        regimes = _split_regimes(slices, evaluated, params)
+        steps.stated = tuple(dict.fromkeys(steps.stated + regimes.flat))
+        steps.param_stated = regimes.merged(steps.param_stated)
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
