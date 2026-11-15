@@ -292,10 +292,26 @@ class Attend(Primitive):
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale), profile=g.profile))
-        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
+        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
+                        gated=True if _shared_weight_noise(op, sc.ctx, score_rms) else None)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+
+
+def _shared_weight_noise(op, ctx, score_rms) -> bool:
+    """Whether order-1 weight fluctuations are shared along a growing value axis (`Stat.gated`): one weight multiplies
+    every value coordinate past the weights' dims, so a per-use weight row stays a Theta(1) factor of the rows' mean
+    square where those coordinates grow along an axis the logits' init scale does not vanish along (it bounds their
+    fluctuation). Vanishing logits (muP's 1/d scores) leave uniform weights; per-head factors on fixed value dims
+    average over growing heads. Logits of no derived scale read as fluctuating."""
+    probs, values = op.inputs
+    grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
+    if not grows or not np.any(np.asarray(score_rms) > 0):
+        return False
+    logits = weights_logits(probs)
+    scale = None if logits is None or ctx.forward_scale is None else ctx.forward_scale(logits.name)
+    return scale is None or any(scale.get(axis) >= 0 for axis in grows)
 
 
 def _factors(step):

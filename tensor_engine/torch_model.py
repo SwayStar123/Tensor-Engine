@@ -185,7 +185,7 @@ class GraphModel(torch.nn.Module):
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
-                           factor_scale=self.factor_scale)
+                           factor_scale=self.factor_scale, forward_scale=self.forward_scale)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -443,6 +443,25 @@ class GraphModel(torch.nn.Module):
     def factor_scale(self, op: Op) -> Mono:
         """How `factor` grows: the fixed factor's scale, or the derived one's."""
         return op.factor if op.factor is not None else self.factor_scales[op.output.name]
+
+    def forward_scale(self, name: str) -> Mono | None:
+        """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation)."""
+        return None if self._init_forward is None else self._init_forward[name]
+
+    @cached_property
+    def _init_forward(self) -> dict[str, Mono] | None:
+        """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
+        if self.derivation is None:
+            return None
+        from .solve import forward_scales
+        d = self.derivation
+        scales = {}
+        for name, s in d.scales.items():
+            rule = self.rules.get(name)
+            if rule is not None:
+                s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
+            scales[name] = s
+        return forward_scales(d, scales, d.assumptions)[0]
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph."""
