@@ -343,12 +343,12 @@ def sign_count(n, level):
 
 
 def _t_level(level, n, looks):
-    """A t's nominal level on n seeds for a test at ``level``: itself, or at look n of ``looks`` (`sequential.Looks`)."""
+    """A t's nominal level on n seeds for a test at ``level``: itself, or at look n of ``looks`` (`sequential`)."""
     return level if looks is None else looks.t_level(level, n)
 
 
 def _sign_cut(level, n, looks):
-    """A sign test's count on n seeds at ``level``: `sign_count`, or at look n of ``looks`` (`sequential.Looks`)."""
+    """A sign test's count on n seeds at ``level``: `sign_count`, or at look n of ``looks`` (`sequential`)."""
     return sign_count(n, level) if looks is None else looks.count(level, n)
 
 
@@ -535,8 +535,8 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, looks=None):
     per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
     "Gate 2.1, size and power"; with ``looks`` (`sequential.Looks`), at the look of the curves' seeds, each test's level
-    spent over the looks (demos PROTOCOL "Seeds"). `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
-    best): no interpolant to locate an argmin on."""
+    spent over the looks (demos PROTOCOL "Seeds"). `NoOptimum` where a width's grid has fewer than 3 points (seed 1
+    diverged around its best): no interpolant to locate an argmin on."""
     if short := [len(grid) for grid, _ in curves if len(grid) < 3]:
         raise NoOptimum(f"a width's grid has {short[0]} point(s): no interpolant")
     z = np.asarray(axis, dtype=float) - np.mean(axis)

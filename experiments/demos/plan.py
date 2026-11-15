@@ -249,9 +249,9 @@ def _mirrored(curves):
 
 
 def drift_test(curves, axis, tolerance, expected, looks=None):
-    """(verdict, slope, bounds) of `verdicts.optimum_drift` (at a look of ``looks``) for the predicted ``expected`` drift: "none"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
-    (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
+    """(verdict, slope, bounds) of `verdicts.optimum_drift` (at a look of ``looks``) for the predicted ``expected``
+    drift: "none" (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not
+    shown (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
     key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
     if key is None:
         return None, None, None
@@ -279,8 +279,7 @@ def width_gate(rows, variant, arm, seeds, looks=None):
     whole level): `drift_test`'s; a width whose optimum lies beyond its extended grid (`BeyondGrid`) decides without
     the test, "beyond grid, consistent" where the prediction drifts that way, else FAIL (undetermined at the proxy: no
     optimum to transfer); every seed-1 run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no
-    interpolant, whatever the seeds).
-    ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    interpolant, whatever the seeds). ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected_drift(variant, arm)
     try:
         curves = [gate_curve(rows, variant, arm, width, seeds) for width in WIDTHS]
