@@ -152,8 +152,10 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
     "upper bound where T is flat at the mean, as sign is, which moves only the step-diffusion reading). Then 2 m - "
     "Gamma = 2 (A - sigma_step) is the iso-horizon family's condition and lr = h - r, slow memory's drift-only rule "
     "(pro answer p15 (4.7)). The linearisation's relative error (sigma_step / A)^2 is bounded by the stated dominance "
-    "over its ranges, not asymptotically; entries whose own mean is below their noise respond linearly instead (the "
-    "dominance reads typical entries).",
+    "over its ranges, not asymptotically. It needs the mean dominant in every entry it is read for, which the RMS "
+    "ratio stated does not give: an entry whose own mean is below its noise responds linearly instead and, at this lr, "
+    "stops moving along the family (executed: an 8x8 row at A/sigma 0.6 to 0.16 progressed 3x less over D/B x16, "
+    "findings 2026-11-15).",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",

@@ -30,7 +30,17 @@ on three seed sets; max |z| 2.6 against a calibrated null), while lr ∝ B/D (+0
 off-family fixed curvature (−0.40) fail on every set. The fuzzer's optimal-lr slope (`optimum.compare`) is consistent on
 both paths (0.514 against ½, −0.560 against −½). The MUON preset (momentum 0.95) is consistent on fixed_batch (−0.546) but
 not on fixed_tokens (0.733 ± 0.017 against ½ at K0 = 128, 0.848 at 32): open, plausibly the finite-K transient of its
-20-step memory. Gaps: isotropic noise only in the executed runs; Kronecker positivity unproved (pro prompt P59).
+20-step memory. Kronecker positivity is unproved (pro prompt P59).
+
+Break-it pass (executed): Muon's √(B/D) transfers under Kronecker noise (condition 1e3) and C⊗C (ρ = 0.95) once K0 ≥
+256 (|z| ≤ 0.7); at K0 = 64 the anisotropic arms drift (−0.27, z −7.7), a longer finite-K transient than isotropic.
+Mean-dominated fixed Adam at lr ∝ B/D: invariant to leading order (residual 0.006 at A/σ = 8, 0.031 at 4, ratio ≈
+(σ/A)² as stated; controls off by 1–6 in log loss). With an RMS ratio of 16 but rows down to 0.16 the dominant rows
+transfer and the noise-dominated ones stop moving (no single lr transfers): the statement now says dominance must hold
+per entry. A tangent sphere step had been given the normalised step's premise; it is refused again. The check's first
+version confirmed a false premise (8x8 Σ = aaᵀ/2 + 10⁻⁶I, λ_min(sym J) = −22) by reading fixed probes, and refuted the
+proved isotropic 2x2 for lack of power; it now probes the estimated minimiser and refutes only on a significantly
+negative probe.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 

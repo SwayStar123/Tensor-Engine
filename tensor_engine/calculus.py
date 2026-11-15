@@ -3508,8 +3508,11 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
+            # the premise is about the normalised step; a tangent step (`tangent.steepest`) declares none
+            normalised = manifold.step == ManifoldStep.NORMALIZED
             return dataclasses.replace(data, centred_response=False, entrywise=False, centring_claims=(),
-                                       response_claims=(), response_scope=None, monotonicity=NORMALISED_STEP_RESPONSE)
+                                       response_claims=(), response_scope=None,
+                                       monotonicity=NORMALISED_STEP_RESPONSE if normalised else None)
         return data
 
     def below_damping_degree(self, param, geometry):

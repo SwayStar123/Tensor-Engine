@@ -29,7 +29,7 @@ from tensor_engine.sde import TrainingScale, schedule
 CHAIN = Chain(Orthogonal(momentum=0.5))     # fixed memory; a 2-step momentum keeps K >> memory at every scale
 FORCE = Quadratic()                         # 8 x 8, isotropic curvature ~ D^-1/2 and Gaussian noise
 FIXED = Quadratic(scaling="fixed")          # the same quadratic off the iso-horizon family
-BASE = Condition(4, 64)                     # K0 = 64: past the finite-K transient (log loss moves < 0.005 beyond it)
+BASE = Condition(4, 64)                     # past the isotropic finite-K transient (anisotropic noise: K0 >= 256)
 LR0_LOG2 = -3                               # base lr 2^-3, set before the family was run
 SEEDS = 32                                  # stacked seeds per run
 SCALES = ((1, 4), (1, 16), (4, 16), (16, 16))  # (B, D) over the base: D at fixed B, then B at fixed D; D/B 1..16
