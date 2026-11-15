@@ -77,7 +77,7 @@ EFFECTIVE_MEMORY = Stated(
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
     "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
     "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
-    consequence=("delta_rule_state_bound",))
+    consequence=("delta_rule_state_bound", "delta_rule_unroll", "delta_rule_decay_weights", "delta_rule_state_cap"))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",

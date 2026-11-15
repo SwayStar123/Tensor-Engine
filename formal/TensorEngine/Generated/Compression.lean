@@ -118,7 +118,7 @@ def keymask_restriction_scaling : Prop :=
     Read by (generated): primitives.keymask.Keymask.keymask. -/
 def keymask_visible_counts_identity : Prop :=
   (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-    ∀ (T r t : ℕ), 0 < r → t < T → ((Finset.range (T / r)).filter (fun i => i < t / r)).card = t / r
+    ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r
 
 /-- Exponent reading of `keymask_visible_counts_identity` (coefficients generated from the engine). -/
 def keymask_visible_counts_scaling : Prop :=

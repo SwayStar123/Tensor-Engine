@@ -116,6 +116,7 @@ _POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' 
 
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
+    bounds=Bounds.EXACT,
     used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
              "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
              "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),

@@ -61,6 +61,7 @@ _STEP = "α t i * S t i j - e * β t * k t i * ∑ l, k t l * (α t l * S t l j)
 
 DELTA_RULE_UNROLL = Claim(
     name="delta_rule_unroll",
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (the read as a contraction over the key channels and a sum over the "
              "memory's positions) and delta (each input's change replaces it in that product)"),
     statement=("The gated delta-rule scan as executed (`torch_ops.delta_rule`): S_0 = 0, S_{t+1}[i, j] = "
