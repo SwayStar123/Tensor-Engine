@@ -1,6 +1,7 @@
 # Done
-- **Crossed-fan "stable" (O8, 2026-11-15).** A held crossed init is stable only where the exact evaluation at the
-  returned rules fails no requirement (rows a product of per-axis points need not meet), else `NotDerived`.
+- **Crossed-fan "stable" (O8, 2026-11-15).** The exact evaluation already checked every row at the returned rules;
+  the held init's verdict now reads its failures (`Derivation.failed`, by `rests_on` row): `NotDerived` where one
+  reads the init. No zoo derivation changes.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
