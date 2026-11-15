@@ -22,7 +22,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
+                   passes, per_entry_support, rescaled, stored_std, unknown_value, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -573,6 +573,15 @@ class Linear(Primitive):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
         return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+    def channel_law(self, op, inner):
+        """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
+        mixes positions) or a known or pretrained weight is not derived."""
+        if (_selects(op) or "embedding" in op.attrs or op.attrs.get("kernel") is not None
+                or unknown_value(op) != "random draw"):
+            return None
+        law = inner()
+        return None if law is None else law.through(op, summed_side(op))
 
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""

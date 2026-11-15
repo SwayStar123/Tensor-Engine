@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
+
+A gate made by weights fixed across positions has persistent, unequal channel laws. Through a chain of Gaussian maps
+from an isotropic dense input a channel's variance over positions is the pooled one times prod_j chi^2_n_j / n_j over
+the maps' fan-ins (exact at every width), concentrating only where every fan-in grows. `DeltaRule.predict` now averages
+the per-channel energies over that law (Gauss-Laguerre per factor; `channel_law`, `gate_laws`). Executed scan, T = 16,
+pre-activation RMS 4, 64 runs (`tests/test_delta_rule_gate_laws.py`), mean square derived / pooled vs measured: KDA's
+rank-4 bottleneck +0.2% / +3.3% (erasing), +0.2% / +4.0% (not); a per-head decay of fan-in 8 +0.2% / +1.3%, +0.2% /
++1.5%; a per-channel decay of fan-in 128 0.0% / +0.1%. The pooled reading was high (the channels' scale mixture lowers
+E[alpha^2] by more than Jensen raises the geometric sum), and the old "exact for a scalar decay" was false for a per-head
+decay of fixed fan-in. Stated now: `pooled gate energy` where no law is derived (a norm, a bias or an embedding on the
+chain: every repo KDA / GDN graph, so their constants are unchanged), and with erasure also for an undrived write
+strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
+law's mean) for an erasing per-channel decay. Open: a norm's sphere law on the chain.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

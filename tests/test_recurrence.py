@@ -32,8 +32,7 @@ from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import (CHANNEL_DECAY_ENERGY, TRAINED_MEMORY, DeltaRule, conformance_graph,
-                                                  effective_memory)
+from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, DeltaRule, conformance_graph, effective_memory
 from tensor_engine.rules import aligned_gain
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -1780,21 +1779,6 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
         memory, "independent" if own_values else "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
-
-
-@pytest.mark.parametrize("grows", [("heads",), ("dk",), ("heads", "dk"), ()], ids=["heads", "dk", "both", "fixed"])
-@pytest.mark.parametrize("per_channel", [True, False])
-def test_only_a_per_channel_decay_states_its_pooled_init_energy(per_channel, grows):
-    """`DeltaRule.predict` reads one E[alpha^2] for every channel: a per-channel decay states that its energy is not
-    computed (`CHANNEL_DECAY_ENERGY`); a per-head (scalar) decay's is exact and states nothing. Read from the decay's
-    axes, whichever of heads and dk grow."""
-    g = Graph()
-    heads, dk = (g.dim(name, **({"width": 1} if name in grows else {})) for name in ("heads", "dk"))
-    dv = g.dim("dv")
-    q, v = g.input("q", (heads, dk), encoding="dense"), g.input("v", (heads, dv), encoding="dense")
-    gate = g.input("decay", (heads, dk) if per_channel else (heads,), encoding="dense")
-    op = g.delta_rule(q, q, v, gate, None, "o").producer
-    assert (CHANNEL_DECAY_ENERGY in of(op).stated(op)) == per_channel
 
 
 # ===== the short convolution ========================================================================================
