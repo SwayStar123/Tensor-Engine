@@ -6090,10 +6090,10 @@ def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
 
 
 def test_family_that_cannot_sample_its_op_is_a_frontend_error():
-    from tensor_engine import BufferFamily, RotaryFrequencies
+    from tensor_engine import AlibiSlopes, BufferFamily, RotaryFrequencies
 
     for family in (BufferFamily("needs an absent dim", lambda op, ctx: ctx.size(op.attrs["over"])),
-                   RotaryFrequencies()):
+                   RotaryFrequencies(), AlibiSlopes(("x", 1))):
         Tabled = _tabled([])
         original = Tabled.__init__
 

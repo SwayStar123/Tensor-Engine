@@ -14,7 +14,6 @@ from .base import (KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Positio
 from .dependence import pointwise
 
 
-
 class Offset(Primitive):
     kind = "offset"
     elementwise = True

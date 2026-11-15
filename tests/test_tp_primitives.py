@@ -1109,6 +1109,30 @@ def test_growing_buffer_without_joint_law_is_refused(kind):
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
+def test_fixed_array_with_a_wrong_size_on_a_fixed_axis_is_a_value_error(kind):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    model, op = _buffer_limit_model(kind, {"buffer": "table", "physical_rank": 3, "buffer_axis": 2},
+                                    buffers={"table": torch.ones(4)})
+    x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
+    with pytest.raises(ValueError, match="buffer/table 'table' has size 4 on axis .*not its extent 6 or 1"):
+        of(op).limit(op, model, [x], 0, "mapped")
+
+
+def test_default_rope_records_the_assumed_frequency_law():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    model, op = _buffer_limit_model("rope", {})
+    x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
+    of(op).limit(op, model, [x], 0, "mapped")
+    assert any("assumed joint buffer law: rotary frequencies 10000.0**(-u)" in issue for issue in model.issues)
+
+
+@pytest.mark.parametrize("kind", ["scale", "offset"])
 @pytest.mark.parametrize("sample", ["scalar", "unit", "short", "long", "fixed"])
 def test_family_sample_without_one_value_per_coordinate_is_refused(kind, sample):
     from tensor_engine.buffers import BufferFamily
