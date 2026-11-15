@@ -842,9 +842,9 @@ def executed_k(op, ctx) -> int:
         top = op.attrs["top"]
         try:
             v = reference_top(op) * top.value(ctx.ratios)
-            # each factor ratio**p errs by about (2 + |p ln ratio|) eps (pow's ulp, p's rounding, the product's)
-            tolerance = sys.float_info.epsilon * abs(v) * sum(2 + abs(float(p) * math.log(ctx.ratios[a]))
-                                                              for a, p in top.powers)
+            # each factor ratio**p errs by about (2 + |p| / 2 + |p ln ratio|) eps (pow's ulp, the ratio's and p's rounding)
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in top.powers)
         except KeyError as e:
             raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
         if abs(v - round(v)) > tolerance:

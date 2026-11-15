@@ -50,8 +50,8 @@ import torch.nn.functional as F
 from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import NORM_EPS_DOMINANCE, Stated
-from ..calculus import Transform, with_settings
 from ..buffers import BufferFamily
+from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
@@ -617,15 +617,22 @@ class LimitModel:
             raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} is a scalar, not one value "
                              "per coordinate")
         aligned = tuple(zip(axes[len(axes) - table.ndim:], shape[len(shape) - table.ndim:], table.shape))
-        grows = lambda axis: isinstance(axis, Dim) and self.layout.grows(axis)  # noqa: E731
-        if family is not None:
-            if any(size != extent and (size != 1 or grows(axis)) for axis, extent, size in aligned):
-                raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} has shape "
-                                 f"{tuple(table.shape)}, not the input's {tuple(shape[len(shape) - table.ndim:])}")
-        elif any(grows(axis) and size != 1 for axis, _, size in aligned):
-            raise NotImplementedError(f"{op.kind} {op.output.name}: buffer/table "
-                                      f"{op.attrs.get('buffer', op.attrs.get('table', 'frequencies'))!r} "
-                                      "along a growing axis needs a declared joint width family")
+        def grows(axis):
+            return isinstance(axis, Dim) and self.layout.grows(axis)
+
+        mismatched = [(axis, extent, size) for axis, extent, size in aligned
+                      if size != extent and (size != 1 or grows(axis) and family is not None)]
+        if family is not None and mismatched:
+            raise ValueError(f"{op.kind} {op.output.name}: the sample of {family.law!r} has shape "
+                             f"{tuple(table.shape)}, not the input's {tuple(shape[len(shape) - table.ndim:])}")
+        if family is None:
+            name = op.attrs.get("buffer", op.attrs.get("table", "frequencies"))
+            if any(grows(axis) and size != 1 for axis, _, size in aligned):
+                raise NotImplementedError(f"{op.kind} {op.output.name}: buffer/table {name!r} "
+                                          "along a growing axis needs a declared joint width family")
+            for axis, extent, size in mismatched:
+                raise ValueError(f"{op.kind} {op.output.name}: buffer/table {name!r} has size {size} on axis "
+                                 f"{axis}, not its extent {extent} or 1")
 
     @property
     def at_init(self) -> bool:

@@ -51,13 +51,11 @@ class RotaryFrequencies(BufferFamily):
 
 @dataclass(frozen=True)
 class AlibiSlopes(BufferFamily):
-    """The ALiBi bias -m_h (i - j) over query i, key j <= i (Press et al., arXiv 2108.12409, section 3: bias
-    m [-(i-1), ..., 0], slopes the geometric sequence from 2^(-8/H) with that ratio), laid out (query, key, head) at
-    the run's position count ``positions`` = (input name, axis). m_h = 2^(-span (h+1)/H) is Press et al.'s closed
-    form for H a power of two, used here for every H (the paper interleaves otherwise; a traced model with other
-    head counts is refused by the frontend's check against its recorded table). The slopes are the right-Riemann
-    grid of u ~ U(0, 1], so a functional with Lipschitz constant L in the slope has error at most L span ln(2) / (2H);
-    the bias above the diagonal, which the causal mask hides, continues the same formula."""
+    """The ALiBi bias -m_h (i - j) (Press et al., arXiv 2108.12409, section 3), laid out (query, key, head) at the
+    run's position count ``positions`` = (input name, axis), so graph-only: the frontend has no run extent and
+    refuses it. m_h = 2^(-span (h+1)/H) for every H (the paper's closed form is for H a power of two). The slopes
+    are the right-Riemann grid of u ~ U(0, 1], so a functional with Lipschitz constant L in the slope has error at
+    most L span ln(2) / (2H); the bias above the diagonal, hidden by the causal mask, continues the formula."""
 
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)
