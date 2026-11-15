@@ -11,6 +11,7 @@
 import math
 from dataclasses import replace
 from fractions import Fraction
+from itertools import product
 
 import pytest
 import torch
@@ -2046,6 +2047,23 @@ def _mean_band(values, comparisons):
     return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
 
 
+# the two-sided level of the Monte-Carlo comparisons of the delta-rule read tests (stated, under their null)
+LEVEL = 1e-4
+
+
+def _gaussian_square_moment_band(runs, variance_bound=1.0, comparisons=1):
+    """Two-sided finite-sample mean band, Bonferroni level LEVEL, for independent nonnegative X with
+    E[X^p] <= variance_bound^p (2p-1)!!. Applies to squared centred Gaussian mixtures with conditional variance
+    <= variance_bound, and squared convex subaverages of |N(0, variance_bound)| (Jensen).
+
+    For p >= 2, (2p-1)!! <= p! 2^(p-1), by induction. Thus for |lambda| < 1/(2 variance_bound),
+    log E exp(lambda (X-EX)) <= 2 variance_bound^2 lambda^2 / (1-2 variance_bound |lambda|).
+    Chernoff on the independent sum gives each tail <= exp(-t) at the width below. No fitted or asymptotic null.
+    """
+    t = math.log(2 * comparisons / LEVEL)
+    return variance_bound * (math.sqrt(8 * t / runs) + 2 * t / runs)
+
+
 # the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
 # decay or gate-mean term at these laws
 POWER_RESOLUTION = 0.01
@@ -2168,3 +2186,138 @@ def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, s
     # first-order one (ratio 4) and a constant gap (ratio 1)
     assert all(abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
     assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
+
+
+def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
+    """Squared last-position reads of a unit bulk query when keys sit on p spike axes with probability 1 - b and are
+    uniform on the n - p bulk directions with probability b (unit keys, beta = 1, no decay, N(0, 1) values)."""
+    bulk = torch.rand(runs, T, 1, generator=gen, dtype=DT) < bulk_rate
+    g = F.normalize(torch.randn(runs, T, n - p, generator=gen, dtype=DT), dim=-1)
+    spike = F.one_hot(torch.randint(0, p, (runs, T), generator=gen), p).to(DT)
+    k = torch.where(bulk, torch.cat([torch.zeros(runs, T, p, dtype=DT), g], -1),
+                    torch.cat([spike, torch.zeros(runs, T, n - p, dtype=DT)], -1))
+    q = torch.zeros(runs, T, n, dtype=DT)
+    q[:, -1, p] = 1
+    return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2)
+
+
+def _batched_reads(sample, runs, batch=5000):
+    """Keep memory bounded while increasing the precision of a finite-sample band."""
+    return torch.cat([sample(min(batch, runs - start)) for start in range(0, runs, batch)])
+
+
+def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
+    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is p30 Lemma 12's closed
+    form b / N M_T(1 - h b / N) (theta = 1: h = 1), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
+    (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
+    `DeltaRule.predict`: 1.016, saturated). Conditional on the keys the read is centred Gaussian with variance <= 1
+    by the deterministic energy cap. The finite-sample bands cover both means and their ratio simultaneously with
+    failure probability <= LEVEL; interval division needs no delta method. The isotropic ratio is excluded."""
+    n, p, runs, rate = 16, 4, 160000, 0.1
+    lengths = (64, 128)
+    bulk = n - p
+    ratio = 1 - rate / bulk
+
+    def exact(T):
+        return rate / bulk * (1 - ratio ** T) / (1 - ratio)
+
+    op, ctx = _delta_op(True, n, lengths[0])
+    law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
+
+    def power(length):
+        step = replace(ctx, seq_len=length)
+        return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
+
+    def isotropic(T):                        # the isotropic keys' read variance at T
+        return power(T) - power(T - 1)
+
+    gen = torch.Generator().manual_seed(0)
+    reads = [_batched_reads(lambda count: _weak_bulk_reads(T, n, p, rate, count, gen), runs) for T in lengths]
+    means = [r.mean().item() for r in reads]
+    band = _gaussian_square_moment_band(runs, comparisons=len(lengths))
+    for T, mean in zip(lengths, means):
+        assert abs(mean - exact(T)) < band, (T, mean, exact(T), band)
+    assert means[0] > band
+    lower = (means[1] - band) / (means[0] + band)
+    upper = (means[1] + band) / (means[0] - band)
+    assert lower < exact(lengths[1]) / exact(lengths[0]) < upper, (lower, upper)
+    assert isotropic(lengths[1]) / isotropic(lengths[0]) < lower, (lower, upper)
+
+
+def test_the_state_covariance_is_capped_whatever_the_keys():
+    """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
+    p30 Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
+    (beta r nu)^2 / h |q|^2. With keys fixed and Gaussian values resampled, (runs - 1) sample_var / exact is exactly
+    chi-square(runs - 1); its equal-tail quantiles give a finite-sample test at level LEVEL."""
+    n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
+    beta, h = theta / r ** 2, theta * (2 - theta)
+    gen = torch.Generator().manual_seed(1)
+    spike = torch.zeros(n, dtype=DT)
+    spike[0] = 1
+    z = torch.randn(n, generator=gen, dtype=DT)
+    keys = []
+    for _ in range(T):
+        z = 0.8 * z + 0.6 * torch.randn(n, generator=gen, dtype=DT)
+        keys.append(F.normalize(3 * spike * torch.sign(torch.randn((), generator=gen, dtype=DT)) + 0.3 * z, dim=0))
+    q = 1.7 * torch.randn(n, generator=gen, dtype=DT)
+    transport = torch.eye(n, dtype=DT)
+    for u in keys:
+        transport = (torch.eye(n, dtype=DT) - theta * torch.outer(u, u)) @ transport
+    cap = (beta * r * nu) ** 2 / h * (q @ q)
+    exact = cap - (beta * r * nu) ** 2 / h * (transport.T @ q).pow(2).sum()
+    k = (r * torch.stack(keys)).expand(runs, T, n).unsqueeze(2)
+    queries = torch.zeros(runs, T, 1, n, dtype=DT)
+    queries[:, -1, 0] = q
+    values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
+    out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
+    statistic = (runs - 1) * out.var().item() / exact.item()
+    lower, upper = stats.chi2.ppf([LEVEL / 2, 1 - LEVEL / 2], df=runs - 1)
+    assert lower < statistic < upper, (statistic, lower, upper)
+    assert exact < cap
+
+
+def test_keys_that_read_the_values_can_exceed_the_state_cap():
+    """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
+    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758, above the cap
+    b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`. The read is a convex
+    subaverage of absolute Gaussians, so Jensen supplies the moment bound for the finite-sample LEVEL band."""
+    runs, T, b = 1000000, 40, 0.5
+    gen = torch.Generator().manual_seed(2)
+
+    def sample(count):
+        v = torch.randn(count, T, 1, generator=gen, dtype=DT)
+        return delta_rule(torch.ones_like(v), torch.sign(v), v,
+                          beta=torch.full((count, T), b, dtype=DT))[:, -1, 0].pow(2)
+
+    reads = _batched_reads(sample, runs)
+    exact = (1 - 2 / math.pi) * (1 - (1 - b) ** (2 * T)) / 3 + 2 / math.pi * (1 - (1 - b) ** T) ** 2
+    band = _gaussian_square_moment_band(runs)
+    mean = reads.mean().item()
+    assert abs(mean - exact) < band, (mean, exact, band)
+    assert mean - band > b ** 2 / (b * (2 - b))
+
+
+@pytest.mark.parametrize("T", [1, 8])
+def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
+    """Independent N(1, 1) values violate L^2 orthogonality. Two-node Gaussian quadrature per position integrates
+    the squared linear scan exactly: no Monte-Carlo band. At T=1 the variance-based cap fails (1/2 > 1/3);
+    by T=8 even substituting second moment 2 into the cap fails. The limit is 4/3.
+    """
+    g = Graph()
+    shifted = g.offset(g.input("Z", g.dim("scalar"), encoding="dense"), "v", value=1)
+    z = torch.tensor(list(product((-1.0, 1.0), repeat=T)), dtype=DT).reshape(-1, T, 1)
+    v = of(shifted.producer).run(shifted.producer, [z], None, None)
+    q = torch.ones_like(v)
+    beta = torch.full(v.shape[:2], 0.5, dtype=DT)
+    out = delta_rule(q, q, v, beta=beta)[:, -1, 0]
+    centred = delta_rule(q, q, z, beta=beta)[:, -1, 0]
+    variance = (1 - Fraction(1, 4) ** T) / 3
+    mean = 1 - Fraction(1, 2) ** T
+    assert centred.square().mean().item() == float(variance)
+    assert out.square().mean().item() == float(variance + mean ** 2)
+    assert v[:, 0, 0].mean().item() == 1
+    assert v[:, 0, 0].var(unbiased=False).item() == 1
+    assert out.square().mean().item() > 1 / 3
+    if T > 1:
+        assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
+        assert out.square().mean().item() > 2 / 3
