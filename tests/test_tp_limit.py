@@ -1103,10 +1103,15 @@ def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
     trace = model.train(TOKENS, TARGETS, 1)
-    for step in (0, 1):
-        source = series_at(trace.values[step][("W_in", 0)], 32)
-        actual = series_at(trace.values[step][("nrm", 0)], 32)
-        torch.testing.assert_close(actual, torch_ops.norm(source, (0, 1), kind=kind), rtol=1e-5, atol=1e-7)
+
+    def error(step, r):
+        source, actual = (series_at(trace.values[step][(name, 0)], r) for name in ("W_in", "nrm"))
+        return (actual - torch_ops.norm(source, (0, 1), kind=kind)).abs().max().item()
+    assert error(0, 32) < 1e-12
+    # step 1's input carries r^-1/2: the norm's series is exact down to its window, off by its first dropped order
+    lead = trace.values[1][("nrm", 0)].lead
+    slopes = [math.log(error(1, 4 * r) / error(1, r), 4) for r in (32, 128, 512)]
+    assert all(abs(slope - float(lead - WINDOW - Fraction(1, 2))) < 0.05 for slope in slopes), slopes
     assert trace.movement_rms(("W_in", 0), 0, 1, 32) > 0
 
 
@@ -1297,10 +1302,10 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     graph.tie_depth("ln")
     gen = torch.Generator().manual_seed(8)
     targets = torch.randint(0, 3, (2, 4), generator=gen)
-    # ratios (128, 256): the finite-width bias of the tied gain falls with width (measured 0.088 -> 0.031)
+    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
-                          ratios=(128, 256), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
+                          ratios=(256, 512), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
                           base_depth={"stream": 1}, other={"depth": 3.0})
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
