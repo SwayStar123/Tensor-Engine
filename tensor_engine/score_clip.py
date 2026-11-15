@@ -8,9 +8,10 @@ by eta = tau / S_max (claims.QK_CLIP): eta^alpha on one operand's, eta^(1 - alph
 alpha = 1/2). Which parameters: walking back from each operand through the ops it is positively homogeneous of degree
 one in (`Rescaling.homogeneous`: a linear map, a rotation, a reshape, a norm's gain, ...) to the first parameter that
 scales it (`scaling_param`), never by name. Per coordinate where that parameter carries the score's feature dims
-(per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads) cannot be scaled
-per head: the other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can,
-both take the smallest eta over the heads. An operand no parameter scales (behind a norm without gain) leaves all of
+(per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads), or with a score
+dim repeated in the score, the operand or the parameter (no one axis to map it to), cannot be scaled per head: the
+other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can, both take the
+smallest eta over the heads. An operand no parameter scales (behind a norm without gain) leaves all of
 eta to the other; a score neither of whose operands can be scaled is not clipped (`ScoreClip.unclippable`).
 
 Engine view (`update_norms.clip_factor`): the clip enforces the bounded scores the derivation already requires, so
@@ -71,7 +72,7 @@ def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -
 def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
     """The `Plan` of a bilinear score op (see module docstring)."""
     uses = _uses(graph)
-    dims = set(score.output.dims)
+    dims = score.output.dims
     entries = []
     operands = []
     components = _score_components(score)
@@ -115,7 +116,7 @@ def _score_components(score: Op) -> tuple[tuple[Tensor, Tensor], ...]:
     return pairs
 
 
-def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: set, uses: dict[str, int],
+def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: tuple, uses: dict[str, int],
                     alpha: float) -> tuple[list[tuple[str, Op, float, bool]], list[Tensor]]:
     sides = [scaling_param(graph, t, uses) for t in operands]
     per = [s is not None and _carries_score_dims(s, operand, dims) for s, operand in zip(sides, operands)]
@@ -134,13 +135,18 @@ def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: set, us
             [operand for _, operand, _, _ in kept])
 
 
-def _carries_score_dims(use: Op, operand: Tensor, score_dims: set) -> bool:
-    """Whether independent slices of ``use``'s parameter carry the score coordinates through to ``operand``.
+def _carries_score_dims(use: Op, operand: Tensor, dims: tuple) -> bool:
+    """Whether independent slices of ``use``'s parameter carry the score coordinates (over ``dims``) through to
+    ``operand``.
 
     Besides dimensions represented explicitly in the stored parameter, a matrix's output rows retain coordinates
     through plain regrouping reshapes (and rotations, which commute with a scalar on each retained coordinate).
-    Anything else is not treated as a coordinate map: equal total size alone is insufficient.
+    Anything else is not treated as a coordinate map: equal total size alone is insufficient. A score dim repeated in
+    the score, the operand or the parameter has no one axis there (`_broadcast` maps dims by name): refused.
     """
+    score_dims = set(dims)
+    if any(tuple(axes).count(d) > 1 for d in score_dims for axes in (dims, operand.dims, use.param.shape)):
+        return False
     if not _retains_rows(operand, use, score_dims):
         return False
     if score_dims <= set(use.param.shape):

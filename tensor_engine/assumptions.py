@@ -589,7 +589,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "A's gradient reads B^T g. Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1). At "
     "training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered", "transpose_event_program"),
+                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -1494,7 +1494,7 @@ BOUNDED_RADIAL_SHARE = Stated(
     "its direction (a loss on it) breaks this: over-estimate, stable. At init, in the width limit of a finite "
     "Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz nonlinearities, fixed length and fan "
     "ratios) whose output feeds a fixed set of matrices w each used forward before transposed, the share is at most "
-    "1 - prod_w (1 + fan_out_w / fan_in_w)^-1 (sharp); a consumer's backward built from its own forward output (a loss "
+    "1 - prod_w (1 + fan_out_w / fan_in_w)^-1; a consumer's backward built from its own forward output (a loss "
     "on W y) can make it Theta(1), not ~1/n (P39; Lean: the algebraic core)",
     special_cases=("radial_share_bound",))
 

@@ -256,10 +256,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   pair-rotation piece. A sum over a copy axis and a CLT axis together (C√B; a
   feature_reduce or a `contract` over both) reads coherent over both: it needs a per-axis verdict (each summed axis
   coherent or CLT, the size the product of their counts' powers), not one bool per `Contraction`.
-  - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
-    source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
-    read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
-    Cov(y_c, y_c') = Var b): it needs that convention replaced first.
 - **Crossed-fan "stable" reads only the spectral uses' bounds.** `solve._crossed_init_held` checks the held init
   against min(fan_in^-1/2, fan_out^1/2 / fan_in) of its spectral uses (`sigma.le(bound)`, NotDerived otherwise); a
   non-convex per-axis row elsewhere in the joint solve (an envelope's max of pieces) is not read, so "stable" is

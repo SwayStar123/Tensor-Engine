@@ -5,7 +5,7 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance, rules
+from .. import provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -14,7 +14,8 @@ from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail, feature_axis)
+                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+                   feature_axis, grown_attr_axes)
 
 
 ALIGNED_CHANGES = Stated(
@@ -187,7 +188,7 @@ class FeatureReduce(Primitive):
         return ()
 
     def dependence(self, op):
-        return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
+        return Dependence(along=tuple((0, axis) for axis in attr_axes(self, op, 0, "over")))   # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -202,21 +203,17 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        x, over = op.inputs[0], op.attrs["over"]
-        if provenance.grows(over):
-            read = sweep.out.lineage[x.name]
-            axes = [feature_axis(x.physical_layout, x.dims, a) for a in op.attrs["reduce_axes"]]
-            sharing = [lineage.repeated_along(read, axis, x.dims[axis].extent)
-                       for axis in axes if provenance.grows((x.dims[axis],))]
+        x = op.inputs[0]
+        if provenance.grows(op.attrs["over"]):
             # a shared source or a possible mean leaves the pair covariance unknown: the coherent reading, an upper
             # bound even for sharing along only some axes (`INIT_MEAN_READING`); independent odd entries are a CLT sum
-            repeated = sorted(set().union(*sharing))
+            repeated, coherent = provenance.summed_terms(x, provenance.summed_parity(xs[0], sweep.out),
+                                                         grown_attr_axes(self, op, 0, "over"), sweep.out)
             even = provenance.mean_sources(x, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
-            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else
-                      f"no flip of {', '.join(even)} makes its entries odd" if even else
+            reason = (f"its entries read {', '.join(repeated)} at several coordinates" if coherent and repeated else
+                      f"no flip of {', '.join(even)} makes its entries odd" if coherent else
                       f"odd under {odd}" if odd else "the data law's entries (independent data coordinates)")
-            coherent = bool(repeated or even)
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
                                                                  reason, lineage=True, operands=(0,)))
         return xs[0]

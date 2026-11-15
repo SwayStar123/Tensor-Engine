@@ -1,4 +1,9 @@
 # Done
+- **Summed terms read from linked axes (#189, 2026-11-15).** Mix, contract, feature_reduce/softmax and concat read
+  their summed or joined axes from `axis_links`; one test, `provenance.summed_terms`, decides whether a sum's terms
+  correlate (a repeated source or a mean, unless odd under the own values of a source read at distinct coordinates),
+  with a broadcast drawn bias mixing its input's own-values keys. A copy times an independent centred factor now reads
+  CLT, as executed.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
   size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
@@ -25,10 +30,11 @@
 - **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
   -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
-- **P39 sandwich for the engine's limit map (task 121, 2026-11-10).** `transpose_sandwich_limit`: on
+- **P39 sandwich on VardimReal's limit map (task 121, 2026-11-10).** `transpose_sandwich_limit`: on
   `VardimReal.Spec.stage` a transposed use after its matrix's forward uses is H + r Σ⟨ξ, X⟩ dir with the sandwich's
   hypotheses (zero pivots allowed); at finite width the executed energies stay in the band in probability; strict
-  witnesses at k = 1 and k = 2. P51 Theorem 1A's deterministic step (`transpose_event_core`), with a witness.
+  witnesses at k = 1, 2, 3. Reaches no engine graph (moment-free, all classes growing); the engine route is task 123.
+  P51 Theorem 1A's deterministic step (`transpose_event_core`), with a witness.
 - **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
   may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
   discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
@@ -137,7 +143,7 @@
   S-1 left open as a record.
 - **P39 transposed-use bounds (task 114a, 2026-11-10).** Random backward independence, the norm's radial share and
   the limits' non-Gaussianity corrected to the reconciled statements (findings 2026-11-10); Lean cores of the ordered
-  sandwich, the unordered bounds and the radial product bound (`claims.transpose_bounds`); executed counterexamples
+  sandwich, the unordered bounds (the triangle inequality) and the radial product bound (`claims.transpose_bounds`); executed counterexamples
   in `tests/test_transpose_bounds.py`.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,

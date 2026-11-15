@@ -847,9 +847,11 @@ RESEARCH_AREA_REASONS = {
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
     "ActLower": ("activation moment lemmas used by the rule model's `AbsInt/Kinds/Act.lean` "
                  "(`gauss_sq_le`, `gauss_of_sym`, `sq_le_one_mul`); table citations are described under Positivity"),
-    "TransposeBounds": ("the P39 transposed-use and radial-share bounds behind the stated random backward independence "
-                        "and bounded radial share, and P51 Theorem 1A on GenX programs: per-vector bounds, research "
-                        "toward task 129's sum lemma; not a shipped rule"),
+    "TransposeBounds": ("Hilbert-space cores of the P39 ordered transposed-use and radial-share bounds, the ordered "
+                        "sandwich for VardimReal's limit row map (which reaches no engine graph) and P51 Theorem 1A on "
+                        "GenX programs (per-vector bounds, research toward task 129's sum lemma), behind the stated "
+                        "random backward independence and bounded radial share; the unordered bounds are the triangle "
+                        "inequality, evidence for neither; not a shipped rule"),
 }
 
 

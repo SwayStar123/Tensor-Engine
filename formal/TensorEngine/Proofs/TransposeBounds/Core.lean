@@ -241,8 +241,8 @@ lemma inner_e (i j : Fin 4) : ⟪e i, e j⟫ = if i = j then 1 else 0 := by
 lemma orthonormal_e (i : Fin 4) : Orthonormal ℝ (fun _ : Fin 1 => e i) := by
   rw [orthonormal_iff_ite]; intro j k; fin_cases j; fin_cases k; rw [inner_e]; simp
 
-/-- The loss |W y|² / 2 at ρ = 4 in the limit: y = e0, the forward Gaussian ξ = e1 (X = the forward output), the
-transposed use's fresh Gaussian e2. The upper end: the Z-dot term's mean square is ρ times the CLT term's. -/
+/-- A configuration with the hypotheses' shape at ρ = 4 (P39 reads it as the loss |W y|² / 2's limit; not
+formalised): ξ = X = e1, dir = e0, H = 2 e2: the Z-dot term's square norm is ρ times H's. -/
 theorem sandwich_witness :
     Orthonormal ℝ (fun _ : Fin 1 => e 1) ∧ Orthonormal ℝ (fun _ : Fin 1 => e 0) ∧
     (∀ _ : Fin 1, ⟪(2 : ℝ) • e 2, e 0⟫ = 0) ∧ ‖(2 : ℝ) • e 2‖ ^ 2 = 4 * ‖e 1‖ ^ 2 ∧ ‖e 1‖ = 1 ∧
@@ -255,7 +255,8 @@ theorem sandwich_witness :
     | done
     | (simp (config := { decide := true }) [e] <;> norm_num)
 
-/-- P39's out-of-order program in the limit (square W: x0 = Wᵀ1, h = W x0, the transposed use on X = h - c), basis
+/-- A configuration with the hypotheses' shape (P39 reads it as the limit of its out-of-order program, square W:
+x0 = Wᵀ1, h = W x0, the transposed use on X = h - c; not formalised), basis
 1 = e0, the uses' Gaussians e1, e2, e3: the forward use's Gaussian e2 and input direction e1, X = (1 - c) e0 + e2, its
 Gaussian part H = (1 - c) e1 + e3. c = 2 cancels the CLT size to half; c = 0 gives 5/2, above the ordered 1 + ρ = 2. -/
 theorem unordered_witness (c : ℝ) :
@@ -277,7 +278,8 @@ theorem unordered_witness (c : ℝ) :
       real_inner_smul_left, real_inner_smul_right, inner_e, mul_one, Real.sqrt_one]
     simp (config := { decide := true }); ring
 
-/-- Two square consumers (ρ ≡ 1) attain the product bound 3/4, above the sum bound R/(1 + R) = 2/3. -/
+/-- A configuration with the product bound's hypotheses at ρ ≡ 1 (P39 reads it as two square consumers; not
+formalised) attains the product bound 3/4, above the sum bound R/(1 + R) = 2/3. -/
 theorem radial_witness : ∃ (y : EuclideanSpace ℝ (Fin 4)) (H D : ℕ → EuclideanSpace ℝ (Fin 4)),
     (∀ j < 2, 0 < (1 : ℝ) ∧ ⟪H j, y⟫ = 0 ∧ ⟪H j, D j⟫ = 0 ∧ ⟪H j, ∑ i ∈ range j, (H i + D i)⟫ = 0 ∧
       ‖D j‖ ^ 2 ≤ 1 * ‖H j‖ ^ 2) ∧

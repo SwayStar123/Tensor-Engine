@@ -166,7 +166,7 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     """A square W used transposed in the forward pass (x0 = W^T 1, a tied use), then forward (h = W x0), loss
     |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (P39's
     limit row map). c = 2 cancels it to 1/2, below the ordered lower end 1; c = 0 gives 5/2, above the ordered upper end
-    1 + rho = 2 (`transpose_unordered`)."""
+    1 + rho = 2 (`transpose_sandwich`)."""
     generator, observed = torch.Generator().manual_seed(1), []
     for _ in range(DRAWS):
         w = _weight(generator, WIDTH, WIDTH)
@@ -179,7 +179,7 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     gram, c, e = ((("W", False), ("W", True)), -1), Fraction(target), [(Fraction(1), 0, ())]
     d = _combo((1, _apply(*gram, e)), (-c, e))
     rho = 1.0
-    limit = Fraction((2 - c) ** 2 + 1, (1 - c) ** 2 + 1)       # proved by `TransposeBounds.unordered_witness`
+    limit = Fraction((2 - c) ** 2 + 1, (1 - c) ** 2 + 1)       # P39's limit (`unordered_witness`'s configuration)
     lower, upper = TRANSPOSE_UNORDERED.evaluate(q=rho, h=rho)
     assert lower <= rho * limit <= upper
     ordered = [TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=p) / rho for p in (0.0, 1.0)]

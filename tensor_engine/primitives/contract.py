@@ -15,8 +15,8 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes)
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -148,8 +148,10 @@ class Contract(Primitive):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
         # it; each operand's coordinates along a fixed ``over`` dim as uncorrelated
-        fixed = [dim for dim in op.attrs["over"] if not provenance.grows((dim,))]
-        return Dependence(((0, 1),), given_input=True, uncorrelated=tuple((i, dim) for i in (0, 1) for dim in fixed))
+        return Dependence(((0, 1),), given_input=True,
+                          uncorrelated=tuple((i, axis) for i, t in enumerate(op.inputs)
+                                             for axis in attr_axes(self, op, i, "over")
+                                             if not provenance.grows((t.dims[axis],))))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -174,15 +176,22 @@ class Contract(Primitive):
             return provenance.par_mul(xs[0], xs[1])
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law; a
         # source the operands read only as copies along a growing contracted dim flips every term alike: no cancelling
-        grown = [d for d in op.attrs["over"] if provenance.grows((d,))]
+        grown = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]
         apart = provenance.apart(a, b, xs[1], sweep.out)
         copies = provenance.copies_along((a, b), grown, sweep.out)
         pa, pb = (provenance.summed_parity(provenance.without_sources(p, copies), sweep.out) for p in (xs[0], apart))
-        coherent = not provenance.odd_product(pa, pb)
+        # terms j != j': E[a_j a_j'] E[b_j b_j'], nonzero where each side reads one entry at both or may have a mean
+        repeated, correlated = zip(*(provenance.summed_terms(t, provenance.summed_parity(p, sweep.out), axes, sweep.out)
+                                     for t, p, axes in zip((a, b), xs, grown)))
+        odd = provenance.odd_product(pa, pb)
+        coherent = not odd or all(correlated)
         if a is b:
             reason = "an operand with itself"
-        elif coherent and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
-            reason = f"odd only under sources the operands copy along {', '.join(d.name for d in grown)}"
+        elif not odd and provenance.odd_product(*(provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))):
+            # the operands' contracted axes are linked pairwise (`axis_links`): a's name the dims for both
+            reason = f"odd only under sources the operands copy along {', '.join(a.dims[k].name for k in grown[0])}"
+        elif all(correlated) and any(repeated):
+            reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
