@@ -1537,6 +1537,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
                           lambda queries: queries.update(_frontier_variant_queries())),
     "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
+    "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
@@ -2180,6 +2181,22 @@ def _coherent_reduction_query() -> dict:
     op = next(op for op in graph.ops if op.kind == "feature_reduce")
     return _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                          assumptions=Assumptions(init_coherent=(op.output,)))
+
+
+def _coherent_param_queries() -> dict:
+    """Each broadcast parameter's gradient over identical copies (`Assumptions.init_coherent`: their coherent sum)."""
+    graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
+    queries = {}
+    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
+                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
+                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
+                        ("hdit", "skip")):
+        graph = graphs[gname]()
+        op = graph.tensors[name].producer
+        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                     assumptions=Assumptions(init_coherent=(op.output,))))
+    return queries
 
 
 def _frontier_variant_queries() -> dict:

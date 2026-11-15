@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (31079 of 345241 lines); **claim-count share: 20%** (218 of 1104 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47143 of 345241 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40416 lines, of which 20235 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (31079 of 345312 lines); **claim-count share: 20%** (218 of 1104 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (47195 of 345312 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 40419 lines, of which 20235 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,13 +65,13 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 31074 | 9.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 47143 | 13.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 47195 | 13.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 49226 | 14.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 103531 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 110900 | 32.1% | none (research) |
+| extra | 103554 | 30.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 110896 | 32.1% | none (research) |
 | unreached | 3032 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -84,7 +84,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
 | - | 25118 | 58% | rule model | - | - | 619 (0) |
-| RuleCheck | 16641 | 90% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 16693 | 90% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11835 | 0% | extra | 0 / 23 | - | 373 (0) |
 | CLT | 8576 | 0% | extra | 0 / 35 | - | 458 (0) |
 | BlockDepthTwo | 8122 | 0% | cited | 0 / 8 | - | 106 (0) |
@@ -108,7 +108,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamSde | 3258 | 88% | rule | 15 / 22 | calculus, filter_transforms | 275 (0) |
 | shared: ProgramsModes, TransposeBounds, Vardim, VardimPL | 3195 | 0% | extra | - | - | 0 (0) |
 | TransformerAdam | 3171 | 0% | research | 0 / 10 | - | 101 (0) |
-| TransposeBounds | 2927 | 0% | extra | 0 / 6 | - | 122 (0) |
+| TransposeBounds | 2946 | 0% | extra | 0 / 6 | - | 125 (0) |
 | VardimPL | 2918 | 0% | research | 0 / 11 | - | 139 (0) |
 | RuleBundles | 2645 | 33% | extra | 1 / 13 | primitives | 179 (0) |
 | ProgramsAS | 2566 | 0% | research | 0 / 23 | - | 462 (0) |
@@ -304,12 +304,12 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - grown update operator: sign — conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested); special case proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.SIGN_UPDATE_OPERATOR`, `rules.SIGN_UPDATE_OPERATOR`
 - moving-beta step bound — conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past them unbounded in the worst case at b1^2 >= b2; special case proved: `UpdateActions.adam_clock_bound` (rule), `UpdateActions.adam_horizon_bound` (rule). At `assumptions.MOVING_BETA_STEP_BOUND`, `sde.MOVING_BETA_STEP_BOUND`, `torch_bridge.MOVING_BETA_STEP_BOUND`
 - normalised-stream transport — conditional pathwise hypothesis — the engine's clause is stated, not proved. For the additive pre-norm stream the MLP and attention sublayer bounds and the stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, `claims.ATTENTION_SUBLAYER_BOUNDS`, `claims.SUBSTACK_STREAM_BOUND`). For the normalised stream the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small eps > 0 with high probability) and is width-uniform up to n^o(1) for n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean StreamTransport theorems are research steps (Doob over intervals, moving frame on an abstract equivariant block model, a nontrivial Householder instance), not tied to the shipped block; at alpha = 1 the trained transport bound on the executed block is proved given the K_l Lambda_l average clause (the linked special case), which is open; its retraction, attention bounds, the branch-RMS lower bound and depth-uniform envelopes are open; special case proved: `DepthRay.ngpt_transport_local` (research). At `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
-- random backward independence — conditional modelling assumption at init — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean bounds each vector of a program whose forward uses of W0 precede its transposed ones (never across steps, nor with a tied embedding or checkpointing) at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no realistic width, which does not discharge it; special case proved: `Programs.netsor_transpose_master_theorem` (research), `Programs.netsor_transpose_zdot` (research), `TrainedRules.propagation_zdot` (research), `TransposeBounds.transpose_sandwich` (research), `TransposeBounds.transpose_sandwich_limit` (research), `TransposeBounds.transpose_unordered` (research), `TransposeBounds.transpose_event_program` (research). At `assumptions.RANDOM_BACKWARD_INDEPENDENCE`
+- random backward independence — conditional modelling assumption at init — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean bounds each vector of a program whose forward uses of W0 precede its transposed ones (never across steps, nor with a tied embedding or checkpointing) at d_w >= 64 ln 9 (1 + rho) cap / eps^2 (P51 Theorem 1A), no realistic width, which does not discharge it; special case proved: `Programs.netsor_transpose_master_theorem` (research), `Programs.netsor_transpose_zdot` (research), `TrainedRules.propagation_zdot` (research), `TransposeBounds.transpose_sandwich` (research), `TransposeBounds.transpose_sandwich_limit` (research), `TransposeBounds.transpose_event_program` (research). At `assumptions.RANDOM_BACKWARD_INDEPENDENCE`
 - readout coherence — conditional modelling assumption — a readout's coherent init gain is attained only while its coherence coefficient stays away from zero; for one sample, one use per matrix and sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, `calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; batches, reused matrices and later steps are not covered; special case proved: `Soundness.soundness_stage1` (research). At `assumptions.readout_coherence`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (246):
+*(c) Explicit assumption, nothing proved* (248):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -349,6 +349,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - clip_as_multiplier — conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it. At `update_norms.CLIP_AS_MULTIPLIER`, `score_clip.CLIP_AS_MULTIPLIER`, `score_clip.ScoreClip.assumes`
 - coefficient-gradient independence — conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities', the route's score and a depth read's weight gradients, carried by the parameters upstream (`provenance.backward_regimes`). At `assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.attend.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.depth_read.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.hyper_residual.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.mix.COEFFICIENT_GRADIENT_INDEPENDENCE`, `primitives.route.COEFFICIENT_GRADIENT_INDEPENDENCE`
 - coherent averages — conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse. At `provenance.COHERENT_AVERAGE`, `solve.COHERENT_AVERAGE`
+- coherent copies at … — user declaration — a given coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical (`solve._given_copies_stated`). At `solve._given_copies_stated`
 - common part of copy sum at … — conditional modelling assumption — a structural, necessary but not sufficient criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common part's size is not derived. At `solve._copy_stated`
 - contracted concat axis — conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`concat.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7). At `assumptions.CONTRACTED_CONCAT_AXIS`, `primitives.concat.CONTRACTED_CONCAT_AXIS`
 - copy deviation — conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name. At `copies.COPY_DEVIATION`
