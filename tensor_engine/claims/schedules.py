@@ -23,7 +23,7 @@ SDE_STEPS = Claim(
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
                "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
-               "which has the same exponent when D >= B). Lean: D / B * B = D for B != 0 (0 at B = 0). Exponent "
+               "which has the same exponent when D >= B). Lean: D / B * B = D for B != 0. Exponent "
                "reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
@@ -255,8 +255,8 @@ SDE_STEP_DIFFUSION = Claim(
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
-               "a total weight sum_k h_k = a + c r / (1 - r) (Lean: a for |r| >= 1, where the tail is not summable "
-               "unless c = 0 and the evaluator refuses it); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
+               "a total weight sum_k h_k = a + c r / (1 - r) (off |r| < 1 Lean's tsum is 0 and the evaluator "
+               "refuses; the identity verifies that evaluator, not sde.schedule's gain); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
                "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
                "displacement of one step's batch noise is lr times the update's response to it times that weight "
                "(truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response "
