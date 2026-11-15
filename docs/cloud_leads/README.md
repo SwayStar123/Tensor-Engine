@@ -223,7 +223,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
     claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.
   - give a new claims area with no engine bridge its one-line reason in `tools/formalization_map.py`
-    (`RESEARCH_AREA_REASONS`). Never edit or regenerate `docs/formalization_map.md`: only an integration train does.
+    (`RESEARCH_AREA_REASONS`), or the train's map step fails. Never edit or regenerate
+    `docs/formalization_map.md`: only an integration train does.
   Verification runs set `TE_REQUIRE_LEAN=1` (a missing `lake` aborts instead of skipping) and paste the `lean skips:` line.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.

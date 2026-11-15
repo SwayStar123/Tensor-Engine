@@ -1332,6 +1332,8 @@ def report(deps_file: Path | None = None) -> str:
 
     if dead := {a for a in RESEARCH_AREA_REASONS if any(bridge(a, c) in ENGINE for c in AREAS[a].CLAIMS)}:
         raise SystemExit(f"research reasons for areas with an engine bridge (remove them): {sorted(dead)}")
+    if wrong := [c.name for c in claims if (b := credits[c.name][0]) in ENGINE and _demoted(c, b, by_statement) != b]:
+        raise SystemExit(f"engine bridges on claims that are demoted: {wrong}")
 
     def read(area, c):          # computed from by the engine itself (conditional or not), not credited via a use
         return bool({_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES))
@@ -1796,9 +1798,18 @@ def flags(bridge) -> list[str]:
 
 
 def published() -> str:
-    """The published generated block, without its stamp."""
+    """The published generated block, without its stamp (a block with none was not written by ``--write``)."""
     block = DOC.read_text(encoding="utf-8").split(BEGIN, 1)[1].split(END, 1)[0]
-    return re.sub(rf"\A\s*{re.escape(STAMP)}.*\n", "", block)
+    if not block.lstrip().startswith(STAMP):
+        raise SystemExit(f"{DOC.name}'s generated block has no stamp: an integration train writes it with --write")
+    return block.lstrip().split("\n", 1)[1]
+
+
+def require_clean() -> None:
+    """``--write`` stamps the commit it describes (a ``--deps`` dump belongs outside the tree)."""
+    if dirty := subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True,
+                               check=True).stdout:
+        raise SystemExit(f"--write stamps the commit it describes; commit or stash first:\n{dirty}")
 
 
 def main():
@@ -1808,9 +1819,8 @@ def main():
     mode.add_argument("--check", action="store_true", help=f"fail if {DOC.name}'s generated block is stale")
     parser.add_argument("--deps", type=Path, help="reuse a tools/lean_decl_deps.lean dump instead of running Lean")
     args = parser.parse_args()
-    if args.write and (dirty := subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True,
-                                               text=True, check=True).stdout):
-        raise SystemExit(f"--write stamps the commit it describes; commit or stash first:\n{dirty}")
+    if args.write:
+        require_clean()
     text = report(args.deps)
     if args.check:
         if published().strip() != text.strip():
@@ -1819,6 +1829,7 @@ def main():
     elif not args.write:
         print(text)
     else:
+        require_clean()     # the Lean run takes ~20 min: the tree must still be the stamped commit
         commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True,
                                 check=True).stdout.strip()
         head, rest = DOC.read_text(encoding="utf-8").split(BEGIN, 1)

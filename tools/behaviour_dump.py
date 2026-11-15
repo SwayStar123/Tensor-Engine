@@ -622,10 +622,12 @@ def main():
             return
     files = golden_files(args.section)
     if args.only:
+        if args.section != "derivation":
+            ap.error("--only selects derivation shards")
         if unknown := set(args.only) - {path.stem for path in files}:
             ap.error(f"unknown shards: {sorted(unknown)}")
         files = {path: dump for path, dump in files.items() if path.stem in args.only}
-    elif args.update and args.section == "derivation":
+    elif args.update and args.section == "derivation":     # a full update drops the shards of removed graphs
         for orphan in set(DERIVATION.glob("*.txt")) - set(files):
             orphan.unlink()
     for path, dump in files.items():

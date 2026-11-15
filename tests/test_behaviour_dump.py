@@ -15,14 +15,13 @@ from tools import behaviour_dump
 
 
 def assert_matches_golden(path, dump):
-    golden = path.read_text(encoding="utf-8")
+    update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+    golden = path.read_text(encoding="utf-8") if path.exists() else ""
     now = dump()
     assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
     if now != golden:
         diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
         changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
-        update = ("execution --update" if path.parent == behaviour_dump.GOLDEN
-                  else f"derivation --update --only {path.stem}")
         pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
                     f"`python tools/behaviour_dump.py {update}` if intended:\n"
                     + "\n".join(line[:300] for line in diff[:80]))
