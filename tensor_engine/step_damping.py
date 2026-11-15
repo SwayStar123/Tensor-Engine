@@ -4,13 +4,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import reduce
 
-from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, GradientScale
+from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, Checked, GradientScale
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import UPPER_BOUND_READS, scoped, zero_set
+from .provenance import scoped, zero_set
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact: "undetermined" reads a value resting on no checked bound
@@ -247,12 +247,11 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         uncertain_updates.update({p: _worse(uncertain_updates.get(p, "exact"), history_p[-1].status)
                                   for p, history_p in history.items()
                                   if history_p[-1].deficit is not None and history_p[-1].status != "exact"})
-        # every share pinned or read at an upper bound (`solve._derived_propagation`, `provenance.derive_propagation`)
-        # is an issue: its changes are bounds, those of tensors the shares do not reach too (conservative)
-        shares = [note.reason for note in evaluated.joint_optimality_unchecked
-                  if note.reason.startswith("built share of ")]
-        bounded = [f"step damping at step {k}: {i}" for i in (*evaluated.issues, *shares)
-                   if i.startswith(UNSETTLED_SHARES) or i.endswith(UPPER_BOUND_READS)]
+        # shares left unsettled or read at an upper bound (`solve._derived_propagation`, `Checked.BOUNDED`) make every
+        # change of the step a bound, those of tensors the shares do not reach too (conservative); each is reported
+        bounded = [f"step damping at step {k}: {reason}" for reason in (
+            *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
+            *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED))]
         bounded_reasons += bounded
         read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]

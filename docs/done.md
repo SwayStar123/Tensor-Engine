@@ -1,8 +1,9 @@
 # Done
 - **Bounded built shares owned and qualifying (2026-11-15).** A built share read at an upper bound, a use pinned at the
-  scale cap included (no longer an untyped issue), is a `Checked.BOUNDED` premise of its weight's and every upstream
-  parameter's and multiplier's rules (`provenance.share_owners`), reaching `Rule.qualified_by` (was `product_kept`),
-  the JSON's "qualified" status and codegen's `QUALIFIED_BY`.
+  scale cap included (no longer an untyped issue), is a `Checked.BOUNDED` premise of the rules around its weight (every
+  parameter and multiplier upstream or downstream of any of its uses: `provenance.share_owners`), reaching
+  `Rule.qualified_by` (was `product_kept`), the JSON's "qualified" status and codegen's `QUALIFIED_BY`. The nested-share
+  premise is stated on every path reading a share below 1, for the same owners.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

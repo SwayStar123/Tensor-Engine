@@ -24,7 +24,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
+from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, Checked, GradientScale, Propagation, Stated
 from .errors import ScaleTooComplex
 from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -718,8 +718,9 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares"). The orders whose fixed point the training-scale reading sets
-    are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`); memoised on the derivation (`Derivation.orders_memo`)."""
+    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`). The
+    orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
+    memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
@@ -765,10 +766,9 @@ def _start(derivation, optimizer, reading) -> tuple:
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
-        pins = evaluated.capped_shares.items()         # read as the whole change built too
-        unsettled = tuple(Stated("unsettled built shares", reason) for reason in (
+        unsettled = tuple(Stated("unsettled built shares", reason) for reason in (     # and those read at a bound
             *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
-            *(provenance.capped_share(evaluated.graph, use, why).reason for use, why in pins)))
+            *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED)))
     training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
     # the init-scale reading (`ParamResult.grad_init`: a state at no one time) sizes only steps growing with gradients
     geometry = param_geometry(derivation.graph)

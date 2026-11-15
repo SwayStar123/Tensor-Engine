@@ -108,9 +108,10 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, PRE_FIXED_READ, across_overlaps, along_ray, averages, gradient_premises,
-                         backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, copy_common,
-                         correlated_operands, damp_propagation, derive_propagation, extrapolate_propagation,
-                         init_coherence, nonlinear_gradients, score_readers, stated_for)
+                         backward_regimes, broadcast_parameter_means, capped_share, coherent_averages, contractions,
+                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+                         extrapolate_propagation, init_coherence, nonlinear_gradients, score_readers, share_owners,
+                         stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -372,7 +373,7 @@ class Derivation(DesiderataReport):
     # use -> why the evaluation of its built share outgrew the scale cap (`provenance.derive_propagation`)
     capped_shares: dict[str, str] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
-    built_changes: dict = field(default_factory=dict)
+    built_changes: dict[str, Mono | Envelope | None] = field(default_factory=dict)
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
@@ -3083,8 +3084,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    nested = nested_share(d.assumptions.propagation or Propagation(), lambda use: _output_param(graph, use))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts + nested))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
@@ -5517,8 +5517,8 @@ def _evaluation(graph: Graph, scales: dict[str, ParamScales], assumptions: Assum
 def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
                          factors: dict[str, Mono]) -> Derivation:
     """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
-    (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`), returned unsettled as a
-    diagnostic (`Derivation.unsettled`): the caller reads `Derivation.settled`."""
+    (`_derived_propagation`), returned unsettled as a diagnostic (`Derivation.unsettled`): the caller reads
+    `Derivation.settled`."""
     with _scoped({}):
         return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
 
@@ -5536,45 +5536,29 @@ UNSETTLED_SHARES = "the built shares of the changes "
 @rule_memo.scope()
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
                          floated=None, implied=None) -> Derivation:
-    """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
-    fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
-    built (the operator-norm bound), or from nothing built where that start is proved to reach the least fixed point.
+    """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: a
+    fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from nothing built
+    where every contraction's input changes alike with nothing and with the whole change built
+    (`Derivation.built_changes`: the map is then monotone, and the ascent reaches the least fixed point, at fixed scales
+    only), else from the whole change built (the operator-norm bound). Any fixed point over-states no size read, on the
+    premise `assumptions.NESTED_SHARE`, stated wherever a share is below 1 (`_nested_stated`).
 
-    Any fixed point over-states no size the derivation reads, on the premise `provenance.NESTED_SHARE` (a built part
-    passing its own use again is read at the same share, which is not monotone in the change: a share at or above the
-    ones it implies bounds the sizes reached from no change only with those nested parts held at it). Several can
-    exist, and the descent from the whole change built returns the largest of an interval of them. Where every
-    contraction's input changes alike with nothing built and with the whole change built (`Derivation.built_changes`),
-    the shares' denominators do not move between the two, the map is monotone there at fixed scales, and the ascent
-    from nothing built reaches the least fixed point: it is taken first (with the parameterization re-derived at each
-    step that monotonicity is not proved, and the fixed point reached is certified like any other).
-
-    The shares and the parameterization are mutually dependent: a use's share is the size of its part of the gradient
-    relative to the whole, which its own scales set, and its scales are the largest the share allows. Where every
-    consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
-    is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
-    decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
-    maps of exponents, whose slopes are -1); where the halved steps' implied shares stop moving (a flat piece of the
-    map, which halving only approaches) they are tried themselves. Shares that still do not settle are read at the last
-    iterate, other than the start's whole change built, at or above the shares it implied (`_implied_at_most`: an
-    upper bound of every size, stated), or, where there is none, as the whole change built (the larger coherent gain
-    and so the stricter stability constraint) and reported. A use whose own evaluation outgrows the scale cap
-    (`Derivation.capped_shares`) is read as the whole change built from then on, stated (`provenance.capped_share`),
-    and the others are iterated to their fixed point: every size is monotone in a share, so the pin only
-    over-estimates (pinned for good: a capped use read at the bound can imply the capped share again, a cycle). A pin
-    taken at a transient iterate is kept although the use may not cap at the fixed point's shares, so with pins the
+    A use's share and its scales are mutually dependent, so the map can be decreasing and a plain iteration oscillate:
+    it then halves the step (exact for exponents' slope -1 pieces), extrapolates its limit, and tries a flat piece's
+    value itself. Shares that do not settle are read at the last iterate at or above the shares it implied
+    (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation outgrows the
+    scale cap is pinned at the whole change built for good (`Derivation.capped_shares`, stated:
+    `provenance.capped_share`), the others iterated: a pin taken at a transient iterate is kept, so with pins the
     result can depend on the path.
-    ``start``: the shares to begin from, with no ascent first (`tests/test_propagation.py` starts from several: on its
-    graphs the fixed point does not depend on the start, which is no theorem). ``final``: the step whose result is
-    returned (`derive`'s with its coupled rules), iterated on from the fixed point of the cheaper ``step``, whose shares
-    it re-checks. ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares
-    oscillate as envelopes, the derivation is refused (`_UnverifiedInits`, `_derive` holds them): damping envelopes
-    exact is the iteration's cost, and an init's coupling is returned from a settled derivation only. ``implied``: the
-    shares a result implies (default `provenance.derive_propagation`)."""
+    ``start``: the shares to begin from, with no ascent first. ``final``: the step whose result is returned
+    (`derive`'s with its coupled rules), iterated from the cheaper ``step``'s fixed point, else from the same starts.
+    ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares oscillate as
+    envelopes, the derivation is refused (`_UnverifiedInits`). ``implied``: the shares a result implies (default
+    `provenance.derive_propagation`)."""
     final = final or step
     implied = implied or derive_propagation
     if assumptions.propagation is not None:
-        return final(assumptions)
+        return _nested_stated(final(assumptions))
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
@@ -5594,7 +5578,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     def nothing_built(step):
         """The shares with nothing built through any contraction, where every contraction's input changes as it does
-        with the whole change built (the ascent from them then reaches the least fixed point); else None."""
+        with the whole change built (the ascent from them then reaches a fixed point, the least only at fixed scales);
+        else None."""
         whole, _ = solved(step, Propagation())
         bottom = Propagation(tuple((use, None) for use in whole.built_changes))
         if not whole.settled or bottom == Propagation():
@@ -5700,14 +5685,36 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if step is not final:
         if why is None:          # the returned rules' shares, from the cheaper step's fixed point
             derivation, why = iterate(final, derivation.assumptions.propagation)
-        if why is not None:
-            derivation, why = iterate(final, start)
+        for shares in starts if why is not None else ():
+            derivation, why = iterate(final, shares)
+            if why is None:
+                break
     if why is None:
-        return derivation
+        return _nested_stated(derivation)
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
+
+
+def _nested_stated(d):
+    """``d`` with `assumptions.nested_share` stated where it reads a built share below 1 (a listed use's, or the
+    default's at an unlisted contraction; a listed name the graph lacks reads nothing), in `Derivation.stated` and for
+    the rules resting on each share (`provenance.share_owners`); ``d`` itself where it reads none."""
+    shares = d.assumptions.propagation or Propagation()
+    listed = {use for use, _ in shares.shares}
+    uses = [use for use, share in shares.shares if share is not None and share != ONE and use in d.graph.tensors]
+    if shares.default is not None and shares.default != ONE:
+        uses += [op.output.name for op in contractions(d.graph) if op.output.name not in listed]
+    if not uses:
+        return d
+    premise = nested_share(sorted({_output_param(d.graph, use) for use in uses}))
+    out = copy.copy(d)
+    out.stated = tuple(dict.fromkeys(d.stated + (premise,)))
+    out.param_stated = dict(d.param_stated)
+    for name in sorted({owner for use in uses for owner in share_owners(d.graph, use)}):
+        out.param_stated[name] = tuple(dict.fromkeys(out.param_stated.get(name, ()) + (premise,)))
+    return out
 
 
 def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
@@ -5837,8 +5844,12 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     def above(why):
         """The sweep's results at ``ceiling`` inside `fixpoint.bounded`, or None. Sound where the last iterate is below
         it, its sweep is below it and the sweep's map above the iterate's floor is certified monotone
-        (`_least_fixed_point` without the solve): the sweeps from the iterate then stay below it."""
+        (`_least_fixed_point` without the solve, in the iterate's changes): the sweeps from the iterate then stay below
+        it. A channel without change at the iterate but one in the ceiling is outside that check: refused."""
         if ceiling is None or fixpoint.bounds() is None or not streams or not _below(streams, ceiling):
+            return None
+        top = _leaves(ceiling)
+        if any(top[p] is not None and v is None for p, v in _leaves(streams).items()):
             return None
         try:
             _least_fixed_point(sweep, streams, {p for p, v in _leaves(streams).items() if v is not None}, solve=False)

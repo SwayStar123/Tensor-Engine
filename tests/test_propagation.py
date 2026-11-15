@@ -390,6 +390,8 @@ class _Solved:
     """A fake solver step's result: the assumptions it was solved with."""
     assumptions: Assumptions
     graph: Graph = field(default_factory=_uses)
+    stated: tuple = ()
+    param_stated: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)
     settled: bool = True
     final: bool = False
@@ -560,25 +562,59 @@ def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and
     assert provenance.NESTED_SHARE in _bound_note(Propagation()).reason
 
 
-def test_a_share_below_one_states_the_nested_share_premise_with_its_owner():
-    """`assumptions.nested_share`: stated for the uses read at a share below 1, by parameter; not for a share of 1,
-    nor for a use with nothing built."""
-    owners = {"u": "W_u", "v": "W_v", "w": "W_w"}
-    shares = Propagation((("u", W * F(-1, 2)), ("v", None), ("w", ONE)))
-    (stated,) = nested_share(shares, owners.get)
-    assert stated.name == "nested built share" and provenance.NESTED_SHARE in stated.statement
-    assert "read by W_u are below 1" in stated.statement
-    assert nested_share(Propagation((("v", None),)), owners.get) == nested_share(Propagation(), owners.get) == ()
+NESTED = "nested built share"
 
 
-@pytest.mark.parametrize("build", [M.two_heads, lambda: M.deep_transformer(kv_groups=True)],
-                         ids=["two_heads", "deep_transformer kv_groups"])
-def test_a_derivation_states_the_nested_share_premise_exactly_where_a_share_is_below_one(build):
-    """`derive_for` states it for the parameters of the uses its derived shares read below 1, and only then."""
-    g = build()
-    d = derive_for(g, ADAM)
-    expected = nested_share(d.assumptions.propagation or Propagation(), lambda use: solve._output_param(g, use))
-    assert [s for s in d.stated if s.name == "nested built share"] == list(expected)
+def nested_owners(d) -> set[str]:
+    """The coefficient owners whose premises (`Derivation.param_stated`) hold the nested-share premise."""
+    return {name for name, stated in d.param_stated.items() if any(s.name == NESTED for s in stated)}
+
+
+def assert_nested(d, read_by: str, owners: set[str]) -> None:
+    """``d`` states the nested-share premise once, naming the parameters ``read_by``, for exactly ``owners``."""
+    (stated,) = [s for s in d.stated if s.name == NESTED]
+    assert stated == nested_share(read_by.split(", ")) and provenance.NESTED_SHARE in stated.statement
+    assert f"read by {read_by} are below 1" in stated.statement
+    assert nested_owners(d) == owners
+
+
+# (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
+NESTED_CASES = {
+    "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
+    "mlp_with_positions": (M.mlp_with_positions, ADAM, "W_out", {"W_in", "W_h", "W_out"}),
+    "hourglass": (M.hourglass, ADAM, "merge, split", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
+    "prenorm_attention_block": (M.prenorm_attention_block, ADAM, "unembed",
+                                {"W_k", "W_o", "W_q", "W_v", "b_o", "gate", "ln", "ln_f", "mix_w", "scores",
+                                 "unembed"}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(NESTED_CASES))
+def test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners(case):
+    """`derive_for` reading a derived share below 1 states the premise, naming the use's parameter, and attaches it to
+    the rules resting on the share (`provenance.share_owners`), so to their `Rule.assumes`."""
+    build, opt, read_by, owners = NESTED_CASES[case]
+    d = derive_for(build(), opt)
+    assert_nested(d, read_by, owners)
+    for name, rule in parameterize(d, opt).items():
+        assert any(s.name == NESTED for s in rule.assumes) == (name in owners), name
+
+
+def test_an_audited_share_below_one_states_the_nested_share_premise():
+    """The evaluation path (`solve.evaluate`) states it too: W_side read at n^-1/2 for its owners, not W_main; a
+    default below 1 reads it at every contraction."""
+    _, d = audited(W * F(-3, 2))
+    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),))
+    assert_nested(d, "W_side", set(SIDE_OWNERS))
+    _, d = audited(W * -1, Assumptions(propagation=Propagation(default=W * F(-1, 2))))
+    assert_nested(d, "W_main, W_side", {"W_in", "W_h", "W_main", "W_side"})
+
+
+def test_shares_all_one_state_no_nested_share_premise():
+    """`two_heads` derives every share 1: no nested-share premise, globally or on any rule."""
+    d = derive_for(M.two_heads(), ADAM)
+    assert d.assumptions.propagation == Propagation()
+    assert NESTED not in {s.name for s in d.stated} and not nested_owners(d)
 
 
 def test_implied_at_most_compares_use_by_use_on_every_ray():

@@ -1,13 +1,15 @@
 """Properties of the bounded built shares, on operands and graphs their own tests do not use: `provenance._relative`
 on random scales (an upper bound of the exact ratio on every ray, exact on the axis rays its note claims) and the
-owners of a pinned share on a graph with a downstream-only parameter and one upstream only through a stop-gradient."""
+owners of a pinned share: the parameters around every use of its weight, through a stop-gradient or a tied weight, and
+not a branch apart from them."""
 import random
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, derive_for, exponents, parameterize, provenance, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, derive_for, exponents, parameterize, provenance, solve
 from tensor_engine.exponents import ONE, Envelope, Mono, ScaleTooComplex, mono_max, mono_min
+from tensor_engine.model_zoo import models as M
 from tensor_engine.provenance import BuiltPart
 
 F = Fraction
@@ -84,15 +86,15 @@ def bottleneck() -> Graph:
     return g
 
 
-# the use -> its weight and the parameters its input is computed from, read off `bottleneck`'s construction
-UPSTREAM = {"W_c": {"W_c", "W_in"}, "W_o2": {"W_o2", "W_s", "W_in"}}
+# the use -> its weight and the parameters upstream or downstream of it, read off `bottleneck`'s construction
+OWNERS = {"W_c": {"W_c", "W_in", "W_up", "W_out"}, "W_o2": {"W_o2", "W_s", "W_in"}}
 
 
-@pytest.mark.parametrize("use", sorted(UPSTREAM))
-def test_a_pinned_share_is_owned_by_its_upstream_and_qualifies_exactly_their_rules(use, monkeypatch):
-    """A use pinned at the bound (forced): its `Checked.BOUNDED` note is owned by the weight and the parameters its
-    input is computed from, a stop-gradient's upstream included, and none downstream of the use only (W_up, W_out for
-    W_c); exactly those rules carry it in `Rule.qualified_by` and `Rule.assumes`."""
+@pytest.mark.parametrize("use", sorted(OWNERS))
+def test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules(use, monkeypatch):
+    """A use pinned at the bound (forced): its `Checked.BOUNDED` note is owned by the weight and the parameters upstream
+    of it (a stop-gradient's upstream included) or downstream of it, and by no other branch (W_s, W_o2 for W_c; W_c,
+    W_up, W_out for W_o2); exactly those rules carry it in `Rule.qualified_by` and `Rule.assumes`."""
     real = provenance.built_parts
 
     def pinned(d):
@@ -102,14 +104,31 @@ def test_a_pinned_share_is_owned_by_its_upstream_and_qualifies_exactly_their_rul
     d = derive_for(bottleneck(), ADAM)
     assert d.capped_shares == {use: "forced"}
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith(f"built share of {use}:")]
-    assert set(note.owners) == UPSTREAM[use]
+    assert set(note.owners) == OWNERS[use]
     for name, rule in parameterize(d, ADAM).items():
         carried = [s for s in rule.qualified_by if note.reason in s.statement]
-        assert bool(carried) == (name in UPSTREAM[use]) and all(s in rule.assumes for s in carried), name
+        assert bool(carried) == (name in OWNERS[use]) and all(s in rule.assumes for s in carried), name
 
 
 def test_a_pinned_share_owned_by_its_weight_alone_fails_the_owner_check(monkeypatch):
     """Negative control: `share_owners` returning only the use's weight makes the check above fail."""
     monkeypatch.setattr(provenance, "share_owners", lambda graph, use: (graph.tensors[use].producer.param.name,))
     with pytest.raises(AssertionError):
-        test_a_pinned_share_is_owned_by_its_upstream_and_qualifies_exactly_their_rules("W_o2", monkeypatch)
+        test_a_pinned_share_is_owned_around_its_weight_and_qualifies_exactly_their_rules("W_o2", monkeypatch)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+def test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reach(optimizer, monkeypatch):
+    """`tied_roundtrip`: Wf's share sets the tied weight W's rule, whose transposed use Wt feeds R (a = W^T c), so R's
+    rule rests on it too though R is neither upstream nor downstream of Wf: R carries Wf's pin."""
+    real = provenance.built_parts
+
+    def pinned(d):
+        return [BuiltPart(p.use, p.param, p.input, p.change, p.change, p.settled, "forced") if p.use == "Wf" else p
+                for p in real(d)]
+    monkeypatch.setattr(provenance, "built_parts", pinned)
+    d = derive_for(M.tied_roundtrip(), optimizer)
+    assert d.capped_shares == {"Wf": "forced"}
+    (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of Wf:")]
+    assert set(note.owners) == {"W", "V0", "V1", "R"}
+    assert any(note.reason in s.statement for s in parameterize(d, optimizer)["R"].qualified_by)

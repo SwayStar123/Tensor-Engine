@@ -6,14 +6,15 @@ import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, step_damping)
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
 from tensor_engine.solve import evaluate_resolved
-from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
+from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, Propagation
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack, two_heads
 from tensor_engine.onset import orders, untrained
-from tensor_engine.provenance import BOUND_READ, RATIO_READ, WHOLE_CHANGE_READ, capped_share
+from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
+                                      WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -288,17 +289,47 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
-@pytest.mark.parametrize("read, note", [(dict(settled=False), WHOLE_CHANGE_READ),
-                                        (dict(bounded=("s: a jump",)), BOUND_READ),
-                                        (dict(truncated=("a ratio within 1 monomials",)), RATIO_READ)],
-                         ids=["unsettled: whole change", "a jumping fixed point: bounded", "a ratio past the cap"])
-def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(read, note, monkeypatch):
-    """Damping's evaluations whose built shares are read at an upper bound (`provenance.derive_propagation`): the whole
-    change built where the evaluation does not settle, a pre-fixed point where its streams jump. The step's changes
-    are then bounds, and the reason is an issue."""
+def _never_settling(monkeypatch):
+    """Shares that fall by n^-1/7 at every step: no fixed point, each iterate above the shares it implies, so read at
+    the last one (`PRE_FIXED_READ`)."""
+    steps = [0]
+
+    def implied(d):
+        steps[0] += 1
+        return Propagation((("W_side", Mono.of(width=Fraction(-steps[0], 7))),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+
+
+def _parts(change):
+    """A patch of `provenance.built_parts` applying ``change`` to every part with a change."""
+    def patch(monkeypatch):
+        real = provenance.built_parts
+        monkeypatch.setattr(provenance, "built_parts",
+                            lambda d: [p if p.change is None else change(p) for p in real(d)])
+    return patch
+
+
+# each way a built share is read at an upper bound (`provenance.UPPER_BOUND_READS`), forced
+BOUNDED_READS = {
+    "unsettled: whole change": (_parts(lambda p: replace(p, settled=False)), WHOLE_CHANGE_READ),
+    "a jumping fixed point: bounded": (_parts(lambda p: replace(p, bounded=("s: a jump",))), BOUND_READ),
+    "a ratio past the cap": (_parts(lambda p: replace(p, truncated=("a ratio within 1 monomials",))), RATIO_READ),
+    "a built part above its change": (_parts(lambda p: replace(p, built=p.change + HALF)), CLIP_READ),
+    "shares that never settle": (_never_settling, PRE_FIXED_READ),
+}
+
+
+def test_the_bounded_reads_are_every_upper_bound_read():
+    assert {note for _, note in BOUNDED_READS.values()} == set(UPPER_BOUND_READS)
+
+
+@pytest.mark.parametrize("case", sorted(BOUNDED_READS))
+def test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status(case, monkeypatch):
+    """Damping's evaluations whose built shares are read at an upper bound (`Checked.BOUNDED`, one case per read): the
+    step's changes are then bounds, and the reason is an issue."""
+    force, note = BOUNDED_READS[case]
     d = derive_for(two_heads(), ADAM)
-    real = provenance.built_parts
-    monkeypatch.setattr(provenance, "built_parts", lambda derivation: [replace(p, **read) for p in real(derivation)])
+    force(monkeypatch)
     r = damping(d, ADAM)
     reasons = [i for i in r.derivation.issues if i.startswith("step damping")]
     assert reasons and all(i.endswith(note) for i in reasons)

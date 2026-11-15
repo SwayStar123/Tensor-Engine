@@ -433,6 +433,25 @@ def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
     assert not ctx.settled and raised == []
 
 
+def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
+    """x' = max(x, 1 + x/2) while y has no change; from a change y, x' also reads 5 - 2y, decreasing in y. The ceiling
+    (3, 1) is a pre-fixed point (5 - 2 = 3) above the iterate (x < 2, y None), but the map check frees x only, so y's
+    effect is unchecked: the ceiling is not read, the run is unsettled."""
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+        x, y = streams.get("s", {}).get("x", Mono()), streams.get("s", {}).get("y")
+        grown = [x, n(width=1) + x / 2] + ([] if y is None else [n(width=5) - y * 2])
+        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
+                                                                                               "y": y}}
+
+    monkeypatch.setattr(solve, "_pass", sweep)
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
+    _solve_refused(monkeypatch)
+    with fixpoint.bounded() as raised:
+        ctx, *_ = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {},
+                                       ceiling={"s": {"x": n(width=3), "y": n(width=1)}})
+    assert not ctx.settled and raised == []
+
+
 @pytest.mark.parametrize("writes, y, monotone", [(_halving, n(), True), (_non_monotone_held, n(width=1), False)])
 def test_the_ceiling_s_map_check_refuses_a_sweep_that_is_not_monotone(writes, y, monotone):
     """`above`'s check (`solve._least_fixed_point` without the solve) above the iterate x = 3/2, y = 1: `_halving`'s

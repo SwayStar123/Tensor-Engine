@@ -1274,31 +1274,17 @@ def _size(channels: dict) -> Mono | None:
 def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 
-    A change of the input x of a use u of weight W is the sum of the changes the upstream updates cause. An update of a
-    parameter V is built from the gradient at V's output; the part of that gradient that came through u (u's own
-    backward, the INIT matrix W0^T applied to the gradient of u's output, then carried back to V's output: the grown
-    part of W is built from data and does not involve W0) depends on W0, so the change it causes does too (the Z-dot
-    term of W x, claims.NETSOR_YANG_ZDOT; the rest of the gradient came by other paths and does not). Optimizers that
-    act on a gradient by its direction (Adam, sign, Muon) and SGD alike respond to a part of a gradient in proportion
-    to its relative size, so the size of V's update that is built through u is V's update scaled by s_V = (u's part of
-    the gradient at V's output) - (the whole gradient there) (<= 0). The built part of x's change is the change of x
-    with every update scaled by its s_V (a source with no u-part dropped): the same change rules, re-evaluated, so
-    every primitive propagates it by its own delta rule (no primitive needs to know about it).
-
-    Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
-    W acts on coherently), and a use in the opposite orientation builds one by its forward pass
-    (`_built_through_opposite_uses`). A built gradient reaching a fixed-size tensor stops there (`solve._backward`). Two
-    approximations, both in the direction of the old operator-norm reading: a built part that passes a pooling or an
-    inner product into a tensor that still grows (an attention score, a norm's RMS) keeps its size here (its dependence
-    on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
-    built part of a change built through another weight's transpose is counted for this one too. Its sweeps run inside
-    `fixpoint.bounded`: a stream whose least fixed point jumps inside the cone, or whose solve outgrows the scale cap, is
-    read at a pre-fixed point above it (a threshold, or the derivation's own streams: every update scaled by a share <= 0,
-    the sweep at them returns at most them), so the built part is an upper bound there (`BuiltPart.bounded`). A
-    trained parameter's built part of its gradient, and the share, are ratios: one that outgrows the scale cap is read
-    above its value (`_relative`, `BuiltPart.truncated`), and where the built sweep itself outgrows the cap the
-    ratios are read coarser until it fits (`_coarsened`). A use is `capped` where no reading below the whole change
-    fits, or the gradient's part through it or its forward built part (which have no such reading) outgrow the cap."""
+    The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
+    part of the gradient at V's output that came through u's backward (W0^T times the gradient of u's output) relative
+    to the whole (the Z-dot term of W x, claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of
+    a gradient in proportion to its relative size. Every primitive propagates it by its own delta rule. Same-orientation
+    uses of W all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a
+    built gradient stops at a fixed-size tensor (`solve._backward`). Two approximations lean to the operator-norm
+    reading: a built part through a pooling or inner product into a growing tensor keeps its size, and a change built
+    through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
+    jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
+    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
+    below the whole change fits the cap."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1403,9 +1389,10 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     """``part`` relative to ``whole``, at most 1: min(1, min over whole's groups G of part / min G), exactly where that
     fits the scale cap (``budget`` monomials, if given). Past it each group that does not fit is read at a monomial
     below it (`solve._floor`, the group itself on every axis ray) or, where that does not fit either, dropped, the
-    groups leading ``whole`` on an axis first: lowering or dropping a group raises the min, so an upper bound (sound:
-    every size is monotone in a share), exact on every axis ray a kept group leads ``whole`` on, noted in
-    ``truncated``. (No canonical choice exists: no budgeted rule is monotone in its operands.)"""
+    groups leading ``whole`` on an axis first: lowering or dropping a group raises the min, so an upper bound (sound
+    where the sizes read off it are nondecreasing in it: a share's, and the built sweep's in each update's mu it
+    scales), exact on every axis ray a kept group leads ``whole`` on, noted in ``truncated``. (No canonical choice
+    exists: no budgeted rule is monotone in its operands.)"""
     from . import solve
     with exponents.budget(budget):
         try:
@@ -1466,9 +1453,10 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
-# how `derive_propagation` notes a built share it reads at an upper bound: its streams' pre-fixed point
-# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change, or the
-# whole change built where its evaluation does not settle
+# how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
+# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change (clipped at
+# it), the shares' last iterate above the ones it implies (`solve._derived_propagation`), or the whole change built
+# where its evaluation does not settle or outgrows the scale cap
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
@@ -1480,15 +1468,10 @@ UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CH
 
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
-    whole change built (0) for every use not listed. A share read at an upper bound is sound (every size is monotone in
-    a share) but its maximality unchecked, noted in ``d.joint_optimality_unchecked``, one note per cause: its
-    evaluation's streams have a least fixed point that jumps inside the cone and are read at a pre-fixed point above it
-    (`BuiltPart.bounded`); a ratio it rests on outgrows the scale cap and is read above its value
-    (`BuiltPart.truncated`); its built part is evaluated above the change on some ray (`BuiltPart.exceeds`: the premise
-    that a built part is at most the change is not derived there, and the share's clip at 1 reads it at the change); or
-    its evaluation does not settle and it is read as the whole change built. A use whose
-    own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares`` (its note
-    is the pin's, `capped_share`). Each note is owned by `share_owners`."""
+    whole change built (0) for every use not listed. A share read at an upper bound (one note per cause, the reads of
+    `UPPER_BOUND_READS`) is sound but its maximality unchecked: a `Checked.BOUNDED` note in
+    ``d.joint_optimality_unchecked``, owned by `share_owners`. A use whose own evaluation outgrows the scale cap is read
+    as the whole change built and recorded in ``d.capped_shares`` (its note: `capped_share`, where it is pinned)."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
@@ -1514,14 +1497,26 @@ def derive_propagation(d) -> Propagation:
 
 
 def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
-    """The coefficient owners whose rules rest on ``use``'s built share: its parameter and every parameter and free
-    multiplier upstream of its input (their changes take its coherent gain)."""
+    """The coefficient owners whose rules may rest on ``use``'s built share (a sound superset): its weight, and every
+    parameter and free multiplier of the ops upstream or downstream of any use of that weight (upstream gradients
+    pass back through it, downstream tensors read changes its scales size)."""
     from .solve import upstream_ops
-    op = graph.tensors[use].producer
-    ops = [op, *upstream_ops(list(op.inputs))]
+    weight = graph.tensors[use].producer.param.name
+    uses = [op for op in graph.ops if op.param is not None and op.param.name == weight]
+    consumers: dict[int, list] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), []).append(op)
+    found = {id(op): op for op in [*uses, *upstream_ops([t for op in uses for t in op.inputs])]}
+    todo = [op.output for op in uses]
+    while todo:
+        for op in consumers.get(id(todo.pop()), ()):
+            if id(op) not in found:
+                found[id(op)] = op
+                todo.append(op.output)
     free = {id(o) for o in graph.free_scales}
-    return tuple(sorted({o.param.name for o in ops if o.param is not None}
-                        | {o.output.name for o in ops if id(o) in free}))
+    return tuple(sorted({o.param.name for o in found.values() if o.param is not None}
+                        | {o.output.name for o in found.values() if id(o) in free}))
 
 
 def capped_share(graph: Graph, use: str, why: str) -> Verdict:
