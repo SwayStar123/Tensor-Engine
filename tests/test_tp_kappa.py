@@ -169,9 +169,9 @@ def _constant_layer_norm(control: bool) -> Graph:
     """LayerNorm (eps 1e-12) of e + Z h, e one value S x copied into every hidden entry and Z zero-initialised: its
     input is nonzero at init, its centred mean square zero; ``control`` adds h, making the statistic Theta(1)."""
     g = Graph()
-    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+    x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
-    e = g.reshape(g.expand(g.linear(x, g.dim("one"), "S"), (n, g.dim("one")), "copies", new=(0,)), (n,), "e")
+    e = g.reshape(g.expand(g.linear(x, one, "S"), (n, one), "copies", new=(0,)), (n,), "e")
     inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
     if control:
         inner = g.add(inner, h, "ezh")
