@@ -318,7 +318,7 @@ def adam_step_bound_scaling : Prop :=
             = N ^ ((0 : ℝ) * γ)
                 * ((m (n + 1) / (1 - b1 ^ (n + 1))) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε))
 
-/-- sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c = exp(s) > 0 (degree-0 homogeneity). Lion's step at step t + 1 is sign(b1 m_t + (1 - b1) g_(t+1)) with the executed zero-initialised momentum m <- b2 m + (1 - b2) g (`Ops.adamEma`, `Elementwise.filtered`): the argument is linear in the gradient sequence, so scaling every gradient by c = N^gamma leaves the step unchanged (entry exponent 0, no damping).
+/-- sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c = exp(s) > 0 (degree-0 homogeneity). Lion's step at step t + 1 is sign(b1 m_t + (1 - b1) g_(t+1)) with the executed zero-initialised momentum m <- b2 m + (1 - b2) g (`Ops.adamEma`, `Elementwise.filtered`; this Lion composition is tied to the executed code by reading, `adamEma` is differentially checked only inside `adamUpdate`): the argument is linear in the gradient sequence, so scaling every gradient by c = N^gamma leaves the step unchanged (entry exponent 0, no damping).
     Used by: calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0).
     Read by (generated): calculus.Elementwise.entry. -/
 def sign_step_identity : Prop :=
@@ -333,7 +333,7 @@ def sign_step_scaling : Prop :=
       = N ^ ((0 : ℝ) * γ)
         * ((SignType.sign (b1 * Ops.adamEma b2 (fun k => (1 - b2) * g k) t + (1 - b1) * g (t + 1)) : SignType) : ℝ)
 
-/-- The executed SGD momentum buffer m <- b m + g (zero-initialised, `Momentum.HEAVY_BALL`, `Ops.adamEma` with increments g) is the exact weighted sum m_t = sum_{1<=k<=t} b^(t-k) g_k, so the update is linear: scaling every gradient by c scales the update by c (degree 1, entry exponent = gradient exponent, `noise_powers` e = 1), unlike the normalising transforms (degree 0).
+/-- The executed SGD momentum buffer m <- b m + g (zero-initialised, `Momentum.HEAVY_BALL`, `Ops.adamEma` with increments g; the heavy-ball composition is tied to the executed code by reading, `adamEma` is differentially checked only inside `adamUpdate`) is the exact weighted sum m_t = sum_{1<=k<=t} b^(t-k) g_k, so the update is linear: scaling every gradient by c scales the update by c (degree 1, entry exponent = gradient exponent, `noise_powers` e = 1), unlike the normalising transforms (degree 0).
     Used by: calculus.Identity.entry (SGD: Q(G) = G, entry g; the update is homogeneous of degree 1 in the gradient).
     Read by (generated): calculus.Identity.entry. -/
 def sgd_momentum_identity : Prop :=
@@ -346,18 +346,18 @@ def sgd_momentum_scaling : Prop :=
   ∀ (N γ b : ℝ), 0 < N → ∀ (g : ℕ → ℝ) (t : ℕ),
     Ops.adamEma b (fun k => N ^ γ * g k) t = N ^ ((1 : ℝ) * γ) * Ops.adamEma b g t
 
-/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2 (`Ops.adamEma`, `Ops.biasCorrection`), is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). Exact for every c, b2 and eps1 (the identity): the bias-corrected second moment of `SecondMoment.update` is homogeneous of degree 2 when eps1 scales as g^2, for Adam's EMA of g^2 + eps1, Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; V = 0 while sum R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c = exp(s) > 0 is dividing eps by c, and scaling lr and eps with c scales the step by c. Separately (`EXTRA_THEOREMS`, `adamUpdate_small_gradient`): with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
+/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2 (`Ops.adamEma`, `Ops.biasCorrection`), is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). Exact for every c, b2 and eps1 (the identity): the bias-corrected second moment is homogeneous of degree 2 when eps1 scales as g^2, for Adam's EMA of g^2 + eps1, Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; V = 0 while sum R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1); these three expressions are transcribed from `SecondMoment.update` by reading, not differentially checked (Lean evaluates only `Ops.adamUpdate`, not these Finset-sum expressions at Float). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c = exp(s) > 0 is dividing eps by c, and scaling lr and eps with c scales the step by c. Separately (`EXTRA_THEOREMS`, `adamUpdate_small_gradient`): with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
     Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
   (∀ (b2 c e : ℝ) (g : ℕ → ℝ) (t : ℕ),
-      Ops.adamEma b2 (fun k => (1 - b2) * (c * g k) * (c * g k) + c ^ 2 * e * (1 - b2)) t / Ops.biasCorrection b2 t
-        = c ^ 2 * (Ops.adamEma b2 (fun k => (1 - b2) * g k * g k + e * (1 - b2)) t / Ops.biasCorrection b2 t)) ∧
+      Ops.adamEma b2 (fun k => (1 - b2) * ((c * g k) * (c * g k) + c ^ 2 * e)) t / Ops.biasCorrection b2 t
+        = c ^ 2 * (Ops.adamEma b2 (fun k => (1 - b2) * (g k * g k + e)) t / Ops.biasCorrection b2 t)) ∧
     (∀ (b2 c e : ℝ) (m n : ℕ) (g : ℕ → Fin m → Fin n → ℝ) (t : ℕ) (i : Fin m) (j : Fin n),
-      (Ops.adamEma b2 (fun k => (1 - b2) * ∑ l, ((c * g k i l) * (c * g k i l) + c ^ 2 * e)) t / ∑ r, Ops.adamEma b2 (fun k => (1 - b2) * ∑ l, ((c * g k r l) * (c * g k r l) + c ^ 2 * e)) t)
-          * Ops.adamEma b2 (fun k => (1 - b2) * ∑ r, ((c * g k r j) * (c * g k r j) + c ^ 2 * e)) t / Ops.biasCorrection b2 t
-        = c ^ 2 * ((Ops.adamEma b2 (fun k => (1 - b2) * ∑ l, (g k i l * g k i l + e)) t / ∑ r, Ops.adamEma b2 (fun k => (1 - b2) * ∑ l, (g k r l * g k r l + e)) t)
-          * Ops.adamEma b2 (fun k => (1 - b2) * ∑ r, (g k r j * g k r j + e)) t / Ops.biasCorrection b2 t)) ∧
+      (Ops.adamEma b2 (fun k => (1 - b2) * (∑ l, ((c * g k i l) * (c * g k i l) + c ^ 2 * e))) t / ∑ r, Ops.adamEma b2 (fun k => (1 - b2) * (∑ l, ((c * g k r l) * (c * g k r l) + c ^ 2 * e))) t)
+          * Ops.adamEma b2 (fun k => (1 - b2) * (∑ r, ((c * g k r j) * (c * g k r j) + c ^ 2 * e))) t / Ops.biasCorrection b2 t
+        = c ^ 2 * ((Ops.adamEma b2 (fun k => (1 - b2) * (∑ l, (g k i l * g k i l + e))) t / ∑ r, Ops.adamEma b2 (fun k => (1 - b2) * (∑ l, (g k r l * g k r l + e))) t)
+          * Ops.adamEma b2 (fun k => (1 - b2) * (∑ r, (g k r j * g k r j + e))) t / Ops.biasCorrection b2 t)) ∧
     (∀ (b2 c e : ℝ) (m n : ℕ) (g : ℕ → Fin m → Fin n → ℝ) (t : ℕ),
       (∀ i : Fin m, Ops.adamEma b2 (fun k => (1 - b2) * ((∑ l, ((c * g k i l) * (c * g k i l) + c ^ 2 * e)) / n)) t / Ops.biasCorrection b2 t
           = c ^ 2 * (Ops.adamEma b2 (fun k => (1 - b2) * ((∑ l, (g k i l * g k i l + e)) / n)) t / Ops.biasCorrection b2 t)) ∧
@@ -375,7 +375,7 @@ def adam_damping_scaling : Prop :=
     Real.sqrt (Ops.adamEma b2 (fun k => (1 - b2) * (N ^ γ * g k) * (N ^ γ * g k)) t / Ops.biasCorrection b2 t)
       = N ^ ((1 : ℝ) * γ) * Real.sqrt (Ops.adamEma b2 (fun k => (1 - b2) * g k * g k) t / Ops.biasCorrection b2 t)
 
-/-- The normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c = exp(s) > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps), any eps), and so is the executed Muon step `Ops.orthogonalise` (= `torch_optim.orthogonalise`: this normalisation, then Newton-Schulz) for any step count: ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob.
+/-- The normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c = exp(s) > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps); the engine reads eps >= 0, the form holds for any eps via x / 0 = 0), and so is the executed Muon step `Ops.orthogonalise` (= `torch_optim.orthogonalise`: this normalisation, then Newton-Schulz) for any step count: ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob.
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).
     Read by (generated): calculus.Orthogonal.eps, dual.Dual.eps. -/
 def orthogonal_damping_identity : Prop :=

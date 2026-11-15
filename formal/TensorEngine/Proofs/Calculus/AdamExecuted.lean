@@ -21,7 +21,7 @@ theorem adamEma_smul (b c : ℝ) (inc : ℕ → ℝ) (t : ℕ) :
 
 /-- A second-moment increment of the gradient `c x` (with `c ^ 2 e` added to `x²`) is `c ²` times that of `x`. -/
 theorem sq_increment_scale (b c x e : ℝ) :
-    (1 - b) * (c * x) * (c * x) + c ^ 2 * e * (1 - b) = c ^ 2 * ((1 - b) * x * x + e * (1 - b)) := by
+    (1 - b) * (c * x * (c * x) + c ^ 2 * e) = c ^ 2 * ((1 - b) * (x * x + e)) := by
   ring
 
 theorem sq_increment_scale' (b c x : ℝ) : (1 - b) * (c * x) * (c * x) = c ^ 2 * ((1 - b) * x * x) := by

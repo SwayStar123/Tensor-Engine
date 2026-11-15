@@ -588,8 +588,9 @@ SIGN_STEP = Claim(
     statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for "
                "c = exp(s) > 0 (degree-0 homogeneity). Lion's step at step t + 1 is sign(b1 m_t + (1 - b1) g_(t+1)) "
                "with the executed zero-initialised momentum m <- b2 m + (1 - b2) g (`Ops.adamEma`, "
-               "`Elementwise.filtered`): the argument is linear in the gradient sequence, so scaling every gradient "
-               "by c = N^gamma leaves the step unchanged (entry exponent 0, no damping)."),
+               "`Elementwise.filtered`; this Lion composition is tied to the executed code by reading, `adamEma` is "
+               "differentially checked only inside `adamUpdate`): the argument is linear in the gradient sequence, "
+               "so scaling every gradient by c = N^gamma leaves the step unchanged (entry exponent 0, no damping)."),
     terms=((("grad", F(0)),),),
     lean_identity="""
 (∀ x : ℝ, |((SignType.sign x : SignType) : ℝ)| = if x = 0 then 0 else 1) ∧
@@ -610,7 +611,8 @@ SGD_MOMENTUM = Claim(
     name="sgd_momentum",
     used_by="calculus.Identity.entry (SGD: Q(G) = G, entry g; the update is homogeneous of degree 1 in the gradient)",
     statement=("The executed SGD momentum buffer m <- b m + g (zero-initialised, `Momentum.HEAVY_BALL`, "
-               "`Ops.adamEma` with increments g) is the exact weighted sum m_t = sum_{1<=k<=t} b^(t-k) g_k, so the "
+               "`Ops.adamEma` with increments g; the heavy-ball composition is tied to the executed code by reading, `adamEma` "
+               "is differentially checked only inside `adamUpdate`) is the exact weighted sum m_t = sum_{1<=k<=t} b^(t-k) g_k, so the "
                "update is linear: scaling every gradient by c scales the update by c (degree 1, entry exponent = "
                "gradient exponent, `noise_powers` e = 1), unlike the normalising transforms (degree 0)."),
     terms=((("grad", F(1)),),),
@@ -628,8 +630,9 @@ SGD_MOMENTUM = Claim(
 # ------------------------------------------------------------------------------------------------ eps
 
 def _ema2(stat: str) -> str:
-    """The executed zero-initialised second-moment EMA at step t, v <- b2 v + (1 - b2) stat_k (`Ops.adamEma`)."""
-    return f"Ops.adamEma b2 (fun k => (1 - b2) * {stat}) t"
+    """The executed zero-initialised second-moment EMA at step t, v <- b2 v + (1 - b2) stat_k (`Ops.adamEma`);
+    ``stat`` is parenthesised here, so it is the whole increment factor."""
+    return f"Ops.adamEma b2 (fun k => (1 - b2) * ({stat})) t"
 
 
 def _second_moments(c: str, e: str) -> tuple[str, str, str, str]:
@@ -644,10 +647,10 @@ def _second_moments(c: str, e: str) -> tuple[str, str, str, str]:
     row = _ema2(f"∑ l, {square('i', 'l')}")
     row_total = _ema2(f"∑ l, {square('r', 'l')}")
     column = _ema2(f"∑ r, {square('r', 'j')}")
-    return (_ema2(f"{x} * {x} + {e} * (1 - b2)") + corrected,
+    return (_ema2(f"{x} * {x} + {e}") + corrected,
             f"({row} / ∑ r, {row_total})\n        * {column}{corrected}",
-            _ema2(f"((∑ l, {square('i', 'l')}) / n)") + corrected,
-            _ema2(f"((∑ r, {square('r', 'j')}) / m)") + corrected)
+            _ema2(f"(∑ l, {square('i', 'l')}) / n") + corrected,
+            _ema2(f"(∑ r, {square('r', 'j')}) / m") + corrected)
 
 
 _ADAM_V, _FACTORED_V, _MINI_ROWS_V, _MINI_COLS_V = _second_moments("", "e")
@@ -661,9 +664,11 @@ ADAM_DAMPING = Claim(
                "second-moment EMA v_t = b2 v + (1 - b2) g^2 (`Ops.adamEma`, `Ops.biasCorrection`), is homogeneous of "
                "degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling "
                "reading, exponent = the gradient's). Exact for every c, b2 and eps1 (the identity): the bias-corrected "
-               "second moment of `SecondMoment.update` is homogeneous of degree 2 when eps1 scales as g^2, for Adam's "
+               "second moment is homogeneous of degree 2 when eps1 scales as g^2, for Adam's "
                "EMA of g^2 + eps1, Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of "
-               "g^2 + eps1; V = 0 while sum R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
+               "g^2 + eps1; V = 0 while sum R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1); these three expressions are transcribed from "
+               "`SecondMoment.update` by reading, not differentially checked (Lean evaluates only `Ops.adamUpdate`, "
+               "not these Finset-sum expressions at Float). "
                "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
                "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
                "(`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which "
@@ -704,7 +709,7 @@ ORTHOGONAL_DAMPING = Claim(
              "`torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), "
              "dual.Dual.eps (each block's G / (||G||_F + eps))"),
     statement=("The normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for "
-               "c = exp(s) > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps), any eps), and so is "
+               "c = exp(s) > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps); the engine reads eps >= 0, the form holds for any eps via x / 0 = 0), and so is "
                "the executed Muon step `Ops.orthogonalise` (= `torch_optim.orthogonalise`: this normalisation, then "
                "Newton-Schulz) for any step count: ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps "
                "tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: "
