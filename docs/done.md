@@ -1,7 +1,7 @@
 # Done
-- **Tape soundness holes (O8, 2026-11-15).** For a linear fn, read exactly from its one-hot columns: a `linear_map`
-  dropping growing dims must select one coordinate per output, and `Tape.reduce`'s fn must be the unit sum over
-  `over` (and fixed dims); else refused.
+- **Tape soundness holes (O8, 2026-11-15).** A `linear_map` dropping growing dims must select one coordinate per
+  output (its rows read exactly by the VJP; else refused); `Tape.reduce` builds its sum from array dims and derives
+  `over` from them.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

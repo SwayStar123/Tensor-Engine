@@ -503,44 +503,19 @@ def _linear_vjp(fn, at: torch.Tensor):
     return lambda g: torch.autograd.grad(out, u, g, retain_graph=True, allow_unused=True, materialize_grads=True)
 
 
-def _columns(fn, zeros: torch.Tensor):
-    """(one-hot input, fn of it) for each input entry: the linear ``fn``'s matrix, exactly (a nonlinear fn, as max, is
-    outside `Tape.linear_map`'s and `Tape.reduce`'s contract)."""
-    for i in range(zeros.numel()):
-        e = zeros.clone()
-        e.view(-1)[i] = 1
-        yield e, fn(e).reshape(-1)
-
-
 def _selects(fn, zeros: torch.Tensor, axes: list) -> bool:
     """Whether every output of the linear ``fn`` has a nonzero coefficient on at most one coordinate of each of
-    ``axes`` (`_columns`)."""
-    reads = None        # per axis, (its coordinates, outputs): whether the output reads the coordinate
-    for index, (_, column) in zip(itertools.product(*map(range, zeros.shape)), _columns(fn, zeros)):
-        if reads is None:
-            reads = [torch.zeros(zeros.shape[axis], column.numel(), dtype=torch.bool) for axis in axes]
-        for read, axis in zip(reads, axes):
-            read[index[axis]] |= column != 0
-    return reads is None or all(bool((read.sum(0) <= 1).all()) for read in reads)
-
-
-def _sums(fn, zeros: torch.Tensor, axes: tuple, onto: tuple, over: tuple) -> bool:
-    """Whether the linear ``fn`` from ``axes`` onto ``onto`` sums exactly the growing dims ``over`` (a multiset) and any
-    fixed dims, coefficient 1, keeping the rest in order (`_columns`)."""
-    def grown(dims):
-        return Counter(d.name for d in dims if isinstance(d, Dim) and Layout.grows(d))
-    if grown(over) != Counter(d.name if isinstance(d, Dim) else d for d in over):
-        return False
-    dims = [i for i, a in enumerate(axes) if isinstance(a, Dim)]
-    candidates = [summed for k in range(len(dims) + 1) for summed in itertools.combinations(dims, k)
-                  if grown(axes[i] for i in summed) == grown(over)
-                  and grown(a for i, a in enumerate(axes) if i not in summed) == grown(onto)]
-    for e, column in _columns(fn, zeros) if candidates else ():
-        candidates = [summed for summed in candidates
-                      if torch.equal((e.sum(summed) if summed else e).reshape(-1), column)]
-        if not candidates:
+    ``axes``: its matrix's rows, read exactly by the VJP of each one-hot output (``fn`` is linear, as `Tape.linear_map`
+    requires; a nonlinear one, as max, is outside the contract)."""
+    back, shape = _linear_vjp(fn, zeros), fn(zeros).shape
+    out = torch.zeros(shape, dtype=zeros.dtype)
+    for j in range(out.numel()):
+        out.view(-1)[j] = 1
+        reads = back(out)[0] != 0
+        out.view(-1)[j] = 0
+        if any(int(reads.movedim(axis, 0).reshape(zeros.shape[axis], -1).any(1).sum()) > 1 for axis in axes):
             return False
-    return bool(candidates)
+    return True
 
 
 def _broadcast_dims(out_axes, in_axes) -> list:
@@ -760,16 +735,23 @@ class Tape:
             out.add_parts(e, [(c, self.layout.regrouped(p, segments), d) for c, p, d in t.parts()], t.origin)
         return out
 
-    def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
-        """``fn``, a sum of x's particles over the growing dims ``over`` (and fixed dims), checked exactly (`_sums`), as
-        the true sum over the coordinates (`_summed_map`, its CLT parts collapsed onto ``axes``).
+    def reduce(self, x: Node, dims: tuple, axes: tuple, name: str = "", keepdim: bool = False) -> Node:
+        """The sum of x over its array dims ``dims`` (feature dims; ``keepdim`` as `torch.sum`) onto ``axes``, as the true
+        sum over the coordinates of the growing ones (`_summed_map`, its CLT parts collapsed onto ``axes``).
         Its gradient copies g along the summed dims."""
-        if not _sums(fn, x.zeros(self.dtype), x.axes, axes, over):
-            raise ValueError(f"{name}: the map from {x.axes} onto {axes} is not a sum over {over} (and fixed dims)")
+        summed = tuple(sorted(i % len(x.axes) for i in dims))
+        kept = [a for i, a in enumerate(x.axes) if i not in summed]
+        if (len(set(summed)) != len(dims) or not all(isinstance(x.axes[i], Dim) for i in summed)
+                or len(axes) != (len(x.axes) if keepdim else len(kept)) or self._grown(kept) != self._grown(axes)):
+            raise ValueError(f"{name}: a sum of {x.axes} over {dims} is not onto {axes}")
+        over = tuple(x.axes[i] for i in summed if self.layout.grows(x.axes[i]))
+
+        def fn(c):
+            return c.sum(summed, keepdim=keepdim) if summed else c
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
-        if any(isinstance(d, Dim) and self.layout.grows(d) for d in over):    # a sum over growing dims samples means
+        if over:        # a sum over growing dims samples means
             node.set_noise(lambda: Unknown(name))
         else:
             node.set_noise(x.noise)
@@ -778,6 +760,9 @@ class Tape:
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
         return self.record(node, [x], vjp, reads=False)
+
+    def _grown(self, axes) -> Counter:
+        return Counter(a.name for a in axes if isinstance(a, Dim) and self.layout.grows(a))
 
     def detach(self, x: Node, name: str = "") -> Node:
         """The same value with no gradient flowing back through it (the executor's ``detach``)."""

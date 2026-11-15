@@ -203,7 +203,7 @@ def test_a_selected_coordinate_of_a_source_is_one_draw_not_summed_out():
     h = Node(Series.of(w, 0, source("W")), (d,), (virtual,), "h")
     picked = tape.linear_map(h, lambda c: c[0], (), "picked")
     copies = tape.linear_map(picked, lambda c: c.expand(virtual), (e,), "copies", sums=(e,))
-    total = tape.reduce(copies, lambda c: c.sum(0), (), (e,), "total")
+    total = tape.reduce(copies, (0,), (), "total")
     torch.testing.assert_close(total.value.coef(1), w[0])
     assert tape.refusals == []
 
@@ -244,28 +244,35 @@ def test_a_selection_dropping_both_growing_dims_is_accepted():
     torch.testing.assert_close(out.value.coef(0), h.value.coef(0)[2, 9])
 
 
-@pytest.mark.parametrize("fn, axes, over", [
-    (lambda c: c.sum(1), "i", "i"), (lambda c: c.sum(1), "i", ""), (lambda c: c.sum(1), "i", "ij"),
-    (lambda c: c.sum(1), "i", "jj"), (lambda c: c[:, 0], "i", "j"), (lambda c: c.sum(0), "j", "j"),
-    (lambda c: c.T, "ji", ""), (lambda c: 0.5 * c.sum(1), "i", "j"), (lambda c: c.sum(1) + 1e-12 * c[:, 0], "i", "j")],
-    ids=["over_kept", "over_empty", "over_both", "over_twice", "selection", "other_axis", "transpose", "mean",
-         "absorbed"])
-def test_a_reduce_that_is_not_the_sum_over_its_over_raises(fn, axes, over):
+@pytest.mark.parametrize("dims, axes, keepdim", [((1,), "j", False), ((1,), "", False), ((), "i", False),
+                                                  ((1, 1), "i", False), ((1, -1), "i", False), ((1,), "i", True)],
+                         ids=["keeps_the_summed", "drops_the_kept", "sums_nothing", "twice", "twice_negative",
+                              "keepdim_rank"])
+def test_a_reduce_onto_axes_that_are_not_its_kept_dims_raises(dims, axes, keepdim):
     tape, i, j = _two_axes(8)
-    dims = {"i": i, "j": j}
     x = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, j), (8, 8), "x")
-    with pytest.raises(ValueError, match="is not a sum over"):
-        tape.reduce(x, fn, tuple(dims[a] for a in axes), tuple(dims[a] for a in over), "total")
+    with pytest.raises(ValueError, match="is not onto"):
+        tape.reduce(x, dims, tuple({"i": i, "j": j}[a] for a in axes), "total", keepdim)
 
 
-def test_a_reduce_summing_its_over_and_fixed_dims_is_accepted():
+def test_a_reduce_sums_its_dims_and_derives_over_from_them():
+    """The tape builds the sum from its array dims, so ``over`` (its growing ones) cannot disagree with it: a fixed dim
+    is summed exactly, a growing one up to its true-sum factor, and a square's two copies of one dim are told apart by
+    position."""
     graph = Graph()
-    i, j, f = graph.dim("i", width=1), graph.dim("j", width=1), graph.dim("f", width=0)
-    tape = Tape(Layout(graph, {"i": 1, "j": 1, "f": 3}, 8))
-    x = Node(Series.of(torch.ones(8, 3, 8, dtype=torch.float64)), (i, f, j), (8, 3, 8), "x")
-    assert tape.reduce(x, lambda c: c.sum((1, 2)), (i,), (j,), "total").shape == (8,)
-    square = Node(Series.of(torch.ones(8, 8, dtype=torch.float64)), (i, i), (8, 8), "square")
-    assert tape.reduce(square, lambda c: c.sum(0), (i,), (i,), "rows").shape == (8,)
+    i, j, f, one = (graph.dim("i", width=1), graph.dim("j", width=1), graph.dim("f", width=0),
+                    graph.dim("one", width=0))
+    tape = Tape(Layout(graph, {"i": 1, "j": 1, "f": 3, "one": 1}, 8))
+    value = torch.rand(8, 3, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    x = Node(Series.of(value), (i, f, j), (8, 3, 8), "x")
+    torch.testing.assert_close(tape.reduce(x, (1,), (i, j), "fixed").value.coef(0), value.sum(1))
+    for node, dims, axes, keepdim in ((x, (1, 2), (i, one, one), True), (Node(Series.of(value[:, 0]), (i, i), (8, 8),
+                                                                            "square"), (0,), (i,), False)):
+        total = tape.reduce(node, dims, axes, node.name, keepdim)
+        (term,) = total.value.terms.values()
+        expected = node.value.coef(0).sum(dims, keepdim=keepdim)
+        torch.testing.assert_close(term.coef / term.coef.flatten()[0], expected / expected.flatten()[0])
+        assert total.shape == expected.shape
 
 
 def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
@@ -1078,7 +1085,7 @@ def test_an_unrepresented_clt_at_order_zero_is_refused():
     x = Node(Series.of(torch.randn(64, dtype=torch.float64), -sum_power(1, zero_mean=True), source("E")), (i,), (64,),
              "x")
     x.set_noise(exact)
-    out = tape.reduce(x, lambda c: c.sum(0), (), (i,), "total")
+    out = tape.reduce(x, (0,), (), "total")
     assert out.refused and [r.split(":")[0] for r in tape.refusals] == ["total"]
 
 
