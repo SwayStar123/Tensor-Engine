@@ -13,7 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
-from typing import Iterable, Mapping, Union
+from typing import Callable, Iterable, Mapping, Union
 
 from .errors import ScaleTooComplex
 
@@ -534,7 +534,17 @@ def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
 def without_axes(x: Scale, prefix: str) -> Scale:
     """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
     swept axes not so named."""
-    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not a.startswith(prefix))) for m in g)
+    return _dropped(x, lambda a: a.startswith(prefix))
+
+
+def at_unit(x: Scale, axes: Iterable[str]) -> Scale:
+    """``x`` at size O(1) along ``axes`` (their exponents drop from each monomial)."""
+    axes = frozenset(axes)
+    return _dropped(x, axes.__contains__)
+
+
+def _dropped(x: Scale, drop: Callable[[str], bool]) -> Scale:
+    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not drop(a))) for m in g)
                         for g in _groups(x)))
 
 

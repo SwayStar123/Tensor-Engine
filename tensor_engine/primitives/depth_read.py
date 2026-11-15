@@ -453,10 +453,9 @@ _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradie
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
             "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the queries are "
             "dominated by the early reads")
-_FIRST_ENTRY = ("an engine error, not a profile (docs/findings_log.md, 2026-11-06 'A wrong rule of a primitive's own'): "
-                "at init, with zero queries, same-scale sources and a norm after each read, entry s gets "
-                "G_typ (L/s)^1/2 (K = 1 approximation), so the first entry's gradient (the executor records the stack "
-                "as its first entry) is L^1/2 above the typical entry's that depth_stack's backward passes it")
+_FIRST_ENTRY = ("the executor records the stack as its first entry, whose gradient the early reads set (`depth_stack."
+                "EARLY_READS`): L^1/2 above the stream's single gradient, the typical entry's, which the engine "
+                "gives the stack")
 _READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's, which the early reads' 1/l weights "
           "pull below the typical layer's")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
@@ -506,16 +505,16 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
 # signs): every block tensor is downstream of the first read, and the profile is not one-signed per tensor
 PROFILED = (("grad", "W_v1"), ("param", "read_attn0"), ("param", "read_attn1"), ("param", "read_mlp0"),
             ("param", "ln_attn1"), ("param", "W_v1"), ("param", "W_o1"))
-# the stack's first entry's gradient and its writer's, seen through `_FIRST_ENTRY`
-FIRST_ENTRY = (("grad", "embed"), ("grad", "stack"), ("param", "embed"))
+# the stack's gradient, recorded as its first entry's (`_FIRST_ENTRY`)
+FIRST_ENTRY = (("grad", "stack"),)
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, every per-step change downstream of the
     first read (`_TRANSIENT`), the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a
-    read's own, `_READS`) and the first entry's (`_FIRST_ENTRY`, `FIRST_ENTRY`); along width, the final gain's
-    gradient (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain
-    transformer's)."""
+    read's own, `_READS`) and the stack's, recorded as its first entry (`_FIRST_ENTRY`, `FIRST_ENTRY`); along width,
+    the final gain's gradient (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the
+    plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()

@@ -375,9 +375,9 @@ before they are relied on.
   - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
-  - depth_stack's backward gives the stack's first entry (an embedding) the typical entry's gradient, L^-1/2 at init;
-    the early reads make it depth-independent (derived, K = 1 approximation; measured flat over 2-128 blocks; strict
-    xfail; findings log 2026-11-06 'A wrong rule of a primitive's own').
+  - A depth stack's first entry (an embedding) gets the first blocks' reads: L^0 at init, L^1/2 above the typical
+    entry (measured flat); L above it in the training (coherent) reading (findings log 2026-11-15 'A depth stack's
+    first entry').
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -607,6 +607,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A depth stack's first entry: the first blocks' reads set its gradient](findings_log.md#2026-11-15--a-depth-stacks-first-entry-the-first-blocks-reads-set-its-gradient)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)

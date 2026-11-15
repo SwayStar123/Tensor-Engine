@@ -88,9 +88,9 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
-                        sweeping, unswept, vanishes_where_grows, without_axes)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, at_unit, axes_carried, carries_axis,
+                        exact_key, free, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label,
+                        same_on_axes, swept, sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -7343,7 +7343,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     Two facts of the unrolled network that a representative block's single consumer does not show:
     * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
       block, a conditioning vector read by every block) is read once per block: its gradient sums that op's
-      contribution over the stream's depth (`_repeated_reads`);
+      contribution over the stream's depth (`_repeated_reads`); a depth stack's first entry, written before every
+      block, also gets what the first block's reads send (`_first_entry`);
     * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
@@ -7383,6 +7384,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
+    first: dict[Op, list[Mono]] = {}              # depth stack start -> what its first entry gets from the reads
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -7415,6 +7417,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
+        if op in first:                          # a depth stack start passes its first entry's gradient on
+            g = mono_max([g] + first[op])
         if symmetry is None:
             gxs, cxs = rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
         else:
@@ -7424,8 +7428,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                 continue
-            gains = repeated.get((id(op), i))
+            gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            if start is not None:
+                first.setdefault(start, []).append(_first_entry(start, gx))
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -7438,19 +7444,20 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     return grad, centered
 
 
-def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
-    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
-    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
-    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
-    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op); with that start for such a
+    read (else None: `_first_entry`). The executor runs the block once per layer, every copy reading the same tensor
+    (or entry), so its gradient sums the copies' contributions (the multivariate chain rule). The sum's coherence is
+    that of the copies' backward signals: independent at init (``gradient_scale`` "init": each block's own random
+    weights), else read coherently: the grown parts carry the stream's gradient, the init parts do not (an upper bound,
+    `assumptions.DEPTH_COHERENCE`). Any other stream tensor is left out: a stream op's output stands for the stream at
+    one typical layer, read once per layer."""
     from .roles import blocks
     how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
-    out: dict[tuple[int, int], list] = {}
+    out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
@@ -7461,7 +7468,17 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
                         continue
-                elif t in inside:
-                    continue
-                out[(id(op), i)] = gains
+                    out[(id(op), i)] = (gains, start)
+                elif t not in inside:
+                    out[(id(op), i)] = (gains, None)
     return out
+
+
+def _first_entry(start: Op, gx: Scale) -> Scale:
+    """What a read ``gx`` of the representative block sends to the first entry of the depth stack ``start`` through
+    the first block's copy. The first entry is written before every block, so every block's read sums into it, the
+    read at block l weighing it as the representative read of an l-block stack does (`depth_stack.EARLY_READS`): the
+    sum over l <= L of gx at depth l is the representative sum (the stream's, `_repeated_reads`) or its first term, gx
+    at O(1) depth, whichever is larger (a power sum is its largest term's size times the count, or its first term).
+    An entry pushed in a block is read only by the later blocks: the representative block's is the stream's."""
+    return at_unit(gx, primitives.of(start).stream_depth(start).axes)

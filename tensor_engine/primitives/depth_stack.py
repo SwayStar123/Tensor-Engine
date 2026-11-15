@@ -15,11 +15,14 @@ Theory (the stream's single scale per tensor, as for a residual stream):
   sums its branches). An entry's own change (at most one block's) is that of the written tensor, checked there;
 * gradient: that of an entry. Every entry is read by every later read of the stack (`keeps_history`): the gradient a
   read of the representative block sends to the stack sums over its copies in the later blocks
-  (`solve._repeated_reads`), and what is written into the stack (x here, a block's sum at `depth_push`) gets it.
+  (`solve._repeated_reads`), and what a block writes into the stack (its sum, at `depth_push`) gets it. The first
+  entry (x) is written before every block, so the first blocks' reads, which weigh it most, add to it too
+  (`solve._first_entry`, `EARLY_READS`).
 """
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import Stated
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
@@ -34,6 +37,13 @@ def uniform_weight(sources: Expr) -> Term:
 
 
 UNIFORM_WEIGHT = uniform_weight(Need(Attr("depth"), "attrs[depth]"))
+
+EARLY_READS = Stated(
+    "depth stack early reads",
+    "the reads of the block at position l send the stack's first entry what the representative block of an l-block "
+    "stack sends (a block's backward is set by the reads after it, each weighing its sources by its own count), so the "
+    "first entry's gradient is the larger of the representative sum over the blocks and the first block's term "
+    "(`solve._first_entry`); an upper bound where a block's term lies between its l-block and L-block readings")
 
 
 def stack_start(t: Tensor):
@@ -53,6 +63,7 @@ class DepthStack(Gather, Primitive):
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
+    assumes = (EARLY_READS,)
 
     def axis_links(self, op):
         return same_axes(op, [0])

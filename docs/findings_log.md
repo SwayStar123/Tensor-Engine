@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — A depth stack's first entry: the first blocks' reads set its gradient
+
+Root cause of the 2026-11-06 engine error: `solve._repeated_reads` sums a read of the representative block over L
+copies, each weighing an entry 1/L, so every entry gets the typical entry's gradient. The first entry is written
+before every block: the read at block l weighs it 1/l and sends what the representative read of an l-block stack does
+(`depth_stack.EARLY_READS`, stated), so its gradient is the larger of the representative sum and the first block's term
+(the per-read gradient at O(1) depth, `solve._first_entry`). AttnRes: per read L^-1 at init (L^-2 in training, the
+norm's gain 1), so the first entry is L^0: L^1/2 above the typical entry at init, matching G_s ~ G_typ (L/s)^1/2;
+L above it in the coherent training reading (G_s = G_out/(s+1) there; derived, not measured). Measured at init (Adam
+parameterization, 8 seeds, 2-32 blocks): embed gradient slope -0.005 ± 0.023 (engine 0; the old -1/2 rejected). An
+entry pushed at block s = O(1) gets the same; the engine reports the representative block's (s ~ L), as for every
+block parameter. The conformance case's embed deviations are removed and the depth_stack backward mutations now fire;
+the stack's own gradient keeps its deviation (the executor records it as the first entry).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
@@ -1351,7 +1365,7 @@ baseline too). Seven directions stay silent unexplained (strict expected misses,
   times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
   per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
   entry, so the stack's deviation stays after the fix. Strict xfail:
-  `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`. Fixed: 2026-11-15 'A depth stack's first entry'.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no
