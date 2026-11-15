@@ -1,6 +1,6 @@
 # Structural facts from executable definitions (O13 design memo)
 
-Status: design, 2026-11-15; phase 2 in progress (`tensor_engine/structural.py`).
+Status: design, 2026-11-15; phase 2 implemented (`tensor_engine/structural.py`).
 
 ## Problem
 
@@ -35,8 +35,9 @@ and no per-primitive code: the knowledge is one table of ATen op classes shared 
 **Domain.** An abstract tensor is the concrete value plus a `varies` mask; an entry not marked is *fixed*: the executed
 float at every point of the region (the leaves' fixed entries held, the rest free). Leaves: an input's structural
 constants (`Step.constants`: exact zeros, masked `-inf`) are fixed and its other entries vary; the parameter varies; a
-VJP cotangent varies on the demanded output entries and is fixed at 0 elsewhere. Two inputs that are one executed
-tensor (`Step.same`) share a value number, so their difference is fixed at 0.
+VJP cotangent varies on the demanded output entries and is fixed at 0 elsewhere. Value numbers: two inputs that are one
+executed tensor (`Step.same`) share one, an exact copy (a view, a sum over one entry) keeps its operand's, so x − x is
+fixed at 0 and x / x at 1 (a single routed member's normalised weight).
 
 **Transfer**, in order (an unlisted op is opaque):
 
@@ -48,6 +49,7 @@ tensor (`Step.same`) share a value number, so their difference is fixed at 0.
 | transport with a varying index (`gather`, `scatter_add`, `index_select`, `embedding`) | the union over every constant filling of the varying index entries, operands lifted as *not fixed at 0* |
 | multilinear (`mul`, `mm`, `bmm`, `convolution`, `convolution_backward`) | some term has a varying factor and no factor fixed at 0 (the op on one operand's `varies` and the others' *not fixed at 0*) |
 | `div` | the numerator varies, or is not fixed at 0 and the divisor varies |
+| logical `and` / `or` | an operand varies and none is fixed at the absorbing value (false / true) |
 | `where`, `masked_fill` | the condition varies, or the selected operand does |
 | pointwise VJP (pointwise-tagged `*_backward` with first argument `grad_output`, plus a listed few ATen leaves untagged; a naming heuristic) | `grad_output` varies where its coefficient (evaluated where the other operands are fixed) is nonzero, or another operand varies |
 | pointwise (`Tag.pointwise`) | an operand entry it reads varies |
@@ -61,10 +63,15 @@ tensor (`Step.same`) share a value number, so their difference is fixed at 0.
 value-dependent output shape (`Tag.dynamic_output_shape`, `Tag.data_dependent_output`) or one returning a Python value
 from a varying operand raises `ValueDependent`: one run would follow one branch. The reader then demands every entry.
 
-**Bookkeeping.** Masks are keyed by storage and geometry (an autograd-saved copy shares both); every computed tensor is
-held for the run, so no storage is reused. A tensor never seen existed before the leaves (a buffer, a table the closure
-closes over); since every value read leaving the dispatcher is refused, it is a constant: fixed. A write (schema
-`alias_info.is_write`: in-place or `out=`) marks every other view of the storage varying.
+**Bookkeeping.** `varies` is kept per storage byte, so views, autograd-saved copies and writes through a view (schema
+`alias_info.is_write`) stay exact; an in-place op's rule reads the operand it overwrites. Every computed tensor is held
+for the run, so no storage is reused. A storage never seen existed before the leaves (a buffer, a table the closure
+closes over); since every value read leaving the dispatcher is refused, it is a constant: fixed.
+
+**Fixed results pass no gradient.** A result entry fixed on the region is constant in every varying leaf entry, so its
+derivative there is 0: a pass where each Python-level result's fixed entries pass no gradient back gives the varying
+leaf entries' gradients. A fixed leaf entry's gradient (a structural zero of an input is still read) comes from a plain
+pass.
 
 **Three values.** A queried entry is *zero* (fixed at 0: proved, given the table), *nonzero* (fixed and nonzero, or
 varying with |value| > 1e-8 × the largest magnitude the computation reached, at one of up to 16 generic points: a

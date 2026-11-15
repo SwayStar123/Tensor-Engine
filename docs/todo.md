@@ -65,17 +65,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
     spectral law.
-  - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 1 of 263 `Stated`s. Checkable at base
-    shape: dense gradient support (165 lists), uniform ids (160), bounded radial share (130), use-sum noncancellation
+  - **O11 Check stated assumptions on the user's module.** `CHECKS` holds 2 of 263 `Stated`s (dense gradient support
+    done, O13). Checkable at base shape: uniform ids (160), bounded radial share (130), use-sum noncancellation
     (110), spread attention (100), declared P_eff (99).
   - **O12 Generated aggregates and pool waste.** 1094 master merges and 589 regenerations since 10-01; each map
     regeneration costs a Lean build. Generate aggregates once per train on master, outside PR diffs; shard the
     derivation golden per model; push after every commit. ccpool: resume a stalled task from its branch (28 % of tasks
     stalled or stopped).
-  - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
-    non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
-    zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
-    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
+  - **O13 Derive primitive facts from executable definitions** (`docs/research/structural_facts.md`). Done: phase 2
+    (`structural`: index-level gradient zero support, the `demand` hooks deleted; `validate.dense_gradient_support`).
+    Next: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`, `forward_zero`,
+    `constants`, `changes`); open where the interpreter is coarser than the deleted rules: cancellations (s / s, a
+    lone causal key reached through `cumprod`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.

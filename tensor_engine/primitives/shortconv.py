@@ -173,18 +173,6 @@ class ShortConv(Primitive):
             reached[:, j:] |= nonzero[:, :-j]
         return zero_unless(reached, step.out_shape)
 
-    def demand(self, op, step, out):
-        # y_t = sum_j w_j x_{t-j} per channel: position s feeds the outputs s .. s + K - 1, tap j is read where a
-        # demanded output meets a not-exactly-zero input j positions back
-        import torch
-        reach, nonzero = out.clone(), step.nonzero(0)
-        taps = []
-        for j in range(step.w_shape[-1]):
-            if j:
-                reach[:, :-j] |= out[:, j:]
-            taps.append((out[:, j:] & nonzero[:, :nonzero.shape[1] - j]).flatten(0, 1).any(0))
-        return [reach], torch.stack(taps, -1)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         return short_conv(xs[0], w)

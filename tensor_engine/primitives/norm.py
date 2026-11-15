@@ -380,24 +380,6 @@ class Norm(Primitive):
             | _centred_single(op, step.shapes[0]) | (op.attrs.get("constant_gain", 1.0) == 0)
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
-    def demand(self, op, step, out):
-        from .dependence import reduce_to
-
-        def every(t, axes):
-            return t.any(axes, keepdim=True)
-        # each entry moves its statistic, which the whole group reads (a centred single entry is the constant 0)
-        read = _per_statistic(op, out, every) & (not _centred_single(op, step.shapes[0]))
-        x = [read.clone()]
-        if op.param is None:
-            return x, None
-        gain = out & read & ~_per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True))
-        if op.attrs.get("channel_axis") is not None:
-            channel = op.attrs["channel_axis"] % out.dim()
-            gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
-        else:
-            gain = reduce_to(gain, step.w_shape)
-        return x, gain
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return True                    # checks its layout: it keeps its input's

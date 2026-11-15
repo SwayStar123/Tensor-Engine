@@ -12,7 +12,6 @@ from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
                    scaled_tail, subgaussian, weaker, same_axes)
-from .dependence import pointwise
 
 
 class Mul(Primitive):
@@ -140,9 +139,6 @@ class Mul(Primitive):
     def constants(self, op, step):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
-
-    def demand(self, op, step, out):
-        return pointwise(step, out, product=(0, 1)), None
 
     def scalar_function(self, op):
         return ()

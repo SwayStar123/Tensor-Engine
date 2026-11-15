@@ -14,7 +14,6 @@ from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Inpu
                         claim, present)
 from .base import (POSITION_WISE, Dependence, Primitive, per_entry_support, Sums, equal, own_sum, rescaled,
                    weight_gradient, param_axes, same_axes, suffix_axes)
-from .dependence import param_copies, pointwise
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
@@ -126,13 +125,6 @@ class Lerp(Primitive):
     def constants(self, op, step):
         a, b = step.constants
         return a.where((a == 0) & (b == 0), float("nan"))
-
-    def demand(self, op, step, out):
-        import torch
-        zeros, ones = (torch.full(s, v, dtype=torch.float64) for s, v in zip(step.shapes, (0.0, 1.0)))
-        moved = step.constants[1] - step.constants[0] != 0          # the weight multiplies b - a
-        moved &= not step.same(0, 1)
-        return pointwise(step, out), param_copies(step, out, [zeros, ones], guard=moved)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

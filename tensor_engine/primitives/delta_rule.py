@@ -582,22 +582,6 @@ class DeltaRule(Primitive):
         nonzero, held, _ = _state(op, step)
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
-    def demand(self, op, step, out):
-        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes beta_s k_s v_s[v] (s <= t), decayed
-        # and (with erasure) moved along every key channel by beta_s k_s (k_s . S_{s-1}); each factor is read where
-        # what it multiplies is not an exact zero
-        import torch
-        nonzero, held, before = _state(op, step)
-        q, k, v = (nonzero[c].any(-1, keepdim=True) if c != "v" else nonzero[c] for c in "qkv")
-        beta = nonzero["beta"][..., None] if "beta" in nonzero else torch.ones_like(k)
-        later = (out & q).flip(1).cummax(1).values.flip(1)       # read by a demanded output at t >= s
-        writes = (later & v).any(-1, keepdim=True)
-        erases = (later & before).any(-1, keepdim=True) & op.attrs["erase"]
-        reads = {"q": (out & held).any(-1, keepdim=True), "v": later & k & beta, "k": beta & (writes | erases),
-                 "beta": k & (writes | erases), "decay": (later & before).any(-1, keepdim=True)}
-        return [reads[slot].expand(shape).clone() if len(shape) == len(step.out_shape) else reads[slot][..., 0].clone()
-                for slot, shape in zip(op.attrs["slots"], step.shapes)], None
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule

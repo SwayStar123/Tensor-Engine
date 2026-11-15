@@ -175,13 +175,6 @@ class FeatureSoftmax(Primitive):
             return out
         return softmax_constants(finite, -1)
 
-    def demand(self, op, step, out):
-        from .dependence import softmax_rows
-        finite = step.constants[0] != float("-inf")
-        if "groups" in op.attrs:
-            return [finite & (_in_groups(op, out & finite) > 0) & (_in_groups(op, finite) > 1)], None
-        return [softmax_rows(out, finite, -1)], None
-
     def run(self, op, xs, w, ctx):
         import torch
         if "groups" not in op.attrs:

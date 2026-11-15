@@ -10,7 +10,6 @@ from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
                    Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
-from .dependence import pointwise
 
 
 class Add(Primitive):
@@ -119,9 +118,6 @@ class Add(Primitive):
 
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]
-
-    def demand(self, op, step, out):
-        return pointwise(step, out), None
 
     def scalar_function(self, op):
         return ()

@@ -160,13 +160,6 @@ class SinkSoftmax(Primitive):
         from .dependence import softmax_constants
         return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
-    def demand(self, op, step, out):
-        # the sink logit (one per lead index) in the denominator keeps a lone readable key from being a constant 1
-        from .dependence import reduce_to, softmax_rows
-        finite = readable(op.attrs["mask"], step.constants[0])
-        rows = (out & finite).any(2)
-        return [softmax_rows(out, finite, 2, sink=True)], reduce_to(rows, step.w_shape)
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         scores = xs[0].movedim((1, 2), (-2, -1))

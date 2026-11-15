@@ -51,7 +51,7 @@ from .primitives.keymask import objective
 from .provenance import scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
-from .torch_ops import selection_chooser
+from .torch_ops import ENCODINGS, selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream,
                        stream_inputs)
@@ -1705,6 +1705,85 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
 
 
 norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
+
+
+def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 4) -> CheckReading:
+    """`assumptions.DENSE_GRADIENT_SUPPORT` at the base build (dims without a base size at a probe size): per
+    parameter stating it, margin 1 where a backward of the whole model at generic points (every parameter and input
+    standard normal, a standard normal cotangent on every loss and returned entry) witnesses every coordinate of every
+    layer's copy nonzero (`structural.MARGIN` of the largest gradient entry), 0 where `liveness` (the executed
+    definitions' derived demand) proves one dead; unmeasured where one is neither, or the model does not execute."""
+    from . import structural
+    from .liveness import Unexecuted, executed, liveness
+    from .param_geometry import support_premises
+    d = model.derivation
+    graph = d.graph
+    stating = [name for name, p in d.params.items() if support_premises(p.geometry)]
+    if not stating:
+        return CheckReading({}, {})
+    base = model.traced.base_sizes if isinstance(model, UserModule) else model.base or {}
+    declared = {name: dim.base_size for name, dim in graph.dims.items() if dim.base_size is not None} | dict(base)
+    # dims without a base size: `executed`'s, else each at 4 to its growth exponent, which keeps a reshape's product
+    # of sizes consistent; a fixed one at 1 unless ids index it (one id would make the input a constant)
+    ids = {t.dims[0].name for t in graph.tensors.values() if t.producer is None and ENCODINGS[t.encoding].build}
+    scaled = {name: 4 if name in ids else round(4 ** sum(float(e) for _, e in dim.size.powers))
+              for name, dim in graph.dims.items()}
+    for sizes in (declared, scaled | declared):
+        try:
+            net, inputs = executed(graph, sizes)
+            witnessed = _witnessed(net, inputs, seeds)
+            break
+        except (NotImplementedError, RuntimeError, ValueError, structural.ValueDependent) as error:
+            failed = error
+    else:
+        return CheckReading({}, {name: f"the model does not execute at its base build: {failed}" for name in stating})
+    margins, unmeasured, live = {}, {}, None
+    for name in stating:
+        copies = {key: found for key, found in witnessed.items() if key.rsplit("__", 1)[0] == name}
+        if copies and all(found.all() for found in copies.values()):
+            margins[name] = (1.0,)
+            continue
+        if live is None:
+            try:
+                live = liveness(net, inputs=inputs).params
+            except Unexecuted as error:
+                live = error
+        if isinstance(live, Unexecuted):
+            unmeasured[name] = str(live)
+        elif any(not live[key].all() for key in copies):
+            margins[name] = (0.0,)
+        else:
+            unmeasured[name] = "some coordinate is neither witnessed nonzero nor proved dead (a cancellation?)"
+    return CheckReading(margins, unmeasured)
+
+
+dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
+
+
+def _witnessed(net: GraphModel, inputs: dict, seeds: int) -> dict[str, torch.Tensor]:
+    """Per parameter copy (a frozen one too: the premise is about its gradient), the coordinates whose loss gradient
+    some generic point shows nonzero."""
+    from .structural import MARGIN
+    found: dict[str, torch.Tensor] = {}
+    for seed in range(seeds):
+        generator = torch.Generator().manual_seed(seed)
+        with torch.no_grad():
+            for p in net.parameters():
+                p.copy_(torch.randn(p.shape, dtype=p.dtype, generator=generator))
+        for p in net.parameters():
+            p.requires_grad_(True)
+        drawn = {name: torch.randn(x.shape, dtype=x.dtype, generator=generator) for name, x in inputs.items()}
+        outs, recorded = net(None, record=True, retain_grad=True, inputs=drawn)
+        returned = [x for t in net.graph.return_inputs if t.producer is not None for x in recorded.get(t.name, ())]
+        terms = [(x * torch.randn(x.shape, dtype=x.dtype, generator=generator)).sum() for x in [*outs, *returned]
+                 if x.requires_grad]
+        keys = list(net.params)
+        grads = torch.autograd.grad(sum(terms), [net.params[key] for key in keys], allow_unused=True)
+        scale = max((float(g.abs().max()) for g in grads if g is not None), default=0.0)
+        for key, g in zip(keys, grads):
+            seen = torch.zeros(net.params[key].shape, dtype=torch.bool) if g is None else g.abs() > MARGIN * scale
+            found[key] = found[key] | seen if key in found else seen
+    return found
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

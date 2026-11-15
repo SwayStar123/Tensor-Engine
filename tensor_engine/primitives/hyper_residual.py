@@ -346,20 +346,6 @@ class HyperResidual(Primitive):
         written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
         return zero_unless(mixed | written, step.out_shape)
 
-    def demand(self, op, step, out):
-        # out[..., k, :] = sum_j M[..., j, k] X[..., j, :] + scale c[..., k] b[..., :] (`torch_ops.hyper_update`): each
-        # factor is read where the other is not an exact zero
-        from .dependence import reduce_to, summed_product
-        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
-        lead = mixing.dim() - 2
-        dm, ds = summed_product(out, mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)),
-                                stream.unsqueeze(lead + 1), (lead,))
-        laid_write = write.reshape(*write.shape, *[1] * (branch.dim() - lead))
-        laid_branch = branch.unsqueeze(lead)
-        dw = reduce_to(out & laid_branch, laid_write.shape).reshape(write.shape)
-        db = reduce_to(out & laid_write, laid_branch.shape).squeeze(lead)
-        return [ds.squeeze(lead + 1), dm.reshape(mixing.shape), dw, db], None
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product

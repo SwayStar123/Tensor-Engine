@@ -228,13 +228,6 @@ class Attend(Primitive):
         p, v = _factors(step)
         return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
 
-    def demand(self, op, step, out):
-        # out = sum over keys of p v: a weight is read where its value is not an exact zero and v.v. (a masked key's
-        # weight is exactly zero)
-        from .dependence import summed_product
-        dp, dv = summed_product(out, *_factors(step), (2,))
-        return [dp.reshape(step.shapes[0]), dv.squeeze(1)], None
-
     def run(self, op, xs, w, ctx):
         return attend(*xs)
 

@@ -178,12 +178,6 @@ class PositionReduce(Primitive):
             return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def demand(self, op, step, out):
-        from .dependence import reduction
-        if op.attrs["operation"] == "table":     # an input position is read by the rows with a nonzero entry for it
-            return [_tabled(op, out, transpose=True) > 0], None
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
-
     def run(self, op, xs, w, ctx):
         if op.attrs["operation"] == "table":
             rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
