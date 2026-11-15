@@ -168,6 +168,33 @@ theorem shape_unused_element (ι : Type) (_ : ι) : (1 : ℝ) = 1 := rfl        
 
 theorem shape_base_in_conjunct (p : ℝ) : p = p ∧ ∀ x : ℝ, 0 < x → x ^ p = x ^ p := ⟨rfl, fun _ _ => rfl⟩
 
+class ShapeNullary where
+  size : ℕ
+  positive : 0 < size
+
+theorem shape_nullary_class [ShapeNullary] : (1 : ℝ) = 1 := rfl            -- a class with a proof, no argument
+
+class ShapeBig (ι : Type) where
+  size : ℕ
+  large : 100 < size
+
+theorem shape_class_on_type (ι : Type) [ShapeBig ι] : ι = ι := rfl         -- a project class on a type
+
+theorem shape_index_conjunct (n : ℕ) (i : Fin n) : (n : ℝ) / n = 1 ∧ i = i :=
+  ⟨div_self (Nat.cast_ne_zero.mpr i.pos.ne'), rfl⟩                        -- one conjunct never uses i
+
+theorem shape_hidden_index (n : ℕ) : (∀ _ : Fin n, (n : ℝ) / n = 1) ↔ True :=
+  ⟨fun _ => trivial, fun _ i => div_self (Nat.cast_ne_zero.mpr i.pos.ne')⟩
+
+theorem shape_units_function_equation : (fun u : ℝˣ => (u : ℝ) * u⁻¹) = fun _ => 1 :=
+  funext fun u => by simp
+
+def ShapePredicate := ℝ → Prop
+
+theorem shape_alias_equation :
+    ((fun N => 1 ≤ N → N = N) : ShapePredicate) = fun _ => True :=
+  funext fun _ => propext ⟨fun _ => trivial, fun _ _ => rfl⟩
+
 theorem shape_existence : ∃ x : ℝ, x = x := ⟨0, rfl⟩
 
 end TensorEngine.Rules

@@ -606,13 +606,20 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_parent_class": (["bundle"], ["Eq"]),                  # or extending a class with a proof
     "shape_type_variable_binder": ([], ["Eq"]),                  # i : ι, used
     "shape_unused_index": (["bundle"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
+    "shape_nullary_class": (["bundle"], ["Eq"]),                 # a project class holding a proof, no argument
+    "shape_class_on_type": (["bundle"], ["Eq"]),                 # a project class on a type holding one
+    "shape_index_conjunct": (["bundle"], ["Eq", "Eq"]),          # i used in one conjunct only
+    "shape_hidden_index": ([], ["Iff@restricted"]),              # an unused index inside an equivalence's side
+    "shape_units_function_equation": ([], ["Eq@restricted"]),    # a function out of ℝˣ
+    "shape_alias_equation": ([], ["Eq@restricted"]),             # predicates behind a type alias
     "shape_unused_element": (["bundle"], ["Eq"]),                # an unused element: only assumes ι nonempty
 }
 _NEGATIVE_CONTROLS = (      # each was classified total by an earlier version of the classifier
-    "shape_unused_index", "shape_unused_element", "shape_units", "shape_invertible_explicit", "shape_invertible_sum", "shape_nnreal_list",
-    "shape_nnreal_matrix", "shape_hidden_equivalence", "shape_base_not_first", "shape_base_in_conjunct",
+    "shape_unused_index", "shape_unused_element", "shape_units", "shape_invertible_explicit",
+    "shape_invertible_sum", "shape_nnreal_list", "shape_nnreal_matrix", "shape_hidden_equivalence", "shape_base_not_first", "shape_base_in_conjunct",
     "shape_hidden_inequality", "shape_hidden_existence", "shape_hidden_units", "shape_predicate_equation",
-    "shape_set_equation", "shape_subtype_class", "shape_parent_class")
+    "shape_set_equation", "shape_subtype_class", "shape_parent_class", "shape_nullary_class", "shape_class_on_type",
+    "shape_index_conjunct", "shape_hidden_index", "shape_units_function_equation", "shape_alias_equation")
 _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
           _NAME("backward_linear_sound"): True,                                  # ∃ m, ... ∧ Upper
           _NAME("classifier_literal_table"): False, _KEPT: False}
@@ -684,6 +691,7 @@ def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_d
     assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_index_function", "shape_bundle_proved",
                      "shape_fintype", "shape_equivalence", "shape_list_real", "shape_matrix",
                      "shape_type_variable_binder"}
+    assert set(_NEGATIVE_CONTROLS) <= set(_SHAPES) and not total & set(_NEGATIVE_CONTROLS)
     assert not _total_as("shape_base_bound", statements[_NAME("shape_base_bound")], "identity")
 
 

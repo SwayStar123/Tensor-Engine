@@ -47,7 +47,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 A claim without declared ``bounds`` is ``undeclared``, outside the engine bridges, unless Lean finds it *total*
 (`not_total`, from the dump's `hypothesis` / `conclusion` lines): no theorem of the claim assumes anything of its
 inputs, and each concludes only equations, equivalences or derivatives (`EXACT_HEADS`). Total means no input is
-restricted, not that the conclusion pins the engine's reading. A hypothesis is a `Prop` binder, a binder bundling a
+restricted, not that the conclusion pins the engine's reading (Lean's junk values, `x / 0`, make some equations hold
+by default). A hypothesis is a `Prop` binder, a binder bundling a
 proof (`Subtype`, a project structure with a `Prop` field, a library type outside the proof-free `domainTypes`, a class
 on a term), or an index binder (`i : Fin n`, `i : ι`) the conclusions never use (it only assumes an index exists). An equation of predicates or sets, or an equivalence
 with a side that is not itself total, is no exact conclusion. The one allowed hypothesis is, in the scaling theorem, a
@@ -1409,7 +1410,8 @@ def totality_section(statements, total: frozenset[str], credits) -> list[str]:
            "of the claim restricts an input (a `Prop` or proof-bundling binder, a restricting library type, a class "
            "on a term, an unused index binder) and each concludes only " + ", ".join(f"`{h}`" for h in EXACT_HEADS)
            + ", not an equation of predicates or an equivalence with a non-total side. Total means no restricted "
-           "input, not that the conclusion pins the engine's reading. In the scaling theorem a closed lower bound "
+           "input, not that the conclusion pins the engine's reading (junk values such as `x / 0` make some equations "
+           "hold by default). In the scaling theorem a closed lower bound "
            "(`0 < N`) on the scale, its first binder, is allowed when the conclusions use it only as the base of real "
            "powers. Read from the statement, through `∧` and the project definitions at its head; what that does not "
            "decide (an `∃`, a `let`, an opaque predicate) leaves the claim `undeclared`.", "",
