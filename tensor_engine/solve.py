@@ -281,7 +281,8 @@ class ParamResult:
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
     # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
     grad_init: Mono | None = None
-    # the gradient its damping eps is sized at where not its own: the smallest row slice's (`parts.row_block_steps`)
+    # the gradient its damping eps is sized at (None: its own): its run's smallest reading (`eps_sizes`), else the
+    # smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
 
     @property
@@ -2897,34 +2898,66 @@ def damped_params(d: Derivation, optimizer) -> list[str]:
             and optimizer.below_damping_degree(r.param, r.geometry) is not None]
 
 
-def eps_sizes(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
-              scale: GradientScale) -> list[str]:
-    """Sizes each ``damped`` parameter's eps (`ParamResult.eps_gradient`) at the smallest gradient order of every reading
-    of its run: both gradient scales and each step of the undamped onset recurrence (`onset.orders`), a fused
-    parameter's every row slice where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`); so it damps no
-    step at any fixed step. Returns those it cannot size so (`EPS_DAMPED_ONSET`): a reading refused, not settled or
-    exactly zero."""
-    if not damped or isinstance(other, DerivationError) or other.unsettled:
-        return damped
+def eps_readings(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
+                 scale: GradientScale) -> dict[str, Mono | Envelope | None] | None:
+    """Each ``damped`` parameter's eps size: the smallest gradient of every reading of its run, so it damps no step
+    (both gradient scales, ``other`` read at ``scale``; each row slice's where its eps is per row block, not
+    `WHOLE_MATRIX_EPS`; each step of the undamped onset recurrence, `onset.orders`, aligned and not); a falling step's,
+    its sizing gradient. None for one that may still damp a step: a reading exactly zero, a falling step's below its
+    size. None for all where a reading is refused or not settled."""
+    if isinstance(other, DerivationError) or other.unsettled:
+        return None
     from .onset import orders     # cycle: onset imports solve
-    try:
-        sliced = {s: parts.slice_gradients(d, s) for s in (d.assumptions.gradient_scale, scale)}
-        steps = orders(d, optimizer, damping=False)
+    try:        # a refused reading is stated; any other error is a bug and raises
+        sliced = [parts.slice_gradients(d, s) for s in (d.assumptions.gradient_scale, scale)]
+        run = orders(d, optimizer, damping=False)
     except DerivationError:
-        return damped
-    found = []
+        return None
+    if run.unaligned_grad is None:      # the unaligned recurrence refused a state: its readings are not read
+        return None
+    sizes = {}
     for name in damped:
         r = d.params[name]
-        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
+        # the init scale's too: the fixed point where trained alignment never builds (`TRAINED_ALIGNMENT` is stated)
         readings = [r.grad, other.params[name].grad if name in other.params else None]
-        readings += [step[name] for step in steps.grad if step.get(name) is not None]
-        if per_block:
-            readings += [g for at in sliced.values() for g in at.get(name, ())]
-        if any(g is None for g in readings):
-            found.append(name)
-            continue
-        r.eps_gradient = mono_min(readings)
-    return found
+        # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
+        # an exactly zero gradient at a gradient scale is not skipped
+        if optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS:
+            readings += [g for at in sliced for g in at.get(name, ()) if g is not None]
+        readings += [step[name] for step in (*run.grad, *run.unaligned_grad) if step[name] is not None]
+        size = r.eps_gradient or r.grad
+        if any(g is None for g in readings):        # exactly zero at a gradient scale: no order to size eps at
+            sizes[name] = None
+        elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
+            sizes[name] = size if all(size.le(g) for g in readings) else None
+        else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
+            sizes[name] = mono_min(readings)
+    return sizes
+
+
+def eps_sizes(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
+              scale: GradientScale) -> list[str]:
+    """Sizes each ``damped`` parameter's eps (`ParamResult.eps_gradient`) at `eps_readings`'. Returns those it may still
+    damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the damped recurrence those change."""
+    sizes = eps_readings(d, optimizer, damped, other, scale) if damped else {}
+    if sizes is None:
+        return damped
+    for name, size in sizes.items():
+        if size is not None:
+            d.params[name].eps_gradient = size
+    found = [name for name, size in sizes.items() if size is None]
+    if not found:
+        return found
+    from .onset import orders     # cycle: onset imports solve
+    try:        # a step its eps still damps changes the others' gradients: read them in the damped recurrence
+        run = orders(d, optimizer)
+    except DerivationError:
+        return damped
+    if run.unaligned_grad is None:
+        return damped
+    return found + [name for name in damped if name not in found and any(
+        step[name] is not None and not d.params[name].eps_gradient.le(step[name])
+        for step in (*run.grad, *run.unaligned_grad))]
 
 
 def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
@@ -3967,6 +4000,10 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
     # the init-scale gradient is read only where it sizes a step (`derive_uncertified`'s ``grad_init``)
     peaked = set() if optimizer is None or d.assumptions.gradient_scale != GradientScale.TRAINING else {
         name for name, r in d.params.items() if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
+    # the eps sizes (`eps_readings`) read the other gradient scale too
+    damped = [] if optimizer is None else damped_params(d, optimizer)
+    training = d.assumptions.gradient_scale == GradientScale.TRAINING
+    other_scale = GradientScale.INIT if training else GradientScale.TRAINING
 
     def read(moved: frozenset[str]) -> dict[str, tuple] | DerivationError:
         """Each rule's readings with the ``moved`` sampled rules at their per-axis products, the rest as returned."""
@@ -3986,10 +4023,22 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
             e = _evaluated(d.graph, scales, d.assumptions, factors) if moved else d
             init = _evaluated(d.graph, e.scales, at_init, e.evaluated_factors) if peaked else None
             row_steps = parts.row_block_steps(e, optimizer, slices) if moved and optimizer is not None else steps
+            for name, gradient in (row_steps.eps_gradients.items() if moved else ()):     # as `_derive_stepped`'s
+                e.params[name].eps_gradient = gradient
+            sizes = {}
+            if damped:
+                try:
+                    other = _evaluated(d.graph, e.scales, replace(d.assumptions, gradient_scale=other_scale),
+                                       e.evaluated_factors, unsettled=True)
+                except DerivationError as error:
+                    other = error
+                sizes = eps_readings(e, optimizer, damped_params(e, optimizer), other, other_scale) or {}
         except DerivationError as error:
             return error
+        # the eps each rule renders there: its size, else (unsized, `eps_sizes`) the gradient it was at
         return {name: (r.sigma, r.mu, r.grad, init.params[name].grad if name in peaked else None,
-                       row_steps.shifts.get(name), row_steps.eps_gradients.get(name)) for name, r in e.params.items()}
+                       row_steps.shifts.get(name), sizes.get(name) or r.eps_gradient or r.grad)
+                for name, r in e.params.items()}
 
     points = [frozenset(label for label, on in zip(sampled, corner) if on)
               for corner in itertools.product((False, True), repeat=len(sampled))]

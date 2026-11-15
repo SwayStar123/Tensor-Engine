@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit
+
+Each damped step's ε is now sized at the smallest gradient of its run: both gradient scales (the init scale is the
+fixed point where trained alignment never builds), its row slices' where ε is per row block, and each step of the
+undamped onset recurrence, aligned and not (`solve.eps_sizes`). With every ε at or below each reading, the damped
+recurrence is the undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped
+transform, so Adam, Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the
+trained gradient and every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay
+path's rows back, each short by that gap (`tests/test_delta_mixers_gate.py`). The qk-norm gains' first step is full
+too, as the limit has it. A falling step (degree < 0, Shampoo2) keeps ε at its sizing gradient, which caps it
+(`FALLING_STEP`), and states `eps-damped onset` where a reading falls below.
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and

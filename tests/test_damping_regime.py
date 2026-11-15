@@ -105,7 +105,7 @@ def test_registered_cli_runs_real_configurations_and_fails_false_supported_crite
     [
         ("P1.5", "attention", 1, 0, "PASS"),
         ("P1.6", "attention", 1, 1, "FAIL"),
-        ("P2.1", "qk_norm", 1, 1, "UNEXPECTED-PASS"),
+        ("P2.1", "qk_norm", 1, 0, "EXPECTED-FAIL"),
         ("P2.2", "qk_norm", 1, 1, "NOT_EVALUATED"),
         ("P2.4", "qk_norm_untied", 1, 0, "EXPECTED-FAIL"),
     ],

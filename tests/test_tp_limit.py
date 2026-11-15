@@ -686,11 +686,11 @@ def test_tied_head_logits_are_order_one_at_init(monkeypatch):
     (`Tape._split_null`), and a gain's update row has the r^0 order when any of them is. At virtual 128 (256 heads)
     the entries' |T| / z spans 0.51-1.79 over seeds 0-7 (all rows agree at each); the mean over the 8 entries of a
     gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
-    as that mean >= 1. `compare` checks the steady update order only: the engine's damped first step (`damping`,
-    r^-1/2 for both gains) contradicts the limit, asserted here and pinned by test_damping's
-    `test_tied_qk_norm_damping_pins_the_init_reading_defect`. The Stein term's tests are the order-0 ones: the loss
-    seed expands over the logits' series (`LimitModel.backward`), and an untied vocabulary row's logit E_v . h (v not
-    the token, E_v its own source, `LimitModel._slices`) is an r^-1/2 fluctuation, so the gains' gradient also has
+    as that mean >= 1. `compare` checks the steady update order only: the engine's first step (`damping`, eps sized
+    at the gains' smallest reading, `solve.eps_sizes`) is full in both, as the limit has it, asserted here
+    (test_damping's `test_qk_norm_gains_take_the_full_first_step`). The Stein term's tests are the order-0 ones: the
+    loss seed expands over the logits' series (`LimitModel.backward`), and an untied vocabulary row's logit E_v . h (v
+    not the token, E_v its own source, `LimitModel._slices`) is an r^-1/2 fluctuation, so the gains' gradient also has
     r^-1/2 and r^-1 orders, tested apart."""
     stats = _null_statistics(monkeypatch)
     tokens, targets = _tf_data()
@@ -702,7 +702,7 @@ def test_tied_head_logits_are_order_one_at_init(monkeypatch):
                   for t in ts]
         assert len(layers) == 2 and max(float(t.mean()) for t in layers) >= 1, (gain, layers)
         (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
-        assert row.tp == row.engine == 0 and width_exp(damped.update(gain, 1).value) == Fraction(-1, 2), (row, damped)
+        assert row.tp == row.engine == width_exp(damped.update(gain, 1).value) == 0, (row, damped)
 
 
 def test_unit_scaled_tied_head_is_stable():

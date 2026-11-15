@@ -106,7 +106,7 @@ class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
     # parameter -> slice -> its update over the rule (moved slices only)
     shifts: dict[str, dict[str, Mono]] = field(default_factory=dict)
-    # parameter -> the gradient its damping is sized at (not its own)
+    # parameter -> its smallest slice's gradient, at or above its eps size (`solve.eps_sizes` lowers it further)
     eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...] = ()
