@@ -160,17 +160,19 @@ Z_DOT_CASES = {
 @pytest.mark.parametrize("case", Z_DOT_CASES)
 def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
     """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
-    layers of its block); elsewhere W is drawn independently of x (the CLT reading itself is measured by
-    tests/test_conformance.py `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
-    from tensor_engine import ADAM, derive_for
+    layers of its block); elsewhere W is drawn independently of x (`measurable.independent_of_weight`; the CLT
+    reading itself is measured by tests/test_conformance.py
+    `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
+    from tensor_engine import ADAM, derive_for, measurable
     build, expected = Z_DOT_CASES[case]
     graph = build()
-    d = derive_for(graph, ADAM)         # marks each use's input (`roles.refresh_weight_reads`)
+    d = derive_for(graph, ADAM)
+    facts = measurable.analyse(graph)
     stated = {op.output.name for op in graph.ops
-              if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
+              if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
     assert stated == expected(graph)
     assert (VANISHING_Z_DOT in d.stated) == bool(stated)
-    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and measurable.decided(op, facts)}
     assert not decided & stated      # a use states it or records it derived, never both
     assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
 
@@ -1223,3 +1225,33 @@ def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refu
         g.act(x, "leaky_relu", "bad", negative_slope=2.0)
     with pytest.raises(ValueError, match="not its parameter"):
         g.act(x, "relu", "bad2", negative_slope=0.3)
+
+
+def _normed_axes(over_of, dims_of):
+    """The axes an RMS norm over ``over_of(g, d)`` of a lookup shaped ``dims_of(d, h)`` declares it renormalises
+    (`Primitive.overlap_carry`), None where it declares no carry."""
+    from tensor_engine import Graph
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h", width=1)
+    out = g.norm(g.linear(g.input("tokens", g.dim("vocab")), dims_of(d, h), "embed"), "ln", over=over_of(g, d))
+    carry = primitives.of(out.producer).overlap_carry(out.producer, 0)
+    return None if carry is None else carry.axes
+
+
+def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat():
+    """A norm over one of two distinct dims names its axis; over one axis of (d, d) the Dim does not say which, so no
+    carry (the maps contracting the other axis would otherwise gain an overlap); groups name no one statistic."""
+    from tensor_engine.graph import Reduction
+    assert _normed_axes(lambda g, d: (d,), lambda d, h: (h, d)) == (1,)
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", ((1,), 2)), lambda d, h: (d, d)) is None
+    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
+
+
+def test_the_overlap_carry_is_declared_by_the_allow_list_only():
+    """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
+    included, expand, add, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools
+    and unfolds inherit a definition that refuses them: a group of matrices, entries not kept)."""
+    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
+    assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
+    res = _stream_graph(normalized=True).tensors["res"].producer
+    assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]

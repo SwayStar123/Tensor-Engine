@@ -11,7 +11,7 @@
   two factors of a bilinear score. Under engine-derived rules the scores are O(1), so it binds by at most a constant.
 
 Every claim is about the mathematical transform (Mathlib matrices, sums, square roots); the executed code is
-`torch_precond` (`_balanced`, `balance`), `update_norms.UnitRMS.execute` and `score_clip.ScoreClip`, compared with
+`calculus.Balanced` (`balance`), `update_norms.UnitRMS.execute` and `score_clip.ScoreClip`, compared with
 these formulas by `tests/test_update_norms.py`. Lean's division by zero is 0, which is what the executed
 normalisations do on an exactly zero row or column (they divide by the norm clamped at a tiny positive number).
 

@@ -68,6 +68,7 @@ import TensorEngine.Axioms.LoraOnset
 import TensorEngine.Axioms.Lipschitz
 import TensorEngine.Axioms.NoRank
 import TensorEngine.Axioms.ProgramsAS
+import TensorEngine.Axioms.ProgramsModes
 import TensorEngine.Axioms.Universality
 import TensorEngine.Axioms.AdamNet
 import TensorEngine.Axioms.TransformerAdam
@@ -103,3 +104,4 @@ import TensorEngine.Axioms.StepShare
 import TensorEngine.Axioms.SignStein
 import TensorEngine.Axioms.GrownMap
 import TensorEngine.Axioms.GateLevel
+import TensorEngine.Axioms.AttentionScale

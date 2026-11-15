@@ -12,6 +12,7 @@ from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
@@ -174,6 +175,15 @@ class Reshape(Gather, Primitive):
         prefix = layout[:-len(x.dims)] if x.dims else layout
         return (*prefix, *op.output.dims)
 
+    def layout_map(self, op, layout):
+        attrs = op.attrs
+        if "order" in attrs:
+            return tuple(layout[index] for index in attrs["order"]) if len(attrs["order"]) == len(layout) else None
+        index = attrs.get("position_index")
+        strided = any(isinstance(part, slice) and part.step not in (None, 1) for part in
+                      (index if isinstance(index, tuple) else (index,)))
+        return None if strided else super().layout_map(op, layout)     # a stride's count is a rounded quotient
+
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
@@ -291,6 +301,13 @@ class Reshape(Gather, Primitive):
         tail = len(pairs) - lead
         return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
 
+    def overlap_carry(self, op, i):
+        # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
+        held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
+        identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
+                    and self.held_coordinates(op, held) == held)
+        return Carry(Role.SAME) if identity else None
+
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
@@ -320,7 +337,14 @@ class Reshape(Gather, Primitive):
         cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)
         same_axes = len(y.dims) == len(x.dims) and all(y.dims[a] == x.dims[a] for a in range(len(x.dims))
                                                        if a not in (kept or {}))
-        return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
+        if kept is not None and same_axes:
+            return cut
+        # one entry of a fixed axis selected and dropped (an unbind): the cut's entries, regrouped row-major
+        single = {a for a, (k0, k1) in (kept or {}).items()
+                  if x.dims[a].size == ONE and (k1 - k0) * x.dims[a].base_size == 1}
+        if single and y.dims == tuple(d for a, d in enumerate(x.dims) if a not in single):
+            return lineage.regrouped(cut, x.dims, y.dims)
+        return lineage.spread(cut, y.dims)
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

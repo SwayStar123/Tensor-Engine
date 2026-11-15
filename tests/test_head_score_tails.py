@@ -1,4 +1,4 @@
-"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (pro_answers_compare/P43.md, pro_answers_open/P43.md): over H heads of a
+"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (external derivation P43): over H heads of a
 fixed head dimension d the engine's exponents read scores and shares as head averages, which converge, while no bound
 uniform over heads holds. Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`,
 `attend`) on the exact init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and

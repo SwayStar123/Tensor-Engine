@@ -50,7 +50,7 @@ ROUTE_FORWARD = Claim(
     name="route_forward",
     used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
              "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
-             "`route.UNCORRELATED_MEMBERS`, not derived)"),
+             "`route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived)"),
     statement=("out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the "
                "members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with "
                "mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the "

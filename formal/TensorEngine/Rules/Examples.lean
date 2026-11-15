@@ -52,7 +52,10 @@ end Mlp2
 /- The behaviour dump's `attn_plain` (`tests/models.py`, `attention_block()`: one pre-norm attention block over a
     growing number of positions, width scaling d_model and the heads) with the parameterization `solve.derive_for`
     finds for Adam under the default assumptions, its attention read coherent (q, k and v of one token input meet
-    across the keys: `Assumptions.coherent_averages`); checked equal to solve's evaluation by the differential test
+    across the keys: `Assumptions.coherent_averages`) with the score-value covariance read over the lookup's rows
+    (`Assumptions.across_overlaps`, P^1/2 = 1: a fixed vocabulary, P >= 1 / vocab; the logits are attend's third
+    operand);
+    equal to solve's evaluation where one power law, a componentwise bound where piecewise, by the differential test
     (`sweep_builtin name=attn_plain_adam`). -/
 namespace Attn
 
@@ -62,7 +65,7 @@ def assumptions : Assumptions :=
                    ("W_o", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
     valueIndependence := "1", updateRanks := [],
-    initCoherent := some [], coherentAverages := ["attn"] }
+    initCoherent := some [], coherentAverages := ["attn"], acrossOverlaps := [("attn", Exp.one)] }
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
@@ -92,8 +95,9 @@ def ops : List GOp :=
              outputSize := width 1, outputName := "probs" },
      inputs := [6], p := none, ctx := { assumptions, exact := some Exp.one } },
    { op := { kind := "attend", fn := "-", normKind := "-", keys := some (seq 1), queries := some (seq 1),
+             meanCollision := some Exp.one,
              inputSizes := [width 1, width 1], outputSize := width 1, outputName := "attn" },
-     inputs := [7, 5], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
+     inputs := [7, 5, 6], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
    { op := { kind := "reshape", fn := "-", normKind := "-", inputSizes := [width 1], outputSize := width 1,
              outputName := "merge" },
      inputs := [8], p := none, ctx := { assumptions, exact := some Exp.one } },
@@ -164,7 +168,8 @@ def ops : List GOp :=
    plain "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (queries := some Exp.one)
      (factor := some Exp.one),
    plain "softmax" "probs" [9] (keys := some Exp.one),
-   plain "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one),
+   -- attend: `inputSizes` are the op's inputs (weights, values); `inputs` adds the logits operand (`rules.operands`)
+   { plain "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one) with inputs := [10, 6, 9] },
    plain "reshape" "merge" [11],
    linear "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
    residual "res_attn" 2 13,

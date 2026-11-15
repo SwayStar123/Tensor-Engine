@@ -6,16 +6,13 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
-- **O-1b** Adam on a raw sphere drops MOVING_BETA_STEP_BOUND (`sde.py:511`). xfail calculus. S.
-- **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
+None open.
 
 ## 3. Missed coverage
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
-- **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
   Open list `L9_OPEN` in lean tests. M.
 - **S-1** fixed points iterated under caps where no exact solve covers them. `MAX_STREAM_ITERATIONS` caps the
@@ -26,7 +23,6 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
-- **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
 - **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
   (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
   33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
@@ -48,7 +44,6 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-11** kind dispatch (`score_clip.py:99`, `own_rows.py:93`). S.
 - **O-5** `StepForm` hand-lists three optimizers (`calculus.py:226`). M.
 - **O-6** manifold / ball kinds dispatched by string (`torch_optim.py:41`). M.
-- **O-7** dead or duplicate (`update_norms.py:483`, `torch_precond.py:11`). S.
 - **S-6** gauge encoded twice (`torch_model.py:102`). S.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
@@ -72,6 +67,14 @@ Effort: S < 1 day, M days, L a week+.
 - **Routed lookup** refuses (task 108 g2): its row gradient needs the routing's dependence on the looked-up id (id share times k / N when independent; all or none of the id's positions when the router reads the id's embedding), which structure does not give.
 
 ## Closed
+- **O-1a:** executed moment declarations retain v in range and compounding under every wrapper; Grafted reads bias
+  correction from both parts; a non-gradient moment's scale is undetermined (input scale open).
+- **O-1b:** raw spheres keep the inner moving-beta bound; only resized steps suppress it.
+- **O-1c:** raw spheres retain the inner hybrid schedule.
+- **O-3:** a slow-memory Orthogonal has no lag response (undetermined lift) instead of momentum 0.95's.
+- **A2-2:** signed total-gain differences (entry via the optimizer's lr, so a normalised sphere's radius) give Shampoo2 an
+  upper bound, Sphere(Shampoo2 / Muon) a lower one, and retain AdaMuon's lower bound.
+- **O-7:** duplicate execution and test-only aliases removed; callers use the real APIs.
 - Group 5 (task 108): S-3 (`assumptions.Verdict` built where a multi-axis check is decided, read by kind),
   S-2 (`coupled rules sampled` on each rule reading a sampled rule, and its export), A2-5 (a desideratum stated, on an axis
   or ray whose enforced solution was returned, on the rules dropping it alone moves; `Derivation.enforced` by desideratum), A2-7

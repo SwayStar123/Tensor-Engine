@@ -11,6 +11,7 @@ computation GraphModel runs. Tolerance as in tests/test_lean_differential.py (su
 include tiny inputs (mean square or sum of squares ~ eps = 1e-12, torch_ops' default), where the eps term changes
 the result at O(1); n_over = 2 (normalised over two trailing dims, flattened); and a gradient direction that is
 neither parallel nor orthogonal to x, so both terms of the backward formula matter.
+BatchNorm and GroupNorm cases compare each statistic, with a gain on a nontrailing channel axis.
 """
 import pytest
 import torch
@@ -178,3 +179,36 @@ def test_layernorm_backward(lean):
         ms = z.pow(2).mean()
         no_eps = dy[0, 0] / ms.sqrt() - z * (dy[0, 0] @ z) / (n * ms.sqrt() ** 3)
         assert (outs[i] - (no_eps - no_eps.mean())).abs().max() > 1e3 * TOL
+
+
+@pytest.mark.parametrize("layout", ["batch", "group"])
+@pytest.mark.parametrize("with_gain", [False, True])
+@pytest.mark.parametrize("scale", [1.0, 1e-6])
+def test_centred_norm_channel_and_group_statistics(lean, layout, with_gain, scale):
+    """Compare each BatchNorm/GroupNorm statistic with Lean, including the channel gain's placement in the VJP."""
+    gen = torch.Generator().manual_seed(25)
+    x = (_randn(gen, 2, 4, 3) + 3) * scale
+    x.requires_grad_(True)
+    dy = _randn(gen, 2, 4, 3)
+    gain = _randn(gen, 4) if with_gain else None
+    dims, split = ((0, 2), None) if layout == "batch" else ((1, 2), (1, 2))
+    y = torch_ops.norm(x, dims, gain, kind="layer", channel_axis=1, split=split)
+    (dx,) = torch.autograd.grad(y, x, grad_outputs=dy)
+
+    def statistics(t):
+        # BatchNorm: one row per channel; GroupNorm: one row per (example, group).
+        return t.permute(1, 0, 2).reshape(4, 6) if layout == "batch" else t.reshape(2, 2, 2, 3).reshape(4, 6)
+
+    gains = statistics(gain.view(1, 4, 1).expand_as(x)) if with_gain else [None] * 4
+    cases, refs = [], []
+    for xi, ui, wi, yi, dxi in zip(statistics(x), statistics(dy), gains, statistics(y), statistics(dx), strict=True):
+        weight = ["0"] if wi is None else ["1", *floats(wi)]
+        cases.append(["layernorm", "6", *floats(EPS), *weight, *floats(xi)])
+        refs.append(yi)
+        cases.append(["layernorm_vjp", "6", *floats(EPS), *weight, *floats(ui), *floats(xi)])
+        refs.append(dxi)
+    _check(lean(cases), refs, f"{layout} norm statistics")
+    # Omitting the batch reduction or the group split changes the operation at O(1).
+    wrong_dims = (2,) if layout == "batch" else dims
+    wrong = torch_ops.norm(x, wrong_dims, None if gain is None else gain.view(1, 4, 1), kind="layer")
+    assert (y - wrong).abs().max() > 1e3 * TOL
