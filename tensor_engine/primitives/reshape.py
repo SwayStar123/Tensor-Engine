@@ -166,9 +166,9 @@ class Reshape(Gather, Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
-        if {"position_index", "physical_index"} & set(op.attrs):
+        if not _keeps_positions(op):        # a position selection, or a slice not recorded as a feature selection
             return None
-        # `run`'s feature reshape, a selected range included: the trailing len(dims) axes regrouped
+        # `run`'s feature reshape, a selected feature range included: the trailing len(dims) axes regrouped
         if len(layout) < len(x.dims):
             return None
         if x.dims and layout[-len(x.dims):] != x.dims:
