@@ -73,7 +73,10 @@ EFFECTIVE_MEMORY = Stated(
     "(P54, tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
     "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
-    "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
+    "gamma = rho^2 (1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size "
+    "input) hold r / h whatever dk (P54 Thm 10, test_i_*): reading dk then over-estimates the horizon, which can only "
+    "refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). Reading these "
+    "energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
     "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
     "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",

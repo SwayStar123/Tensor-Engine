@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-15 — Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall
+
+P54 Thm 10 holds on the shipped scan: centred i.i.d. keys of rank r hold E||R_T||^2 → r/h at every dk (rank 4, θ = 1,
+T = 64, 3 seeds of 500: 3.86–4.10, se 0.10, at dk = 16, 64, 256 against 4.00, slope along dk −0.01; full-rank keys
+0.46). `test_i_*`: Haar keys exact by (26), Gaussian maps of a fixed-size input inside (25), full-rank control rejected. It does not explain the shortfalls:
+- the fixed-memory control (−0.33 to −0.42 per tensor at seq ~ n, W_out −1.10, reproduced) does not erase;
+- KDA's dk is fixed (8), so its erasure horizon is Θ(1) under either reading;
+- the erasing growing-memory graph's keys (in = 256 → d → norm → dk) have rank min(in, dk) = dk at the measured
+  sizes; at T = dk their horizon's slope is 0.93 vs 0.99 for isotropic keys (anisotropy near dk = in), against the
+  value change's 0.61 miss (W_v over control). Only with in = 16 does the cap bind (0.26).
+The engine reads dk, which over-estimates the horizon only where it refuses (an erasing growing memory), so no
+coefficient is wrong; stated in `effective memory`. Both misses remain open.
+
 ## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
 
 A gate made by weights fixed across positions has persistent, unequal channel laws. Through a chain of Gaussian maps
