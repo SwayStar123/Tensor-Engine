@@ -7,7 +7,7 @@ transform's `LimitRule.kernel_gain`, at r^0 (below: the step does not move the l
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 import math
 
@@ -62,6 +62,8 @@ def _replica(limit: LimitModel, batches, data: DataLaw) -> Recursion:
         raise KernelRefused(f"loss input {t.name} has the layout {law.axes}: its loss is not read in the limit")
     if law.exp is not None and law.exp > 0:
         raise KernelRefused(f"the logits {t.name} grow like r^{law.exp}")
+    if law.exp == 0 and law.underived is not None:
+        raise KernelRefused(law.underived)
     if law.exp == 0 and not law.constant_terms:
         raise KernelRefused(f"the logits {t.name} are random at r^0 (an integral over the vocabulary's law)")
     f0 = np.zeros(law.sizes) if law.exp is None or law.exp < 0 else law.values().v
@@ -81,13 +83,30 @@ def _gain(recursion: Recursion, name: str, held: int) -> Num:
     if why is not None:
         raise KernelRefused(f"its gradient flows back through what the kernel refuses: {why}")
     h = recursion.limit.hyper[name]
-    value, exp = (None, None) if not uses else h.transform.limit_rule().kernel_gain(
-        Gradient.of(recursion, uses, held), h)
+    value, exp = (None, None) if not uses else _rule_gain(Gradient.of(recursion, uses, held), h)
     if exp is None or exp < 0:
         raise KernelRefused("its first step does not move the logits at leading order (a -> 0 in the limit)")
     if exp > 0:
         raise KernelRefused(f"its first step moves the logits like r^{exp}: the logits grow")
     return value
+
+
+def _rule_gain(gradient: Gradient, h) -> tuple:
+    """The transform's (coefficient, exponent) of a (`LimitRule.kernel_gain`). With a placeholder factor
+    (`law.Recursion.underived`) only its exponent, read off generic laws of the factors' orders: a bound, a's order
+    being monotone in theirs; the placeholder's reason where the bound reaches r^0 or the rule does not read them."""
+    rule = h.transform.limit_rule()
+    why = next((f.underived for f, _ in gradient.factors if f.underived), None)
+    if why is None:
+        return rule.kernel_gain(gradient, h)
+    generic = replace(gradient, factors=[(f.generic() if f.underived else f, o) for f, o in gradient.factors])
+    try:
+        _, exp = rule.kernel_gain(generic, h)
+    except KernelRefused:
+        raise KernelRefused(why) from None
+    if exp is not None and exp >= 0:
+        raise KernelRefused(why)
+    return None, exp
 
 
 @dataclass

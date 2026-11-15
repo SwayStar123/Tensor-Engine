@@ -655,7 +655,7 @@ class Norm(Primitive):
 
     def kernel_backward(self, op, model, xs, g, layer):
         """(g - [LayerNorm] E[g] - y K E[g y]) / s, y the normalised input, s its scale, K 1 for a mean (n for a sum);
-        the gain's gradient g y."""
+        the gain's gradient g y; a placeholder g (`tp.law.Recursion.underived`) one at g / s's order."""
         x = xs[0]
         centred, inverse, exp = _kernel_scaled(op, model, x, f"{op.output.name}@{layer}", backward=True)
         y = centred.times(inverse, exp)
@@ -665,6 +665,8 @@ class Norm(Primitive):
         g = g.scale(op.attrs.get("constant_gain", 1.0))
         if g.exp is None:
             return [g]
+        if g.underived is not None:     # a placeholder: the projection is of at most g's order
+            return [model.underived(x.axes, g.exp + exp, g.underived)]
         l2 = op.attrs.get("norm_kind", "rms") == "l2"
         count = model.limit.layout.base[x.grow.name] if l2 else 1.0
         out = g + y.times(-model.expect(g, y, diagonal=True) * count, g.exp + y.exp + int(l2))
