@@ -530,11 +530,14 @@ class Route(Primitive):
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
         degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
         route scale."""
-        from ..tp.select import topk_mask
+        from ..tp.select import topk_mask, topk_reach
         from ..tp.series import Scalar
         scores, values = xs
-        tape = model.tape
-        keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
+        tape, k = model.tape, executed_k(op, model.ctx)
+        keep, ties = topk_mask(scores.value, k, -1, scores.shape)
+        init = model.init_input(name, scores.value)
+        if not model.at_init:       # how far the step takes the selection toward changing
+            model.record_reach(name, topk_reach(model, scores.axes, init, scores.value, k, -1, scores.shape))
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
                         "member index)")

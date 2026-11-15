@@ -293,3 +293,52 @@ def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
                         groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
+
+
+def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
+    """abs(A x) over the fixed out dim, added to the logits: its entries are not averaged in the limit, and A's step
+    moves some past abs's kink (|change| >= |distance|), so the loss along it is piecewise; W_out's step leaves them."""
+    g = Graph()
+    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(x, n, "W_in"), "tanh")
+    g.loss(g.add(g.linear(h, out, "W_out"), g.act(g.linear(x, out, "A"), "abs", name="k"), "sum"))
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"A", "W_out"})
+    assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
+    assert "the smooth region of k@0 (reach " in found["A"].reason, found["A"]
+    assert _not_crossing(found["W_out"]), found["W_out"]
+
+
+def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():
+    """hardswish(3 + Z h), Z zero-initialised: every width coordinate sits on the kink at 3 (an atom of their law, which
+    averaging does not smooth: b ~ 1 / h), so Z's step is refused; a relu MLP's hidden kinks are averaged."""
+    g = Graph()
+    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
+    y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
+    g.loss(g.add(g.linear(y, out, "W"), g.linear(h, out, "W_h"), "logits"))
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z"})
+    assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
+    assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
+    relu = Graph()
+    d_in, n, d_out = relu.dim("in"), relu.dim("hidden", width=1), relu.dim("out")
+    h = relu.act(relu.linear(relu.input("x", d_in), n, "W_in"), "relu", name="h0")
+    relu.loss(relu.linear(relu.act(relu.linear(h, n, "W_h"), "relu", name="h1"), d_out, "W_out"))
+    found = first_steps(_model(relu, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"W_in", "W_h"})
+    assert all(_not_crossing(f) for f in found.values()), found
+
+
+def test_a_top_k_selection_the_step_flips_is_refused_and_a_step_leaving_the_scores_is_not():
+    """Top-2 of 4 sigmoid(A x) scores per token, routing fixed-size values V x into the logits: A's step moves some
+    margin between a selected and an unselected score past its init value, so the selection flips on the stencil; V's
+    step leaves the scores."""
+    g = Graph()
+    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
+    experts, top = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
+    scores = g.act(g.linear(x, experts, "A"), "sigmoid", name="s")
+    routed = g.route(scores, g.linear(x, (experts, out), "V"), experts, top, "routed")
+    g.loss(g.add(g.linear(g.act(g.linear(x, n, "W_in"), "tanh"), out, "W_out"), routed, "sum"))
+    found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **PROBE, replicas=2,
+                        groups={"A", "V"})
+    assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
+    assert "the smooth region of routed@0 (reach " in found["A"].reason, found["A"]
+    assert _not_crossing(found["V"]), found["V"]

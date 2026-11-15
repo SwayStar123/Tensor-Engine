@@ -669,6 +669,34 @@ class LimitModel:
         if name not in self._degenerate:
             self.smooth_reach[name] = reach
 
+    def crossing_reach(self, axes, shape, gap0: Series, gap: Series, at: float = 0.0) -> torch.Tensor:
+        """Per entry (over ``axes`` of ``shape``), how far the step takes the series ``gap`` - ``at`` (a kink's input minus
+        the kink, a selection's margin; ``gap0`` at init) toward a sign change in the limit's lexicographic order:
+        |change| / |gap0| at gap0's highest nonzero order, infinite where a higher order moves (a tie the step breaks).
+        Entries varying along a growing dim are averaged (the limit reads their law, smooth in the step), so only their
+        infinite ones count (an atom at the kink); a fixed-size tensor's, or one constant along its growing dims, keep
+        their kink. A change within `MOVED_TOL` of gap0's largest entry is rounding."""
+        def coef(s: Series, e):
+            c = s.coef(e)
+            c = torch.zeros((), dtype=torch.float64) if c is None else c.double()
+            return c - at if e == 0 else c
+        orders = sorted(gap0.terms.keys() | gap.terms.keys() | ({Fraction(0)} if at else set()), reverse=True)
+        tol = MOVED_TOL * max((coef(gap0, e).abs().max().item() for e in orders), default=0.0)
+        reach = torch.zeros(shape, dtype=torch.float64)
+        settled = torch.zeros(shape, dtype=torch.bool)
+        for e in orders:
+            a0 = coef(gap0, e).expand(shape)
+            change = (coef(gap, e) - coef(gap0, e)).expand(shape)
+            change = torch.where(change.abs() > tol, change, 0.0)
+            deciding, moved = ~settled & (a0 != 0), ~settled & (a0 == 0) & (change != 0)
+            reach = torch.where(deciding, change.abs() / a0.abs(), torch.where(moved, math.inf, reach))
+            settled |= deciding | moved
+        grows = [i for i, a in enumerate(axes) if isinstance(a, Dim) and self.layout.grows(a)]
+        if any((c.amax(i) > c.amin(i)).any() for s in (gap0, gap) for t in s.terms.values()
+               for c in [t.coef.expand(shape)] for i in grows):
+            reach = torch.where(reach.isinf(), reach, 0.0)
+        return reach
+
     def rests_on(self, where: str, stated: Stated) -> None:
         """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""
         if (where, stated) not in self.stated:

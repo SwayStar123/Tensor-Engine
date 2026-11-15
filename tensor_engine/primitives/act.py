@@ -447,7 +447,15 @@ class Act(Primitive):
                         row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        """The map expanded in r; a kinked one records how far the step takes its input toward a kink
+        (`LimitModel.crossing_reach`)."""
+        x, kinks = xs[0], ACTIVATIONS[op.attrs["fn"]].breakpoints
+        if kinks:
+            init = model.init_input(name, x.value)
+            if not model.at_init:
+                model.record_reach(name, max(model.crossing_reach(x.axes, x.shape, init, x.value, k).max().item()
+                                             for k in kinks))
+        return model.smooth(model.fn(op), op, x, model.act_axes(op.output), name)
 
 
 _UNDERIVED = object()

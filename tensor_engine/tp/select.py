@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import torch
 
-from .series import Series
+from .series import Series, Term
 
 
 def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None):
@@ -43,3 +43,23 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
             same &= key.gather(-1, last) == key.gather(-1, nxt)
         ties = int((same & ok.gather(-1, last) & ok.gather(-1, nxt)).sum())
     return chosen.movedim(-1, dim), ties
+
+
+def topk_reach(model, axes, init: Series, value: Series, k: int, dim: int, shape: tuple,
+               allowed: torch.Tensor | None = None) -> float:
+    """How far the step takes the init selection (`topk_mask` of ``init``) toward changing: the largest
+    `LimitModel.crossing_reach` of the margins s_i - s_j, i selected at init and j not (both ``allowed``), averaged
+    only along growing dims other than ``dim``."""
+    keep = topk_mask(init, k, dim, shape, allowed)[0].movedim(dim, -1)
+    ok = torch.ones_like(keep) if allowed is None else allowed.movedim(dim, -1)
+
+    def margins(s: Series) -> Series:
+        out = Series()
+        for e, t in s.terms.items():
+            c = t.coef.expand(shape).movedim(dim, -1)
+            out.terms[e] = Term(c.unsqueeze(-1) - c.unsqueeze(-2), {})
+        return out
+    pairs = (keep & ok).unsqueeze(-1) & (~keep & ok).unsqueeze(-2)
+    rest = tuple(a for i, a in enumerate(axes) if i != dim % len(shape))
+    reach = model.crossing_reach(rest + ("i", "j"), pairs.shape, margins(init), margins(value))
+    return reach[pairs].max().item() if pairs.any() else 0.0
