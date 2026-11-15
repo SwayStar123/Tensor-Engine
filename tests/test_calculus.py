@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,

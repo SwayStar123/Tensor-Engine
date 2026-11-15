@@ -233,14 +233,14 @@ def test_an_entrywise_post_moment_checks_its_inner_rank_once_it_is_read():
         _matches(_rank_crossovers(derive_for(graph, Chain(transform))), crossings)
     capped = param_geometry(_graph(FEW))["W"]
     assert _read(capped).rank == ExactRank(capped.uses) and capped.uses != ONE
-    with pytest.raises(ValueError, match=f"rank {ExactRank(capped.uses)}: an entrywise division .* not derived"):
+    with pytest.raises(DerivationError, match=f"rank {ExactRank(capped.uses)}: an entrywise division .* not derived"):
         derive_for(_graph(FEW), Chain(transform))
 
 
 @pytest.mark.parametrize("transform", [t for t, _ in TRANSFORMS], ids=lambda t: t.name)
 def test_auto_refuses_unknown_base_counts(transform):
     graph = _graph(None)
-    with pytest.raises(ValueError, match="parameter W_in: rank 'auto': unknown base uses per step"):
+    with pytest.raises(DerivationError, match="parameter W_in: rank 'auto': unknown base uses per step"):
         derive_for(graph, Chain(transform))
 
 
@@ -282,7 +282,7 @@ def test_ties_at_the_base_read_the_term_smallest_along_every_axis():
 def test_ties_smallest_along_different_axes_are_refused():
     """R growing along batch and the fans along width, equal at the base: R is the smaller along width, a fan along
     batch, and on a joint ray neither regime holds."""
-    with pytest.raises(ValueError, match="none is the smallest along every axis.*Graph.along"):
+    with pytest.raises(DerivationError, match="none is the smallest along every axis.*Graph.along"):
         _read(_geometry(Mono.of(width=1), Mono.of(width=1), Mono.of(batch=1), (FAN, FAN, FAN)))
 
 
@@ -435,7 +435,7 @@ def test_one_sided_rotation_reads_rank_one_and_refuses_full():
     few, many = (param_geometry(_graph(r, ONE))["W"] for r in (FEW, MANY))
     assert _expected(few)[0] == one_sided.resolved(few).rank == "one"
     assert _expected(many)[0] == "full"
-    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+    with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
         one_sided.resolved(many)
 
 
@@ -448,7 +448,7 @@ def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
     for geometry in (few, many):
         assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
-    with pytest.raises(ValueError, match="unknown base"):
+    with pytest.raises(DerivationError, match="unknown base"):
         SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
 
 
@@ -698,7 +698,7 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
         if op.output.name in ("up", "down"):
             del op.attrs["exposure_scale"], op.attrs["exposure_constant"]
     assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
-    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
+    with pytest.raises(DerivationError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
 
 
@@ -825,7 +825,7 @@ def test_the_full_rank_check_crosses_where_the_cap_passes_both_fans_in_either_or
     reading = full_rank_reading(param_geometry(_cap_graph(*fans))["W"])
     assert [(c.axis, c.holds, c.ratio) for c in reading.crossings] == [("width", "below", 64 / min(fans))]
     assert full_rank_reading(param_geometry(_cap_graph(*fans, vocab=None))["W"]) is None
-    with pytest.raises(ValueError, match="rank 'full' .* cap the gradient's rank at 64, below its"):
+    with pytest.raises(DerivationError, match="rank 'full' .* cap the gradient's rank at 64, below its"):
         full_rank_reading(param_geometry(_cap_graph(*(4 * f for f in fans)))["W"])
 
 
